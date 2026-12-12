@@ -113,6 +113,8 @@ import app.conduit.android.data.RoomPluginRequest
 import app.conduit.android.data.adopting
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.RpcSocketClosedException
+import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupCapabilities
 import app.conduit.android.proto.GroupMember
@@ -145,13 +147,17 @@ import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
 /** What the rooms list shows. */
-private class RoomsController(
+internal class RoomsController(
     private val api: GroupsApi?,
     private val invitesApi: RoomInvitesApi? = null,
+    private val socketState: StateFlow<SocketState>? = null,
 ) {
     var invites by mutableStateOf<List<RoomInvite>>(emptyList())
     var dismissedInvites by mutableStateOf<Set<String>>(emptySet())
@@ -175,23 +181,52 @@ private class RoomsController(
     var unsupported by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
+    /**
+     * Suspends until the socket is open (the Sessions list's idiom,
+     * `SessionsViewModel.reloadInternal`: a listing while the saved
+     * sign-in's socket is still opening would throw "socket is not
+     * open"). No flow (tests, no connection) means nothing to wait for.
+     * Cancellation (the screen goes away) ends the wait.
+     */
+    private suspend fun awaitSocketOpen() {
+        val state = socketState ?: return
+        if (state.value == SocketState.Open) return
+        state.filter { it == SocketState.Open }.first()
+    }
+
+    private suspend fun loadOnce(api: GroupsApi) {
+        val caps = api.capabilities()
+        capabilities = caps
+        if (caps == null || !caps.foundationSupported) {
+            unsupported = true
+        } else {
+            rooms = api.list().sortedByDescending { it.updatedAt }
+            unsupported = false
+            error = null
+            loadInvites()
+        }
+    }
+
     suspend fun load() {
         val api = api ?: run { loading = false; error = tr("Connect to Hermes to use group chats."); return }
         try {
-            val caps = api.capabilities()
-            capabilities = caps
-            if (caps == null || !caps.foundationSupported) {
-                unsupported = true
-            } else {
-                rooms = api.list().sortedByDescending { it.updatedAt }
-                unsupported = false
-                error = null
-                loadInvites()
+            awaitSocketOpen()
+            try {
+                loadOnce(api)
+            } catch (e: RpcSocketClosedException) {
+                // The socket died between the open check and the frame, or
+                // while the gateway was answering (capabilities/list are
+                // reads, so asking again after the reconnect is safe).
+                // Retry once; a second closed socket reaches the banner.
+                awaitSocketOpen()
+                loadOnce(api)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            error = trf("Couldn't load your group chats: %s", e.message ?: tr("check your connection."))
+            // Never surface the raw exception ("socket is not open" and
+            // friends) in the localized banner.
+            error = tr("Couldn't load your group chats.")
         } finally {
             loading = false
         }
@@ -210,7 +245,7 @@ fun GroupChatsScreen(connection: ConduitConnection, onBack: () -> Unit) {
     val api = remember(connection) { connection.groupsApi() }
     val pluginRequest = remember(connection) { connection.roomPluginRequest() }
     val invitesApi = remember(pluginRequest) { pluginRequest?.let { RoomInvitesApi(it) } }
-    val controller = remember(api) { RoomsController(api, invitesApi) }
+    val controller = remember(api) { RoomsController(api, invitesApi, connection.state) }
     var open by remember { mutableStateOf<GroupRoom?>(null) }
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
     var creating by remember { mutableStateOf(false) }
