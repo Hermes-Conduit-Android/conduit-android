@@ -58,13 +58,21 @@ class ConduitSessionLinkTest {
     }
 
     @Test
-    fun dashboardAndUnknownKeysAreIgnored() {
+    fun dashboardPreservedAndUnknownKeysIgnored() {
+        val dash = "0e5c2c1a-6f2b-4b8e-9d1a-3c4b5d6e7f80"
         assertEquals(
-            ConduitSessionLink(id, "bot"),
+            ConduitSessionLink(id, "bot", dashboard = dash),
             ConduitSessionLink.parse(
-                "conduit://session/$id?dashboard=0e5c2c1a-6f2b-4b8e-9d1a-3c4b5d6e7f80&profile=bot&x=1",
+                "conduit://session/$id?dashboard=$dash&profile=bot&x=1",
             ),
         )
+        assertEquals(
+            ConduitSessionLink(id, null, dashboard = "first-dash"),
+            ConduitSessionLink.parse(
+                "conduit://session/$id?dashboard=&dashboard=first-dash&dashboard=second-dash",
+            ),
+        )
+        assertNull(ConduitSessionLink.parse("conduit://session/$id?dashboard=a%20b"))
     }
 
     @Test

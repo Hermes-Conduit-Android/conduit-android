@@ -28,8 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -67,6 +71,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.StarterFace
 import app.conduit.android.proto.StarterFaces
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.botFaceShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -81,13 +86,34 @@ sealed interface BotEditorTarget {
 }
 
 /**
+ * Seeds [draft] with [bot]'s roster metadata (`name`, `description`, `color`, `face`, `category`)
+ * when editing an existing bot whose roster entry arrives asynchronously after first composition,
+ * without overwriting fields already edited by the user or re-seeding after [seededBotName] matches.
+ */
+internal fun seedBotEditorDraftIfNeeded(
+    draft: BotEditorDraft,
+    bot: BotProfile?,
+    seededBotName: String?,
+): Pair<BotEditorDraft, String?> {
+    if (bot == null || seededBotName == bot.name) return draft to seededBotName
+    val seeded = draft.copy(
+        name = draft.name.ifEmpty { bot.botTitle.orEmpty() },
+        description = draft.description.ifEmpty { bot.profileDescription },
+        color = draft.color ?: bot.appearanceColor,
+        face = draft.face ?: (StarterFaces.storedFace(bot.botMeta) ?: bot.starterFace),
+        category = draft.category ?: bot.category?.name,
+    )
+    return seeded to bot.name
+}
+
+/**
  * New Bot and Edit Bot (iOS `BotEditorSheet`, BotEditorSheet.swift): the
  * picture, its starter face, name, description, personality, then Advanced
  * (Start From, model, keys, bundled skills, and the Skills, Tools and MCP
  * choices). Create writes `profiles.create`, then the look and picture;
  * Save writes only what changed. Not built: GIF/video and Bring to Life
  * pictures, picture generation, Category, the plugin switch and the
- * Work/Folder rows.
+ * Folder row.
  *
  * [onClose] gets the sentence to show on Bots Home, if any (a save's warning).
  */
@@ -99,27 +125,23 @@ fun BotEditorScreen(
     onClose: (notice: String?) -> Unit,
     /** Opens the new bot's Bot Chat after a create: its stored id, in the bot's profile. */
     onOpenChat: (String, String?) -> Unit = { _, _ -> },
+    /** True when the connected plugin advertises `bot-work-settings` (iOS `servesBotWorkSettings`). */
+    servesBotWorkSettings: Boolean = false,
+    /** Opens Edit Bot > Work for the edited bot. */
+    onOpenWorkSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val bot: BotProfile? = (target as? BotEditorTarget.Edit)?.let { edit -> state.roster.firstOrNull { it.name == edit.name } }
+    val bot: BotProfile? = (target as? BotEditorTarget.Edit)?.let { edit ->
+        state.roster.firstOrNull { it.name == edit.name }
+            ?: state.roster.firstOrNull { it.name.equals(edit.name, ignoreCase = true) }
+    }
     val isCreating = target is BotEditorTarget.New
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    var seededBotName by remember { mutableStateOf(bot?.name) }
     var draft by remember {
-        mutableStateOf(
-            if (bot == null) {
-                BotEditorDraft()
-            } else {
-                BotEditorDraft(
-                    name = bot.botTitle.orEmpty(),
-                    description = bot.profileDescription,
-                    color = bot.appearanceColor,
-                    face = StarterFaces.storedFace(bot.botMeta) ?: bot.starterFace,
-                    category = bot.category?.name,
-                )
-            },
-        )
+        mutableStateOf(seedBotEditorDraftIfNeeded(BotEditorDraft(), bot, seededBotName = null).first)
     }
     var details by remember { mutableStateOf<BotProfileDetails?>(null) }
     var detailsFailed by remember { mutableStateOf(false) }
@@ -134,9 +156,15 @@ fun BotEditorScreen(
     var namingCategory by remember { mutableStateOf(false) }
     var categoryName by remember { mutableStateOf("") }
 
-    // Edit Bot: the bot's own details (description, SOUL, model pin, skills, tools, MCP).
+    // Edit Bot: seed roster metadata if `bot` arrived asynchronously, then load full details
+    // (description, SOUL, model pin, skills, tools, MCP).
     LaunchedEffect(bot?.name, reloadDetails) {
         if (bot == null) return@LaunchedEffect
+        val (seededDraft, updatedSeeded) = seedBotEditorDraftIfNeeded(draft, bot, seededBotName)
+        if (updatedSeeded != seededBotName) {
+            draft = seededDraft
+            seededBotName = updatedSeeded
+        }
         detailsFailed = false
         val loaded = viewModel.describe(bot)
         if (loaded == null) {
@@ -367,6 +395,49 @@ fun BotEditorScreen(
                     ActionButton(tr("Try Again"), ConduitColors.Accent) { reloadDetails += 1 }
                 }
                 else -> CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        // --- Work (iOS `workSection`, BotEditorSheet.swift:724) ---
+        // No section header over it: its one row is Work, only for an existing bot on a plugin that serves it.
+        if (bot != null && servesBotWorkSettings) {
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !saving, role = Role.Button, onClick = onOpenWorkSettings)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = tr("Work (workstreams)", fallback = "Work"),
+                            color = ConduitColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = ConduitColors.TextTertiary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Footnote(
+                        trf(
+                            "How %s hands tasks to workstreams and keeps track of them in its Bot Chat.",
+                            bot.displayLabel,
+                        ),
+                    )
+                }
             }
         }
 

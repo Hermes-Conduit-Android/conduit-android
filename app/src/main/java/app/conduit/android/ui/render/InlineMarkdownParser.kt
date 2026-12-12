@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import java.util.Locale
 
@@ -668,9 +669,9 @@ object InlineMarkdownParser {
         if (colon <= 0) return null
         val scheme = trimmed.substring(0, colon).lowercase(Locale.US)
         if (scheme in SAFE_URL_SCHEMES) return trimmed
-        // Of the app's own links only a chat by id opens from a message (#167):
+        // Of the app's own links only a chat by id or a bot's chat opens from a message (#167):
         // a model's reply must not offer a tappable conduit://connect sign-in.
-        return trimmed.takeIf { ConduitSessionLink.parse(it) != null }
+        return trimmed.takeIf { ConduitSessionLink.parse(it) != null || ConduitBotLink.parse(it) != null }
     }
 
     /** Past the Desktop reference right at [start], when one sits there and ends before [end]. */

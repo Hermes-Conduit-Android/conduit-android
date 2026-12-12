@@ -1,11 +1,19 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotWorkApi
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
+import app.conduit.android.push.NotificationActions
+import app.conduit.android.push.PushTap
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,5 +69,99 @@ class PushTapRoutingTest {
         assertNull(resolveBotChatForWorkstream(conn, null))
         assertNull(resolveBotChatForWorkstream(conn, "  "))
         assertTrue(conn.botChatFindCalls.isEmpty())
+    }
+
+    @Test
+    fun `workstream push with sessionId opens workstream session directly without singleTop or card reveal`() = runBlocking {
+        var botChatLookups = 0
+        val tap = PushTap(
+            sessionId = "ws-session-42",
+            profile = "mira",
+            type = "input.needed",
+            workRef = "W4",
+        )
+        val decision = resolveWorkstreamPushDecision(tap) {
+            botChatLookups += 1
+            "botchat-1"
+        }
+
+        assertEquals(
+            WorkstreamPushDecision.OpenWorkstreamSession(
+                route = ChatStoredRoute.build("ws-session-42", "mira"),
+                launchSingleTop = false,
+                revealsCard = false,
+                skipCatalogRefresh = true,
+            ),
+            decision,
+        )
+        assertEquals(0, botChatLookups)
+    }
+
+    @Test
+    fun `workstream push without sessionId opens Bot Chat with Work panel`() = runBlocking {
+        val tap = PushTap(
+            sessionId = NotificationActions.SURFACE_SESSION_ID,
+            profile = "mira",
+            type = "input.needed",
+            workRef = "W4",
+        )
+        val decision = resolveWorkstreamPushDecision(tap) { "botchat-1" }
+
+        assertEquals(
+            WorkstreamPushDecision.OpenBotChatWithWorkPanel(
+                route = ChatStoredRoute.build("botchat-1", "mira"),
+                profile = "mira",
+            ),
+            decision,
+        )
+    }
+
+    @Test
+    fun `workstream push without sessionId or resolvable Bot Chat falls back to home`() = runBlocking {
+        val tap = PushTap(
+            sessionId = NotificationActions.SURFACE_SESSION_ID,
+            profile = "missing",
+            workRef = "W4",
+        )
+        val decision = resolveWorkstreamPushDecision(tap) { null }
+
+        assertEquals(WorkstreamPushDecision.OpenHomeSurface, decision)
+    }
+
+    @Test
+    fun `push for known workstream session without workRef still routes as direct workstream open`() = runBlocking {
+        val transport = BotWorkTransport { _, _, _, _, _, _ ->
+            Json.parseToJsonElement(
+                """{"ok":true,"policy":"lookups","bot":"Mira","workstream_sessions":["ws-known-9"],"work":[]}""",
+            ) as JsonObject
+        }
+        val store = BotWorkStore(api = { BotWorkApi(transport) })
+        store.refresh("mira")
+
+        val tap = PushTap(sessionId = "ws-known-9", profile = "mira", type = "response.ready")
+        val decision = resolveWorkstreamPushDecision(tap, botWorkStore = store) { null }
+
+        val opened = decision as WorkstreamPushDecision.OpenWorkstreamSession
+        assertEquals(ChatStoredRoute.build("ws-known-9", "mira"), opened.route)
+        assertFalse(opened.launchSingleTop)
+        assertFalse(opened.revealsCard)
+        assertTrue(opened.skipCatalogRefresh)
+    }
+
+    @Test
+    fun `ordinary non-workstream push returns null so normal push routing handles it`() = runBlocking {
+        val tap = PushTap(sessionId = "ordinary-chat-1", profile = "default", type = "response.ready")
+        assertNull(resolveWorkstreamPushDecision(tap) { "botchat-1" })
+    }
+
+    @Test
+    fun `routingTap allows session-less workstream notification via surface sentinel`() {
+        val routing = Json.parseToJsonElement(
+            """{"type":"input.needed","profile":"mira","work":"W7"}""",
+        ) as JsonObject
+        val tap = NotificationActions.routingTap(routing)
+        assertEquals(NotificationActions.SURFACE_SESSION_ID, tap?.sessionId)
+        assertEquals("W7", tap?.workRef)
+        assertEquals("mira", tap?.profile)
     }
 }

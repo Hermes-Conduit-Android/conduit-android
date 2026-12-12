@@ -1,29 +1,5 @@
 package app.conduit.android.data
 
-import app.conduit.android.data.tr
-import app.conduit.android.data.trf
-
-/** One hand-off item of a bot's work (the slice of iOS `BotWorkItem` the status reads). */
-data class BotWorkItem(
-    val kind: Kind,
-    val isClosed: Boolean = false,
-    val status: String = "",
-    val otherBot: String = "",
-) {
-    enum class Kind { AskIn, AskOut, Other }
-}
-
-/** A bot's work as the plugin reports it (the slice of iOS `BotWorkSnapshot` the status reads). */
-data class BotWorkSnapshot(
-    val isOn: Boolean = false,
-    val needsYouCount: Int = 0,
-    val workingCount: Int = 0,
-    val botChatAgentCount: Int = 0,
-    val items: List<BotWorkItem> = emptyList(),
-    /** Every workstream's chat, so the bot's chats count leaves them out (iOS `BotWorkSnapshot.sessionIDs`). */
-    val workstreamSessionIds: Set<String> = emptySet(),
-)
-
 /** What a bot's chats do apart from its workstreams (iOS `BotLiveChats`). */
 data class BotLiveChats(
     /** Chats waiting on the person. */
@@ -36,9 +12,8 @@ data class BotLiveChats(
 
 /**
  * The line a portrait's pill says about a bot (iOS `BotPortraitStatus`,
- * V2BotsHome.swift:1206). Its work comes from the plugin's workstreams, which
- * this port does not read yet, so on Android the pill shows what the roster
- * and the rooms alone can say until that feed lands.
+ * `V2BotsHome.swift:1206`). Uses full [BotWorkSnapshot] and [BotWorkItem] models
+ * from `BotWorkModels.kt` with the exact 8-tier priority order from iOS.
  */
 sealed interface BotPortraitStatus {
     data class NeedsYou(val count: Int) : BotPortraitStatus
@@ -99,7 +74,7 @@ sealed interface BotPortraitStatus {
             val needsYou = (work?.needsYouCount ?: 0) + live.waiting
             if (needsYou > 0) return NeedsYou(needsYou)
             work?.items?.firstOrNull {
-                it.kind == BotWorkItem.Kind.AskIn && !it.isClosed &&
+                it.kind == BotWorkKind.ASK_IN && !it.isClosed &&
                     it.status in setOf("starting", "running") && it.otherBot.isNotEmpty()
             }?.let { return Helping(it.otherBot) }
             // Its workstreams only: its chats replying aren't work running.
@@ -110,7 +85,7 @@ sealed interface BotPortraitStatus {
             if (live.working > 0) return Replying(live.step)
             if (work == null) return quiet
             work.items.firstOrNull {
-                it.kind == BotWorkItem.Kind.AskOut && !it.isClosed && it.status == "waiting" && it.otherBot.isNotEmpty()
+                it.kind == BotWorkKind.ASK_OUT && !it.isClosed && it.status == "waiting" && it.otherBot.isNotEmpty()
             }?.let { return WaitingOn(it.otherBot) }
             return quiet
         }

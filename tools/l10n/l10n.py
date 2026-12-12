@@ -1121,7 +1121,9 @@ def cmd_gen(cat):
         if is_plural(p):
             for c, t in forms(p, 'en').items(): dflt['%s_%s' % (names[p], c)] = to_android(t)
             dflt.setdefault('%s_other' % names[p], p)
-        else: dflt[names[p]] = p
+        else:
+            en_val = cat[p][1].get('en')
+            dflt[names[p]] = to_android(en_val) if isinstance(en_val, str) else p
     per_lang = {}
     dropped = []
     for lang, folder in FOLDER.items():

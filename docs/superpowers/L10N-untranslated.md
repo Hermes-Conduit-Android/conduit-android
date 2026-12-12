@@ -13,6 +13,10 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/Attachments.kt`
 - [Image attached at:
 
+### `data/BotWorkModels.kt`
+- Use BotWorkKind
+- Use primary constructor with BotWorkKind
+
 ### `data/Connectors.kt`
 - 401|unauthori[sz]ed|forbidden|invalid token|authentication|oauth
 
@@ -25,6 +29,9 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/WorkspacePaths.kt`
 - MMM d
 - MMM d, y
+
+### `data/WorkstreamBrief.kt`
+- , who coordinates
 
 ### `location/LocationCrypto.kt`
 - HmacSha256
@@ -48,13 +55,24 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `push/NotificationE2E.kt`
 - HmacSHA256
 
+### `push/PushNotifier.kt`
+- Approvals, questions, and time-sensitive alerts from Hermes wait on you, so they interrupt.
+- Replies, failures, Pulse updates, and finished tasks from Hermes.
+- Passive Pulse notices and informational Inbox feed reports delivered without sound.
+
 ### `push/PushTransport.kt`
 - Firebase (FCM)
 - UnifiedPush
 - Direct Connection
 
+### `ui/AppNav.kt`
+- Not connected to a dashboard
+
 ### `ui/BotScreenView.kt`
 - ConduitBotScreen
+
+### `ui/ChatViewModel.kt`
+- waiting approval unanswered
 
 ### `ui/ConnectionSetupAssistant.kt`
 - Tailscale
@@ -122,6 +140,9 @@ reach them. Wrap them where they are drawn (`Text(tr(item.title))`) or turn the 
 - Tools
 - Connectors
 - Plugins
+
+### `ui/ChatScreen.kt`
+- New conversation
 
 ### `ui/ConduitIcons.kt`
 - Add

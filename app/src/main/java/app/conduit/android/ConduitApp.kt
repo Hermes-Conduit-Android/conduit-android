@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
+import app.conduit.android.data.BotWorkDiskCache
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
@@ -15,6 +17,8 @@ import app.conduit.android.data.CronPins
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
+import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
@@ -22,6 +26,7 @@ import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
+import app.conduit.android.net.SocketState
 import app.conduit.android.push.ChatOnScreenSync
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.push.DirectHostPushWatcher
@@ -97,6 +102,29 @@ class ConduitApp : Application() {
     /** Workspace text previews kept on this device (`filesDir/workspace-cache`). */
     lateinit var workspaceTextCache: WorkspaceTextCache
         private set
+
+    /** Offline disk cache for raw `/api/plugins/conduit_push/workstreams` JSON (`filesDir/bot-work-cache`). */
+    lateinit var botWorkCache: BotWorkDiskCache
+        private set
+
+    /** App-scoped reactive store for all bots' workstreams, resolved lists, and unlisted session IDs. */
+    lateinit var botWorkStore: BotWorkStore
+        private set
+
+    /** Active dashboard identifier shared by [botWorkCache] and [needsYouStore]. */
+    fun activeWorkDashboardScope(): String? =
+        (dashboardRegistry.activeId()?.takeIf { it.isNotBlank() }
+            ?: (connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
+                ?.trim()
+                ?.trimEnd('/')
+                ?.lowercase())
+            ?.takeIf { it.isNotBlank() }
+
+    /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
+    val needsYouStore: NeedsYouStore = NeedsYouStore()
+
+    @Volatile
+    private var lastKnownBotProfiles: List<String> = emptyList()
 
     /** The push pairing service: relay registration, pairing and encryption keys. */
     lateinit var pushService: PushService
@@ -319,6 +347,7 @@ class ConduitApp : Application() {
             installationId = InstallationId.of(this),
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
+            autoRefreshPluginCapabilities = true,
         )
 
         conduitConnection = ConnectionAdapter(connection)
@@ -333,6 +362,26 @@ class ConduitApp : Application() {
         )
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
         workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
+
+        val workDashboardScope = { activeWorkDashboardScope().orEmpty() }
+        needsYouStore.reset(dashboardId = activeWorkDashboardScope())
+        botWorkCache = BotWorkDiskCache(
+            root = File(filesDir, BotWorkDiskCache.DIR_NAME),
+            dashboardId = workDashboardScope,
+        )
+        botWorkStore = BotWorkStore(
+            api = {
+                if (connection.savedCredentials() != null || credentialStore.load() != null) {
+                    connection.botWorkApi()
+                } else {
+                    null
+                }
+            },
+            cache = botWorkCache,
+            isConnected = { connection.state.value == SocketState.Open },
+            servesWorkstreams = { connection.servesBotWorkstreams },
+            backgroundScope = appScope,
+        )
 
         // Push transports (Direct Connection, UnifiedPush, FCM relay): the relay
         // registration, transport preferences, and pairing keys live in their own
@@ -388,10 +437,22 @@ class ConduitApp : Application() {
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
             connection.dashboardPluginRequest(method, path, profile, query, body)
         }
+        val workstreamsDashboard = DashboardRequest { method, path, profile, query, body ->
+            connection.dashboardPluginRequest(
+                method = method,
+                path = path,
+                profile = profile,
+                query = query,
+                body = body,
+                useConduitProfileParam = connection.usesConduitProfileParam,
+            )
+        }
         connection.onBotRosterLoaded = { snapshot ->
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) {
                 pushStore.directKnownProfiles = names
+                lastKnownBotProfiles = names
+                readUnreadBotsWork(names)
             }
             val displayNames = buildMap {
                 putAll(pushStore.directProfileNames)
@@ -413,6 +474,14 @@ class ConduitApp : Application() {
                 }
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
+        }
+        connection.onPluginCapabilitiesLoaded = { caps ->
+            if (caps.servesBotWorkstreams) {
+                val profiles = lastKnownBotProfiles.ifEmpty {
+                    pushStore.directKnownProfiles.ifEmpty { listOf(activeProfile()) }
+                }
+                readUnreadBotsWork(profiles)
+            }
         }
         connection.onBotAvatarLoaded = { name, bytes ->
             notificationAvatarCache.put(name, bytes, scope = currentDashboardScope())
@@ -447,6 +516,7 @@ class ConduitApp : Application() {
                     pushStore.directPulseHomeChats = (pushStore.directPulseHomeChats - scope) + (scope to homeChatId)
                 }
             },
+            workstreamsDashboard = workstreamsDashboard,
         )
         directWebSocketBridge = DirectWebSocketBridge(
             events = connection.events,
@@ -476,10 +546,17 @@ class ConduitApp : Application() {
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
         )
         connection.onSignedOut = {
+            lastKnownBotProfiles = emptyList()
+            botWorkStore.switchDashboard()
+            botWorkCache.wipeAll()
+            needsYouStore.reset()
             clearDashboardNotificationCaches()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
+            lastKnownBotProfiles = emptyList()
+            botWorkStore.switchDashboard()
+            needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
             directPushWatcher.clearReplyCursors()
             syncDirectNotificationRuntime(checkNow = true)
@@ -566,6 +643,9 @@ class ConduitApp : Application() {
                 healthController.onAppOpened()
                 syncDirectNotificationRuntime(checkNow = true)
                 primeBotRosterIfEmpty(currentDashboardScope)
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    appScope.launch { connection.refreshPluginCapabilities() }
+                }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
             override fun onActivityResumed(activity: android.app.Activity) {}
@@ -635,6 +715,37 @@ class ConduitApp : Application() {
         if (!hasCanonicalForScope) {
             appScope.launch {
                 runCatching { connection.botRoster() }
+            }
+        }
+    }
+
+    /**
+     * Eagerly hydrates cached work and fetches unread bots' workstreams once roster +
+     * `servesBotWorkstreams` land (iOS `AppState.readUnreadBotsWork`).
+     *
+     * Resolved workstreams are listed by Hermes, so hydrating/fetching every bot's work ensures
+     * `botWorkStore.allWorkstreamSessionIds()` filters them out of Chats, search, and auto-resume
+     * even before the user opens a Bot Chat.
+     */
+    fun readUnreadBotsWork(profiles: Collection<String> = lastKnownBotProfiles) {
+        val targets = profiles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (targets.isEmpty()) return
+        val caps = connection.pluginCapabilities.value
+        if (!caps.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_WORKSTREAMS)) return
+        val canFetchLive = caps.servesBotWorkstreams
+        for (profile in targets) {
+            val existing = botWorkStore.snapshot(profile)
+            if (existing == null) {
+                appScope.launch(Dispatchers.IO) {
+                    botWorkStore.hydrateFromCache(profile)
+                    if (canFetchLive) {
+                        botWorkStore.refresh(profile)
+                    }
+                }
+            } else if (existing.isKept && canFetchLive) {
+                appScope.launch {
+                    botWorkStore.refresh(profile)
+                }
             }
         }
     }

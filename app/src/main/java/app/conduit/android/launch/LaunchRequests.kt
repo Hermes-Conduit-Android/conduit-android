@@ -47,3 +47,13 @@ object SessionLinkBus {
 
     fun consume() { _pending.value = null }
 }
+
+/** A `conduit://bot/<profile>` link, from an intent or a tap in a chat, until AppNav opens its Bot Chat. */
+object BotLinkBus {
+    private val _pending = MutableStateFlow<ConduitBotLink?>(null)
+    val pending: StateFlow<ConduitBotLink?> = _pending.asStateFlow()
+
+    fun set(link: ConduitBotLink) { _pending.value = link }
+
+    fun consume() { _pending.value = null }
+}

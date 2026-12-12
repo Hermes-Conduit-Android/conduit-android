@@ -146,6 +146,12 @@ class Connection(
     private val deviceName: String = "",
     /** The app's version string, as iOS sends `CFBundleShortVersionString`. */
     private val appVersion: String = "",
+    /**
+     * When true (set by [app.conduit.android.ConduitApp]), fetches
+     * `GET /api/plugins/conduit_push/capabilities` automatically on sign-in and reconnect.
+     * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
+     */
+    private val autoRefreshPluginCapabilities: Boolean = false,
 ) {
 
     private val socket = RpcSocket(http, scope, log = log)
@@ -184,11 +190,23 @@ class Connection(
     )
     private val _lastError = MutableStateFlow<AuthError?>(null)
 
+    private val _pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())
+
     /** Emitted once after each successful reconnect reopen (not on initial sign-in). */
     val reconnected: SharedFlow<Unit> = _reconnected.asSharedFlow()
 
     /** Last auth error (e.g. [AuthError.BadCredentials] stopping the reconnect loop); null when healthy. */
     val lastError: StateFlow<AuthError?> = _lastError.asStateFlow()
+
+    /** Host `conduit_push` plugin capabilities (`GET /api/plugins/conduit_push/capabilities`). */
+    val pluginCapabilities: StateFlow<NotifierPluginCapabilities> = _pluginCapabilities.asStateFlow()
+
+    val servesBotWorkstreams: Boolean get() = _pluginCapabilities.value.servesBotWorkstreams
+    val servesBotWorkSettings: Boolean get() = _pluginCapabilities.value.servesBotWorkSettings
+    val usesConduitProfileParam: Boolean get() = _pluginCapabilities.value.usesConduitProfileParam
+    val servesWaitingList: Boolean get() = _pluginCapabilities.value.servesWaitingList
+    val servesWorkAdopt: Boolean get() = _pluginCapabilities.value.servesWorkAdopt
+    val servesWorkCallEnded: Boolean get() = _pluginCapabilities.value.servesWorkCallEnded
 
     /** Approval choices understood by the gateway. */
     val approvalChoices: List<String> get() = ChatReducer.APPROVAL_CHOICES
@@ -335,6 +353,7 @@ class Connection(
         if (!sameDashboard) {
             rest = null
             configApi = null
+            _pluginCapabilities.value = NotifierPluginCapabilities()
         }
         signedIn = true
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
@@ -351,6 +370,9 @@ class Connection(
         // (iOS `syncPresentedScreens` on connect,
         // AppState+NotifierPlugin.swift:149).
         scope.launch { reportPresentedCapabilities() }
+        if (autoRefreshPluginCapabilities) {
+            scope.launch { refreshPluginCapabilities() }
+        }
         log("signIn ok")
     }
 
@@ -397,6 +419,7 @@ class Connection(
         sessionProfiles.clear()
         rest = null
         configApi = null
+        _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
@@ -427,6 +450,7 @@ class Connection(
         CloudflareAccessHolder.current = null
         rest = null
         configApi = null
+        _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
         endQuietReturn()
         publishStatus()
@@ -670,6 +694,10 @@ class Connection(
     /** Optional observer notified when [signIn] or [resumeSaved] switches to a different dashboard URL. */
     @Volatile
     var onDashboardChanged: ((String) -> Unit)? = null
+
+    /** Optional observer notified whenever [refreshPluginCapabilities] updates plugin capabilities. */
+    @Volatile
+    var onPluginCapabilitiesLoaded: ((NotifierPluginCapabilities) -> Unit)? = null
 
     suspend fun profiles(): List<String> = Parse.profiles(socket.call(METHOD_PROFILES_LIST, scoped = false))
 
@@ -1637,11 +1665,44 @@ class Connection(
     }
 
     /**
+     * Reads `GET /api/plugins/conduit_push/capabilities` and publishes the result to
+     * [pluginCapabilities] (iOS `NotifierPluginStatus`, `AppState+NotifierPlugin.swift`).
+     *
+     * Drops the result if the user signed out or switched dashboards while the request was in flight.
+     */
+    suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
+        val c = credentials ?: store.load() ?: return _pluginCapabilities.value
+        val expectedDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
+        val next = try {
+            val response = restClient().json("GET", NotifierPluginCapabilities.PATH)
+            NotifierPluginCapabilities.parse(response)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            val errorState = NotifierPluginCapabilities.stateFromError(t)
+            if (errorState == NotifierPluginCapabilities.State.PredatesCapabilities) {
+                NotifierPluginCapabilities(state = errorState)
+            } else {
+                return _pluginCapabilities.value
+            }
+        }
+        val currentDashboard = (credentials ?: store.load())?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+        if (!signedIn || currentDashboard != expectedDashboard) return _pluginCapabilities.value
+        if (_pluginCapabilities.value != next) {
+            _pluginCapabilities.value = next
+        }
+        onPluginCapabilitiesLoaded?.invoke(next)
+        return next
+    }
+
+    /**
      * A JSON request to a route over this sign-in's dashboard client: the
      * push pairing and encryption-key routes (iOS `dashboardRequest`, which
      * `PushNotificationService` passes every call through), and the
      * profile-scoped session listing [sessions] reads. [profile] selects the
-     * profile the request acts for; [query] adds parameters beside `profile`.
+     * profile the request acts for; [query] adds parameters beside the profile
+     * parameter. When [useConduitProfileParam] is true, sends `?conduit_profile=`
+     * instead of `?profile=` (omitting the parameter for `"default"`).
      */
     suspend fun dashboardPluginRequest(
         method: String,
@@ -1649,7 +1710,100 @@ class Connection(
         profile: String,
         query: List<Pair<String, String>> = emptyList(),
         body: JsonObject? = null,
-    ): JsonObject = restClient().json(method, path, profileQuery(profile) + query, body)
+        useConduitProfileParam: Boolean = false,
+    ): JsonObject = restClient().json(
+        method,
+        path,
+        BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
+        body,
+    )
+
+    /**
+     * [BotWorkTransport] backed by this connection's active dashboard REST client, honoring
+     * `?conduit_profile=` when `dashboard-profiles` is reported and omitting it for `"default"`.
+     */
+    fun botWorkTransport(): BotWorkTransport =
+        BotWorkTransport { method, path, profile, query, body, useConduitProfileParam ->
+            dashboardPluginRequest(
+                method = method,
+                path = path,
+                profile = profile,
+                query = query,
+                body = body,
+                useConduitProfileParam = useConduitProfileParam,
+            )
+        }
+
+    /** Workstreams & Work Settings API over this connection, reacting to [usesConduitProfileParam]. */
+    fun botWorkApi(): BotWorkApi = BotWorkApi(
+        transport = botWorkTransport(),
+        usesConduitProfileParam = { _pluginCapabilities.value.usesConduitProfileParam },
+    )
+
+    /** Waiting-list client (`GET /api/plugins/conduit_push/waiting`) returning parsed [NeedsYouItem] rows. */
+    fun needsYouApi(): NeedsYouApi = NeedsYouApi(
+        request = app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            dashboardPluginRequest(method, path, profile, query, body)
+        },
+        installationId = { installationId.takeIf { it.isNotBlank() } },
+    )
+
+    /**
+     * Best-effort voice-call job adoption (`POST /api/plugins/conduit_push/workstreams/adopt`),
+     * gated on `work-adopt` capability (iOS `AppState.keepVoiceJobInRegistry`).
+     */
+    suspend fun keepVoiceJobInRegistry(
+        profile: String,
+        sessionId: String,
+        title: String,
+        instructions: String,
+        fromWatch: Boolean = false,
+        callChat: String? = null,
+        endedWith: String? = null,
+        call: String? = null,
+    ): BotWorkItem? {
+        val via = voiceJobAdoptVia(
+            capabilities = _pluginCapabilities.value,
+            sessionId = sessionId,
+            fromWatch = fromWatch,
+        ) ?: return null
+        return try {
+            botWorkApi().adoptVoiceJob(
+                profile = profile,
+                sessionId = sessionId,
+                title = title,
+                via = via,
+                goal = instructions,
+                chat = callChat,
+                result = endedWith,
+                call = call,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Best-effort notification that a voice call left [chat] (`POST /workstreams/call-ended`),
+     * gated on `work-call-ended` capability (iOS `AppState.voiceCallLeftChat`).
+     */
+    suspend fun voiceCallLeftChat(
+        profile: String,
+        chat: String,
+        call: String? = null,
+    ): Boolean {
+        if (!servesWorkCallEnded || chat.isEmpty()) return false
+        return try {
+            botWorkApi().callEnded(profile = profile, chat = chat, call = call)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     /**
      * Opens one of Hermes' audio sockets (`/api/audio/transcribe-stream`,
@@ -2067,8 +2221,16 @@ class Connection(
     suspend fun delegateFallbackModels(): ProfileFallbackChain = modelExtrasApi().delegateFallbacks(profileName())
     suspend fun setDelegateFallbackModels(chain: ProfileFallbackChain) = modelExtrasApi().setDelegateFallbacks(profileName(), chain)
     suspend fun helperModels(): List<HelperModelSlot> = modelExtrasApi().helperModels(profileName())
+    suspend fun helperModelsForProfile(profile: String): List<HelperModelSlot> =
+        modelExtrasApi().helperModels(profile.trim().ifEmpty { profileName() })
     suspend fun setHelperModel(setting: HelperModelSetting, confirmed: Boolean): HelperModelSaveResult =
         modelExtrasApi().setHelperModel(profileName(), setting, confirmed)
+    suspend fun setHelperModelForProfile(
+        profile: String,
+        setting: HelperModelSetting,
+        confirmed: Boolean,
+    ): HelperModelSaveResult =
+        modelExtrasApi().setHelperModel(profile.trim().ifEmpty { profileName() }, setting, confirmed)
 
     /** The Kanban plugin over the current dashboard (the Tasks tab). */
     fun kanbanApi(): KanbanApi = KanbanApi(restClient())
@@ -2309,6 +2471,9 @@ class Connection(
                 // The host hears this app's features again on every fresh
                 // connect (iOS `syncPresentedScreens` on connect).
                 scope.launch { reportPresentedCapabilities() }
+                if (autoRefreshPluginCapabilities) {
+                    scope.launch { refreshPluginCapabilities() }
+                }
                 return
             } catch (e: AuthError.BadCredentials) {
                 log("reconnect bad credentials")
@@ -2488,6 +2653,16 @@ class Connection(
         private const val METHOD_SESSION_MUTATE = "session.mutate"
         private const val METHOD_CLARIFY_LOCK = "clarify.lock"
         private const val METHOD_CLARIFY_RESPOND = "clarify.respond"
+        /** The call source string (`"phone"` or `"watch"`) when `work-adopt` is supported and [sessionId] is non-empty. */
+        fun voiceJobAdoptVia(
+            capabilities: NotifierPluginCapabilities,
+            sessionId: String,
+            fromWatch: Boolean = false,
+        ): String? {
+            if (!capabilities.servesWorkAdopt || sessionId.isEmpty()) return null
+            return if (fromWatch) "watch" else "phone"
+        }
+
         private const val METHOD_CLIENT_CAPABILITIES = "client.capabilities"
         private const val METHOD_IMAGE_ATTACH_BYTES = "image.attach_bytes"
         private const val METHOD_IMAGE_DETACH = "image.detach"

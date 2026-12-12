@@ -17,7 +17,11 @@ import java.net.URLDecoder
  * safe: it puts the id in the route unencoded, so no `/`, `?`, `#` or `%` may
  * reach it.
  */
-data class ConduitSessionLink(val sessionId: String, val profile: String?) {
+data class ConduitSessionLink(
+    val sessionId: String,
+    val profile: String?,
+    val dashboard: String? = null,
+) {
     companion object {
         private const val MAX_TOKEN = 128
         private val TOKEN = Regex("[A-Za-z0-9_.:-]{1,$MAX_TOKEN}")
@@ -34,6 +38,7 @@ data class ConduitSessionLink(val sessionId: String, val profile: String?) {
             if (!isToken(id)) return null
 
             var profile: String? = null
+            var dashboard: String? = null
             parsed.rawQuery?.takeIf { it.isNotEmpty() }?.split("&")?.forEach { part ->
                 val eq = part.indexOf('=')
                 if (eq < 0) return@forEach
@@ -44,15 +49,17 @@ data class ConduitSessionLink(val sessionId: String, val profile: String?) {
                         if (!isToken(value)) return null
                         profile = value
                     }
-                    // Accepted and ignored: the link opens on the dashboard in use
-                    // (switching saved dashboards is not wired on Android yet).
-                    "dashboard" -> if (value.isNotEmpty() && !isToken(value)) return null
+                    "dashboard" -> if (value.isNotEmpty() && dashboard == null) {
+                        if (!isToken(value)) return null
+                        dashboard = value
+                    }
                     // Unknown keys are ignored, as iOS does.
                 }
             }
-            return ConduitSessionLink(id, profile)
+            return ConduitSessionLink(id, profile, dashboard)
         }
 
-        private fun isToken(value: String) = TOKEN.matches(value)
+        private fun isToken(value: String) =
+            TOKEN.matches(value) && value != "." && value != ".."
     }
 }

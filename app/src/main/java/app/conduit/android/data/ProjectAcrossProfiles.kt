@@ -47,22 +47,35 @@ object ProjectAcrossProfiles {
      * the first profile gave it, its chats newest first. A single profile's
      * lanes come back as Hermes gave them.
      */
-    fun lanes(parts: List<ProjectProfileLanes>, filter: String? = null): List<ProjectSessionLane> {
+    fun lanes(
+        parts: List<ProjectProfileLanes>,
+        filter: String? = null,
+        workstreamSessionIds: Set<String> = emptySet(),
+    ): List<ProjectSessionLane> {
         val shown = parts.filter { part ->
             filter == null || part.profile.equals(filter, ignoreCase = true)
         }
-        if (shown.size <= 1) return shown.firstOrNull()?.lanes.orEmpty()
+        if (shown.size <= 1) {
+            val single = shown.firstOrNull()?.lanes.orEmpty()
+            if (workstreamSessionIds.isEmpty()) return single
+            return single.mapNotNull { lane ->
+                val kept = SessionManagement.excludingWorkstreams(lane.sessions, workstreamSessionIds)
+                if (kept.isEmpty()) null else lane.copy(sessions = kept)
+            }
+        }
         val merged = mutableListOf<ProjectSessionLane>()
         val indexByKey = mutableMapOf<String, Int>()
         for (part in shown) {
             for (lane in part.lanes) {
+                val filteredSessions = SessionManagement.excludingWorkstreams(lane.sessions, workstreamSessionIds)
+                if (filteredSessions.isEmpty()) continue
                 val key = folderKey(lane.path) ?: folderKey(lane.title) ?: lane.id
                 val index = indexByKey[key]
                 if (index != null) {
-                    merged[index] = merged[index].copy(sessions = merged[index].sessions + lane.sessions)
+                    merged[index] = merged[index].copy(sessions = merged[index].sessions + filteredSessions)
                 } else {
                     indexByKey[key] = merged.size
-                    merged += lane
+                    merged += lane.copy(sessions = filteredSessions)
                 }
             }
         }

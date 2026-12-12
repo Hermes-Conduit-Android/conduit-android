@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ProjectAcrossProfiles
 import app.conduit.android.data.ProjectOrder
@@ -43,6 +44,8 @@ data class ProjectsUiState(
     val mutating: Boolean = false,
     /** Why the last rename or delete failed. */
     val error: String? = null,
+    /** Reactive set of known bot workstream session IDs to keep unlisted from project lanes. */
+    val workstreamSessionIds: Set<String> = emptySet(),
 ) {
     /** The rows the list draws: the search's matches, in the picked order (iOS `displayedProjects`). */
     val shown: List<ProjectSummary>
@@ -58,10 +61,15 @@ data class ProjectPageState(
     val parts: List<ProjectProfileLanes> = emptyList(),
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** Known workstream session IDs to keep unlisted from project lanes. */
+    val workstreamSessionIds: Set<String> = emptySet(),
 ) {
     /** The folders across profiles, merged (iOS `ProjectAcrossProfiles.lanes`). */
-    fun lanes(filter: String? = null): List<ProjectSessionLane> =
-        ProjectAcrossProfiles.lanes(parts, filter)
+    fun lanes(
+        filter: String? = null,
+        workstreamIds: Set<String> = workstreamSessionIds,
+    ): List<ProjectSessionLane> =
+        ProjectAcrossProfiles.lanes(parts, filter, workstreamIds)
 
     /** The profiles with chats here, when there are two or more (iOS `mixedProfiles`). */
     val mixedProfiles: List<String>
@@ -83,6 +91,7 @@ sealed interface ProjectCreateOutcome {
 class ProjectsViewModel(
     private val connection: ConduitConnection,
     private val credentialStore: CredentialStore,
+    private val botWorkStore: BotWorkStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProjectsUiState())
@@ -93,6 +102,22 @@ class ProjectsViewModel(
         // waits for the gateway before saying "No Projects".
         viewModelScope.launch {
             connection.reconnected.collect { reload() }
+        }
+        // Observe BotWorkStore reactively so project lanes drop newly discovered workstreams
+        // even when workstreams finish loading after a project page was already opened.
+        botWorkStore?.let { store ->
+            _state.update { it.copy(workstreamSessionIds = store.allWorkstreamSessionIds()) }
+            viewModelScope.launch {
+                var lastGeneration = store.state.value.workstreamsGeneration
+                store.state.collect { workState ->
+                    if (workState.workstreamsGeneration != lastGeneration ||
+                        workState.workstreamSessionIds != _state.value.workstreamSessionIds
+                    ) {
+                        lastGeneration = workState.workstreamsGeneration
+                        _state.update { it.copy(workstreamSessionIds = workState.workstreamSessionIds) }
+                    }
+                }
+            }
         }
         reload()
     }
@@ -277,6 +302,9 @@ class ProjectsViewModel(
             parts = parts,
             loading = false,
             failed = detail == null && parts.none { it.sessionCount > 0 },
+            workstreamSessionIds = _state.value.workstreamSessionIds.ifEmpty {
+                botWorkStore?.allWorkstreamSessionIds().orEmpty()
+            },
         )
     }
 

@@ -26,7 +26,8 @@ object AppStrings {
         return "l_" + digest.joinToString("") { "%02x".format(it) }.take(12)
     }
 
-    fun translate(english: String): String = resolver?.invoke(english) ?: english
+    fun translate(english: String, fallback: String = english): String =
+        resolver?.invoke(english) ?: fallback
 
     /**
      * English pattern + plural category ("one", "few", "other"…) → that form of
@@ -50,6 +51,12 @@ object AppStrings {
 
 /** [english], in the app language when the iOS catalogs translate it. */
 fun tr(english: String): String = AppStrings.translate(english)
+
+/**
+ * [key] translated in the app language when the iOS catalogs hold it, else [fallback].
+ * Use when an iOS disambiguation key (e.g. `"Work (workstreams)"`) differs from its English display text (`"Work"`).
+ */
+fun tr(key: String, fallback: String): String = AppStrings.translate(key, fallback)
 
 /**
  * A sentence with blanks: [pattern] is the English text with `%s` where each

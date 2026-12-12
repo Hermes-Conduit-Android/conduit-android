@@ -26,6 +26,7 @@ import app.conduit.android.data.ReplyPictures
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.Resumed
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SilenceMarkerStreamFilter
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.RpcError
@@ -282,6 +283,9 @@ class ChatViewModel(
     private val resumeEdges = mutableListOf<StreamEvent>()
     private var resumesInFlight = 0
 
+    /** Holds partial silence markers (`[SILENT]`, `NO_REPLY`, etc.) across streamed deltas. */
+    private val silenceFilter = SilenceMarkerStreamFilter()
+
     /**
      * Leaving the chat writes its rows now, as iOS records a chat when it is
      * left (OfflineChatCache.swift:456-470): the queued write above may
@@ -515,13 +519,14 @@ class ChatViewModel(
                             null
                         }
                         if (resumed != null) {
+                            silenceFilter.reset()
                             applyResolvedIds(resumed.ids)
                             hasResumed = true
                             _folder.value = resumed.cwd
                             seedContext(resumed)
                             applyImmediate {
                                 val seeded = it.copy(
-                                    messages = resumed.messages,
+                                    messages = sanitizeSilenceMarkers(resumed.messages),
                                     busy = resumed.running,
                                     streaming = false,
                                     error = null,
@@ -623,7 +628,7 @@ class ChatViewModel(
         if (resumeEdges.isEmpty()) return
         val held = resumeEdges.toList()
         resumeEdges.clear()
-        held.forEach { edge -> _source.value = ChatReducer.reduce(_source.value, ids, edge) }
+        held.forEach { edge -> applyStreamEvent(edge) }
         scheduleThrottledPublish()
     }
 
@@ -1658,65 +1663,83 @@ class ChatViewModel(
         if (approval.status != ApprovalStatus.Pending) return
         applyImmediate { ChatReducer.beginApprovalAnswer(it) }
         viewModelScope.launch {
-            if (approval.answerViaWaitingPost) {
-                // Drawn from a push/row because its chat named no resumable
-                // session (#145): answered through the host plugin's
-                // `POST /waiting/approval`, which knows only once/deny — an
-                // approve-side tap ("session"/"always" on the shared card)
-                // therefore approves once, never more.
-                val postChoice = if (choice == "deny") "deny" else "once"
-                val outcome = try {
-                    connection.answerWaitingApproval(approval, postChoice, activeProfile)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    ApprovalAnswerOutcome.Failed
-                }
-                applyImmediate { s ->
-                    val shown = s.approval
-                    if (shown != null && shown.asksSameAs(approval)) {
-                        if (outcome == ApprovalAnswerOutcome.Answered) {
-                            s.copy(approval = null)
-                        } else {
-                            s.copy(
-                                approval = shown.copy(status = ApprovalStatus.Pending),
-                                error = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
-                                    ?: approvalFailure(IllegalStateException("waiting approval unanswered")),
-                            )
-                        }
-                    } else {
-                        s
-                    }
-                }
-                return@launch
-            }
-            try {
-                // Taken, answered elsewhere (`already_resolved`) or ended
-                // (`stale_generation`): nothing waits on the card any more, so
-                // it goes without an error or notice, as on iOS. An
-                // `approval.settled` that already cleared it leaves nothing to do.
-                connection.answerApproval(approval, choice)
-                applyImmediate { s ->
-                    val shown = s.approval
-                    if (shown != null && shown.asksSameAs(approval)) {
-                        s.copy(approval = null)
-                    } else {
-                        s
-                    }
-                }
+            executeApprovalAnswer(approval, choice)
+        }
+    }
+
+    /**
+     * Answers the open chat's pending approval when its [Approval.requestId] matches [requestId],
+     * suspending until Hermes accepts or rejects the decision. Returns `true` if answered,
+     * `false` if failed, or `null` when this chat does not currently hold that pending approval.
+     */
+    suspend fun answerMatchingApproval(requestId: String, choice: String): Boolean? {
+        val approval = _source.value.approval ?: return null
+        if (approval.requestId != requestId || approval.status != ApprovalStatus.Pending) return null
+        applyImmediate { ChatReducer.beginApprovalAnswer(it) }
+        return executeApprovalAnswer(approval, choice)
+    }
+
+    private suspend fun executeApprovalAnswer(approval: Approval, choice: String): Boolean {
+        if (approval.answerViaWaitingPost) {
+            // Drawn from a push/row because its chat named no resumable
+            // session (#145): answered through the host plugin's
+            // `POST /waiting/approval`, which knows only once/deny — an
+            // approve-side tap ("session"/"always" on the shared card)
+            // therefore approves once, never more.
+            val postChoice = if (choice == "deny") "deny" else "once"
+            val outcome = try {
+                connection.answerWaitingApproval(approval, postChoice, activeProfile)
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                applyImmediate { s ->
-                    val shown = s.approval
-                    val restored = if (shown != null && shown.asksSameAs(approval)) {
-                        shown.copy(status = ApprovalStatus.Pending)
+            } catch (_: Throwable) {
+                ApprovalAnswerOutcome.Failed
+            }
+            applyImmediate { s ->
+                val shown = s.approval
+                if (shown != null && shown.asksSameAs(approval)) {
+                    if (outcome == ApprovalAnswerOutcome.Answered) {
+                        s.copy(approval = null)
                     } else {
-                        shown
+                        s.copy(
+                            approval = shown.copy(status = ApprovalStatus.Pending),
+                            error = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
+                                ?: approvalFailure(IllegalStateException("waiting approval unanswered")),
+                        )
                     }
-                    s.copy(approval = restored, error = approvalFailure(t))
+                } else {
+                    s
                 }
             }
+            return outcome == ApprovalAnswerOutcome.Answered
+        }
+        return try {
+            // Taken, answered elsewhere (`already_resolved`) or ended
+            // (`stale_generation`): nothing waits on the card any more, so
+            // it goes without an error or notice, as on iOS. An
+            // `approval.settled` that already cleared it leaves nothing to do.
+            connection.answerApproval(approval, choice)
+            applyImmediate { s ->
+                val shown = s.approval
+                if (shown != null && shown.asksSameAs(approval)) {
+                    s.copy(approval = null)
+                } else {
+                    s
+                }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            applyImmediate { s ->
+                val shown = s.approval
+                val restored = if (shown != null && shown.asksSameAs(approval)) {
+                    shown.copy(status = ApprovalStatus.Pending)
+                } else {
+                    shown
+                }
+                s.copy(approval = restored, error = approvalFailure(t))
+            }
+            false
         }
     }
 
@@ -2159,13 +2182,14 @@ class ChatViewModel(
                     val resumeStoredId = ids.stored.takeIf { it.isNotBlank() }
                         ?: (source as? ChatSource.Stored)?.stored.orEmpty()
                     val resumed = resumeStored(resumeStoredId, activeProfile)
+                    silenceFilter.reset()
                     applyResolvedIds(resumed.ids)
                     hasResumed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     applyImmediate {
                         val seeded = it.copy(
-                            messages = resumed.messages,
+                            messages = sanitizeSilenceMarkers(resumed.messages),
                             busy = resumed.running,
                             streaming = false,
                             error = null,
@@ -2204,8 +2228,48 @@ class ChatViewModel(
             resumeEdges += event
             return
         }
-        _source.value = ChatReducer.reduce(_source.value, ids, event)
+        applyStreamEvent(event)
         scheduleThrottledPublish()
+    }
+
+    /**
+     * Filters [event] through [SilenceMarkerStreamFilter] and applies every released event
+     * to [_source], pruning a completely empty assistant shell when a bare silence marker
+     * (`[SILENT]` / `NO_REPLY`) settled a hidden turn.
+     */
+    private fun applyStreamEvent(event: StreamEvent) {
+        if (event.sessionId != ids.live && event.sessionId != ids.stored) return
+        if (event is StreamEvent.TitleChanged) {
+            event.title.trim().takeIf { it.isNotEmpty() }?.let { _title.value = it }
+        }
+        val filtered = silenceFilter.filter(event)
+        if (filtered.isEmpty()) return
+        var next = _source.value
+        for (released in filtered) {
+            next = ChatReducer.reduce(next, ids, released)
+            if (released is StreamEvent.MessageComplete) {
+                val tail = next.messages.lastOrNull()
+                if (tail != null &&
+                    tail.role == Role.Assistant &&
+                    tail.text.isEmpty() &&
+                    tail.tools.isEmpty() &&
+                    tail.reasoning.isNullOrBlank() &&
+                    tail.clarify == null
+                ) {
+                    next = next.copy(messages = next.messages.dropLast(1))
+                }
+            }
+        }
+        _source.value = next
+    }
+
+    /**
+     * Filters interim commentary text through this chat's [SilenceMarkerStreamFilter], returning
+     * null when the interim is only a silence marker.
+     */
+    fun filterInterimText(text: String): SilenceMarkerStreamFilter.InterimResult? {
+        val target = ids.live ?: ids.stored.takeIf { it.isNotBlank() } ?: return null
+        return silenceFilter.filterInterim(target, text)
     }
 
     /**
@@ -2262,6 +2326,7 @@ class ChatViewModel(
                     val resumeStoredId = ids.stored.takeIf { it.isNotBlank() }
                         ?: (source as? ChatSource.Stored)?.stored.orEmpty()
                     val resumed = resumeStored(resumeStoredId, activeProfile)   // resume again for its session
+                    silenceFilter.reset()
                     applyResolvedIds(resumed.ids)
                     hasResumed = true
                     _folder.value = resumed.cwd
@@ -2272,14 +2337,15 @@ class ChatViewModel(
                     // transcript shows it did not arrive (iOS keeps such a send out of
                     // the transcript; AppState+PendingSend.swift:307-360, 367-391).
                     val ambiguous = held.filter { it.possiblySent }
-                    val delivered = alreadyArrived(ambiguous, resumed.messages)
+                    val cleanResumedMessages = sanitizeSilenceMarkers(resumed.messages)
+                    val delivered = alreadyArrived(ambiguous, cleanResumedMessages)
                     delivered.forEach { HeldSends.remove(key, it.id) }
                     stillHeld = HeldSends.all(key)
                     // A question still waiting goes after the turn that asked it,
                     // before this phone's held rows.
                     val seededMessages = resumed.pendingClarify?.let { card ->
-                        ChatReducer.upsertClarify(ChatState(messages = resumed.messages), card).messages
-                    } ?: resumed.messages
+                        ChatReducer.upsertClarify(ChatState(messages = cleanResumedMessages), card).messages
+                    } ?: cleanResumedMessages
                     val lastIsAssistant = seededMessages.lastOrNull()?.role == Role.Assistant
                     // The resume snapshot is the truth about the turn: a turn
                     // that ended while this phone was away must not keep the
@@ -2459,6 +2525,24 @@ class ChatViewModel(
         /** Approval buttons → choices. */
         val APPROVAL_CHOICES = ChatReducer.APPROVAL_CHOICES
 
+        /** Strips bare or trailing silence markers from assistant rows on a resumed transcript. */
+        internal fun sanitizeSilenceMarkers(messages: List<ChatMessage>): List<ChatMessage> =
+            messages.mapNotNull { message ->
+                if (message.role != Role.Assistant) return@mapNotNull message
+                val shown = SilenceMarkerStreamFilter.shown(message.text)
+                if (shown.isEmpty() &&
+                    message.tools.isEmpty() &&
+                    message.reasoning.isNullOrBlank() &&
+                    message.clarify == null
+                ) {
+                    null
+                } else if (shown != message.text) {
+                    message.copy(text = shown)
+                } else {
+                    message
+                }
+            }
+
         /** Open an existing chat: `connection.resume(stored, profile)`. */
         suspend fun open(connection: ConduitConnection, stored: String, profile: String? = null): ChatViewModel {
             val resumed = connection.resume(stored, profile)
@@ -2470,7 +2554,7 @@ class ChatViewModel(
             ChatViewModel(
                 connection = connection,
                 ids = resumed.ids,
-                initialMessages = resumed.messages,
+                initialMessages = sanitizeSilenceMarkers(resumed.messages),
                 initialBusy = resumed.running,
             )
 

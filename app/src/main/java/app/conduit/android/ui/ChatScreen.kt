@@ -1,5 +1,7 @@
 package app.conduit.android.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,12 +57,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -106,27 +112,56 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.AttachmentKind
+import app.conduit.android.data.BotQuestionAnswer
+import app.conduit.android.data.BotWorkAction
+import app.conduit.android.data.BotWorkCoordination
+import app.conduit.android.data.BotWorkItem
+import app.conduit.android.data.BotWorkKind
+import app.conduit.android.data.BotWorkPlan
+import app.conduit.android.data.BotWorkPlanItem
+import app.conduit.android.data.BotWorkRefresh
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ChatReducer
+import app.conduit.android.data.ComposerAction
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.NeedsYouItem
+import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReasoningLevel
 import app.conduit.android.data.ReplyPictures
+import app.conduit.android.data.WorkstreamActOutcome
 import app.conduit.android.data.composerAction
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
+import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.cards.CardActions
 import app.conduit.android.ui.cards.ProvideCardActions
+import app.conduit.android.ui.work.BotOverviewSheet
+import app.conduit.android.ui.work.BotWorkBesideLogic
+import app.conduit.android.ui.work.BotWorkBesidePane
+import app.conduit.android.ui.work.BotWorkPanel
+import app.conduit.android.ui.work.BotWorkTitleLine
+import app.conduit.android.ui.work.ChatAskedQuestionBar
+import app.conduit.android.ui.work.ChatDeckWorkRow
+import app.conduit.android.ui.work.WorkstreamBar
+import app.conduit.android.ui.work.WorkstreamChecklistCard
+import app.conduit.android.ui.work.WorkstreamTitleLine
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -157,12 +192,158 @@ import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private const val LIVE_WORKING_TAIL_KEY = "__conduit_live_working_tail__"
+private val DefaultOpenWorkstreamSession: (String, String) -> Unit = { _, _ -> }
+private val DefaultOpenBotScreen: (String) -> Unit = {}
+
+/**
+ * Pure resolution, title, polling, composer-stop, and menu helpers for Bot Chat & workstream chats
+ * in [ChatScreen] (matches iOS `V2ConversationScreen`, `BotWorkHeader`, `ChatAskedQuestionBar`).
+ */
+internal object ChatWorkstreamsLogic {
+    const val UNMATCHED_WORKSTREAM_READS: Int = 4
+    const val UNMATCHED_WORKSTREAM_INTERVAL_MS: Long = 3_000L
+    const val DEFAULT_NEW_CONVERSATION_TITLE: String = "New conversation"
+
+    fun sessionIdSet(stored: String?, live: String?): Set<String> = buildSet {
+        stored?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        live?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+    }
+
+    /** Resolves `(profile, item)` for an open workstream session across snapshots and resolved lists. */
+    fun resolveActiveWorkstream(
+        state: BotWorkStoreState?,
+        sessionIds: Set<String>,
+        activeProfile: String,
+    ): Pair<String, BotWorkItem>? {
+        if (state == null || sessionIds.isEmpty()) return null
+        state.snapshots[activeProfile]?.item(sessionIds)?.let { return activeProfile to it }
+        state.resolvedLists[activeProfile]?.items?.firstOrNull {
+            it.kind == BotWorkKind.WORKSTREAM && it.fromCall.isEmpty() && it.sessionId in sessionIds
+        }?.let { return activeProfile to it }
+        for ((p, snap) in state.snapshots) {
+            snap.item(sessionIds)?.let { return p to it }
+        }
+        for ((p, list) in state.resolvedLists) {
+            list.items.firstOrNull {
+                it.kind == BotWorkKind.WORKSTREAM && it.fromCall.isEmpty() && it.sessionId in sessionIds
+            }?.let { return p to it }
+        }
+        return null
+    }
+
+    /**
+     * Identifies a canonical Bot Chat (`"Bot Chat"` title or matching `chatBot.canonicalSessionId`).
+     * A session already matched to a workstream is never treated as the canonical Bot Chat.
+     */
+    fun isBotChat(
+        chatTitle: String?,
+        chatBot: BotProfile?,
+        sessionIds: Set<String>,
+        isWorkstream: Boolean,
+    ): Boolean {
+        if (isWorkstream) return false
+        if (chatTitle?.trim() == BotMode.CANONICAL_CHAT_TITLE) return true
+        val canonicalId = chatBot?.canonicalSessionId
+        return canonicalId != null && canonicalId in sessionIds
+    }
+
+    /** Resolves the top bar title, falling back to `activeWorkstream.shownTitle` on default/blank titles. */
+    fun resolveShownTitle(
+        chatTitle: String?,
+        fallbackTitle: String,
+        agentName: String,
+        activeWorkstream: BotWorkItem?,
+    ): String {
+        val raw = chatTitle?.trim().orEmpty()
+        if (activeWorkstream != null && (raw.isEmpty() || raw.equals(DEFAULT_NEW_CONVERSATION_TITLE, ignoreCase = true))) {
+            return activeWorkstream.shownTitle
+        }
+        return when {
+            raw.isEmpty() -> fallbackTitle
+            raw == BotMode.CANONICAL_CHAT_TITLE -> agentName
+            else -> raw
+        }
+    }
+
+    /**
+     * Open asked questions (`asked != null`) belonging to this chat, sorted oldest-first so the
+     * oldest question pins at the top with a `"%s more waiting"` badge for the rest.
+     */
+    fun askedQuestionsForChat(
+        items: List<NeedsYouItem>,
+        sessionIds: Set<String>,
+        profile: String,
+    ): List<BotWorkCoordination.CoordinationItem> {
+        if (items.isEmpty() || sessionIds.isEmpty()) return emptyList()
+        return items
+            .asSequence()
+            .filter { item ->
+                item.asked != null &&
+                    item.profile.equals(profile, ignoreCase = true) &&
+                    item.sessionIds.any { it in sessionIds }
+            }
+            .sortedBy { it.since }
+            .mapNotNull { it.asked }
+            .toList()
+    }
+
+    /**
+     * Whether a workstream's own chat should show Stop in the idle empty composer so the user can
+     * stop a plugin-managed workstream turn that isn't streaming over this socket.
+     */
+    fun shouldShowWorkstreamComposerStop(
+        chatBusy: Boolean,
+        hasDraftOrAttachments: Boolean,
+        activeWorkstream: BotWorkItem?,
+    ): Boolean = !chatBusy &&
+        !hasDraftOrAttachments &&
+        activeWorkstream != null &&
+        !activeWorkstream.isClosed &&
+        activeWorkstream.canAct(BotWorkAction.STOP)
+
+    /** Whether a session action (Rename / Archive / Delete) is allowed on this chat. */
+    fun allowsDestructiveSessionMenuActions(activeWorkstream: BotWorkItem?): Boolean =
+        activeWorkstream == null
+
+    /**
+     * The open workstream's checklist plan to show in the chat's Tasks dock, or `null` when no
+     * workstream is active or it is already resolved/closed (matching iOS `AppState+ChatCards.swift:44`).
+     */
+    fun visibleWorkstreamPlan(activeWorkstream: BotWorkItem?): BotWorkPlan? =
+        activeWorkstream?.takeIf { !it.isClosed }?.checklistPlan
+
+    /**
+     * Whether an unmatched bot chat should look up its workstream identity (`loadResolved` once if
+     * already in `workstreamSessionIds`, else poll `refresh` up to 4x 3s apart).
+     */
+    enum class UnmatchedLookupPlan { NONE, LOAD_RESOLVED_ONCE, POLL_REFRESH }
+
+    fun unmatchedLookupPlan(
+        servesBotWorkstreams: Boolean,
+        isBotChat: Boolean,
+        activeWorkstream: BotWorkItem?,
+        sessionIds: Set<String>,
+        hasChatBot: Boolean,
+        isKnownWorkstreamSession: Boolean,
+    ): UnmatchedLookupPlan {
+        if (!servesBotWorkstreams || isBotChat || activeWorkstream != null || sessionIds.isEmpty() || !hasChatBot) {
+            return UnmatchedLookupPlan.NONE
+        }
+        return if (isKnownWorkstreamSession) {
+            UnmatchedLookupPlan.LOAD_RESOLVED_ONCE
+        } else {
+            UnmatchedLookupPlan.POLL_REFRESH
+        }
+    }
+}
 
 /**
  * Chat screen:
@@ -191,6 +372,25 @@ fun ChatScreen(
      * and its folder for the Folder screen's way in.
      */
     onOpenArtifacts: (sessionIds: List<String>, folder: String?) -> Unit = { _, _ -> },
+    /** Reactive workstreams store (`ConduitApp.botWorkStore`); null disables workstream panels/bars. */
+    botWorkStore: BotWorkStore? = null,
+    /** Reactive waiting/asked-questions store (`ConduitApp.needsYouStore`). */
+    needsYouStore: NeedsYouStore? = null,
+    /** When true on a Bot Chat, opens the Work panel automatically once and calls [onConsumeInitialOpenWorkPanel]. */
+    initialOpenWorkPanel: Boolean = false,
+    onConsumeInitialOpenWorkPanel: () -> Unit = {},
+    /** Navigates to the coordinating bot's canonical Bot Chat, optionally re-opening its Work panel. */
+    onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit = { _, _ -> },
+    /** Navigates to a workstream's own full chat screen (`sessionId`, `profile`). */
+    onOpenWorkstreamSession: (sessionId: String, profile: String) -> Unit = DefaultOpenWorkstreamSession,
+    /** Opens the bot's remote screen for [profile]. */
+    onOpenBotScreen: (profile: String) -> Unit = DefaultOpenBotScreen,
+    /** Opens a hosted group room by [roomId] from a workstream row's group chip. */
+    onOpenGroupRoom: (roomId: String) -> Unit = {},
+    /** Opens the Bot Editor for [profile] from Bot Chat's `⋯` menu. */
+    onEditBot: (profile: String) -> Unit = {},
+    /** Whether the connected host's plugin serves the `bot-workstreams` capability. */
+    servesBotWorkstreams: Boolean = true,
 ) {
     var voiceOpen by remember { mutableStateOf(VoiceLaunch.take()) }
     LaunchedEffect(Unit) { VoiceLaunch.requests.collect { voiceOpen = true } }
@@ -260,12 +460,14 @@ fun ChatScreen(
     var modelPickerOpen by remember { mutableStateOf(false) }
     var botScreenOpen by remember { mutableStateOf(false) }
     var workspaceOpen by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
     var dismissedError by remember(state.error) { mutableStateOf(false) }
 
     LaunchedEffect(closed) { if (closed) onBack() }
 
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
     val modelState by viewModel.modelState.collectAsStateWithLifecycle()
+    val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val profileName = viewModel.activeProfile
     val chatBot = remember(botRoster, profileName) {
         botRoster.firstOrNull { it.name.equals(profileName, ignoreCase = true) }
@@ -283,12 +485,239 @@ fun ChatScreen(
     val agentName = remember(botRoster, profileName) {
         ComposerPlaceholder.agentName(profileName, botRoster)
     }
-    val shownTitle = remember(chatTitle, title, agentName) {
-        val raw = chatTitle?.trim().orEmpty()
-        when {
-            raw.isEmpty() -> title
-            raw == BotMode.CANONICAL_CHAT_TITLE -> agentName
-            else -> raw
+
+    val conduitApp = context.applicationContext as? app.conduit.android.ConduitApp
+    val activeDashboardId = remember(conduitApp, connectionStatus.connected) {
+        runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+    }
+    val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
+    val needsYouItems = needsYouStore?.items?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val sessionIds = remember(resolvedIds) {
+        ChatWorkstreamsLogic.sessionIdSet(resolvedIds.stored, resolvedIds.live)
+    }
+    val activeWorkstreamMatch = remember(workState, sessionIds, profileName) {
+        ChatWorkstreamsLogic.resolveActiveWorkstream(workState, sessionIds, profileName)
+    }
+    val activeWorkstreamProfile = activeWorkstreamMatch?.first ?: profileName
+    val activeWorkstream = activeWorkstreamMatch?.second
+    val isBotChat = remember(chatTitle, chatBot, sessionIds, activeWorkstream) {
+        ChatWorkstreamsLogic.isBotChat(
+            chatTitle = chatTitle,
+            chatBot = chatBot,
+            sessionIds = sessionIds,
+            isWorkstream = activeWorkstream != null,
+        )
+    }
+    val workstreamsEnabled = servesBotWorkstreams && botWorkStore != null
+    val botSnapshot = workState?.snapshot(profileName)
+    val shownTitle = remember(chatTitle, title, agentName, activeWorkstream) {
+        ChatWorkstreamsLogic.resolveShownTitle(
+            chatTitle = chatTitle,
+            fallbackTitle = title,
+            agentName = agentName,
+            activeWorkstream = activeWorkstream,
+        )
+    }
+
+    var workPanelOpen by rememberSaveable(profileName, isBotChat) { mutableStateOf(false) }
+    var workBesideItem by remember(profileName, isBotChat) { mutableStateOf<BotWorkItem?>(null) }
+
+    var groupRoomsById by remember(profileName) { mutableStateOf<Map<String, GroupRoom>>(emptyMap()) }
+    LaunchedEffect(connection, connectionStatus.connected, isBotChat, workstreamsEnabled, workPanelOpen) {
+        if (!isBotChat || !workstreamsEnabled || !connectionStatus.connected) return@LaunchedEffect
+        if (!workPanelOpen && groupRoomsById.isNotEmpty()) return@LaunchedEffect
+        val api = connection.groupsApi() ?: return@LaunchedEffect
+        try {
+            groupRoomsById = api.list().associateBy { it.roomId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Keep previously loaded group rooms on transient failure.
+        }
+    }
+    val roomNameForId: (String) -> String? = remember(groupRoomsById) {
+        { roomId -> groupRoomsById[roomId]?.name }
+    }
+    val hasGroupRoom: (String) -> Boolean = remember(groupRoomsById) {
+        { roomId -> roomId in groupRoomsById }
+    }
+
+    LaunchedEffect(initialOpenWorkPanel, isBotChat, workstreamsEnabled) {
+        if (initialOpenWorkPanel && isBotChat && workstreamsEnabled) {
+            workPanelOpen = true
+            onConsumeInitialOpenWorkPanel()
+        }
+    }
+    LaunchedEffect(workPanelOpen, isBotChat) {
+        if (!workPanelOpen || !isBotChat) {
+            workBesideItem = null
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isScreenCovered = voiceOpen || workspaceOpen || botScreenOpen || contextSheetOpen ||
+        modelPickerOpen || renameOpen || deleteOpen || viewer != null
+
+    // BotWorkHeader unmatched lookup: a bot's non-Bot-Chat session not yet matched to a workstream
+    // checks Resolved once if already known, else polls refresh up to 4 times (3s apart).
+    val isKnownWorkstreamSession = remember(workState, sessionIds) {
+        workState != null && sessionIds.any { it in workState.workstreamSessionIds }
+    }
+    val unmatchedLookupPlan = remember(
+        workstreamsEnabled,
+        isBotChat,
+        activeWorkstream,
+        sessionIds,
+        chatBot,
+        isKnownWorkstreamSession,
+    ) {
+        ChatWorkstreamsLogic.unmatchedLookupPlan(
+            servesBotWorkstreams = workstreamsEnabled,
+            isBotChat = isBotChat,
+            activeWorkstream = activeWorkstream,
+            sessionIds = sessionIds,
+            hasChatBot = chatBot != null,
+            isKnownWorkstreamSession = isKnownWorkstreamSession,
+        )
+    }
+    LaunchedEffect(
+        unmatchedLookupPlan,
+        botWorkStore,
+        profileName,
+        sessionIds,
+        connectionStatus.connected,
+        isLifecycleResumed,
+    ) {
+        val store = botWorkStore ?: return@LaunchedEffect
+        if (!connectionStatus.connected || !isLifecycleResumed) return@LaunchedEffect
+        when (unmatchedLookupPlan) {
+            ChatWorkstreamsLogic.UnmatchedLookupPlan.NONE -> Unit
+            ChatWorkstreamsLogic.UnmatchedLookupPlan.LOAD_RESOLVED_ONCE -> {
+                store.loadResolved(profileName, more = false)
+            }
+            ChatWorkstreamsLogic.UnmatchedLookupPlan.POLL_REFRESH -> {
+                for (attempt in 0 until ChatWorkstreamsLogic.UNMATCHED_WORKSTREAM_READS) {
+                    if (attempt > 0) delay(ChatWorkstreamsLogic.UNMATCHED_WORKSTREAM_INTERVAL_MS)
+                    store.refresh(profileName)
+                    if (store.snapshot(profileName)?.isOn == false) return@LaunchedEffect
+                    if (store.itemForSession(sessionIds, profileName) != null) return@LaunchedEffect
+                }
+            }
+        }
+    }
+
+    // BotWorkRefresh polling (5s when busy, 20s when idle; pauses when off, backgrounded, or covered).
+    val pollProfile = when {
+        isBotChat -> profileName
+        activeWorkstreamMatch != null -> activeWorkstreamMatch.first
+        else -> null
+    }
+    val pollPolicy = pollProfile?.let { workState?.snapshot(it)?.policy }
+    LaunchedEffect(
+        workstreamsEnabled,
+        botWorkStore,
+        pollProfile,
+        connectionStatus.connected,
+        isLifecycleResumed,
+        isScreenCovered,
+        workPanelOpen,
+        pollPolicy,
+    ) {
+        val store = botWorkStore ?: return@LaunchedEffect
+        val targetProfile = pollProfile ?: return@LaunchedEffect
+        if (!workstreamsEnabled || !connectionStatus.connected || !isLifecycleResumed || isScreenCovered) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            store.refresh(targetProfile)
+            val snap = store.snapshot(targetProfile)
+            if (snap?.isOn == false) return@LaunchedEffect
+            delay(BotWorkRefresh.intervalMs(snap))
+        }
+    }
+
+    val askedQuestions = remember(needsYouItems, sessionIds, profileName) {
+        ChatWorkstreamsLogic.askedQuestionsForChat(needsYouItems, sessionIds, profileName)
+    }
+
+    val openWorkstreamFullChat: (String, String) -> Unit = { sessionId, targetProfile ->
+        if (sessionId.isNotBlank()) {
+            if (onOpenWorkstreamSession === DefaultOpenWorkstreamSession) {
+                onOpenChat(sessionId, targetProfile)
+            } else {
+                onOpenWorkstreamSession(sessionId, targetProfile)
+            }
+        }
+    }
+
+    val openBotScreenAction: () -> Unit = {
+        if (onOpenBotScreen === DefaultOpenBotScreen) {
+            if (botScreenSupported && chatBot != null) {
+                botScreenOpen = true
+            }
+        } else {
+            onOpenBotScreen(profileName)
+        }
+    }
+
+    // Inline approval routing for WorkstreamApprovalBox: if the open chat currently holds that
+    // pending approval, route through ChatViewModel so its card clears in sync.
+    val handleWorkAct: suspend (BotWorkItem, BotWorkAction, String?, String?) -> Boolean = { item, actAction, text, reqId ->
+        val store = botWorkStore
+        if (store == null) {
+            false
+        } else if ((actAction == BotWorkAction.APPROVE || actAction == BotWorkAction.DENY) && !reqId.isNullOrEmpty()) {
+            val choice = if (actAction == BotWorkAction.APPROVE) "once" else "deny"
+            val inlineResult = viewModel.answerMatchingApproval(reqId, choice)
+            if (inlineResult != null) {
+                store.setRefusal(null, profileName)
+                if (!inlineResult) {
+                    store.setRefusal(tr("Couldn't reach this bot's work. Try again in a moment."), profileName, item.ref)
+                }
+                scope.launch { store.refresh(profileName, afterAction = true) }
+                inlineResult
+            } else {
+                store.act(
+                    profile = profileName,
+                    ref = item.ref,
+                    action = actAction,
+                    text = text,
+                    requestId = reqId,
+                ) == WorkstreamActOutcome.DONE
+            }
+        } else {
+            store.act(
+                profile = profileName,
+                ref = item.ref,
+                action = actAction,
+                text = text,
+                requestId = reqId,
+            ) == WorkstreamActOutcome.DONE
+        }
+    }
+
+    val handleAnswerQuestion: suspend (BotWorkCoordination.CoordinationItem, BotQuestionAnswer) -> Unit = { question, given ->
+        val store = botWorkStore
+        if (store != null) {
+            val ok = store.answerQuestion(profile = profileName, questionId = question.id, answer = given)
+            if (ok) {
+                needsYouStore?.dropAnsweredQuestion(
+                    questionId = question.id,
+                    profile = profileName,
+                    dashboardId = conduitApp?.activeWorkDashboardScope(),
+                )
+            }
         }
     }
     val botPictures = rememberBotPictures(
@@ -335,11 +764,20 @@ fun ChatScreen(
         }
     }
 
-    val action = composerAction(
-        hasText = composerText.isNotBlank() || attachments.isNotEmpty(),
+    val hasDraftOrAttachments = composerText.isNotBlank() || attachments.isNotEmpty()
+    val baseAction = composerAction(
+        hasText = hasDraftOrAttachments,
         busy = state.busy,
         busyInputMode = busyInputMode,
     )
+    val workstreamStopsInComposer = remember(state.busy, hasDraftOrAttachments, activeWorkstream) {
+        ChatWorkstreamsLogic.shouldShowWorkstreamComposerStop(
+            chatBusy = state.busy,
+            hasDraftOrAttachments = hasDraftOrAttachments,
+            activeWorkstream = activeWorkstream,
+        )
+    }
+    val action = if (workstreamStopsInComposer) ComposerAction.Stop else baseAction
 
     val pictures = remember(state.messages) {
         state.messages.flatMap { message ->
@@ -356,7 +794,6 @@ fun ChatScreen(
             local + replies
         }
     }
-    var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
     val openViewer: (String) -> Unit = { url ->
         val index = pictures.indexOfFirst { it.url == url }
         viewer = if (index >= 0) {
@@ -476,70 +913,217 @@ fun ChatScreen(
     }
 
     ConduitBackdrop(drifts = true, glowTint = backdropGlowTint) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                // 1. ConduitTopBar with ConduitControlCapsule
-                ConduitTopBar(
-                    title = tr(shownTitle),
-                    subtitle = topBarSubtitle,
-                    onBack = onBack,
-                    actions = {
-                        ConduitControlCapsule {
-                            ConduitCapsuleIconButton(
-                                icon = Icons.Rounded.AutoAwesomeMosaic,
-                                contentDescription = tr("Artifacts"),
-                                onClick = {
-                                    Haptics.tap(view)
-                                    onOpenArtifacts(
-                                        listOfNotNull(viewModel.ids.live, viewModel.ids.stored).filter { it.isNotBlank() },
-                                        chatFolder,
-                                    )
-                                },
-                            )
-                            ConduitCapsuleIconButton(
-                                icon = Icons.Rounded.FolderOpen,
-                                contentDescription = tr("Workspace files"),
-                                onClick = {
-                                    Haptics.tap(view)
-                                    workspaceOpen = true
-                                },
-                            )
-                            if (botScreenSupported && chatBot != null) {
-                                ConduitCapsuleIconButton(
-                                    icon = Icons.Rounded.DesktopWindows,
-                                    contentDescription = tr("Bot's Screen"),
-                                    enabled = connectionStatus.connected,
-                                    onClick = {
-                                        Haptics.tap(view)
-                                        botScreenOpen = true
-                                    },
-                                )
-                            }
-                            Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                                ConduitCapsuleIconButton(
-                                    icon = Icons.Rounded.MoreVert,
-                                    contentDescription = tr("Conversation options"),
-                                    dotColor = chatMenuAttentionDotColor(connectionStatus),
-                                    onClick = {
-                                        Haptics.tap(view)
-                                        menuOpen = true
-                                    },
-                                )
-                                ConduitDropdownMenu(
-                                    expanded = menuOpen,
-                                    onDismissRequest = { menuOpen = false },
-                                    offset = DpOffset(0.dp, 8.dp),
-                                    modifier = Modifier.widthIn(min = 216.dp),
-                                ) {
-                                    val menuColors = conduitMenuItemColors()
-                                    val destructiveColors = conduitMenuItemColors(destructive = true)
-                                    val statusDot = connectionDotColor(connectionStatus)
-                                    val statusLabel = connectionStatusWord(connectionStatus)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val besideWidth = ConduitReadableWidth.besideChatWidth(maxWidth)
+            val isWide = besideWidth != null
+            val showTrailingWorkPanel = isWide && workPanelOpen && isBotChat && workstreamsEnabled
 
-                                    if (!connectionStatus.connected) {
-                                        val canReconnect = connection.savedCredentials() != null
-                                        DropdownMenuItem(
-                                            leadingIcon = {
+            LaunchedEffect(isWide) {
+                if (!isWide) workBesideItem = null
+            }
+
+            val handleBack: () -> Unit = {
+                if (activeWorkstreamMatch != null) {
+                    onOpenBotChat(activeWorkstreamMatch.first, isWide)
+                } else {
+                    onBack()
+                }
+            }
+
+            BackHandler(enabled = activeWorkstreamMatch != null && !workPanelOpen) {
+                handleBack()
+            }
+
+            val openWorkstreamItem: (BotWorkItem, String) -> Unit = { item, targetProfile ->
+                if (BotWorkBesideLogic.canOpenBeside(
+                        sessionId = item.sessionId,
+                        targetProfile = targetProfile,
+                        activeProfile = profileName,
+                        isWide = isWide && isBotChat && workstreamsEnabled,
+                        isConnected = connectionStatus.connected,
+                    )
+                ) {
+                    workBesideItem = item
+                    workPanelOpen = true
+                } else {
+                    workPanelOpen = false
+                    workBesideItem = null
+                    openWorkstreamFullChat(item.sessionId, targetProfile)
+                }
+            }
+
+            val openWorkstreamBySession: (String, String) -> Unit = { sessionId, targetProfile ->
+                val resolvedItem = workState?.snapshot(targetProfile)?.items?.firstOrNull { it.sessionId == sessionId }
+                    ?: workState?.resolvedList(targetProfile)?.items?.firstOrNull { it.sessionId == sessionId }
+                if (resolvedItem != null &&
+                    BotWorkBesideLogic.canOpenBeside(
+                        sessionId = sessionId,
+                        targetProfile = targetProfile,
+                        activeProfile = profileName,
+                        isWide = isWide && isBotChat && workstreamsEnabled,
+                        isConnected = connectionStatus.connected,
+                    )
+                ) {
+                    workBesideItem = resolvedItem
+                    workPanelOpen = true
+                } else {
+                    workPanelOpen = false
+                    workBesideItem = null
+                    openWorkstreamFullChat(sessionId, targetProfile)
+                }
+            }
+
+            val topBarSubtitleSlot: (@Composable () -> Unit)? = when {
+                isBotChat && workstreamsEnabled && botSnapshot?.isOn == true && botSnapshot.stripText != null -> {
+                    {
+                        BotWorkTitleLine(
+                            snapshot = botSnapshot,
+                            isPanelOpen = workPanelOpen,
+                            onTogglePanel = { workPanelOpen = !workPanelOpen },
+                        )
+                    }
+                }
+                activeWorkstreamMatch != null -> {
+                    val wsBotName = workState?.snapshot(activeWorkstreamMatch.first)?.botName
+                        ?.takeIf { it.isNotBlank() } ?: agentName
+                    {
+                        WorkstreamTitleLine(
+                            botName = wsBotName,
+                            item = activeWorkstreamMatch.second,
+                            onOpenBotChat = { onOpenBotChat(activeWorkstreamMatch.first, false) },
+                        )
+                    }
+                }
+                else -> null
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.weight(1f).fillMaxHeight().imePadding()) {
+                    // 1. ConduitTopBar with ConduitControlCapsule
+                    ConduitTopBar(
+                        title = tr(shownTitle),
+                        subtitle = if (topBarSubtitleSlot == null) topBarSubtitle else null,
+                        subtitleContent = topBarSubtitleSlot,
+                        onBack = handleBack,
+                        actions = {
+                            ConduitControlCapsule {
+                                ConduitCapsuleIconButton(
+                                    icon = Icons.Rounded.AutoAwesomeMosaic,
+                                    contentDescription = tr("Artifacts"),
+                                    onClick = {
+                                        Haptics.tap(view)
+                                        workPanelOpen = false
+                                        onOpenArtifacts(
+                                            listOfNotNull(viewModel.ids.live, viewModel.ids.stored).filter { it.isNotBlank() },
+                                            chatFolder,
+                                        )
+                                    },
+                                )
+                                ConduitCapsuleIconButton(
+                                    icon = Icons.Rounded.FolderOpen,
+                                    contentDescription = tr("Workspace files"),
+                                    onClick = {
+                                        Haptics.tap(view)
+                                        workPanelOpen = false
+                                        workspaceOpen = true
+                                    },
+                                )
+                                if (botScreenSupported && chatBot != null) {
+                                    ConduitCapsuleIconButton(
+                                        icon = Icons.Rounded.DesktopWindows,
+                                        contentDescription = tr("Bot's Screen"),
+                                        enabled = connectionStatus.connected,
+                                        onClick = {
+                                            Haptics.tap(view)
+                                            botScreenOpen = true
+                                        },
+                                    )
+                                }
+                                Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
+                                    ConduitCapsuleIconButton(
+                                        icon = Icons.Rounded.MoreVert,
+                                        contentDescription = tr("Conversation options"),
+                                        dotColor = chatMenuAttentionDotColor(connectionStatus),
+                                        onClick = {
+                                            Haptics.tap(view)
+                                            menuOpen = true
+                                        },
+                                    )
+                                    ConduitDropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false },
+                                        offset = DpOffset(0.dp, 8.dp),
+                                        modifier = Modifier.widthIn(min = 216.dp),
+                                    ) {
+                                        val menuColors = conduitMenuItemColors()
+                                        val destructiveColors = conduitMenuItemColors(destructive = true)
+                                        val statusDot = connectionDotColor(connectionStatus)
+                                        val statusLabel = connectionStatusWord(connectionStatus)
+                                        val allowsSessionMutate = ChatWorkstreamsLogic.allowsDestructiveSessionMenuActions(activeWorkstream)
+
+                                        if (!connectionStatus.connected) {
+                                            val canReconnect = connection.savedCredentials() != null
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Box(
+                                                        modifier = Modifier.size(18.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .clip(CircleShape)
+                                                                .background(statusDot),
+                                                        )
+                                                    }
+                                                },
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = statusLabel,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = ConduitColors.TextPrimary,
+                                                        )
+                                                        if (canReconnect) {
+                                                            Text(
+                                                                text = tr("Reconnect"),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = ConduitColors.Accent,
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                trailingIcon = if (canReconnect) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Refresh,
+                                                            contentDescription = null,
+                                                            tint = ConduitColors.Accent,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                enabled = canReconnect,
+                                                colors = menuColors,
+                                                onClick = {
+                                                    menuOpen = false
+                                                    Haptics.tap(view)
+                                                    connection.endQuietReturn()
+                                                    connection.savedCredentials()?.let { connection.resumeSaved(it) }
+                                                    (connection as? ConnectionAdapter)?.inner?.foregrounded()
+                                                },
+                                            )
+                                        } else {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            ) {
                                                 Box(
                                                     modifier = Modifier.size(18.dp),
                                                     contentAlignment = Alignment.Center,
@@ -551,142 +1135,127 @@ fun ChatScreen(
                                                             .background(statusDot),
                                                     )
                                                 }
-                                            },
-                                            text = {
-                                                Column {
-                                                    Text(
-                                                        text = statusLabel,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = ConduitColors.TextPrimary,
-                                                    )
-                                                    if (canReconnect) {
-                                                        Text(
-                                                            text = tr("Reconnect"),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = ConduitColors.Accent,
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            trailingIcon = if (canReconnect) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Refresh,
-                                                        contentDescription = null,
-                                                        tint = ConduitColors.Accent,
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            enabled = canReconnect,
-                                            colors = menuColors,
-                                            onClick = {
-                                                menuOpen = false
-                                                Haptics.tap(view)
-                                                connection.endQuietReturn()
-                                                connection.savedCredentials()?.let { connection.resumeSaved(it) }
-                                                (connection as? ConnectionAdapter)?.inner?.foregrounded()
-                                            },
-                                        )
-                                    } else {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.size(18.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(statusDot),
+                                                Text(
+                                                    text = statusLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = ConduitColors.TextSecondary,
                                                 )
                                             }
-                                            Text(
-                                                text = statusLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ConduitColors.TextSecondary,
+                                        }
+                                        HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(tr("Refresh")) },
+                                            enabled = socketState == SocketState.Open,
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; viewModel.refresh() },
+                                        )
+                                        if (isBotChat) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Edit Bot")) },
+                                                enabled = connectionStatus.connected,
+                                                colors = menuColors,
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onEditBot(profileName)
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(if (pinned) tr("Unpin chat") else tr("Pin chat")) },
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; viewModel.togglePin() },
+                                        )
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(if (done) tr("Reopen chat") else tr("Mark done")) },
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; viewModel.toggleDone() },
+                                        )
+                                        if (allowsSessionMutate) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Rename")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; renameOpen = true },
+                                            )
+                                        }
+                                        HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(tr("Model")) },
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; modelPickerOpen = true },
+                                        )
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(tr("Context window")) },
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; contextSheetOpen = true },
+                                        )
+                                        DropdownMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Compress, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(tr("Compress now")) },
+                                            enabled = viewModel.canCompress,
+                                            colors = menuColors,
+                                            onClick = { menuOpen = false; viewModel.compressNow() },
+                                        )
+                                        if (allowsSessionMutate) {
+                                            HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Archive")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; viewModel.archive() },
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                },
+                                                text = { Text(tr("Delete")) },
+                                                colors = destructiveColors,
+                                                onClick = { menuOpen = false; deleteOpen = true },
                                             )
                                         }
                                     }
-                                    HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Refresh")) },
-                                        enabled = socketState == SocketState.Open,
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; viewModel.refresh() },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(if (pinned) tr("Unpin chat") else tr("Pin chat")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; viewModel.togglePin() },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(if (done) tr("Reopen chat") else tr("Mark done")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; viewModel.toggleDone() },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Rename")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; renameOpen = true },
-                                    )
-                                    HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Model")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; modelPickerOpen = true },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Context window")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; contextSheetOpen = true },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.Compress, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Compress now")) },
-                                        enabled = viewModel.canCompress,
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; viewModel.compressNow() },
-                                    )
-                                    HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        text = { Text(tr("Archive")) },
-                                        colors = menuColors,
-                                        onClick = { menuOpen = false; viewModel.archive() },
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        },
-                                        text = { Text(tr("Delete")) },
-                                        colors = destructiveColors,
-                                        onClick = { menuOpen = false; deleteOpen = true },
-                                    )
                                 }
                             }
+                        },
+                    )
+
+                    // 1b. WorkstreamBar (interrupted controls or refusal ONLY, on a workstream's own chat)
+                    if (activeWorkstreamMatch != null && workstreamsEnabled) {
+                        ReadableContentWidth(maxWidth = ConduitReadableWidth.CHAT_MAX) {
+                            WorkstreamBar(
+                                workStore = botWorkStore,
+                                profile = activeWorkstreamMatch.first,
+                                item = activeWorkstreamMatch.second,
+                                isConnected = connectionStatus.connected,
+                            )
                         }
-                    },
-                )
+                    }
+
+                    // 1c. Pinned ChatAskedQuestionBar for oldest open question belonging to this chat
+                    if (askedQuestions.isNotEmpty() && botWorkStore != null) {
+                        val firstQuestion = askedQuestions.first()
+                        ReadableContentWidth(maxWidth = ConduitReadableWidth.CHAT_MAX) {
+                            ChatAskedQuestionBar(
+                                questions = askedQuestions,
+                                isActing = workState?.isActing(firstQuestion.id, profileName) == true,
+                                isConnected = connectionStatus.connected,
+                                refusal = workState?.refusal(profileName, ref = firstQuestion.id),
+                                onAnswer = { q, given ->
+                                    scope.launch { handleAnswerQuestion(q, given) }
+                                },
+                            )
+                        }
+                    }
 
                 // 2. Compact cycling Pinned Replies bar
                 if (pinnedMessages.isNotEmpty()) {
@@ -843,6 +1412,17 @@ fun ChatScreen(
                                                 agentBot = chatBot,
                                                 agentProfileName = profileName,
                                                 botPictures = botPictures,
+                                                isBotChat = isBotChat,
+                                                botWorkStore = if (workstreamsEnabled) botWorkStore else null,
+                                                botWorkProfile = profileName,
+                                                listDashboardId = activeDashboardId,
+                                                onOpenWorkstreamLink = { link ->
+                                                    val targetProfile = link.profile ?: profileName
+                                                    openWorkstreamBySession(link.sessionId, targetProfile)
+                                                },
+                                                onOpenWorkCallSession = { sessionId, targetProfile ->
+                                                    openWorkstreamBySession(sessionId, targetProfile ?: profileName)
+                                                },
                                             )
                                         }
                                     }
@@ -928,9 +1508,26 @@ fun ChatScreen(
                     }
                 }
 
-                // 5. Approvals, autocomplete overlays, read-aloud bar & full-width Composer
+                // 5. Work chips, plan bar, approvals, autocomplete overlays, read-aloud bar & Composer
                 ReadableContentWidth(maxWidth = ConduitReadableWidth.CHAT_MAX) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        if (isWide && isBotChat && workstreamsEnabled) {
+                            ChatDeckWorkRow(
+                                workStore = botWorkStore,
+                                profile = profileName,
+                                onOpenWorkstream = { item -> openWorkstreamItem(item, profileName) },
+                            )
+                        }
+
+                        ChatWorkstreamsLogic.visibleWorkstreamPlan(activeWorkstream)?.let { checklistPlan ->
+                            WorkstreamPlanDock(
+                                plan = checklistPlan,
+                                workRef = activeWorkstream!!.ref,
+                                initiallyExpanded = activeWorkstream.isWorking,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+
                         state.approval?.let { approval ->
                             ApprovalCard(
                                 approval = approval,
@@ -968,7 +1565,19 @@ fun ChatScreen(
                             attachments = attachments,
                             onTextChange = viewModel::onComposerChange,
                             onSend = { viewModel.sendComposer() },
-                            onStop = viewModel::stop,
+                            onStop = {
+                                if (workstreamStopsInComposer && activeWorkstream != null && botWorkStore != null) {
+                                    scope.launch {
+                                        botWorkStore.act(
+                                            profile = activeWorkstreamProfile,
+                                            ref = activeWorkstream.ref,
+                                            action = BotWorkAction.STOP,
+                                        )
+                                    }
+                                } else {
+                                    viewModel.stop()
+                                }
+                            },
                             onSubmitMode = { mode -> viewModel.submitInMode(composerText, mode) },
                             onPickChoice = { choice -> viewModel.submitChoice(composerText, choice) },
                             onRemoveReply = viewModel::clearReply,
@@ -991,6 +1600,124 @@ fun ChatScreen(
                         )
                     }
                 }
+            }
+
+                if (showTrailingWorkPanel) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(ConduitColors.Divider),
+                    )
+                    val activeBeside = workBesideItem
+                    BotWorkPanel(
+                        workStore = botWorkStore,
+                        profile = profileName,
+                        botName = agentName,
+                        isConnected = connectionStatus.connected,
+                        onClose = {
+                            workBesideItem = null
+                            workPanelOpen = false
+                        },
+                        onOpenWorkstream = { item -> openWorkstreamItem(item, profileName) },
+                        roomNameForId = roomNameForId,
+                        hasGroupRoom = hasGroupRoom,
+                        onOpenGroupRoom = onOpenGroupRoom,
+                        onOpenBotScreen = openBotScreenAction,
+                        onAct = handleWorkAct,
+                        onAnswerQuestion = handleAnswerQuestion,
+                        botAvatar = {
+                            ConduitAgentMark(
+                                name = agentName,
+                                agentBot = chatBot,
+                                agentProfileName = profileName,
+                                botPictures = botPictures,
+                                size = 34.dp,
+                            )
+                        },
+                        besideContent = activeBeside?.let { beside ->
+                            {
+                                BotWorkBesidePane(
+                                    workStore = botWorkStore,
+                                    connection = connection,
+                                    profile = profileName,
+                                    item = beside,
+                                    onBack = { workBesideItem = null },
+                                    onOpenChat = { sid, prof ->
+                                        workBesideItem = null
+                                        workPanelOpen = false
+                                        openWorkstreamFullChat(sid, prof)
+                                    },
+                                    agentName = agentName,
+                                    agentBot = chatBot,
+                                    botPictures = botPictures,
+                                    imageLoader = pictureLoader,
+                                    resolvePicture = viewModel::pictureUrl,
+                                    onOpenPicture = openViewer,
+                                    onOpenFailure = { msg ->
+                                        botWorkStore.setRefusal(msg, profileName, beside.ref)
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .width(besideWidth)
+                            .fillMaxHeight()
+                            .background(ConduitColors.Background),
+                    )
+                }
+            }
+
+            if (!isWide && workPanelOpen && isBotChat && workstreamsEnabled) {
+                BotOverviewSheet(
+                    workStore = botWorkStore,
+                    profile = profileName,
+                    botName = agentName,
+                    onChat = { workPanelOpen = false },
+                    onDismiss = { workPanelOpen = false },
+                    onOpenWorkstream = { item ->
+                        workPanelOpen = false
+                        openWorkstreamFullChat(item.sessionId, profileName)
+                    },
+                    showsWork = true,
+                    isConnected = connectionStatus.connected,
+                    roomNameForId = roomNameForId,
+                    hasGroupRoom = hasGroupRoom,
+                    onOpenGroupRoom = onOpenGroupRoom,
+                    onOpenBotScreen = openBotScreenAction,
+                    onAct = handleWorkAct,
+                    onAnswerQuestion = handleAnswerQuestion,
+                    botAvatar = {
+                        ConduitAgentMark(
+                            name = agentName,
+                            agentBot = chatBot,
+                            agentProfileName = profileName,
+                            botPictures = botPictures,
+                            size = 48.dp,
+                        )
+                    },
+                    artifactsContent = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ConduitAccentButton(
+                                label = tr("Show artifacts"),
+                                icon = Icons.Rounded.AutoAwesomeMosaic,
+                                style = AccentButtonStyle.TONAL,
+                                onClick = {
+                                    workPanelOpen = false
+                                    onOpenArtifacts(
+                                        listOfNotNull(viewModel.ids.live, viewModel.ids.stored).filter { it.isNotBlank() },
+                                        chatFolder,
+                                    )
+                                },
+                            )
+                        }
+                    },
+                )
             }
 
             ComingSoonHost()
@@ -1787,5 +2514,86 @@ private fun ChatModelPickerSheet(
                 }
             },
         )
+    }
+}
+
+/**
+ * Collapsible Tasks/Plan dock pinned above the composer on a workstream's own chat when
+ * `activeWorkstream.checklistPlan` has checklist items (matches iOS `planDock`).
+ */
+@Composable
+private fun WorkstreamPlanDock(
+    plan: BotWorkPlan,
+    workRef: String,
+    initiallyExpanded: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (plan.items.isEmpty()) return
+    val view = LocalView.current
+    var expanded by rememberSaveable(workRef) { mutableStateOf(initiallyExpanded) }
+    val doneCount = remember(plan.items) {
+        plan.items.count { it.status == BotWorkPlanItem.Status.COMPLETED }
+    }
+    val activeStep = remember(plan.items) {
+        plan.items.firstOrNull { it.status == BotWorkPlanItem.Status.IN_PROGRESS }?.content
+    }
+
+    ConduitGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = SemanticsRole.Button) {
+                        Haptics.tap(view)
+                        expanded = !expanded
+                    }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.TaskAlt,
+                    contentDescription = null,
+                    tint = ConduitColors.Accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${tr("Tasks")} · ${trf("%s of %s", doneCount, plan.items.size)}",
+                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ConduitColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    if (!expanded && !activeStep.isNullOrBlank()) {
+                        Text(
+                            text = activeStep,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ConduitColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) tr("Show less") else tr("Show more"),
+                    tint = ConduitColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                ) {
+                    WorkstreamChecklistCard(plan = plan)
+                }
+            }
+        }
     }
 }

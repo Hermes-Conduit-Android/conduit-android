@@ -1,5 +1,6 @@
 package app.conduit.android.push
 
+import app.conduit.android.data.NeedsYouWorkWait
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.proto.BotMode
@@ -194,6 +195,11 @@ class DirectHostPushWatcher(
     private val readPulseHomeChatId: () -> String? = { null },
     /** Persists Pulse hidden home chat ID for the current dashboard. */
     private val writePulseHomeChatId: (String) -> Unit = {},
+    /**
+     * Optional transport for `/api/plugins/conduit_push/workstreams` that honors the host plugin's
+     * `dashboard-profiles` capability (`?conduit_profile=` vs `?profile=`); falls back to [dashboard].
+     */
+    private val workstreamsDashboard: DashboardRequest? = null,
 ) {
     private val pollMutex = Mutex()
     private val loopLock = Any()
@@ -300,8 +306,9 @@ class DirectHostPushWatcher(
         query: List<Pair<String, String>> = emptyList(),
         body: JsonObject? = null,
         method: String = "GET",
+        transport: DashboardRequest = dashboard,
     ): RequestResult = try {
-        RequestResult.Ok(dashboard.request(method, path, profile, query, body))
+        RequestResult.Ok(transport.request(method, path, profile, query, body))
     } catch (e: CancellationException) {
         throw e
     } catch (e: DashboardHttpException) {
@@ -885,7 +892,7 @@ class DirectHostPushWatcher(
 
     internal suspend fun pollWorkstreams(profile: String): PollOutcome {
         val startGeneration = replyCursorGeneration
-        val response = when (val res = requestEndpoint(WORKSTREAMS_PATH, profile)) {
+        val response = when (val res = requestEndpoint(WORKSTREAMS_PATH, profile, transport = workstreamsDashboard ?: dashboard)) {
             is RequestResult.Ok -> res.body
             RequestResult.Unsupported -> return PollOutcome.Unsupported
             RequestResult.TransientError -> return PollOutcome.TransientError
@@ -1184,7 +1191,11 @@ class DirectHostPushWatcher(
                 val sessionId = firstSessionId(row)
                 val durableId = row.str("stored_session_id") ?: row.str("session_key")
                 val title = row.str("title")
-                val body = row.str("summary") ?: row.str("body") ?: row.str("text")
+                val body = row.str("summary") ?: row.str("body") ?: row.str("text") ?: if (kind == "workstream") {
+                    NeedsYouWorkWait.labelFor(NeedsYouWorkWait.fromWire(row.str("reason")))
+                } else {
+                    null
+                }
                 val workAtMs = if (kind == "workstream") {
                     (row["at"] as? JsonPrimitive)?.doubleOrNull
                         ?.takeIf { it.isFinite() && it >= 0.0 }

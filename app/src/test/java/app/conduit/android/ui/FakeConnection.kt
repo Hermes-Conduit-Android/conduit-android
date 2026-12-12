@@ -1,7 +1,10 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.NeedsYouApi
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.Resumed
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
@@ -29,6 +32,20 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)
+    override val pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())
+
+    var refreshPluginCapabilitiesCalls = 0
+    var botWorkApiResult: BotWorkApi? = null
+    var needsYouApiResult: NeedsYouApi? = null
+
+    override suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
+        refreshPluginCapabilitiesCalls++
+        return pluginCapabilities.value
+    }
+
+    override fun botWorkApi(): BotWorkApi? = botWorkApiResult
+
+    override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
 
     var lastCredentials: Credentials? = null
     var saved: Credentials? = null

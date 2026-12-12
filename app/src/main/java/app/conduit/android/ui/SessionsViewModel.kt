@@ -4,6 +4,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.BotWorkDiskCache
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
@@ -79,6 +81,10 @@ class SessionsViewModel(
     /** Offline copy of the list (plan 2, task 2.8); null keeps the list online-only, as tests do. */
     private val cache: ChatCache? = null,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    /** App-scoped workstreams store used to filter unlisted workstream sessions out of Chats/search. */
+    private val botWorkStore: BotWorkStore? = null,
+    /** Offline disk cache for bot workstreams wiped on Delete Saved Chats / Remove Dashboard. */
+    private val botWorkCache: BotWorkDiskCache? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -148,6 +154,20 @@ class SessionsViewModel(
         cache?.let { chatCache ->
             viewModelScope.launch {
                 chatCache.snippetRevision.collect { publish() }
+            }
+        }
+        // Whenever any bot's known workstream session IDs change (hydrate or
+        // live refresh), immediately re-publish so newly discovered workstreams
+        // vanish from Chats and search without re-fetching the session catalog.
+        botWorkStore?.let { store ->
+            viewModelScope.launch {
+                var lastGeneration = store.state.value.workstreamsGeneration
+                store.state.collect { workState ->
+                    if (workState.workstreamsGeneration != lastGeneration) {
+                        lastGeneration = workState.workstreamsGeneration
+                        publish()
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -307,11 +327,13 @@ class SessionsViewModel(
         done: Set<String> = _state.value.doneIds,
     ) {
         // Pulse's home chat shows as the Pulse screen, not in Chats (iOS
-        // `isPulseHomeChat`): out of every section the publish works out,
-        // and so out of search, which reads these same lists.
-        val visible = SessionManagement.visible(rows, archivedIds, deletedIds)
+        // `isPulseHomeChat`), and bot workstreams live in the Work panel
+        // (iOS `isWorkstreamRow`, excluding `from_call` voice jobs): both stay
+        // out of every section the publish works out, and so out of search.
+        val workstreamIds = botWorkStore?.allWorkstreamSessionIds().orEmpty()
+        val visible = SessionManagement.visible(rows, archivedIds, deletedIds, workstreamIds)
             .filterNot { SessionManagement.isPulseHome(it, pulseHomeChatId, pulseHomeProfile) }
-        val visibleCron = SessionManagement.visible(cronRows, archivedIds, deletedIds)
+        val visibleCron = SessionManagement.visible(cronRows, archivedIds, deletedIds, workstreamIds)
         val filtered = SessionManagement.filter(visible, visibleCron, done, _state.value.filter)
         _state.update {
             it.copy(
@@ -478,6 +500,32 @@ class SessionsViewModel(
     /** Clear the error shown over the list. */
     fun clearError() = _state.update { it.copy(error = null) }
 
+    /** Search current listed sessions while excluding unlisted workstreams. */
+    fun searchSessions(query: String): List<SessionSummary> =
+        SessionManagement.search(_state.value.sessions, query, botWorkStore?.allWorkstreamSessionIds().orEmpty())
+
+    /**
+     * Picks the newest eligible chat for auto-resume, never returning archived rows, cron runs,
+     * Pulse home chats, or unlisted workstreams.
+     */
+    fun autoResumeCandidate(): SessionSummary? = SessionManagement.pickAutoResumeSession(
+        rows = SessionManagement.visible(rows, archivedIds, deletedIds),
+        workstreamSessionIds = botWorkStore?.allWorkstreamSessionIds().orEmpty(),
+        pulseHomeChatId = pulseHomeChatId,
+        pulseHomeProfile = pulseHomeProfile,
+    )
+
+    /** Whether [sessionId] belongs to a known unlisted workstream (excluding `from_call` voice jobs). */
+    fun isWorkstreamSession(sessionId: String): Boolean =
+        botWorkStore?.isWorkstreamSession(sessionId) == true
+
+    /**
+     * True when opening a linked/notified [sessionId] should skip the sessions catalog refresh
+     * and resume directly by session ID (iOS `openLinkedSession` / `notificationOpenNeedsAuthoritativeRead`).
+     */
+    fun shouldSkipCatalogRefreshForOpen(sessionId: String): Boolean =
+        SessionManagement.shouldSkipCatalogRefreshForOpen(sessionId, botWorkStore)
+
     private suspend fun fail(message: String) {
         _state.update { it.copy(error = message) }
         reloadInternal(clearError = false)
@@ -585,6 +633,8 @@ class SessionsViewModel(
     fun signOut() {
         resetLocalSessionState()
         cache?.wipeAll()
+        botWorkCache?.wipeAll()
+        botWorkStore?.clear()
         connection.signOut()
     }
 
@@ -592,6 +642,8 @@ class SessionsViewModel(
     fun deleteSavedChats() {
         profileSnapshots.clear()
         cache?.wipeAll()
+        botWorkCache?.wipeAll()
+        botWorkStore?.clear()
     }
 
     /**
@@ -600,9 +652,15 @@ class SessionsViewModel(
      */
     fun removeDashboard() {
         resetLocalSessionState()
+        val activeId = registry?.activeId()
         val address = (connection.savedCredentials() ?: credentialStore.load())?.baseUrl
             ?: credentialStore.rememberedDashboard()?.baseUrl
-        address?.takeIf { it.isNotBlank() }?.let { cache?.wipeDashboard(it) }
+        address?.takeIf { it.isNotBlank() }?.let {
+            cache?.wipeDashboard(it)
+            botWorkCache?.wipeDashboard(it)
+        }
+        activeId?.takeIf { it.isNotBlank() }?.let { botWorkCache?.wipeDashboard(it) }
+        botWorkStore?.clear()
         credentialStore.forgetDashboard()
         connection.signOut()
     }
@@ -689,7 +747,12 @@ class SessionsViewModel(
             removeDashboard()
             return true
         }
-        registry.entry(id)?.baseUrl?.takeIf { it.isNotBlank() }?.let { cache?.wipeDashboard(it) }
+        val entry = registry.entry(id)
+        entry?.baseUrl?.takeIf { it.isNotBlank() }?.let {
+            cache?.wipeDashboard(it)
+            botWorkCache?.wipeDashboard(it)
+        }
+        botWorkCache?.wipeDashboard(id)
         registry.remove(id)
         return false
     }

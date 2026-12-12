@@ -199,6 +199,7 @@ object NotificationActions {
         val roomObj = routing["room"] as? JsonObject
         val roomId = roomObj?.text("id") ?: routing.text("room")
         val type = routing.text("type")
+        val workRef = routing.text("work")
         val chatSession = routing.text("stored_session_id")
             ?: routing.text("session_id")
             ?: routingSessionIds.firstOrNull()
@@ -206,6 +207,7 @@ object NotificationActions {
             type == "room.invite" || isPulseType(type) || type == "feed.report" ->
                 chatSession ?: SURFACE_SESSION_ID
             chatSession != null -> chatSession
+            workRef != null -> SURFACE_SESSION_ID
             roomId != null -> SURFACE_SESSION_ID
             else -> return null
         }
@@ -218,7 +220,7 @@ object NotificationActions {
             hasDecision = decision != null,
             hasCall = routing["call"] is JsonObject,
             alternateSessionIds = TapChat.sanitizeAlternates(chat, routingSessionIds),
-            workRef = routing.text("work"),
+            workRef = workRef,
             decision = decision,
             command = decision?.raw("command")?.takeIf { it.isNotBlank() } ?: routing.raw("command")?.takeIf { it.isNotBlank() },
             description = decision?.text("description") ?: routing.text("summary") ?: routing.text("description"),

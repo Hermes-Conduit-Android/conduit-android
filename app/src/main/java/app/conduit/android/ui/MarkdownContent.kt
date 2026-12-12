@@ -69,6 +69,8 @@ import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ReplyPictures
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.BotLinkBus
+import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.ui.render.CodeHighlighter
@@ -986,10 +988,13 @@ private fun LinkTapText(
                     .firstOrNull { it.tag == "URL" }
                     ?.item
                 val sessionLink = url?.let { ConduitSessionLink.parse(it) }
+                val botLink = if (sessionLink == null) url?.let { ConduitBotLink.parse(it) } else null
                 if (sessionLink != null) {
                     // A chat by id opens in the app, over this chat, so Back
                     // returns here (#167); AppNav navigates to it.
                     SessionLinkBus.set(sessionLink)
+                } else if (botLink != null) {
+                    BotLinkBus.set(botLink)
                 } else if (url != null) {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
