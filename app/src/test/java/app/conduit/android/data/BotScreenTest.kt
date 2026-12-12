@@ -141,6 +141,22 @@ class BotScreenTest {
     }
 
     @Test
+    fun `bytes arriving before the page is told the stream opened are held and flushed behind it`() = runBlocking {
+        val host = FakeHost(); val page = FakePage(); val model = model(host)
+        model.load(); model.pageReady(page)
+        // The RFB banner is the server's first bytes and can reach the listener before the
+        // open callback runs on the main scope; the page would drop it there.
+        host.listeners[0].onBytes(byteArrayOf(1, 2, 3))
+        assertFalse(page.log.contains("data AQID"))
+        host.listeners[0].onOpen()
+        val openedAt = page.log.indexOf("opened")
+        val dataAt = page.log.indexOf("data AQID")
+        assertTrue(openedAt >= 0 && dataAt > openedAt)
+        host.listeners[0].onBytes(byteArrayOf(4))
+        assertTrue(page.log.contains("data BA=="))
+    }
+
+    @Test
     fun `unsupported hosts and hermes without display offer nothing`() = runBlocking {
         val host = FakeHost()
         val unsupported = BotScreenModel("ann", BotScreenApi { _, _, _ -> Json.parseToJsonElement("""{"supported":false}""") as JsonObject }, host.opener, CoroutineScope(Dispatchers.Unconfined))
