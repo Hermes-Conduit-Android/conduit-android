@@ -449,12 +449,22 @@ class ChatWorkstreamsTest {
 
         val initial = workItem(ref = "W1", status = "running", sessionId = "s1")
         val waiting = workItem(ref = "W1", status = "needs_you", sessionId = "s1")
+        val resolved = workItem(ref = "W1", status = "done", sessionId = "s1").copy(isClosed = true)
         val stateWaiting = BotWorkStoreState(snapshots = mapOf("furina" to snapshot("furina", items = listOf(waiting))))
+        val stateResolved = BotWorkStoreState(
+            snapshots = mapOf("furina" to snapshot("furina", items = emptyList())),
+            resolvedLists = mapOf("furina" to BotWorkResolvedList(items = listOf(resolved))),
+        )
         val stateEmpty = BotWorkStoreState(snapshots = mapOf("furina" to snapshot("furina", items = emptyList())))
 
         assertEquals(waiting, BotWorkBesideLogic.liveItem(stateWaiting, "furina", initial))
         assertTrue(BotWorkBesideLogic.waitsOnUser(stateWaiting, "furina", "s1"))
-        // Once resolved/unlisted, falls back to initial for title and clears waiting banner.
+        // Resolving a workstream while open in the beside pane picks up the resolved item (isClosed = true).
+        val liveResolved = BotWorkBesideLogic.liveItem(stateResolved, "furina", initial)
+        assertEquals(resolved, liveResolved)
+        assertTrue(liveResolved.isClosed)
+        assertFalse(BotWorkBesideLogic.waitsOnUser(stateResolved, "furina", "s1"))
+        // When unlisted in both open and resolved lists, falls back to initial for title and clears waiting banner.
         assertEquals(initial, BotWorkBesideLogic.liveItem(stateEmpty, "furina", initial))
         assertFalse(BotWorkBesideLogic.waitsOnUser(stateEmpty, "furina", "s1"))
 

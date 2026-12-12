@@ -1,13 +1,16 @@
 package app.conduit.android.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.IOException
@@ -93,6 +96,7 @@ class BotWorkStore(
     private val servesWorkstreams: () -> Boolean = { true },
     private val backgroundScope: CoroutineScope? = null,
     var onWorkstreamsChanged: (() -> Unit)? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     constructor(
         api: BotWorkApi,
@@ -101,6 +105,7 @@ class BotWorkStore(
         servesWorkstreams: () -> Boolean = { true },
         backgroundScope: CoroutineScope? = null,
         onWorkstreamsChanged: (() -> Unit)? = null,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) : this(
         api = { api },
         cache = cache,
@@ -108,6 +113,7 @@ class BotWorkStore(
         servesWorkstreams = servesWorkstreams,
         backgroundScope = backgroundScope,
         onWorkstreamsChanged = onWorkstreamsChanged,
+        ioDispatcher = ioDispatcher,
     )
 
     private val lock = Any()
@@ -234,13 +240,7 @@ class BotWorkStore(
         }
     }
 
-    fun beginActing(ref: String, profile: String): Boolean = synchronized(lock) {
-        val key = actingKey(profile, ref)
-        val cur = _state.value
-        if (key in cur.acting) return false
-        _state.value = cur.copy(acting = cur.acting + key)
-        true
-    }
+    fun beginActing(ref: String, profile: String): Boolean = beginActingEpoch(ref, profile) != null
 
     fun endActing(ref: String, profile: String) {
         synchronized(lock) {
@@ -251,15 +251,44 @@ class BotWorkStore(
         }
     }
 
-    fun beginReading(profile: String): Boolean = synchronized(lock) {
+    private fun beginActingEpoch(ref: String, profile: String): Int? = synchronized(lock) {
+        val key = actingKey(profile, ref)
         val cur = _state.value
-        if (profile in cur.reading) return false
-        _state.value = cur.copy(reading = cur.reading + profile)
-        true
+        if (key in cur.acting) return null
+        _state.value = cur.copy(acting = cur.acting + key)
+        epoch
     }
+
+    private fun endActingIfEpoch(ref: String, profile: String, expectedEpoch: Int) {
+        synchronized(lock) {
+            if (epoch != expectedEpoch) return
+            val key = actingKey(profile, ref)
+            val cur = _state.value
+            if (key !in cur.acting) return
+            _state.value = cur.copy(acting = cur.acting - key)
+        }
+    }
+
+    fun beginReading(profile: String): Boolean = beginReadingEpoch(profile) != null
 
     fun endReading(profile: String) {
         synchronized(lock) {
+            val cur = _state.value
+            if (profile !in cur.reading) return
+            _state.value = cur.copy(reading = cur.reading - profile)
+        }
+    }
+
+    private fun beginReadingEpoch(profile: String): Int? = synchronized(lock) {
+        val cur = _state.value
+        if (profile in cur.reading) return null
+        _state.value = cur.copy(reading = cur.reading + profile)
+        epoch
+    }
+
+    private fun endReadingIfEpoch(profile: String, expectedEpoch: Int) {
+        synchronized(lock) {
+            if (epoch != expectedEpoch) return
             val cur = _state.value
             if (profile !in cur.reading) return
             _state.value = cur.copy(reading = cur.reading - profile)
@@ -271,6 +300,11 @@ class BotWorkStore(
     }
 
     fun takeReadAgain(profile: String): Boolean = synchronized(lock) {
+        rereads.remove(profile)
+    }
+
+    private fun takeReadAgainIfEpoch(profile: String, expectedEpoch: Int): Boolean = synchronized(lock) {
+        if (epoch != expectedEpoch) return false
         rereads.remove(profile)
     }
 
@@ -299,22 +333,33 @@ class BotWorkStore(
      */
     fun hydrateFromCache(profile: String): BotWorkSnapshot? {
         snapshot(profile)?.let { return it }
-        val raw = cache?.read(profile)?.takeIf { it.isNotBlank() } ?: return null
-        val json = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
-        val parsed = BotWorkSnapshot.parse(json, profile = profile)?.copy(isKept = true) ?: return null
+        val parsed = readCachedSnapshot(profile) ?: return null
         setSnapshot(parsed)
         return parsed
+    }
+
+    private fun readCachedSnapshot(profile: String): BotWorkSnapshot? {
+        val raw = cache?.read(profile)?.takeIf { it.isNotBlank() } ?: return null
+        val json = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+        return BotWorkSnapshot.parse(json, profile = profile)?.copy(isKept = true)
     }
 
     // --- Async operations ---
 
     /**
-     * Hydrates cached work if available, then fetches the latest snapshot from the plugin.
-     * Deduplicates concurrent reads per profile and loops once if [afterAction] requested a reread.
+     * Hydrates cached work if available (on [ioDispatcher]), then fetches the latest snapshot from
+     * the plugin. Deduplicates concurrent reads per profile and loops once if [afterAction]
+     * requested a reread.
      */
     suspend fun refresh(profile: String, afterAction: Boolean = false) {
         if (!servesWorkstreams()) return
-        hydrateFromCache(profile)
+        if (snapshot(profile) == null && cache != null) {
+            val cacheEpoch = synchronized(lock) { epoch }
+            val cached = withContext(ioDispatcher) { readCachedSnapshot(profile) }
+            if (cached != null && synchronized(lock) { epoch == cacheEpoch } && snapshot(profile) == null) {
+                setSnapshot(cached)
+            }
+        }
         if (!isConnected()) {
             noteUnread(profile)
             return
@@ -324,26 +369,35 @@ class BotWorkStore(
             noteUnread(profile)
             return
         }
-        if (!beginReading(profile)) {
+        val startEpoch = beginReadingEpoch(profile)
+        if (startEpoch == null) {
             if (afterAction) readAgain(profile)
             return
         }
         try {
             do {
                 val mark = mark(profile)
+                if (mark.epoch != startEpoch) break
                 try {
                     val fetched = client.fetchSnapshot(profile)
                     if (!isCurrent(mark, profile)) continue
-                    cache?.write(profile, fetched.rawJson)
+                    if (cache != null) {
+                        withContext(ioDispatcher) {
+                            if (isCurrent(mark, profile)) {
+                                cache.write(profile, fetched.rawJson)
+                            }
+                        }
+                    }
+                    if (!isCurrent(mark, profile)) continue
                     setSnapshot(fetched.snapshot)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
                     if (isCurrent(mark, profile)) noteUnread(profile)
                 }
-            } while (takeReadAgain(profile))
+            } while (takeReadAgainIfEpoch(profile, startEpoch))
         } finally {
-            endReading(profile)
+            endReadingIfEpoch(profile, startEpoch)
         }
     }
 
@@ -385,8 +439,7 @@ class BotWorkStore(
         text: String?,
         requestId: String?,
     ): WorkstreamActOutcome {
-        if (!beginActing(ref, profile)) return WorkstreamActOutcome.REFUSED
-        val startEpoch = synchronized(lock) { epoch }
+        val startEpoch = beginActingEpoch(ref, profile) ?: return WorkstreamActOutcome.REFUSED
         try {
             setRefusal(null, profile)
             noteAction(profile)
@@ -419,7 +472,7 @@ class BotWorkStore(
             }
             return outcome
         } finally {
-            endActing(ref, profile)
+            endActingIfEpoch(ref, profile, startEpoch)
         }
     }
 
@@ -429,8 +482,7 @@ class BotWorkStore(
         questionId: String,
         answer: BotQuestionAnswer,
     ): Boolean {
-        if (!beginActing(questionId, profile)) return false
-        val startEpoch = synchronized(lock) { epoch }
+        val startEpoch = beginActingEpoch(questionId, profile) ?: return false
         try {
             setRefusal(null, profile)
             noteAction(profile)
@@ -448,7 +500,7 @@ class BotWorkStore(
             launchBackgroundRefresh(profile)
             return false
         } finally {
-            endActing(questionId, profile)
+            endActingIfEpoch(questionId, profile, startEpoch)
         }
     }
 

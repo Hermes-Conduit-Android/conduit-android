@@ -1,10 +1,16 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotEditorDraft
 import app.conduit.android.data.BotWorkApi
+import app.conduit.android.data.BotWorkItem
+import app.conduit.android.data.BotWorkKind
+import app.conduit.android.data.BotWorkPolicy
+import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.proto.BotCategoryTag
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
@@ -17,7 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -173,5 +181,175 @@ class WorkstreamsNavIntegrationTest {
         val sessionIds = page.lanes().flatMap { lane -> lane.sessions.map { it.id } }
 
         assertEquals(listOf("normal-chat", "voice-job-1"), sessionIds)
+    }
+
+    @Test
+    fun `ProjectsViewModel reactively drops workstreams loaded after opening a project page`() = runTest(dispatcher) {
+        val workStore = BotWorkStore()
+        val project = ProjectSummary(id = "proj-1", title = "Conduit", listedProfile = "furina")
+        val conn = FakeConnection().apply {
+            saved = Credentials(baseUrl = "https://example.test", mode = null, profile = "furina")
+            profilesResult = listOf("furina")
+            projectSessionsResult = ProjectSessionDetail(
+                id = "proj-1",
+                title = "Conduit",
+                lanes = listOf(
+                    ProjectSessionLane(
+                        id = "lane-1",
+                        title = "repo",
+                        path = "/repo",
+                        sessions = listOf(
+                            SessionSummary(id = "normal-chat", title = "Normal", preview = null, updatedAt = 3.0, profile = "furina", archived = false),
+                            SessionSummary(id = "ws-late-1", title = "Late WS", preview = null, updatedAt = 2.0, profile = "furina", archived = false),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        val vm = ProjectsViewModel(
+            connection = conn,
+            credentialStore = InMemoryCredentialStore(),
+            botWorkStore = workStore,
+        )
+        advanceUntilIdle()
+
+        // Project page opened before BotWorkStore has loaded any snapshots.
+        val openedPage = vm.loadPage(project)
+        assertEquals(
+            listOf("normal-chat", "ws-late-1"),
+            openedPage.copy(workstreamSessionIds = vm.state.value.workstreamSessionIds)
+                .lanes()
+                .flatMap { it.sessions.map { s -> s.id } },
+        )
+
+        // Workstream snapshot arrives later -> ProjectsViewModel observes state reactively.
+        workStore.setSnapshot(
+            BotWorkSnapshot(
+                profile = "furina",
+                policy = BotWorkPolicy.LOOKUPS.wire,
+                knownSessionIds = setOf("ws-late-1"),
+                items = listOf(
+                    BotWorkItem(ref = "W1", kind = BotWorkKind.WORKSTREAM, status = "running", sessionId = "ws-late-1"),
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue("ws-late-1" in vm.state.value.workstreamSessionIds)
+        assertEquals(
+            listOf("normal-chat"),
+            openedPage.copy(workstreamSessionIds = vm.state.value.workstreamSessionIds)
+                .lanes()
+                .flatMap { it.sessions.map { s -> s.id } },
+        )
+    }
+
+    // --- Workstream back navigation decision (no back-stack loop) ---
+
+    @Test
+    fun `resolveWorkstreamBackAction pops when Bot Chat is below and replaces otherwise`() {
+        // Opened from Bot Chat -> previous back-stack entry is the Bot Chat -> pop cleanly.
+        assertEquals(
+            WorkstreamBackAction.Pop,
+            resolveWorkstreamBackAction(
+                targetProfile = "furina",
+                botChatId = "botchat-1",
+                previousRoute = ChatStoredRoute.PATTERN,
+                previousStored = "botchat-1",
+                previousProfile = "Furina",
+            ),
+        )
+        assertEquals(
+            WorkstreamBackAction.Pop,
+            resolveWorkstreamBackAction(
+                targetProfile = "furina",
+                botChatId = "botchat-1",
+                previousRoute = ChatStoredRoute.PATTERN,
+                previousStored = "botchat-1",
+                previousProfile = null,
+            ),
+        )
+
+        // Opened from BotOverviewSheet, Needs You, or Push -> previous entry is Sessions -> replace!
+        assertEquals(
+            WorkstreamBackAction.ReplaceWithBotChat(ChatStoredRoute.build("botchat-1", "furina")),
+            resolveWorkstreamBackAction(
+                targetProfile = "furina",
+                botChatId = "botchat-1",
+                previousRoute = "sessions",
+                previousStored = null,
+                previousProfile = null,
+            ),
+        )
+
+        // Opened on top of a different chat -> replace so backing out of Bot Chat never re-enters workstream.
+        assertEquals(
+            WorkstreamBackAction.ReplaceWithBotChat(ChatStoredRoute.build("botchat-1", "furina")),
+            resolveWorkstreamBackAction(
+                targetProfile = "furina",
+                botChatId = "botchat-1",
+                previousRoute = ChatStoredRoute.PATTERN,
+                previousStored = "other-chat",
+                previousProfile = "furina",
+            ),
+        )
+
+        // Unresolvable Bot Chat or blank profile -> fall back to plain pop.
+        assertEquals(
+            WorkstreamBackAction.Pop,
+            resolveWorkstreamBackAction(
+                targetProfile = "furina",
+                botChatId = null,
+                previousRoute = "sessions",
+                previousStored = null,
+                previousProfile = null,
+            ),
+        )
+        assertEquals(
+            WorkstreamBackAction.Pop,
+            resolveWorkstreamBackAction(
+                targetProfile = "  ",
+                botChatId = "botchat-1",
+                previousRoute = "sessions",
+                previousStored = null,
+                previousProfile = null,
+            ),
+        )
+    }
+
+    // --- BotEditorDraft late-arriving bot seeding ---
+
+    @Test
+    fun `seedBotEditorDraftIfNeeded seeds late-arriving bot metadata without clobbering later edits`() {
+        val initial = BotEditorDraft()
+
+        // First composition while roster is still loading (bot == null).
+        val (stillEmpty, seeded0) = seedBotEditorDraftIfNeeded(initial, bot = null, seededBotName = null)
+        assertEquals(initial, stillEmpty)
+        assertNull(seeded0)
+
+        // Roster loads -> bot arrives with title, description, color, face, and category.
+        val furina = BotProfile(
+            name = "furina",
+            botTitle = "Furina",
+            profileDescription = "Hydro Archon",
+            appearanceColor = "#3B82F6",
+            starterFace = 4,
+            category = BotCategoryTag(id = "work", name = "Work"),
+        )
+        val (seededDraft, seeded1) = seedBotEditorDraftIfNeeded(stillEmpty, bot = furina, seededBotName = seeded0)
+        assertEquals("furina", seeded1)
+        assertEquals("Furina", seededDraft.name)
+        assertEquals("Hydro Archon", seededDraft.description)
+        assertEquals("#3B82F6", seededDraft.color)
+        assertEquals(4, seededDraft.face)
+        assertEquals("Work", seededDraft.category)
+
+        // User edits name and clears category -> subsequent re-composition / detail reload must NOT re-seed.
+        val userEdited = seededDraft.copy(name = "Lady Furina", category = null, color = "#FF0000")
+        val (afterEdit, seeded2) = seedBotEditorDraftIfNeeded(userEdited, bot = furina, seededBotName = seeded1)
+        assertEquals(userEdited, afterEdit)
+        assertEquals("furina", seeded2)
     }
 }

@@ -37,10 +37,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -122,6 +124,7 @@ class BotsViewModel(
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
+    private var pendingStatusRefresh: Boolean = false
     private var legacySnapshots: Map<String, BotWorkSnapshot> = emptyMap()
     private var liveChatRows: Map<String, List<BotLiveStatus.Row>> = emptyMap()
     private var roomsCache: List<GroupRoom> = emptyList()
@@ -130,107 +133,126 @@ class BotsViewModel(
      * Reads every shown bot's work, live sessions, talking rooms, and waits once (iOS
      * `refreshBotWork` + `BotPortraitStatus.of`). Reacts live to [BotWorkStore] and
      * [NeedsYouStore] updates without polling.
+     *
+     * If invoked while a status refresh is already in flight (for example when plugin capabilities
+     * arrive mid-initial-refresh), queues exactly one follow-up pass once the active pass finishes.
      */
     fun refreshStatuses() {
         if (botWorkStore == null && workFeed == null && needsYouStore == null && connection.groupsApi() == null) return
-        if (statusJob?.isActive == true) return
+        if (statusJob?.isActive == true) {
+            pendingStatusRefresh = true
+            return
+        }
         val bots = _state.value.visible.map { it.name }
         if (bots.isEmpty()) return
+        pendingStatusRefresh = false
         statusJob = viewModelScope.launch {
-            val groups = connection.groupsApi()
-            val rooms = try {
-                if (groups != null) groups.list() else emptyList()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-            roomsCache = rooms
-            talking = try {
-                if (groups != null && rooms.isNotEmpty()) {
-                    BotLiveStatus.readTalking(groups, rooms, talking)
-                } else {
-                    BotLiveStatus.Talking(emptySet(), emptyMap())
+            var shouldRerun = false
+            try {
+                val groups = connection.groupsApi()
+                val rooms = try {
+                    if (groups != null) groups.list() else emptyList()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                talking
-            }
+                roomsCache = rooms
+                talking = try {
+                    if (groups != null && rooms.isNotEmpty()) {
+                        BotLiveStatus.readTalking(groups, rooms, talking)
+                    } else {
+                        BotLiveStatus.Talking(emptySet(), emptyMap())
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    talking
+                }
 
-            val workStore = botWorkStore
-            val feed = workFeed
-            val waitingStore = needsYouStore
-            val waitingApi = if (waitingStore != null && connection.servesWaitingList) {
-                connection.needsYouApi()
-            } else {
-                null
-            }
-            val servesWork = servesBotWorkstreamsProvider()
+                val workStore = botWorkStore
+                val feed = workFeed
+                val waitingStore = needsYouStore
+                val waitingApi = if (waitingStore != null && connection.servesWaitingList) {
+                    connection.needsYouApi()
+                } else {
+                    null
+                }
+                val servesWork = servesBotWorkstreamsProvider()
 
-            val results = bots.map { name ->
-                async {
-                    val legacySnapshot = if (workStore != null) {
-                        if (servesWork) {
+                val results = bots.map { name ->
+                    async {
+                        val legacySnapshot = if (workStore != null) {
+                            if (servesWork) {
+                                try {
+                                    workStore.refresh(name)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    // Keep cached/last snapshot on transient refresh errors.
+                                }
+                            }
+                            null
+                        } else if (feed != null && servesWork) {
                             try {
-                                workStore.refresh(name)
+                                feed(name)?.let { BotWorkFeed.snapshot(it) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
-                                // Keep cached/last snapshot on transient refresh errors.
+                                null
+                            }
+                        } else {
+                            null
+                        }
+
+                        if (waitingStore != null && waitingApi != null) {
+                            try {
+                                val waits = waitingApi.fetchWaiting(name)
+                                if (waits != null) {
+                                    val scopeId = dashboardIdProvider?.invoke() ?: waitingStore.currentDashboardId()
+                                    waitingStore.apply(waits, profile = name, dashboardId = scopeId)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Keep last known waits on transient errors.
                             }
                         }
-                        null
-                    } else if (feed != null && servesWork) {
-                        try {
-                            feed(name)?.let { BotWorkFeed.snapshot(it) }
+
+                        val rows = try {
+                            connection.activeSessions(name)?.let { BotLiveStatus.rows(it) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
                             null
                         }
-                    } else {
-                        null
+                        Triple(name, legacySnapshot, rows)
                     }
+                }.map { it.await() }
 
-                    if (waitingStore != null && waitingApi != null) {
-                        try {
-                            val waits = waitingApi.fetchWaiting(name)
-                            if (waits != null) {
-                                val scopeId = dashboardIdProvider?.invoke() ?: waitingStore.currentDashboardId()
-                                waitingStore.apply(waits, profile = name, dashboardId = scopeId)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // Keep last known waits on transient errors.
-                        }
+                if (workStore == null) {
+                    val updatedLegacy = HashMap<String, BotWorkSnapshot>()
+                    for ((name, snap, _) in results) {
+                        if (snap != null) updatedLegacy[name] = snap
                     }
-
-                    val rows = try {
-                        connection.activeSessions(name)?.let { BotLiveStatus.rows(it) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    }
-                    Triple(name, legacySnapshot, rows)
+                    legacySnapshots = updatedLegacy
                 }
-            }.map { it.await() }
-
-            if (workStore == null) {
-                val updatedLegacy = HashMap<String, BotWorkSnapshot>()
-                for ((name, snap, _) in results) {
-                    if (snap != null) updatedLegacy[name] = snap
+                val updatedRows = HashMap(liveChatRows)
+                for ((name, _, rows) in results) {
+                    if (rows != null) updatedRows[name] = rows else updatedRows.remove(name)
                 }
-                legacySnapshots = updatedLegacy
+                liveChatRows = updatedRows
+                recomputeStatuses()
+            } finally {
+                statusJob = null
+                if (pendingStatusRefresh && currentCoroutineContext().isActive) {
+                    pendingStatusRefresh = false
+                    shouldRerun = true
+                }
             }
-            val updatedRows = HashMap(liveChatRows)
-            for ((name, _, rows) in results) {
-                if (rows != null) updatedRows[name] = rows else updatedRows.remove(name)
+            if (shouldRerun) {
+                refreshStatuses()
             }
-            liveChatRows = updatedRows
-            recomputeStatuses()
         }
     }
 

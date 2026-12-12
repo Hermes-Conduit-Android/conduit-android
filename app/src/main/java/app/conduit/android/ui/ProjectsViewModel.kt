@@ -44,6 +44,8 @@ data class ProjectsUiState(
     val mutating: Boolean = false,
     /** Why the last rename or delete failed. */
     val error: String? = null,
+    /** Reactive set of known bot workstream session IDs to keep unlisted from project lanes. */
+    val workstreamSessionIds: Set<String> = emptySet(),
 ) {
     /** The rows the list draws: the search's matches, in the picked order (iOS `displayedProjects`). */
     val shown: List<ProjectSummary>
@@ -100,6 +102,22 @@ class ProjectsViewModel(
         // waits for the gateway before saying "No Projects".
         viewModelScope.launch {
             connection.reconnected.collect { reload() }
+        }
+        // Observe BotWorkStore reactively so project lanes drop newly discovered workstreams
+        // even when workstreams finish loading after a project page was already opened.
+        botWorkStore?.let { store ->
+            _state.update { it.copy(workstreamSessionIds = store.allWorkstreamSessionIds()) }
+            viewModelScope.launch {
+                var lastGeneration = store.state.value.workstreamsGeneration
+                store.state.collect { workState ->
+                    if (workState.workstreamsGeneration != lastGeneration ||
+                        workState.workstreamSessionIds != _state.value.workstreamSessionIds
+                    ) {
+                        lastGeneration = workState.workstreamsGeneration
+                        _state.update { it.copy(workstreamSessionIds = workState.workstreamSessionIds) }
+                    }
+                }
+            }
         }
         reload()
     }
@@ -284,7 +302,9 @@ class ProjectsViewModel(
             parts = parts,
             loading = false,
             failed = detail == null && parts.none { it.sessionCount > 0 },
-            workstreamSessionIds = botWorkStore?.allWorkstreamSessionIds().orEmpty(),
+            workstreamSessionIds = _state.value.workstreamSessionIds.ifEmpty {
+                botWorkStore?.allWorkstreamSessionIds().orEmpty()
+            },
         )
     }
 

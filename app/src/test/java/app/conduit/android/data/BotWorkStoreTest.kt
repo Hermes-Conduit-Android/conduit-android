@@ -2,8 +2,10 @@ package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.Executors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -383,5 +385,173 @@ class BotWorkStoreTest {
         assertNotNull(list)
         assertTrue(list!!.failed)
         assertFalse(list.isLoading)
+    }
+
+    @Test
+    fun `cross-epoch finally in refresh does not clear new dashboard reading lock`() = runTest {
+        val epoch0Started = CompletableDeferred<Unit>()
+        val releaseEpoch0 = CompletableDeferred<Unit>()
+        val epoch1Started = CompletableDeferred<Unit>()
+        val releaseEpoch1 = CompletableDeferred<Unit>()
+        var call = 0
+        val api = BotWorkApi(
+            transport = { _, _, _, _, _, _ ->
+                call += 1
+                if (call == 1) {
+                    epoch0Started.complete(Unit)
+                    releaseEpoch0.await()
+                    obj(sampleResponseJson(statusW1 = "stopped", workingCount = 0))
+                } else {
+                    epoch1Started.complete(Unit)
+                    releaseEpoch1.await()
+                    obj(sampleResponseJson(statusW1 = "running", workingCount = 1))
+                }
+            },
+            usesConduitProfileParam = true,
+        )
+        val store = BotWorkStore(api = api)
+
+        val job0 = launch { store.refresh("default") }
+        epoch0Started.await()
+        assertTrue(store.isReading("default"))
+
+        // Switch dashboard while epoch 0 refresh is in flight, then start epoch 1 refresh for the same profile.
+        store.switchDashboard()
+        assertFalse(store.isReading("default"))
+        val job1 = launch { store.refresh("default") }
+        epoch1Started.await()
+        assertTrue(store.isReading("default"))
+
+        // Epoch 0 finishes and runs its finally block: epoch 1's reading lock MUST stay intact.
+        releaseEpoch0.complete(Unit)
+        job0.join()
+        assertTrue(store.isReading("default"))
+
+        releaseEpoch1.complete(Unit)
+        job1.join()
+        assertFalse(store.isReading("default"))
+        assertEquals("running", store.snapshot("default")?.items?.first()?.status)
+    }
+
+    @Test
+    fun `cross-epoch finally in act and answerQuestion does not clear new dashboard acting lock`() = runTest {
+        val act0Started = CompletableDeferred<Unit>()
+        val releaseAct0 = CompletableDeferred<Unit>()
+        val act1Started = CompletableDeferred<Unit>()
+        val releaseAct1 = CompletableDeferred<Unit>()
+        var actCall = 0
+        val api = BotWorkApi(
+            transport = { _, path, _, _, _, _ ->
+                actCall += 1
+                if (actCall % 2 == 1) {
+                    act0Started.complete(Unit)
+                    releaseAct0.await()
+                } else {
+                    act1Started.complete(Unit)
+                    releaseAct1.await()
+                }
+                if (path.contains("coordination")) {
+                    obj("""{"ok":true}""")
+                } else {
+                    obj("""{"ok":true,"work":{"ref":"W1","kind":"workstream","status":"stopped","session_id":"20261101_w1"}}""")
+                }
+            },
+            usesConduitProfileParam = true,
+        )
+        val store = BotWorkStore(api = api)
+
+        val job0 = launch { store.act("default", "W1", BotWorkAction.STOP) }
+        act0Started.await()
+        assertTrue(store.isActing("W1", "default"))
+
+        store.switchDashboard()
+        val job1 = launch { store.act("default", "W1", BotWorkAction.STOP) }
+        act1Started.await()
+        assertTrue(store.isActing("W1", "default"))
+
+        // Old dashboard's act finishes -> must NOT clear new dashboard's acting lock.
+        releaseAct0.complete(Unit)
+        job0.join()
+        assertTrue(store.isActing("W1", "default"))
+
+        releaseAct1.complete(Unit)
+        job1.join()
+        assertFalse(store.isActing("W1", "default"))
+    }
+
+    @Test
+    fun `cross-epoch finally in answerQuestion preserves new dashboard acting lock`() = runTest {
+        val q0Started = CompletableDeferred<Unit>()
+        val releaseQ0 = CompletableDeferred<Unit>()
+        val q1Started = CompletableDeferred<Unit>()
+        val releaseQ1 = CompletableDeferred<Unit>()
+        var qCall = 0
+        val api = BotWorkApi(
+            transport = { _, _, _, _, _, _ ->
+                qCall += 1
+                if (qCall == 1) {
+                    q0Started.complete(Unit)
+                    releaseQ0.await()
+                } else {
+                    q1Started.complete(Unit)
+                    releaseQ1.await()
+                }
+                obj("""{"ok":true}""")
+            },
+            usesConduitProfileParam = true,
+        )
+        val store = BotWorkStore(api = api)
+
+        val job0 = launch { store.answerQuestion("default", "P1", BotQuestionAnswer.Approve) }
+        q0Started.await()
+        assertTrue(store.isActing("P1", "default"))
+
+        store.switchDashboard()
+        val job1 = launch { store.answerQuestion("default", "P1", BotQuestionAnswer.Approve) }
+        q1Started.await()
+        assertTrue(store.isActing("P1", "default"))
+
+        releaseQ0.complete(Unit)
+        job0.join()
+        assertTrue(store.isActing("P1", "default"))
+
+        releaseQ1.complete(Unit)
+        job1.join()
+        assertFalse(store.isActing("P1", "default"))
+    }
+
+    @Test
+    fun `refresh dispatches cache read and write onto injected ioDispatcher`() = runTest {
+        val ioThreadName = "bot-work-test-io"
+        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, ioThreadName) }
+        val ioDispatcher = executor.asCoroutineDispatcher()
+        try {
+            val readThreads = mutableListOf<String>()
+            val writeThreads = mutableListOf<String>()
+            val cache = object : BotWorkCache {
+                var stored: String? = sampleResponseJson(statusW1 = "running", workingCount = 1)
+                override fun read(profile: String): String? {
+                    readThreads += Thread.currentThread().name
+                    return stored
+                }
+                override fun write(profile: String, rawJson: String) {
+                    writeThreads += Thread.currentThread().name
+                    stored = rawJson
+                }
+            }
+            val api = BotWorkApi(
+                transport = { _, _, _, _, _, _ -> obj(sampleResponseJson(statusW1 = "done", workingCount = 0)) },
+                usesConduitProfileParam = true,
+            )
+            val store = BotWorkStore(api = api, cache = cache, ioDispatcher = ioDispatcher)
+            store.refresh("furina")
+
+            assertEquals(listOf(ioThreadName), readThreads)
+            assertEquals(listOf(ioThreadName), writeThreads)
+            assertEquals("done", store.snapshot("furina")?.items?.first()?.status)
+        } finally {
+            ioDispatcher.close()
+            executor.shutdownNow()
+        }
     }
 }

@@ -166,7 +166,7 @@ fun ProjectsScreen(
     if (shown != null) {
         ProjectPageScreen(
             project = shown,
-            page = page,
+            page = page?.copy(workstreamSessionIds = state.workstreamSessionIds),
             loading = pageLoading,
             onBack = { closePage() },
             onRetry = { loadPage(shown) },
@@ -671,7 +671,7 @@ private fun ProjectPageScreen(
     val mixed = page?.mixedProfiles.orEmpty()
     val shownFilter = profileFilter?.takeIf { filter -> mixed.any { it.equals(filter, ignoreCase = true) } }
     val lanes = page?.lanes(shownFilter).orEmpty()
-    val allSessions = page?.parts.orEmpty().flatMap { it.lanes }.flatMap { it.sessions }
+    val allSessions = page?.lanes(null).orEmpty().flatMap { it.sessions }
     val hasFolder = !project.primaryPath.isNullOrBlank()
     val canStartConversation = hasFolder || project.isHome
     val newChatProfiles = (listOf(ownerProfile) + page?.parts.orEmpty().map { it.profile })

@@ -10,6 +10,7 @@ import app.conduit.android.data.BotWorkPolicy
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
+import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
@@ -17,6 +18,8 @@ import app.conduit.android.data.NeedsYouWorkWait
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
+import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -509,5 +512,101 @@ class BotsWorkstreamsTest {
         conn.pluginCapabilities.value = reportedCaps()
         advanceUntilIdle()
         assertNull(vm.state.value.statuses["atlas"])
+    }
+
+    @Test
+    fun `refreshStatuses queues one follow-up pass when capabilities arrive mid-initial-refresh`() = runTest(dispatcher) {
+        val firstActiveSessionsStarted = CompletableDeferred<Unit>()
+        val releaseFirstActiveSessions = CompletableDeferred<Unit>()
+        var activeSessionsCalls = 0
+        var waitingCalls = 0
+        var workCalls = 0
+
+        val waitingApi = NeedsYouApi(
+            request = DashboardRequest { _, _, _, _, _ ->
+                waitingCalls++
+                Json.parseToJsonElement(
+                    """
+                    {
+                      "ok": true,
+                      "waiting": [
+                        {
+                          "id": "w-chat-1",
+                          "kind": "approval",
+                          "title": "Run tests",
+                          "session_ids": ["chat-1"],
+                          "at": 500.0
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ) as JsonObject
+            },
+        )
+        val workStore = BotWorkStore(
+            api = BotWorkApi(
+                transport = { _, _, _, _, _, _ ->
+                    workCalls++
+                    Json.parseToJsonElement(
+                        """{"ok":true,"policy":"lookups","bot":"Atlas","counts":{"working":1,"needs_you":0,"questions":0,"ready":0,"background":0},"work":[]}""",
+                    ) as JsonObject
+                },
+            ),
+            isConnected = { true },
+            servesWorkstreams = { true },
+        )
+        val needsYouStore = NeedsYouStore()
+
+        val baseConn = FakeConnection().apply {
+            botRosterResult = BotRosterSnapshot(
+                bots = listOf(BotProfile(name = "atlas", displayName = "Atlas")),
+            )
+            // Start with Unknown capabilities (neither waiting-list nor bot-workstreams reported yet).
+            pluginCapabilities.value = NotifierPluginCapabilities()
+        }
+        val conn = object : ConduitConnection by baseConn {
+            override fun needsYouApi(): NeedsYouApi = waitingApi
+            override suspend fun activeSessions(profile: String): JsonObject? {
+                activeSessionsCalls++
+                if (activeSessionsCalls == 1) {
+                    firstActiveSessionsStarted.complete(Unit)
+                    releaseFirstActiveSessions.await()
+                }
+                return null
+            }
+        }
+
+        val vm = BotsViewModel(
+            connection = conn,
+            botWorkStore = workStore,
+            needsYouStore = needsYouStore,
+        )
+        advanceUntilIdle()
+
+        // Initial refresh begins before capabilities arrive.
+        vm.refreshStatuses()
+        firstActiveSessionsStarted.await()
+        assertEquals(0, waitingCalls)
+        assertEquals(0, workCalls)
+
+        // Capabilities arrive while the first statusJob is still active; refreshStatuses is invoked again.
+        baseConn.pluginCapabilities.value = reportedCaps(
+            NotifierPluginCapabilities.CAPABILITY_BOT_WORKSTREAMS,
+            NotifierPluginCapabilities.CAPABILITY_WAITING_LIST,
+        )
+        vm.refreshStatuses()
+        // Extra overlapping calls collapse into a single follow-up pass.
+        vm.refreshStatuses()
+
+        // Release first refresh -> queued follow-up pass runs automatically once.
+        releaseFirstActiveSessions.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(2, activeSessionsCalls)
+        assertEquals(1, waitingCalls)
+        assertEquals(1, workCalls)
+        assertEquals(1, needsYouStore.items.value.size)
+        assertEquals("chat-1", needsYouStore.items.value.single().sessionIds.first())
+        assertEquals(BotPortraitStatus.NeedsYou(1), vm.state.value.statuses["atlas"])
     }
 }

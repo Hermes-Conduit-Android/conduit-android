@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import app.conduit.android.launch.ConduitSessionLink
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -84,9 +85,7 @@ data class BotWorkCall(
     companion object {
         const val SCAN_LIMIT = 64 * 1024
         private const val SESSION_PREFIX = "conduit://session/"
-        private const val PROFILE_QUERY = "?profile="
-        private const val ID_DELIMITERS = "?)]> \n"
-        private const val PROFILE_DELIMITERS = "&)]> \n"
+        private const val URL_DELIMITERS = ")]> \t\r\n\"'"
         private val INSTRUCTION_KEYS = listOf("text", "instructions", "goal", "task")
         private val WRAPPER_KEYS = listOf("result", "output", "content")
 
@@ -111,6 +110,7 @@ data class BotWorkCall(
 
             val instructions = INSTRUCTION_KEYS.firstNotNullOfOrNull { trimmedText(it, arguments) }
             val link = trimmedText("link", answer)
+            val parsedLink = link?.let(::parseSessionLink)
             val ok = (answer["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
             return BotWorkCall(
@@ -119,35 +119,30 @@ data class BotWorkCall(
                 title = trimmedText("title", answer) ?: trimmedText("title", arguments),
                 otherBot = trimmedText("bot", answer) ?: trimmedText("bot", arguments),
                 text = instructions,
-                sessionId = link?.let(::sessionIdInLink),
-                profile = link?.let(::profileInLink),
+                sessionId = parsedLink?.sessionId,
+                profile = parsedLink?.profile,
                 // An answer that can't be read keeps the step's own words.
                 succeeded = ok ?: answer.isNotEmpty(),
                 answered = tool == Tool.Propose && trimmedText("answer", arguments) != null,
             )
         }
 
-        /** The stored id in a `conduit://session/<id>` link the tools answer with. */
-        fun sessionIdInLink(link: String): String? {
-            val start = link.indexOf(SESSION_PREFIX)
+        /**
+         * Extracts a `conduit://session/...` URL embedded in [link] and validates it strictly
+         * through [ConduitSessionLink.parse] so malformed/unsafe tokens cannot reach navigation.
+         */
+        private fun parseSessionLink(link: String): ConduitSessionLink? {
+            val start = link.indexOf(SESSION_PREFIX, ignoreCase = true)
             if (start < 0) return null
-            val rest = link.substring(start + SESSION_PREFIX.length)
-            val id = rest.takeWhile { it !in ID_DELIMITERS }
-            val decoded = percentDecode(id)
-            return decoded.ifEmpty { null }
+            val rawUrl = link.substring(start).takeWhile { it !in URL_DELIMITERS }
+            return ConduitSessionLink.parse(rawUrl)
         }
 
-        /** The `?profile=` a `conduit://session/` link names. */
-        fun profileInLink(link: String): String? {
-            val start = link.indexOf(SESSION_PREFIX)
-            if (start < 0) return null
-            val rest = link.substring(start + SESSION_PREFIX.length)
-            val query = rest.indexOf(PROFILE_QUERY)
-            if (query < 0) return null
-            val value = rest.substring(query + PROFILE_QUERY.length).takeWhile { it !in PROFILE_DELIMITERS }
-            val decoded = percentDecode(value)
-            return decoded.ifEmpty { null }
-        }
+        /** The validated stored id in a `conduit://session/<id>` link the tools answer with. */
+        fun sessionIdInLink(link: String): String? = parseSessionLink(link)?.sessionId
+
+        /** The validated `profile` query parameter a `conduit://session/` link names. */
+        fun profileInLink(link: String): String? = parseSessionLink(link)?.profile
 
         private fun withinScanLimit(text: String?): Boolean {
             if (text == null) return true
@@ -178,31 +173,5 @@ data class BotWorkCall(
 
         private fun trimmedText(key: String, obj: JsonObject): String? =
             obj.stringValue(key)?.trim()?.takeIf { it.isNotEmpty() }
-
-        private fun percentDecode(value: String): String {
-            if (!value.contains('%')) return value
-            val bytes = ArrayList<Byte>(value.length)
-            var i = 0
-            while (i < value.length) {
-                val ch = value[i]
-                if (ch == '%' && i + 2 < value.length) {
-                    val hi = Character.digit(value[i + 1], 16)
-                    val lo = Character.digit(value[i + 2], 16)
-                    if (hi >= 0 && lo >= 0) {
-                        bytes.add(((hi shl 4) or lo).toByte())
-                        i += 3
-                        continue
-                    }
-                    return value
-                }
-                val cp = value.codePointAt(i)
-                val charCount = Character.charCount(cp)
-                for (b in value.substring(i, i + charCount).toByteArray(Charsets.UTF_8)) {
-                    bytes.add(b)
-                }
-                i += charCount
-            }
-            return String(bytes.toByteArray(), Charsets.UTF_8)
-        }
     }
 }

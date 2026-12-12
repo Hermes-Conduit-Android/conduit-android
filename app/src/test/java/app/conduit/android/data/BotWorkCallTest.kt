@@ -145,17 +145,57 @@ class BotWorkCallTest {
         val stringified = BotWorkCall.parse(
             toolName = "tool_call",
             input = """{"name": "WORK_START", "arguments": "{\"title\": \"Deploy\", \"task\": \"Ship it\"}"}""",
-            output = """{"result": "{\"ok\": true, \"ref\": \"W7\", \"link\": \"conduit://session/cron%3A123?profile=bot%20a&x=1\"}"}""",
+            output = """{"result": "{\"ok\": true, \"ref\": \"W7\", \"link\": \"conduit://session/cron%3A123?x=1&profile=bot%3Aa\"}"}""",
         )
         assertNotNull(stringified)
         assertEquals("Started W7: Deploy", stringified!!.title(running = false))
         assertEquals("Ship it", stringified.text)
         assertEquals("cron:123", stringified.sessionId)
-        assertEquals("bot a", stringified.profile)
+        assertEquals("bot:a", stringified.profile)
 
         // Oversized payloads beyond SCAN_LIMIT return null.
         val oversized = "a".repeat(BotWorkCall.SCAN_LIMIT + 1)
         assertNull(BotWorkCall.parse("work_start", oversized, ok))
         assertNull(BotWorkCall.parse("work_start", "{}", oversized))
+    }
+
+    @Test
+    fun linkParsingEnforcesConduitSessionLinkTokensAndSupportsMultiParamUrls() {
+        // Multi-parameter URL with &profile= after another query param, embedded in markdown or prose.
+        val multiParam = "[Open W3](conduit://session/20261101_w3?dashboard=dash-1&profile=furina&x=2)"
+        assertEquals("20261101_w3", BotWorkCall.sessionIdInLink(multiParam))
+        assertEquals("furina", BotWorkCall.profileInLink(multiParam))
+
+        val angleWrapped = "See <CONDUIT://Session/cron%3A42?foo=bar&profile=nahida-1> now."
+        assertEquals("cron:42", BotWorkCall.sessionIdInLink(angleWrapped))
+        assertEquals("nahida-1", BotWorkCall.profileInLink(angleWrapped))
+
+        // Malicious, encoded-delimiter, traversal, fragment, space, and overlong tokens are rejected.
+        val rejected = listOf(
+            "conduit://session/foo%2Fbar",
+            "conduit://session/..%2Fsignin",
+            "conduit://session/..",
+            "conduit://session/.",
+            "conduit://session/foo%3Fbar",
+            "conduit://session/foo%23bar",
+            "conduit://session/20261101_w3#fragment",
+            "conduit://session/a%20b",
+            "conduit://session/20261101_w3?profile=bot%20a",
+            "conduit://session/20261101_w3?profile=bad%2Fprof",
+            "conduit://session/20261101_w3?profile=..",
+            "conduit://session/${"a".repeat(129)}",
+            "conduit://session/20261101_w3?profile=${"p".repeat(129)}",
+        )
+        for (bad in rejected) {
+            assertNull("Expected null sessionId for $bad", BotWorkCall.sessionIdInLink(bad))
+            assertNull("Expected null profile for $bad", BotWorkCall.profileInLink(bad))
+            val parsed = BotWorkCall.parse(
+                toolName = "work_start",
+                input = """{"title": "Test"}""",
+                output = """{"ok": true, "ref": "W1", "link": "$bad"}""",
+            )!!
+            assertNull("Expected null parsed sessionId for $bad", parsed.sessionId)
+            assertNull("Expected null parsed profile for $bad", parsed.profile)
+        }
     }
 }

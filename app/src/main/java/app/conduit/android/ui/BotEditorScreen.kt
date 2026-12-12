@@ -86,6 +86,27 @@ sealed interface BotEditorTarget {
 }
 
 /**
+ * Seeds [draft] with [bot]'s roster metadata (`name`, `description`, `color`, `face`, `category`)
+ * when editing an existing bot whose roster entry arrives asynchronously after first composition,
+ * without overwriting fields already edited by the user or re-seeding after [seededBotName] matches.
+ */
+internal fun seedBotEditorDraftIfNeeded(
+    draft: BotEditorDraft,
+    bot: BotProfile?,
+    seededBotName: String?,
+): Pair<BotEditorDraft, String?> {
+    if (bot == null || seededBotName == bot.name) return draft to seededBotName
+    val seeded = draft.copy(
+        name = draft.name.ifEmpty { bot.botTitle.orEmpty() },
+        description = draft.description.ifEmpty { bot.profileDescription },
+        color = draft.color ?: bot.appearanceColor,
+        face = draft.face ?: (StarterFaces.storedFace(bot.botMeta) ?: bot.starterFace),
+        category = draft.category ?: bot.category?.name,
+    )
+    return seeded to bot.name
+}
+
+/**
  * New Bot and Edit Bot (iOS `BotEditorSheet`, BotEditorSheet.swift): the
  * picture, its starter face, name, description, personality, then Advanced
  * (Start From, model, keys, bundled skills, and the Skills, Tools and MCP
@@ -110,25 +131,17 @@ fun BotEditorScreen(
     onOpenWorkSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val bot: BotProfile? = (target as? BotEditorTarget.Edit)?.let { edit -> state.roster.firstOrNull { it.name == edit.name } }
+    val bot: BotProfile? = (target as? BotEditorTarget.Edit)?.let { edit ->
+        state.roster.firstOrNull { it.name == edit.name }
+            ?: state.roster.firstOrNull { it.name.equals(edit.name, ignoreCase = true) }
+    }
     val isCreating = target is BotEditorTarget.New
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    var seededBotName by remember { mutableStateOf(bot?.name) }
     var draft by remember {
-        mutableStateOf(
-            if (bot == null) {
-                BotEditorDraft()
-            } else {
-                BotEditorDraft(
-                    name = bot.botTitle.orEmpty(),
-                    description = bot.profileDescription,
-                    color = bot.appearanceColor,
-                    face = StarterFaces.storedFace(bot.botMeta) ?: bot.starterFace,
-                    category = bot.category?.name,
-                )
-            },
-        )
+        mutableStateOf(seedBotEditorDraftIfNeeded(BotEditorDraft(), bot, seededBotName = null).first)
     }
     var details by remember { mutableStateOf<BotProfileDetails?>(null) }
     var detailsFailed by remember { mutableStateOf(false) }
@@ -143,9 +156,15 @@ fun BotEditorScreen(
     var namingCategory by remember { mutableStateOf(false) }
     var categoryName by remember { mutableStateOf("") }
 
-    // Edit Bot: the bot's own details (description, SOUL, model pin, skills, tools, MCP).
+    // Edit Bot: seed roster metadata if `bot` arrived asynchronously, then load full details
+    // (description, SOUL, model pin, skills, tools, MCP).
     LaunchedEffect(bot?.name, reloadDetails) {
         if (bot == null) return@LaunchedEffect
+        val (seededDraft, updatedSeeded) = seedBotEditorDraftIfNeeded(draft, bot, seededBotName)
+        if (updatedSeeded != seededBotName) {
+            draft = seededDraft
+            seededBotName = updatedSeeded
+        }
         detailsFailed = false
         val loaded = viewModel.describe(bot)
         if (loaded == null) {

@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.CredentialStore
@@ -82,6 +83,8 @@ class SessionsViewModel(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     /** App-scoped workstreams store used to filter unlisted workstream sessions out of Chats/search. */
     private val botWorkStore: BotWorkStore? = null,
+    /** Offline disk cache for bot workstreams wiped on Delete Saved Chats / Remove Dashboard. */
+    private val botWorkCache: BotWorkDiskCache? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -630,6 +633,8 @@ class SessionsViewModel(
     fun signOut() {
         resetLocalSessionState()
         cache?.wipeAll()
+        botWorkCache?.wipeAll()
+        botWorkStore?.clear()
         connection.signOut()
     }
 
@@ -637,6 +642,8 @@ class SessionsViewModel(
     fun deleteSavedChats() {
         profileSnapshots.clear()
         cache?.wipeAll()
+        botWorkCache?.wipeAll()
+        botWorkStore?.clear()
     }
 
     /**
@@ -645,9 +652,15 @@ class SessionsViewModel(
      */
     fun removeDashboard() {
         resetLocalSessionState()
+        val activeId = registry?.activeId()
         val address = (connection.savedCredentials() ?: credentialStore.load())?.baseUrl
             ?: credentialStore.rememberedDashboard()?.baseUrl
-        address?.takeIf { it.isNotBlank() }?.let { cache?.wipeDashboard(it) }
+        address?.takeIf { it.isNotBlank() }?.let {
+            cache?.wipeDashboard(it)
+            botWorkCache?.wipeDashboard(it)
+        }
+        activeId?.takeIf { it.isNotBlank() }?.let { botWorkCache?.wipeDashboard(it) }
+        botWorkStore?.clear()
         credentialStore.forgetDashboard()
         connection.signOut()
     }
@@ -734,7 +747,12 @@ class SessionsViewModel(
             removeDashboard()
             return true
         }
-        registry.entry(id)?.baseUrl?.takeIf { it.isNotBlank() }?.let { cache?.wipeDashboard(it) }
+        val entry = registry.entry(id)
+        entry?.baseUrl?.takeIf { it.isNotBlank() }?.let {
+            cache?.wipeDashboard(it)
+            botWorkCache?.wipeDashboard(it)
+        }
+        botWorkCache?.wipeDashboard(id)
         registry.remove(id)
         return false
     }

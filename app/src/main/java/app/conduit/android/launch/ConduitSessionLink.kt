@@ -59,6 +59,7 @@ data class ConduitSessionLink(
             return ConduitSessionLink(id, profile, dashboard)
         }
 
-        private fun isToken(value: String) = TOKEN.matches(value)
+        private fun isToken(value: String) =
+            TOKEN.matches(value) && value != "." && value != ".."
     }
 }

@@ -1086,10 +1086,10 @@ private sealed interface ChatStepEntry {
 private fun ChatStepGroupCard(
     steps: List<ChatStepEntry>,
     initiallyExpandedTools: Boolean,
+    modifier: Modifier = Modifier,
     botWorkStore: BotWorkStore? = null,
     botWorkProfile: String? = null,
     onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     if (steps.isEmpty()) return
     ConduitChatCard(

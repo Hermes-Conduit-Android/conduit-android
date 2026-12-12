@@ -1,5 +1,8 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotWorkDiskCache
+import app.conduit.android.data.BotWorkSnapshot
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
@@ -715,5 +718,92 @@ class SessionsViewModelTest {
         assertEquals("Hermes", profileDisplayName("default", unnamedDefault))
         assertEquals("Hermes", profileDisplayName("default"))
         assertEquals("Alice", profileDisplayName("alice", unnamedDefault))
+    }
+
+    @Test
+    fun `deleteSavedChats wipes BotWorkDiskCache and clears BotWorkStore`() = runTest {
+        val root = java.nio.file.Files.createTempDirectory("sessions-work-wipe-test").toFile()
+        try {
+            val workCache = BotWorkDiskCache(root = root, dashboardId = { "dash-a" })
+            val workStore = BotWorkStore(cache = workCache)
+            val raw = """{"ok":true,"policy":"lookups","bot":"Furina","work":[]}"""
+            workCache.write("furina", raw)
+            workStore.setSnapshot(BotWorkSnapshot(profile = "furina", policy = "lookups", knownSessionIds = setOf("ws-1")))
+            assertNotNull(workCache.read("furina"))
+            assertNotNull(workStore.snapshot("furina"))
+
+            val vm = SessionsViewModel(
+                connection = connection(),
+                credentialStore = store,
+                botWorkStore = workStore,
+                botWorkCache = workCache,
+            )
+            advanceUntilIdle()
+
+            vm.deleteSavedChats()
+
+            assertNull(workCache.read("furina"))
+            assertNull(workStore.snapshot("furina"))
+            assertTrue(workStore.allWorkstreamSessionIds().isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `removeSavedDashboard wipes BotWorkDiskCache for removed dashboard id and url only`() = runTest {
+        val root = java.nio.file.Files.createTempDirectory("sessions-dash-wipe-test").toFile()
+        try {
+            val registry = DashboardRegistry(InMemoryRegistryStorage())
+            val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+            val credsA = Credentials(baseUrl = "https://dash-a.example", mode = AuthMode.Token("a"), profile = "default")
+            val credsB = Credentials(baseUrl = "https://dash-b.example", mode = AuthMode.Token("b"), profile = "default")
+            regStore.save(credsB)
+            val idB = registry.activeId()!!
+            regStore.save(credsA)
+            val idA = registry.activeId()!!
+
+            var activeScope = idA
+            val workCache = BotWorkDiskCache(root = root, dashboardId = { activeScope })
+            val workStore = BotWorkStore(cache = workCache)
+            val raw = """{"ok":true,"policy":"lookups","bot":"Furina","work":[]}"""
+
+            // Write cached snapshots under active dashboard A (by id) and inactive dashboard B (by id AND baseUrl).
+            activeScope = idA
+            workCache.write("furina", raw)
+            activeScope = idB
+            workCache.write("furina", raw)
+            activeScope = credsB.baseUrl
+            workCache.write("furina", raw)
+            activeScope = idA
+            workStore.setSnapshot(BotWorkSnapshot(profile = "furina", policy = "lookups"))
+
+            val conn = connection().apply { saved = credsA }
+            val vm = SessionsViewModel(
+                connection = conn,
+                credentialStore = regStore,
+                botWorkStore = workStore,
+                botWorkCache = workCache,
+            )
+            advanceUntilIdle()
+
+            // Removing inactive dashboard B wipes both B's id and baseUrl scopes while preserving active A.
+            assertFalse(vm.removeSavedDashboard(idB))
+            activeScope = idB
+            assertNull(workCache.read("furina"))
+            activeScope = credsB.baseUrl
+            assertNull(workCache.read("furina"))
+            activeScope = idA
+            assertNotNull(workCache.read("furina"))
+            assertNotNull(workStore.snapshot("furina"))
+
+            // Removing active dashboard A wipes A's cache and clears BotWorkStore.
+            assertTrue(vm.removeSavedDashboard(idA))
+            activeScope = idA
+            assertNull(workCache.read("furina"))
+            assertNull(workStore.snapshot("furina"))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

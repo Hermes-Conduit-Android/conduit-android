@@ -118,8 +118,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="conduit" android:host="session" />
-                <data android:scheme="conduit" android:host="bot" />
+                <data android:scheme="conduit" />
+                <data android:host="session" />
+                <data android:host="bot" />
             </intent-filter>
             <!-- Health Connect asks why Conduit reads health data (Android 13 and older). -->
             <intent-filter>

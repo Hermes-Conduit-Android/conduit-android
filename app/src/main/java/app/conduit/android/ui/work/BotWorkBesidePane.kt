@@ -104,13 +104,14 @@ object BotWorkBesideLogic {
         sessionId.isNotEmpty() &&
         targetProfile.equals(activeProfile, ignoreCase = true)
 
-    /** Latest snapshot row for the beside workstream, falling back to the initial row if unlisted. */
+    /** Latest open or resolved row for the beside workstream, falling back to the initial row if unlisted. */
     fun liveItem(
         state: BotWorkStoreState,
         profile: String,
         initial: BotWorkItem,
     ): BotWorkItem =
         state.snapshot(profile)?.items?.firstOrNull { it.sessionId == initial.sessionId }
+            ?: state.resolvedList(profile)?.items?.firstOrNull { it.sessionId == initial.sessionId }
             ?: initial
 
     /**
