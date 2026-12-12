@@ -28,8 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -67,6 +71,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.StarterFace
 import app.conduit.android.proto.StarterFaces
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.botFaceShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +92,7 @@ sealed interface BotEditorTarget {
  * choices). Create writes `profiles.create`, then the look and picture;
  * Save writes only what changed. Not built: GIF/video and Bring to Life
  * pictures, picture generation, Category, the plugin switch and the
- * Work/Folder rows.
+ * Folder row.
  *
  * [onClose] gets the sentence to show on Bots Home, if any (a save's warning).
  */
@@ -99,6 +104,10 @@ fun BotEditorScreen(
     onClose: (notice: String?) -> Unit,
     /** Opens the new bot's Bot Chat after a create: its stored id, in the bot's profile. */
     onOpenChat: (String, String?) -> Unit = { _, _ -> },
+    /** True when the connected plugin advertises `bot-work-settings` (iOS `servesBotWorkSettings`). */
+    servesBotWorkSettings: Boolean = false,
+    /** Opens Edit Bot > Work for the edited bot. */
+    onOpenWorkSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val bot: BotProfile? = (target as? BotEditorTarget.Edit)?.let { edit -> state.roster.firstOrNull { it.name == edit.name } }
@@ -367,6 +376,49 @@ fun BotEditorScreen(
                     ActionButton(tr("Try Again"), ConduitColors.Accent) { reloadDetails += 1 }
                 }
                 else -> CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        // --- Work (iOS `workSection`, BotEditorSheet.swift:724) ---
+        // No section header over it: its one row is Work, only for an existing bot on a plugin that serves it.
+        if (bot != null && servesBotWorkSettings) {
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !saving, role = Role.Button, onClick = onOpenWorkSettings)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = tr("Work"),
+                            color = ConduitColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = ConduitColors.TextTertiary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Footnote(
+                        trf(
+                            "How %s hands tasks to workstreams and keeps track of them in its Bot Chat.",
+                            bot.displayLabel,
+                        ),
+                    )
+                }
             }
         }
 
