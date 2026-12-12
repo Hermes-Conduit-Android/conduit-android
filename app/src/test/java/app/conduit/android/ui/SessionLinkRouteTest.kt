@@ -1,7 +1,13 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotWorkApi
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -53,5 +59,45 @@ class SessionLinkRouteTest {
         openSessionLink(onScreenStored = id) { opened += it }
         assertEquals(emptyList<String>(), opened)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun workstreamSessionLinkSkipsCatalogRefresh() = runBlocking {
+        val transport = BotWorkTransport { _, _, _, _, _, _ ->
+            Json.parseToJsonElement(
+                """{"ok":true,"policy":"lookups","bot":"Furina","workstream_sessions":["$id"],"work":[]}""",
+            ) as JsonObject
+        }
+        val store = BotWorkStore(api = { BotWorkApi(transport) })
+        store.refresh("furina")
+
+        SessionLinkBus.set(ConduitSessionLink(id, "furina", dashboard = "dash-1"))
+        var refreshes = 0
+        val opened = mutableListOf<String>()
+        openSessionLink(
+            onScreenStored = null,
+            botWorkStore = store,
+            onCatalogRefresh = { refreshes += 1 },
+        ) { opened += it }
+
+        assertEquals(0, refreshes)
+        assertEquals(listOf(ChatStoredRoute.build(id, "furina")), opened)
+        assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun ordinarySessionLinkStillTriggersCatalogRefreshHook() = runBlocking {
+        val store = BotWorkStore(api = { null })
+        SessionLinkBus.set(ConduitSessionLink(id, "default"))
+        var refreshes = 0
+        val opened = mutableListOf<String>()
+        openSessionLink(
+            onScreenStored = null,
+            botWorkStore = store,
+            onCatalogRefresh = { refreshes += 1 },
+        ) { opened += it }
+
+        assertEquals(1, refreshes)
+        assertEquals(listOf(ChatStoredRoute.build(id, "default")), opened)
     }
 }

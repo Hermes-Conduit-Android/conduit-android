@@ -113,12 +113,13 @@
                 <!-- The plain new-chat link: conduit://new. -->
                 <data android:scheme="conduit" android:host="new" />
             </intent-filter>
-            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167). -->
+            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), or a bot's chat: conduit://bot/<profile>. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="conduit" android:host="session" />
+                <data android:scheme="conduit" android:host="bot" />
             </intent-filter>
             <!-- Health Connect asks why Conduit reads health data (Android 13 and older). -->
             <intent-filter>

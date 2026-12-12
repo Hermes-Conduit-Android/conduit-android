@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ProjectAcrossProfiles
 import app.conduit.android.data.ProjectOrder
@@ -58,10 +59,15 @@ data class ProjectPageState(
     val parts: List<ProjectProfileLanes> = emptyList(),
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** Known workstream session IDs to keep unlisted from project lanes. */
+    val workstreamSessionIds: Set<String> = emptySet(),
 ) {
     /** The folders across profiles, merged (iOS `ProjectAcrossProfiles.lanes`). */
-    fun lanes(filter: String? = null): List<ProjectSessionLane> =
-        ProjectAcrossProfiles.lanes(parts, filter)
+    fun lanes(
+        filter: String? = null,
+        workstreamIds: Set<String> = workstreamSessionIds,
+    ): List<ProjectSessionLane> =
+        ProjectAcrossProfiles.lanes(parts, filter, workstreamIds)
 
     /** The profiles with chats here, when there are two or more (iOS `mixedProfiles`). */
     val mixedProfiles: List<String>
@@ -83,6 +89,7 @@ sealed interface ProjectCreateOutcome {
 class ProjectsViewModel(
     private val connection: ConduitConnection,
     private val credentialStore: CredentialStore,
+    private val botWorkStore: BotWorkStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProjectsUiState())
@@ -277,6 +284,7 @@ class ProjectsViewModel(
             parts = parts,
             loading = false,
             failed = detail == null && parts.none { it.sessionCount > 0 },
+            workstreamSessionIds = botWorkStore?.allWorkstreamSessionIds().orEmpty(),
         )
     }
 

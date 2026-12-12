@@ -6,9 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,7 +36,10 @@ import app.conduit.android.data.ProfileFallbackModel
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.ReasoningLevel
 import app.conduit.android.data.tr
+import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitSpacing
+import app.conduit.android.ui.theme.ConduitTopBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -297,16 +304,88 @@ fun HelperModelsSection(connection: ConduitConnection) {
     }
 }
 
+/**
+ * Standalone picker screen for a single profile-scoped helper model slot (e.g. `conduit_work_watch`
+ * opened from Edit Bot > Work > Watch Model, matching iOS `HelperModelPage`).
+ */
+@Composable
+fun HelperModelSlotScreen(
+    connection: ConduitConnection,
+    profile: String,
+    taskId: String,
+    title: String,
+    onBack: () -> Unit,
+) {
+    val providers = rememberProviders(connection)
+    var slot by remember(profile, taskId) { mutableStateOf<HelperModelSlot?>(null) }
+    var loaded by remember(profile, taskId) { mutableStateOf(false) }
+    var failed by remember(profile, taskId) { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(profile, taskId, reload) {
+        failed = false
+        loaded = false
+        try {
+            slot = connection.helperModelsForProfile(profile).firstOrNull { it.id == taskId }
+            loaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+            loaded = true
+        }
+    }
+
+    ConduitBackdrop {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ConduitTopBar(title = title, onBack = onBack)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val activeSlot = slot
+                when {
+                    failed && activeSlot == null -> {
+                        Footnote(tr("Couldn't load Hermes' model catalog."))
+                        ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
+                    }
+                    !loaded || providers == null -> Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
+                    }
+                    activeSlot == null -> Footnote(tr("This Hermes has no helper model slots."))
+                    else -> HelperSlotCard(
+                        slot = activeSlot,
+                        providers = providers,
+                        connection = connection,
+                        profile = profile,
+                        initialExpanded = true,
+                    ) { saved -> slot = saved }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HelperSlotCard(
     slot: HelperModelSlot,
     providers: List<ProviderInfo>,
     connection: ConduitConnection,
+    profile: String? = null,
+    initialExpanded: Boolean = false,
     onSaved: (HelperModelSlot) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val setting = slot.setting
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(initialExpanded) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var needsConfirmation by remember { mutableStateOf<Pair<HelperModelSetting, String>?>(null) }
@@ -316,7 +395,12 @@ private fun HelperSlotCard(
         message = null
         scope.launch {
             try {
-                when (val result = connection.setHelperModel(next, confirmed)) {
+                val result = if (profile != null) {
+                    connection.setHelperModelForProfile(profile, next, confirmed)
+                } else {
+                    connection.setHelperModel(next, confirmed)
+                }
+                when (result) {
                     HelperModelSaveResult.Saved -> {
                         needsConfirmation = null
                         onSaved(slot.copy(setting = next))

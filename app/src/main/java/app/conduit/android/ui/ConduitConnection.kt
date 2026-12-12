@@ -409,8 +409,14 @@ interface ConduitConnection {
     suspend fun delegateFallbackModels(): app.conduit.android.data.ProfileFallbackChain = app.conduit.android.data.ProfileFallbackChain()
     suspend fun setDelegateFallbackModels(chain: app.conduit.android.data.ProfileFallbackChain) {}
     suspend fun helperModels(): List<app.conduit.android.data.HelperModelSlot> = emptyList()
+    suspend fun helperModelsForProfile(profile: String): List<app.conduit.android.data.HelperModelSlot> = helperModels()
     suspend fun setHelperModel(setting: app.conduit.android.data.HelperModelSetting, confirmed: Boolean): app.conduit.android.data.HelperModelSaveResult =
         app.conduit.android.data.HelperModelSaveResult.Saved
+    suspend fun setHelperModelForProfile(
+        profile: String,
+        setting: app.conduit.android.data.HelperModelSetting,
+        confirmed: Boolean,
+    ): app.conduit.android.data.HelperModelSaveResult = setHelperModel(setting, confirmed)
 
     companion object {
         private val DEFAULT_PLUGIN_CAPABILITIES: StateFlow<NotifierPluginCapabilities> =
@@ -663,5 +669,11 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun delegateFallbackModels() = inner.delegateFallbackModels()
     override suspend fun setDelegateFallbackModels(chain: app.conduit.android.data.ProfileFallbackChain) = inner.setDelegateFallbackModels(chain)
     override suspend fun helperModels() = inner.helperModels()
+    override suspend fun helperModelsForProfile(profile: String) = inner.helperModelsForProfile(profile)
     override suspend fun setHelperModel(setting: app.conduit.android.data.HelperModelSetting, confirmed: Boolean) = inner.setHelperModel(setting, confirmed)
+    override suspend fun setHelperModelForProfile(
+        profile: String,
+        setting: app.conduit.android.data.HelperModelSetting,
+        confirmed: Boolean,
+    ) = inner.setHelperModelForProfile(profile, setting, confirmed)
 }

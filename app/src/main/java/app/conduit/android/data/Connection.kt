@@ -2221,8 +2221,16 @@ class Connection(
     suspend fun delegateFallbackModels(): ProfileFallbackChain = modelExtrasApi().delegateFallbacks(profileName())
     suspend fun setDelegateFallbackModels(chain: ProfileFallbackChain) = modelExtrasApi().setDelegateFallbacks(profileName(), chain)
     suspend fun helperModels(): List<HelperModelSlot> = modelExtrasApi().helperModels(profileName())
+    suspend fun helperModelsForProfile(profile: String): List<HelperModelSlot> =
+        modelExtrasApi().helperModels(profile.trim().ifEmpty { profileName() })
     suspend fun setHelperModel(setting: HelperModelSetting, confirmed: Boolean): HelperModelSaveResult =
         modelExtrasApi().setHelperModel(profileName(), setting, confirmed)
+    suspend fun setHelperModelForProfile(
+        profile: String,
+        setting: HelperModelSetting,
+        confirmed: Boolean,
+    ): HelperModelSaveResult =
+        modelExtrasApi().setHelperModel(profile.trim().ifEmpty { profileName() }, setting, confirmed)
 
     /** The Kanban plugin over the current dashboard (the Tasks tab). */
     fun kanbanApi(): KanbanApi = KanbanApi(restClient())

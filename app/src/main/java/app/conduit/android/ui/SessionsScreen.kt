@@ -272,6 +272,8 @@ fun SessionsScreen(
     onOpenNeedsYouChat: ((sessionId: String, profile: String) -> Unit)? = null,
     /** Opens a specific hosted group room by id; falls back to the Group Chats screen. */
     onOpenGroupRoom: ((roomId: String) -> Unit)? = null,
+    /** Opens Edit Bot > Work settings for a bot profile (`profile`, `botName`). */
+    onOpenBotWorkSettings: ((profile: String, botName: String) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateHolder = rememberSaveableStateHolder()
@@ -312,7 +314,21 @@ fun SessionsScreen(
     val hasAvailableUpdate by (appUpdater?.hasAvailableUpdate?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) })
 
     // Bots tab editors & modals
-    var botEditor by remember { mutableStateOf<BotEditorTarget?>(null) }
+    var botEditorToken by rememberSaveable { mutableStateOf<String?>(null) }
+    val botEditor: BotEditorTarget? = botEditorToken?.let { token ->
+        when {
+            token == "__new__" -> BotEditorTarget.New
+            token.startsWith("edit:") -> BotEditorTarget.Edit(token.removePrefix("edit:"))
+            else -> null
+        }
+    }
+    fun setBotEditor(target: BotEditorTarget?) {
+        botEditorToken = when (target) {
+            null -> null
+            BotEditorTarget.New -> "__new__"
+            is BotEditorTarget.Edit -> "edit:${target.name}"
+        }
+    }
     var botReorderOpen by remember { mutableStateOf(false) }
     var screenBot by remember { mutableStateOf<BotProfile?>(null) }
     var holdsBot by remember { mutableStateOf<BotProfile?>(null) }
@@ -536,16 +552,28 @@ fun SessionsScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 editor != null -> {
-                    BackHandler { botEditor = null }
+                    BackHandler { setBotEditor(null) }
+                    val editProfile = (editor as? BotEditorTarget.Edit)?.name
+                    val editBotName = editProfile?.let { p ->
+                        botsByName[p]?.botTitle?.takeIf { it.isNotBlank() } ?: p
+                    }
                     BotEditorScreen(
                         viewModel = botsVm,
                         connection = connection,
                         target = editor,
                         onClose = { notice ->
-                            botEditor = null
+                            setBotEditor(null)
                             botNotice = notice
                         },
                         onOpenChat = onOpenChat,
+                        servesBotWorkSettings = pluginCaps.servesBotWorkSettings &&
+                            editProfile != null &&
+                            onOpenBotWorkSettings != null,
+                        onOpenWorkSettings = {
+                            if (editProfile != null && editBotName != null) {
+                                onOpenBotWorkSettings?.invoke(editProfile, editBotName)
+                            }
+                        },
                     )
                 }
                 botReorderOpen -> {
@@ -781,8 +809,8 @@ fun SessionsScreen(
                                         viewModel = botsVm,
                                         onOpenChat = onOpenChat,
                                         onOpenGroups = { openGroups = true },
-                                        onNewBot = { botEditor = BotEditorTarget.New },
-                                        onEditBot = { botEditor = BotEditorTarget.Edit(it.name) },
+                                        onNewBot = { setBotEditor(BotEditorTarget.New) },
+                                        onEditBot = { setBotEditor(BotEditorTarget.Edit(it.name)) },
                                         onReorder = { botReorderOpen = true },
                                         onDirectory = { holdsBot = it },
                                         onScreen = { screenBot = it },

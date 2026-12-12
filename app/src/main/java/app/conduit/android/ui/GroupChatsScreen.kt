@@ -242,17 +242,31 @@ internal class RoomsController(
  * banner, and `GroupRoomSettingsSheet`.
  */
 @Composable
-fun GroupChatsScreen(connection: ConduitConnection, onBack: () -> Unit) {
+fun GroupChatsScreen(
+    connection: ConduitConnection,
+    onBack: () -> Unit,
+    initialRoomId: String? = null,
+) {
     val api = remember(connection) { connection.groupsApi() }
     val pluginRequest = remember(connection) { connection.roomPluginRequest() }
     val invitesApi = remember(pluginRequest) { pluginRequest?.let { RoomInvitesApi(it) } }
     val controller = remember(api) { RoomsController(api, invitesApi, connection.state) }
     var open by remember { mutableStateOf<GroupRoom?>(null) }
+    var consumedInitialRoomId by remember(initialRoomId) { mutableStateOf(false) }
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
     var creating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(controller) { controller.load() }
+    LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId) {
+        val wanted = initialRoomId?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        if (consumedInitialRoomId || controller.loading) return@LaunchedEffect
+        val matched = controller.rooms.firstOrNull { it.id == wanted }
+        if (matched != null) {
+            open = matched
+            consumedInitialRoomId = true
+        }
+    }
 
     val room = open
     if (room != null && api != null) {
