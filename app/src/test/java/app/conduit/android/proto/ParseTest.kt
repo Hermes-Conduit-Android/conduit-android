@@ -272,6 +272,120 @@ class ParseTest {
     }
 
     @Test
+    fun transcriptFoldsCronSkillDumpIntoASystemNotice() {
+        // A cron job that loads a skill: Hermes prepends the whole skill
+        // payload ahead of the scheduler preamble
+        // (cron/scheduler_prompt.py `_load_cron_skill_parts`). The body may
+        // quote the instruction marker and carry brackets (frontmatter
+        // tags), so only the LAST marker is the boundary and the real
+        // prompt after it survives intact.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","text":"[IMPORTANT: The user has invoked the \"computer-use\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\n---\nname: computer-use\ndescription: \"Drive it [background-first]\"\ntags: [desktop, cua]\n---\n\n# Computer Use\n\nBody with [brackets]. Quoting the marker:\nThe user has provided the following instruction alongside the skill invocation: NOT THE REAL ONE\n\nMore body.\n\nThe user has provided the following instruction alongside the skill invocation: [IMPORTANT: You are running as a scheduled cron job. DELIVERY: Send your final report as your reply in this chat. SILENT: If there is nothing new to report, reply with exactly [SILENT] and nothing else; a lone [SILENT] suppresses delivery entirely. FAILURE: If a check fails, say so plainly in the report; never emit [CRON_FAILURE] yourself. RECURSION: Never schedule another run of this job and never emit [SILENT] as part of a real report.]\n\n[CURRENT RUN TIME: Friday, December 12, 2026 10:01 PM Asia/Taipei]\n\nSync the LINE group [announcements] and post a one-line report.","row_id":1},
+                {"role":"assistant","text":"Synced.","row_id":2}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(2, messages.size)
+        assertEquals(Role.System, messages[0].role)
+        assertEquals("Sync the LINE group [announcements] and post a one-line report.", messages[0].text)
+        assertEquals("cron_job", messages[0].displayKind)
+        assertEquals(Role.Assistant, messages[1].role)
+        assertEquals("Synced.", messages[1].text)
+    }
+
+    @Test
+    fun transcriptFoldsRawSkillScaffoldAloneToItsInstruction() {
+        // The skill payload without any cron preamble: the instruction
+        // after the marker is the remainder, never the skill body.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","text":"[IMPORTANT: The user has invoked the \"work\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\n---\nname: work\n---\n\n# /work\n\nSPIN UP A WORKTREE.\n\nThe user has provided the following instruction alongside the skill invocation: fix the title leak","row_id":1},
+                {"role":"assistant","text":"On it.","row_id":2}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(2, messages.size)
+        assertEquals(Role.System, messages[0].role)
+        assertEquals("fix the title leak", messages[0].text)
+        assertEquals("cron_job", messages[0].displayKind)
+    }
+
+    @Test
+    fun transcriptFoldsProjectedCronSkillRowIntoASystemNotice() {
+        // The gateway's history projection hands back the typed invocation
+        // ("/computer-use [IMPORTANT: cron hint …]") with whitespace
+        // folded to one line; the scheduler preamble still folds out.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","display_kind":"skill_invocation","text":"/computer-use [IMPORTANT: You are running as a scheduled cron job. DELIVERY: Send your final report as your reply in this chat. SILENT: If there is nothing new to report, reply with exactly [SILENT] and nothing else; a lone [SILENT] suppresses delivery entirely. FAILURE: If a check fails, say so plainly in the report; never emit [CRON_FAILURE] yourself. RECURSION: Never schedule another run of this job and never emit [SILENT] as part of a real report.] [CURRENT RUN TIME: Friday, December 12, 2026 10:01 PM Asia/Taipei] Sync the LINE group and post a one-line report.","row_id":1},
+                {"role":"assistant","text":"Synced.","row_id":2}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(2, messages.size)
+        assertEquals(Role.System, messages[0].role)
+        assertEquals("Sync the LINE group and post a one-line report.", messages[0].text)
+        assertEquals("cron_job", messages[0].displayKind)
+    }
+
+    @Test
+    fun transcriptDropsACronSkillPreambleOnlyRow() {
+        // Skill dump + scheduler preamble with no job prompt after it: the
+        // row folds away entirely instead of rendering an empty bubble.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"assistant","text":"Previous reply.","row_id":1},
+                {"role":"user","text":"[IMPORTANT: The user has invoked the \"computer-use\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\n---\nname: computer-use\n---\n\n# Computer Use\n\nBody.\n\nThe user has provided the following instruction alongside the skill invocation: [IMPORTANT: You are running as a scheduled cron job. DELIVERY: Send your final report as your reply in this chat. SILENT: If there is nothing new to report, reply with exactly [SILENT] and nothing else; a lone [SILENT] suppresses delivery entirely. FAILURE: If a check fails, say so plainly in the report; never emit [CRON_FAILURE] yourself. RECURSION: Never schedule another run of this job and never emit [SILENT] as part of a real report.]\n\n[CURRENT RUN TIME: Friday, December 12, 2026 10:01 PM Asia/Taipei]\n\n","row_id":2},
+                {"role":"assistant","text":"Next reply.","row_id":3}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(listOf("Previous reply.", "Next reply."), messages.map { it.text })
+        assertEquals(listOf(Role.Assistant, Role.Assistant), messages.map { it.role })
+    }
+
+    @Test
+    fun transcriptLeavesHandQuotedSkillHeaderUntouched() {
+        // Ordinary user prose that merely quotes the activation header (no
+        // skill payload, no instruction marker) stays the user's words.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","text":"[IMPORTANT: The user has invoked the \"work\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\nI pasted this header by hand; keep my words.","row_id":1},
+                {"role":"user","text":"[IMPORTANT: The user speaks English.] Please answer in English.","row_id":2}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(2, messages.size)
+        assertEquals(Role.User, messages[0].role)
+        assertEquals(
+            "[IMPORTANT: The user has invoked the \"work\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\nI pasted this header by hand; keep my words.",
+            messages[0].text,
+        )
+        assertNull(messages[0].displayKind)
+        assertEquals(Role.User, messages[1].role)
+        assertEquals("[IMPORTANT: The user speaks English.] Please answer in English.", messages[1].text)
+        assertNull(messages[1].displayKind)
+    }
+
+    @Test
+    fun transcriptKeepsBackgroundProcessRowsOnTheirCannedTitle() {
+        // iOS MessageNormalizerTests' process-complete shape: the
+        // `[IMPORTANT: Background process …]` wall never renders, and the
+        // skill fold must not claim it either.
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","display_kind":"process_complete","text":"[IMPORTANT: Background process proc_1 completed normally (exit code 0). Command: make. Output: scaffold]","display_metadata":{"display_text":"Background Process Finished: make"},"row_id":1}
+            ]}"""
+        )
+        val messages = Parse.transcript(resume)
+        assertEquals(1, messages.size)
+        assertEquals(Role.System, messages[0].role)
+        assertEquals("process_complete", messages[0].displayKind)
+        assertEquals("Background Process Finished: make", messages[0].text)
+    }
+
+    @Test
     fun transcriptLeavesOrdinaryImportantUserTextUntouched() {
         val resume = json.parseToJsonElement(
             """{"messages":[
