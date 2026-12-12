@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -51,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -142,6 +144,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         SpeakingVoiceModel(
             scope = app.appScope,
             backend = app.connection.speakingVoiceBackend(),
+            previewer = app.connection.speakingVoicePreviewer(context),
             initialProfile = speakingProfile,
             loadProfiles = {
                 SessionsViewModel.orderProfiles(
@@ -153,6 +156,10 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     }
     val speakingVoiceState by speakingVoiceModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(speakingVoiceModel) { speakingVoiceModel.load() }
+    // A preview never outlives this screen or a switch to "This phone":
+    // both stop its synth/playback instead of leaving orphan audio.
+    LaunchedEffect(hermesVoice) { if (!hermesVoice) speakingVoiceModel.stopPreview() }
+    DisposableEffect(speakingVoiceModel) { onDispose { speakingVoiceModel.stopPreview() } }
 
     // The host's word on the live provider, asked when the page opens in that mode.
     var geminiStatus by remember { mutableStateOf<GeminiLiveAvailability?>(null) }
@@ -784,6 +791,11 @@ private fun SpeakingVoicePicker(
                             isError = true,
                         )
                     }
+                    if (slice.previewFailed) {
+                        SettingsNoticeBanner(
+                            message = tr("Voice saved, but the preview couldn't play."),
+                        )
+                    }
                     if (config != null && !config.isEdgeProvider) {
                         val provider = config.provider.orEmpty()
                         val voice = config.providerVoice
@@ -813,7 +825,9 @@ private fun SpeakingVoicePicker(
             EdgeSpeakingVoices.catalog.forEachIndexed { index, voice ->
                 val selected = slice.selectedVoiceId == voice.id
                 val saving = slice.savingVoiceId == voice.id
-                val enabled = hermesVoice && slice.canPick && !selected
+                val previewing = slice.previewingVoiceId == voice.id
+                // The saved row stays tappable: tapping it replays its sample.
+                val enabled = hermesVoice && slice.canPick
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -865,17 +879,28 @@ private fun SpeakingVoicePicker(
                         )
                     }
                     when {
-                        saving -> CircularProgressIndicator(
+                        saving || previewing -> CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = ConduitColors.Accent,
                         )
-                        selected -> Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = tr("Selected"),
-                            tint = ConduitColors.Accent,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        selected -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = tr("Hear a sample"),
+                                tint = ConduitColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = tr("Selected"),
+                                tint = ConduitColors.Accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
                 if (index < EdgeSpeakingVoices.catalog.lastIndex) {

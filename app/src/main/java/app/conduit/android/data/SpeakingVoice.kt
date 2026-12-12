@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,22 +24,35 @@ data class EdgeSpeakingVoice(
     val name: String,
     /** The locale/gender line under the name, drawn translated (`tr(descriptor)`). */
     val descriptor: String,
+    /**
+     * What the preview speaks in this voice: a short greeting in the
+     * voice's own language only (catalog literal, not a `tr()` UI string),
+     * so a candidate is always heard in its native tongue.
+     */
+    val sample: String,
 )
 
 /** The Edge voices the picker offers, and Hermes' own default among them. */
 object EdgeSpeakingVoices {
     const val DEFAULT_VOICE_ID = "en-US-AriaNeural"
 
+    // Every id below was synthesis-verified 2026-12-12 on the Hermes host
+    // (edge_tts in the Hermes venv): this catalog's zh long sentence (94
+    // chars, Traditional) + an English control per voice, male candidates
+    // also transcribe-back checked with faster-whisper (small + large-v3).
+    // zh-TW-YunJheNeural is LISTED as Male/General but fails every synth
+    // attempt with NoAudioReceived — do not re-add it blindly; the phone
+    // silently fell back to its female on-device voice when it was picked.
     val catalog: List<EdgeSpeakingVoice> = listOf(
-        EdgeSpeakingVoice("zh-TW-HsiaoChenNeural", "HsiaoChen", "Female · Taiwan"),
-        EdgeSpeakingVoice("zh-TW-YunJheNeural", "YunJhe", "Male · Taiwan"),
-        EdgeSpeakingVoice("zh-CN-XiaoxiaoNeural", "Xiaoxiao", "Female · Mainland China"),
-        EdgeSpeakingVoice("zh-CN-YunjianNeural", "Yunjian", "Male · Mainland China"),
-        EdgeSpeakingVoice("en-US-AriaNeural", "Aria", "Female · United States"),
-        EdgeSpeakingVoice("en-US-GuyNeural", "Guy", "Male · United States"),
-        EdgeSpeakingVoice("en-GB-SoniaNeural", "Sonia", "Female · United Kingdom"),
-        EdgeSpeakingVoice("ja-JP-NanamiNeural", "Nanami", "Female · Japan"),
-        EdgeSpeakingVoice("ko-KR-SunHiNeural", "SunHi", "Female · Korea"),
+        EdgeSpeakingVoice("zh-TW-HsiaoChenNeural", "HsiaoChen", "Female · Taiwan", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-YunxiNeural", "Yunxi", "Male · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-XiaoxiaoNeural", "Xiaoxiao", "Female · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-YunjianNeural", "Yunjian", "Male · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("en-US-AriaNeural", "Aria", "Female · United States", "Hello, this is my voice."),
+        EdgeSpeakingVoice("en-US-GuyNeural", "Guy", "Male · United States", "Hello, this is my voice."),
+        EdgeSpeakingVoice("en-GB-SoniaNeural", "Sonia", "Female · United Kingdom", "Hello, this is my voice."),
+        EdgeSpeakingVoice("ja-JP-NanamiNeural", "Nanami", "Female · Japan", "こんにちは！これが私の声です。"),
+        EdgeSpeakingVoice("ko-KR-SunHiNeural", "SunHi", "Female · Korea", "안녕하세요, 제 목소리는 이렇습니다."),
     )
 
     fun byId(id: String): EdgeSpeakingVoice? = catalog.firstOrNull { it.id == id }
@@ -106,6 +120,18 @@ data class SpeakingVoiceConfig(
     }
 }
 
+/**
+ * Synthesizes [text] in [profile]'s saved Hermes voice and plays it to
+ * completion (cancellation stops playback). The host has no per-call
+ * voice override for Edge (`POST /api/audio/speak` takes only `text`
+ * under the profile's saved config; the tts tool's per-call `voice_id`
+ * is ElevenLabs-only), so a preview is only ever of a voice Hermes
+ * already holds for that profile — the picker saves first, then plays.
+ */
+interface VoicePreviewer {
+    suspend fun preview(profile: String, text: String)
+}
+
 /** The host reads and the one Edge-voice write the picker needs, for one profile. */
 interface SpeakingVoiceBackend {
     suspend fun load(profile: String): SpeakingVoiceConfig
@@ -150,6 +176,7 @@ class SpeakingVoiceApi(private val config: ProfileConfigApi) : SpeakingVoiceBack
 class SpeakingVoiceModel(
     private val scope: CoroutineScope,
     private val backend: SpeakingVoiceBackend,
+    private val previewer: VoicePreviewer,
     /** The bot the picker opens on: the active profile the caller named. */
     private val initialProfile: String,
     /**
@@ -171,6 +198,14 @@ class SpeakingVoiceModel(
         val savingVoiceId: String? = null,
         /** The last pick for this profile didn't land: its confirmed voice is shown. */
         val saveFailed: Boolean = false,
+        /** The voice whose sample is being synthesized/played for this profile, if any. */
+        val previewingVoiceId: String? = null,
+        /**
+         * The last preview for this profile couldn't be played. Kept apart
+         * from [saveFailed]: the voice is saved and stays selected; only
+         * the sample failed.
+         */
+        val previewFailed: Boolean = false,
     ) {
         val canPick: Boolean
             get() = config?.isEdgeProvider == true && savingVoiceId == null && !loadFailed
@@ -207,6 +242,19 @@ class SpeakingVoiceModel(
     )
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** The one preview in flight, whichever bot it is for; null between previews. */
+    private var previewJob: Job? = null
+
+    /** The bot [previewJob] is playing for, so stopping clears its slice. */
+    private var previewProfile: String? = null
+
+    /**
+     * Monotonic preview token: bumping it (on every start and stop) makes
+     * any completion a cancelled preview reports stale, so a sample
+     * finished after a bot switch or stop never touches state again.
+     */
+    private var previewToken = 0L
+
     /**
      * Reads the roster, then the selected bot's config. When the roster
      * can't be read the picker stays usable for the active profile alone.
@@ -238,8 +286,45 @@ class SpeakingVoiceModel(
         val current = _state.value
         if (profile == current.selectedProfile) return
         if (profile !in current.profiles) return
+        stopPreview()
         _state.update { it.copy(selectedProfile = profile) }
         loadProfile(profile)
+    }
+
+    /** Stops any preview in flight (bot switch, Speaks-with change, leaving the screen). */
+    fun stopPreview() {
+        previewToken++
+        previewJob?.cancel()
+        previewJob = null
+        previewProfile?.let { profile -> updateProfile(profile) { it.copy(previewingVoiceId = null) } }
+        previewProfile = null
+    }
+
+    /**
+     * Plays the sample in [profile]'s saved voice, replacing any preview
+     * in flight. A failure marks only that profile's `previewFailed`;
+     * the saved selection is untouched.
+     */
+    private fun startPreview(profile: String, voiceId: String) {
+        stopPreview()
+        val sample = EdgeSpeakingVoices.byId(voiceId)?.sample ?: return
+        val token = ++previewToken
+        previewProfile = profile
+        updateProfile(profile) { it.copy(previewingVoiceId = voiceId, previewFailed = false) }
+        previewJob = scope.launch {
+            try {
+                previewer.preview(profile, sample)
+                if (token == previewToken) {
+                    updateProfile(profile) { it.copy(previewingVoiceId = null) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (token == previewToken) {
+                    updateProfile(profile) { it.copy(previewingVoiceId = null, previewFailed = true) }
+                }
+            }
+        }
     }
 
     /** Re-reads the selected bot's config (the load-error banner's Check). */
@@ -261,21 +346,33 @@ class SpeakingVoiceModel(
 
     /**
      * Picks [voiceId] for the selected bot only; only the re-read Hermes
-     * answers moves that bot's selection to it. A pick still in flight
-     * when the user switches bots lands on the bot it was made for.
+     * answers moves that bot's selection to it, and only then is the
+     * sample played in the new voice (the host cannot synthesize an
+     * unsaved voice). Tapping the already-saved voice replays its sample
+     * without writing anything. A pick still in flight when the user
+     * switches bots lands on the bot it was made for — its preview does
+     * not (the bot switch stops it, token-guarded).
      */
     fun pick(voiceId: String) {
         val target = _state.value.selectedProfile
         val slice = _state.value.profileState
         if (!slice.canPick) return
         if (EdgeSpeakingVoices.byId(voiceId) == null) return
-        if (voiceId == slice.selectedVoiceId) return
+        if (voiceId == slice.selectedVoiceId) {
+            startPreview(target, voiceId)
+            return
+        }
+        stopPreview()
         updateProfile(target) { it.copy(savingVoiceId = voiceId, saveFailed = false) }
         scope.launch {
             try {
                 val confirmed = backend.pick(target, voiceId)
                 if (confirmed.isEdgeProvider && confirmed.edgeVoice == voiceId) {
                     updateProfile(target) { it.copy(config = confirmed, savingVoiceId = null) }
+                    // The user may have switched bots while the write was
+                    // out: that bot's selection still lands, but its
+                    // sample is not played into the bot now on screen.
+                    if (_state.value.selectedProfile == target) startPreview(target, voiceId)
                 } else {
                     // Hermes holds something else: that read is the host's
                     // truth on the next load, but this pick did not land.

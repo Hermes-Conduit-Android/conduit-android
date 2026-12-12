@@ -2247,6 +2247,7 @@
     <string name="l_d69ca0d332d1" formatted="false">"儲存備註"</string>
     <string name="l_d6afa8f12c23" formatted="false">"搜尋 skills.sh、GitHub、ClawHub 和 Hermes 的其他來源。"</string>
     <string name="l_d6b15c609236" formatted="false">"上下文引擎"</string>
+    <string name="l_d6d13b73826e" formatted="false">"聲音已儲存，但預覽無法播放。"</string>
     <string name="l_d6d8324e1a87" formatted="false">"這是在我的另一個聊天裡提到的（工作階段 %s）。如需更多當時的內容，請去那裡查看。"</string>
     <string name="l_d7234dbb4108" formatted="false">"%s回來"</string>
     <string name="l_d725d001fa87" formatted="false">"應用程式資訊、隱私與已儲存的聊天"</string>
@@ -2413,6 +2414,7 @@
     <string name="l_e5f7b43062fb" formatted="false">"「%s」在完成前停止了。"</string>
     <string name="l_e61584f55604" formatted="false">"沒有要儲存的看板變更。"</string>
     <string name="l_e668e01df93f" formatted="false">"連線 Hermes 後才能更改此群組聊天的設定。"</string>
+    <string name="l_e6cd0bcfa258" formatted="false">"聽範例"</string>
     <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit 是獨立的用戶端，與 Nous Research 沒有關聯，也未獲其背書。© 2026 Milim。"</string>
     <string name="l_e6fb06210faf" formatted="false">"代碼"</string>
     <string name="l_e70a2d0ec790" formatted="false">"Hermes 會為主控台建立快速隧道（cloudflared tunnel --url http://localhost:9119，請換成你的主控台連接埠），或在你自己的網域上建立命名隧道。"</string>

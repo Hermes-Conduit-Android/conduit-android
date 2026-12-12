@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import android.content.Context
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessHolder
@@ -1926,6 +1927,18 @@ class Connection(
      * other config save.
      */
     fun speakingVoiceBackend(): SpeakingVoiceBackend = SpeakingVoiceApi(profileConfigApi())
+
+    /**
+     * The picker's sample player over the signed-in dashboard, synthesizing
+     * under whichever profile the caller names (the bot whose voice was
+     * just saved), so a preview is always that bot's Hermes voice.
+     */
+    fun speakingVoicePreviewer(context: Context): VoicePreviewer = app.conduit.android.voice.HermesVoicePreviewer(
+        context,
+        request = app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            dashboardPluginRequest(method, path, profile, query, body)
+        },
+    )
 
     /** Settings > Models & providers: the catalog and the saved default model. */
     suspend fun modelDefaults(): ProfileModelDefaults =
