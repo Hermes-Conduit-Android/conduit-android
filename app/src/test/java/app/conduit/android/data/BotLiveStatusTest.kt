@@ -95,7 +95,7 @@ class BotLiveStatusTest {
         val snap = BotWorkFeed.snapshot(
             Json.parseToJsonElement("""{"ok":true,"policy":"on","counts":{},"work":[
                 {"ref":"w1","kind":"workstream","session_id":"s1"},
-                {"ref":"w2","kind":"workstream","session_id":"s2","from_call":"call1"},
+                {"ref":"w2","kind":"workstream","session_id":"s2","from_call":"phone"},
                 {"ref":"a1","kind":"ask_out","session_id":"s3"}],"workstream_sessions":["s9",""]}""") as kotlinx.serialization.json.JsonObject,
         )!!
         assertEquals(setOf("s1", "s9"), snap.workstreamSessionIds)
