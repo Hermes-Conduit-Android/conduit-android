@@ -5,6 +5,7 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.ClarifyOutcome
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
@@ -588,7 +589,7 @@ class ConnectionTest {
     }
 
     @Test
-    fun `answer approval calls approval respond with session id request id choice`() = runBlocking {
+    fun `a legacy approval without a generation calls approval respond with session id request id choice`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         enqueueWs(listener)
         val conn = connection()
@@ -1574,6 +1575,168 @@ class ConnectionTest {
         val frame = listener.jsonFrames.first { it["id"]?.jsonPrimitive?.contentOrNull == "clarify-1234" }
         assertNull(frame["method"])
         assertEquals("yes", frame["result"]?.jsonObject?.get("answer")?.jsonPrimitive?.contentOrNull)
+    }
+
+    // --- session authority prompts answer in the canonical shape (#173) ---
+
+    private val chatId = "20261212_101500_a1b2c3"
+
+    private fun canonicalApproval() =
+        Approval(sessionId = chatId, requestId = "appr-1", command = "rm scratch.txt", description = null, executionGeneration = 7)
+
+    /** Answers [method] with [reply] (a whole `result`/`error` member); everything else `{}`. */
+    private fun answering(method: String, reply: String): (JsonObject) -> String? = { frame ->
+        val id = frame["id"]
+        when {
+            id == null || frame["method"] == null -> null
+            frame["method"]?.jsonPrimitive?.contentOrNull == method -> """{"jsonrpc":"2.0","id":$id,$reply}"""
+            else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+        }
+    }
+
+    private fun sentParams(listener: FakeServer, method: String): JsonObject =
+        listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == method }["params"]!!.jsonObject
+
+    @Test
+    fun `a canonical approval sends exactly session id generation prompt id and choice`() = runBlocking {
+        val listener = FakeServer(answering("approval.respond", """"result":{"status":"resolved","prompt_id":"appr-1"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val outcome = conn.answerApproval(canonicalApproval(), "once")
+
+        assertEquals(ApprovalRespondOutcome.Accepted, outcome)
+        val params = sentParams(listener, "approval.respond")
+        // The gateway refuses any other key (`session_controls.py:1142-1146`).
+        assertEquals(setOf("session_id", "execution_generation", "prompt_id", "choice"), params.keys)
+        assertEquals(chatId, params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(7, params["execution_generation"]?.jsonPrimitive?.int)
+        assertEquals("appr-1", params["prompt_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("once", params["choice"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `a canonical approval in another bot's chat names that profile on the wire`() = runBlocking {
+        val listener = FakeServer(answering("approval.respond", """"result":{"status":"resolved"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        conn.resume(chatId, profile = "other-bot")
+
+        conn.answerApproval(canonicalApproval(), "deny")
+
+        // Added by the socket's scoping (`RpcSocket.scopedParams`), as iOS does.
+        val params = sentParams(listener, "approval.respond")
+        assertEquals(setOf("session_id", "execution_generation", "prompt_id", "choice", "profile"), params.keys)
+        assertEquals("other-bot", params["profile"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `a canonical approval in the socket's own profile chat names no profile`() = runBlocking {
+        val listener = FakeServer(answering("approval.respond", """"result":{"status":"resolved"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        conn.resume(chatId, profile = "default")
+
+        conn.answerApproval(canonicalApproval(), "once")
+
+        assertEquals(
+            setOf("session_id", "execution_generation", "prompt_id", "choice"),
+            sentParams(listener, "approval.respond").keys,
+        )
+    }
+
+    @Test
+    fun `a stale generation refusal reads as ended without throwing`() = runBlocking {
+        val listener = FakeServer(
+            answering(
+                "approval.respond",
+                """"error":{"code":4001,"message":"stale_generation","data":{"reason":"stale_generation"}}""",
+            ),
+        )
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(ApprovalRespondOutcome.Ended, conn.answerApproval(canonicalApproval(), "once"))
+        // No retry with a fresher generation: the turn that asked is over.
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "approval.respond" })
+    }
+
+    @Test
+    fun `already resolved reads as answered elsewhere`() = runBlocking {
+        val listener = FakeServer(answering("approval.respond", """"result":{"status":"already_resolved","prompt_id":"appr-1"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(ApprovalRespondOutcome.AnsweredElsewhere, conn.answerApproval(canonicalApproval(), "once"))
+    }
+
+    @Test
+    fun `an invalid params refusal still throws`() = runBlocking {
+        val listener = FakeServer(
+            answering(
+                "approval.respond",
+                """"error":{"code":4001,"message":"invalid_params","data":{"reason":"invalid_params"}}""",
+            ),
+        )
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val thrown = runCatching { conn.answerApproval(canonicalApproval(), "always") }.exceptionOrNull()
+        assertTrue(thrown is RpcError)
+    }
+
+    @Test
+    fun `a canonical clarify sends exactly session id generation prompt id and answer`() = runBlocking {
+        val listener = FakeServer(answering("clarify.respond", """"result":{"status":"resolved","prompt_id":"clar-1"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val outcome = conn.answerClarify("clar-1", questionId = null, answer = "staging", sessionId = chatId, executionGeneration = 7)
+
+        assertEquals(ClarifyOutcome.Accepted(remaining = emptyList()), outcome)
+        val params = sentParams(listener, "clarify.respond")
+        assertEquals(setOf("session_id", "execution_generation", "prompt_id", "answer"), params.keys)
+        assertEquals(chatId, params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(7, params["execution_generation"]?.jsonPrimitive?.int)
+        assertEquals("clar-1", params["prompt_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("staging", params["answer"]?.jsonPrimitive?.contentOrNull)
+        // Never the legacy response frame or `clarify.lock`.
+        assertTrue(listener.jsonFrames.none { it["id"]?.jsonPrimitive?.contentOrNull == "clar-1" })
+        assertTrue(listener.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "clarify.lock" })
+    }
+
+    @Test
+    fun `a canonical clarify answered elsewhere or ended reads so`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"]
+            val prompt = frame["params"]?.jsonObject?.get("prompt_id")?.jsonPrimitive?.contentOrNull
+            when {
+                id == null || frame["method"] == null -> null
+                prompt == "clar-1" -> """{"jsonrpc":"2.0","id":$id,"result":{"status":"already_resolved"}}"""
+                prompt == "clar-2" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4001,"message":"stale_generation","data":{"reason":"stale_generation"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(
+            ClarifyOutcome.AnsweredElsewhere,
+            conn.answerClarify("clar-1", null, "staging", sessionId = chatId, executionGeneration = 7),
+        )
+        assertEquals(
+            ClarifyOutcome.Ended,
+            conn.answerClarify("clar-2", null, "", sessionId = chatId, executionGeneration = 7),
+        )
     }
 
     // --- approvals arrive as an `approval` server request (approval fix) ---

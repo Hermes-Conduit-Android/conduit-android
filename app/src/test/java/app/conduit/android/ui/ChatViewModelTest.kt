@@ -15,11 +15,13 @@ import app.conduit.android.push.ApprovalAnswerOutcome
 import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.Role
@@ -701,6 +703,86 @@ class ChatViewModelTest {
 
         assertEquals(2, conn.approvalCalls.size)
         assertNull(vm.state.value.approval)
+    }
+
+    // --- session authority approvals (#173) ---
+
+    private fun canonicalApproval() = Approval(
+        sessionId = live,
+        requestId = "appr-1",
+        command = "rm scratch.txt",
+        description = null,
+        executionGeneration = 7,
+        choices = listOf("once", "deny"),
+    )
+
+    @Test
+    fun `an ended or elsewhere answered canonical approval leaves without an error`() = runTest {
+        for (outcome in listOf(ApprovalRespondOutcome.Ended, ApprovalRespondOutcome.AnsweredElsewhere)) {
+            val conn = FakeConnection()
+            conn.approvalOutcome = outcome
+            val vm = ChatViewModel(conn, ids)
+            advanceUntilIdle()
+            conn.tryEmitEvent(StreamEvent.ApprovalRequest(live, canonicalApproval()))
+            advanceTimeBy(60); advanceUntilIdle()
+
+            vm.answerApproval("once"); advanceUntilIdle()
+
+            assertNull("$outcome", vm.state.value.approval)
+            assertNull("$outcome", vm.state.value.error)
+        }
+    }
+
+    @Test
+    fun `a refused canonical approval still says Hermes did not accept it`() = runTest {
+        val conn = FakeConnection()
+        conn.approvalError = RpcError(code = 4001, message = "invalid_params", data = null, method = "approval.respond")
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        conn.tryEmitEvent(StreamEvent.ApprovalRequest(live, canonicalApproval()))
+        advanceTimeBy(60); advanceUntilIdle()
+
+        vm.answerApproval("once"); advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+        assertEquals("Hermes did not accept that decision.", vm.state.value.error)
+    }
+
+    @Test
+    fun `approval settled while our answer is in flight clears the card for good`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        conn.tryEmitEvent(StreamEvent.ApprovalRequest(live, canonicalApproval()))
+        advanceTimeBy(60); advanceUntilIdle()
+        // The gateway publishes `approval.settled` before the respond reply lands.
+        conn.approvalDuringCall = {
+            conn.emitEvent(StreamEvent.ApprovalWithdrawn(live, "appr-1", reason = Parse.APPROVAL_SETTLED))
+            // Suspends on the test clock, so the chat's collector applies the event meanwhile.
+            kotlinx.coroutines.delay(500)
+            assertNull("settled clears the sending card", vm.state.value.approval)
+        }
+
+        vm.answerApproval("once"); advanceUntilIdle()
+
+        assertEquals(1, conn.approvalCalls.size)
+        assertNull(vm.state.value.approval)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `approval settled from another surface clears a pending canonical card`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        conn.tryEmitEvent(StreamEvent.ApprovalRequest(live, canonicalApproval()))
+        advanceTimeBy(60); advanceUntilIdle()
+
+        conn.tryEmitEvent(StreamEvent.ApprovalWithdrawn(live, "appr-1", reason = Parse.APPROVAL_SETTLED))
+        advanceTimeBy(60); advanceUntilIdle()
+
+        assertNull(vm.state.value.approval)
+        assertTrue("nothing answered from here", conn.approvalCalls.isEmpty())
     }
 
     @Test

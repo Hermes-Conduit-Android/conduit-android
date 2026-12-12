@@ -39,7 +39,8 @@ sealed interface ApprovalChoice {
 
 /**
  * Pending command approval. Buttons:
- * Once / This session / Always / Deny → `"once"` / `"session"` / `"always"` / `"deny"`.
+ * Once / This session / Always / Deny → `"once"` / `"session"` / `"always"` / `"deny"`;
+ * a session authority's prompt shows only the [Approval.choices] it accepts.
  *
  * A card Hermes withdrew keeps its place but loses its buttons and says why,
  * as iOS' expired card does; one whose answer is on the wire takes no taps.
@@ -85,10 +86,22 @@ fun ApprovalCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilledTonalButton(onClick = { onChoice("once") }, enabled = enabled) { Text(tr("Once")) }
-                    FilledTonalButton(onClick = { onChoice("session") }, enabled = enabled) { Text(tr("This session")) }
-                    FilledTonalButton(onClick = { onChoice("always") }, enabled = enabled) { Text(tr("Always")) }
-                    Button(onClick = { onChoice("deny") }, enabled = enabled) { Text(tr("Deny")) }
+                    // The authority refuses a choice its prompt doesn't list
+                    // (`session_pending_controls.py:23-35`): only those show.
+                    val offered = approval.choices
+                    fun shows(choice: String) = offered == null || choice in offered
+                    if (shows("once")) {
+                        FilledTonalButton(onClick = { onChoice("once") }, enabled = enabled) { Text(tr("Once")) }
+                    }
+                    if (shows("session")) {
+                        FilledTonalButton(onClick = { onChoice("session") }, enabled = enabled) { Text(tr("This session")) }
+                    }
+                    if (shows("always")) {
+                        FilledTonalButton(onClick = { onChoice("always") }, enabled = enabled) { Text(tr("Always")) }
+                    }
+                    if (shows("deny")) {
+                        Button(onClick = { onChoice("deny") }, enabled = enabled) { Text(tr("Deny")) }
+                    }
                 }
             }
         }

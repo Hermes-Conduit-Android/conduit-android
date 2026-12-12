@@ -216,4 +216,73 @@ class ClarifyParseTest {
     }
 
     private fun jsonParse(text: String): JsonObject = json.parseToJsonElement(text).jsonObject
+
+    // --- session authority prompts (#173) ---
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text.trimIndent()) as JsonObject
+
+    @Test
+    fun `a canonical clarify request is one question with its generation`() {
+        val event = Parse.event(
+            json(
+                """
+                {"type":"clarify.request","session_id":"20261212_101500_a1b2c3","payload":{
+                  "kind":"clarify","prompt_id":"clar-1","execution_generation":7,
+                  "question":"Which env?","choices":["staging","production"],"multi_select":false}}
+                """,
+            ),
+        ) as StreamEvent.ClarifyRequest
+
+        val activity = event.activity
+        assertEquals("clar-1", activity.requestId)
+        assertEquals(7L, activity.executionGeneration)
+        assertEquals(1, activity.questions.size)
+        assertTrue(activity.questions[0].syntheticId)
+        assertEquals(listOf("staging", "production"), activity.questions[0].choices.map { it.value })
+    }
+
+    @Test
+    fun `a canonical clarify without its own generation takes the event frame's`() {
+        val event = Parse.event(
+            json(
+                """
+                {"type":"clarify.request","session_id":"20261212_101500_a1b2c3","execution_generation":9,
+                 "payload":{"kind":"clarify","prompt_id":"clar-1","question":"Which env?"}}
+                """,
+            ),
+        ) as StreamEvent.ClarifyRequest
+
+        assertEquals(9L, event.activity.executionGeneration)
+    }
+
+    @Test
+    fun `clarify settled resolves the card by its prompt id`() {
+        val event = Parse.event(
+            json(
+                """
+                {"type":"clarify.settled","session_id":"20261212_101500_a1b2c3",
+                 "payload":{"prompt_id":"clar-1","execution_generation":7}}
+                """,
+            ),
+        )
+
+        assertEquals(StreamEvent.ClarifyExpired("20261212_101500_a1b2c3", "clar-1", reason = "resolved"), event)
+    }
+
+    @Test
+    fun `a canonical resume restores the clarify from prompts`() {
+        val activity = Parse.pendingClarify(
+            json(
+                """
+                {"session_id":"20261212_101500_a1b2c3","prompts":[
+                  {"kind":"approval","prompt_id":"appr-1","execution_generation":7,"command":"ls"},
+                  {"kind":"clarify","prompt_id":"clar-1","execution_generation":7,"question":"Which env?"}]}
+                """,
+            ),
+        )!!
+
+        assertEquals("clar-1", activity.requestId)
+        assertEquals(7L, activity.executionGeneration)
+        assertEquals("Which env?", activity.questions.single().text)
+    }
 }

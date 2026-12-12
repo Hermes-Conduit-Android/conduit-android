@@ -8,6 +8,7 @@ import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
 import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionResult
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.Role
@@ -252,6 +253,18 @@ object ChatReducer {
      */
     fun withdrawApproval(s: ChatState, requestId: String, reason: String?): ChatState {
         val approval = s.approval ?: return s
+        if (reason == Parse.APPROVAL_SETTLED) {
+            // The authority's `approval.settled` names its prompt
+            // (`session_pending_controls.py:72-73, 94-95`): whoever answered
+            // (this card, Telegram) or ended it, nothing waits, so the card goes
+            // without a notice, even one whose answer is in flight (iOS forgets
+            // a settled prompt too, `HermesClient.swift:4771`).
+            return if (approval.serverRequestId == null && approval.requestId == requestId) {
+                s.copy(approval = null)
+            } else {
+                s
+            }
+        }
         if (approval.serverRequestId != requestId) return s
         if (approval.status == ApprovalStatus.Expired) return s
         return s.copy(

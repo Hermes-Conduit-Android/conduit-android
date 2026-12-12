@@ -100,4 +100,100 @@ class ApprovalParseTest {
 
         assertNull(event)
     }
+
+    // --- session authority prompts (#173) ---
+
+    @Test
+    fun `a canonical approval request keeps its generation and choices`() {
+        val event = Parse.event(
+            obj(
+                """
+                {"type":"approval.request","session_id":"20261212_101500_a1b2c3","payload":{
+                  "kind":"approval","prompt_id":"appr-1","execution_generation":7,
+                  "command":"rm scratch.txt","description":"delete","choices":["once","deny"]}}
+                """,
+            ),
+        ) as StreamEvent.ApprovalRequest
+
+        assertEquals("appr-1", event.approval.requestId)
+        assertEquals(7L, event.approval.executionGeneration)
+        assertEquals(listOf("once", "deny"), event.approval.choices)
+        assertNull(event.approval.serverRequestId)
+    }
+
+    @Test
+    fun `a canonical approval without its own generation takes the event frame's`() {
+        val event = Parse.event(
+            obj(
+                """
+                {"type":"approval.request","session_id":"20261212_101500_a1b2c3","execution_generation":9,
+                 "payload":{"kind":"approval","prompt_id":"appr-1","command":"ls"}}
+                """,
+            ),
+        ) as StreamEvent.ApprovalRequest
+
+        assertEquals(9L, event.approval.executionGeneration)
+        assertNull(event.approval.choices)
+    }
+
+    @Test
+    fun `a tui gateway approval event carries no generation`() {
+        val event = Parse.event(
+            obj("""{"type":"approval.request","session_id":"e7d5f071","payload":{"request_id":"req-9","command":"ls"}}"""),
+        ) as StreamEvent.ApprovalRequest
+
+        assertNull(event.approval.executionGeneration)
+    }
+
+    @Test
+    fun `approval settled withdraws the card by its prompt id`() {
+        val event = Parse.event(
+            obj(
+                """
+                {"type":"approval.settled","session_id":"20261212_101500_a1b2c3",
+                 "payload":{"prompt_id":"appr-1","execution_generation":7}}
+                """,
+            ),
+        )
+
+        assertEquals(
+            StreamEvent.ApprovalWithdrawn("20261212_101500_a1b2c3", "appr-1", reason = Parse.APPROVAL_SETTLED),
+            event,
+        )
+    }
+
+    @Test
+    fun `a canonical resume restores the approval from prompts`() {
+        val approval = Parse.pendingApproval(
+            obj(
+                """
+                {"session_id":"20261212_101500_a1b2c3","stored_session_id":"20261212_101500_a1b2c3",
+                 "execution_generation":7,"prompts":[
+                   {"kind":"clarify","prompt_id":"clar-1","execution_generation":7,"question":"Which?"},
+                   {"kind":"approval","prompt_id":"appr-1","execution_generation":7,
+                    "command":"rm scratch.txt","description":"delete","choices":["once","session","deny"]}]}
+                """,
+            ),
+        )!!
+
+        assertEquals("20261212_101500_a1b2c3", approval.sessionId)
+        assertEquals("appr-1", approval.requestId)
+        assertEquals("rm scratch.txt", approval.command)
+        assertEquals(7L, approval.executionGeneration)
+        assertEquals(listOf("once", "session", "deny"), approval.choices)
+    }
+
+    @Test
+    fun `a tui gateway resume still restores from pending approval`() {
+        val approval = Parse.pendingApproval(
+            obj(
+                """
+                {"session_id":"e7d5f071","pending_approval":{"request_id":"req-9","command":"ls"},"prompts":[]}
+                """,
+            ),
+        )!!
+
+        assertEquals("req-9", approval.requestId)
+        assertNull(approval.executionGeneration)
+    }
 }

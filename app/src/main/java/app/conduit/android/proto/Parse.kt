@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import app.conduit.android.data.AttachmentText
+import app.conduit.android.data.SessionAuthority
 import app.conduit.android.data.SplitPrompt
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -16,6 +17,13 @@ import app.conduit.android.data.trf
 
 /** Pure parsers from Hermes wire JSON into protocol models. */
 object Parse {
+    /**
+     * [StreamEvent.ApprovalWithdrawn.reason] for an authority's
+     * `approval.settled`: the prompt is over, so its card goes rather than
+     * staying with a notice.
+     */
+    const val APPROVAL_SETTLED = "settled"
+
 
     // ------------------------------------------------------------------
     // session.list
@@ -785,9 +793,23 @@ object Parse {
                             stringOf(payload["prompt"]),
                             stringOf(payload["text"]),
                         )?.trim(),
+                        // The prompt's own turn, else its event's (iOS
+                        // `notePrompt`, `HermesClient.swift:2893-2900`): never
+                        // the chat's latest, which reads as stale once it moves on.
+                        executionGeneration = SessionAuthority.exactLong(payload["execution_generation"])
+                            ?: SessionAuthority.eventExecutionGeneration(obj),
+                        choices = promptChoices(payload),
                     ),
                 )
             }
+
+            // The session authority settled a prompt (answered here or on
+            // another surface, or its turn ended; `session_pending_controls.py:72-73,
+            // 94-95`): the card goes, by its `prompt_id`.
+            "approval.settled" -> nonBlank(stringOf(payload["prompt_id"]))?.trim()
+                ?.let { StreamEvent.ApprovalWithdrawn(sessionId, it, reason = APPROVAL_SETTLED) }
+            "clarify.settled" -> nonBlank(stringOf(payload["prompt_id"]))?.trim()
+                ?.let { StreamEvent.ClarifyExpired(sessionId, it, reason = "resolved") }
 
             // A host that sends clarifications as events rather than as a
             // server→client request (iOS `StreamEventParser.swift:177`).
@@ -799,7 +821,13 @@ object Parse {
                     stringOf(payload["id"]),
                 )?.trim()
                 if (requestId.isNullOrEmpty()) null
-                else clarify(payload, requestId)?.let { StreamEvent.ClarifyRequest(sessionId, it) }
+                else clarify(payload, requestId)
+                    ?.let { activity ->
+                        // As the approval's: the prompt's turn, else its event's.
+                        val generation = SessionAuthority.exactLong(payload["execution_generation"])
+                            ?: SessionAuthority.eventExecutionGeneration(obj)
+                        StreamEvent.ClarifyRequest(sessionId, activity.copy(executionGeneration = generation))
+                    }
             }
 
             "clarify.expire" -> {
@@ -937,8 +965,25 @@ object Parse {
                 stringOf(params["prompt"]),
             )?.trim(),
             serverRequestId = serverRequestId,
+            executionGeneration = SessionAuthority.exactLong(params["execution_generation"]),
+            choices = promptChoices(params),
         )
     }
+
+    /** The `choices` an authority approval prompt accepts; null when it names none. */
+    private fun promptChoices(params: JsonObject): List<String>? =
+        (params["choices"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf(String::isNotEmpty) }
+
+    /**
+     * The first prompt of [kind] a session authority's resume still lists
+     * (`prompts[]`, `session_controls.py:858`), each shaped as its
+     * `approval.request` / `clarify.request` payload.
+     */
+    private fun resumePrompt(obj: JsonObject, kind: String): JsonObject? =
+        (obj["prompts"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { stringOf(it["kind"])?.trim() == kind }
 
     /**
      * The approval a `session.resume` result says Hermes still waits on
@@ -948,10 +993,15 @@ object Parse {
      */
     fun pendingApproval(resumeResult: JsonElement): Approval? {
         val obj = resumeResult as? JsonObject ?: return null
-        val payload = obj["pending_approval"] as? JsonObject ?: return null
         val sessionId = nonBlank(stringOf(obj["session_id"]))?.trim()
             ?: nonBlank(stringOf(obj["resumed"]))?.trim()
-            ?: return null
+        // The authority lists what it still waits on in `prompts[]`; the
+        // prompt carries its own turn, so no `open_requests` match is needed.
+        resumePrompt(obj, "approval")?.let { prompt ->
+            return approval(prompt, sessionId ?: return null)?.takeIf { it.requestId.isNotEmpty() }
+        }
+        val payload = obj["pending_approval"] as? JsonObject ?: return null
+        sessionId ?: return null
         val approval = approval(payload, sessionId) ?: return null
         if (approval.requestId.isEmpty()) return approval
         val serverRequestId = (obj["open_requests"] as? JsonArray).orEmpty()
@@ -972,7 +1022,9 @@ object Parse {
      */
     fun pendingClarify(resumeResult: JsonElement): ClarifyActivity? {
         val obj = resumeResult as? JsonObject ?: return null
-        val payload = obj["pending_clarify"] as? JsonObject ?: return null
+        val payload = resumePrompt(obj, "clarify")
+            ?: obj["pending_clarify"] as? JsonObject
+            ?: return null
         val requestId = firstNonBlank(
             stringOf(payload["request_id"]),
             stringOf(payload["prompt_id"]),
@@ -980,6 +1032,7 @@ object Parse {
             stringOf(payload["id"]),
         )?.trim() ?: return null
         return clarify(payload, requestId)
+            ?.copy(executionGeneration = SessionAuthority.exactLong(payload["execution_generation"]))
     }
 
     // ------------------------------------------------------------------
