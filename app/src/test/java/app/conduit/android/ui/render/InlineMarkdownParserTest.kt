@@ -191,4 +191,39 @@ class InlineMarkdownParserTest {
         assertTrue(wrappedDark.contains("background:transparent"))
         assertTrue(wrappedDark.contains("color-scheme\" content=\"dark\""))
     }
+
+    private fun urls(s: androidx.compose.ui.text.AnnotatedString) =
+        s.getStringAnnotations("URL", 0, s.length).map { it.item }
+
+    @Test
+    fun sessionLinkIsTappableAndOtherConduitLinksAreNot() {
+        val session = "conduit://session/20261009_160855_d213a4?profile=bot"
+        assertEquals(listOf(session), urls(InlineMarkdownParser.parse("[Open W3]($session)", darkPalette)))
+        listOf(
+            "conduit://connect?url=https%3A%2F%2Fexample.invalid",
+            "conduit://widget/v1/open",
+            "javascript:alert(1)",
+        ).forEach { url ->
+            val s = InlineMarkdownParser.parse("[Open]($url)", darkPalette)
+            assertEquals(url, emptyList<String>(), urls(s))
+            assertEquals("Open", s.text)
+        }
+    }
+
+    @Test
+    fun desktopSessionRefAfterASessionLinkIsHidden() {
+        val s = InlineMarkdownParser.parse(
+            "Started. [Open W3](conduit://session/20261009_160855_d213a4?profile=bot) @session:bot/20261009_160855_d213a4 now.",
+            darkPalette,
+        )
+        assertEquals("Started. Open W3 now.", s.text)
+    }
+
+    @Test
+    fun aLooseDesktopSessionRefStays() {
+        val prose = "See @session:bot/20261009_160855_d213a4 in Desktop."
+        assertEquals(prose, InlineMarkdownParser.parse(prose, darkPalette).text)
+        val afterWebLink = "[Docs](https://example.invalid) @session:bot/20261009_160855_d213a4"
+        assertEquals("Docs @session:bot/20261009_160855_d213a4", InlineMarkdownParser.parse(afterWebLink, darkPalette).text)
+    }
 }

@@ -69,6 +69,8 @@ import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ReplyPictures
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.ui.render.CodeHighlighter
 import app.conduit.android.ui.render.CodePalette
 import app.conduit.android.ui.render.HtmlSegment
@@ -958,7 +960,8 @@ private fun ConduitDetailsBlock(
  * without movement opens the annotation under the finger in the browser —
  * the same `ACTION_VIEW` the app's cards and HTML previews use. Drags stay
  * selection gestures inside the enclosing SelectionContainer; a failed
- * intent is swallowed quietly.
+ * intent is swallowed quietly. A `conduit://session` link opens its chat
+ * inside the app instead (#167).
  */
 @Composable
 private fun LinkTapText(
@@ -982,7 +985,12 @@ private fun LinkTapText(
                 val url = annotated.getStringAnnotations(start = offset, end = offset)
                     .firstOrNull { it.tag == "URL" }
                     ?.item
-                if (url != null) {
+                val sessionLink = url?.let { ConduitSessionLink.parse(it) }
+                if (sessionLink != null) {
+                    // A chat by id opens in the app, over this chat, so Back
+                    // returns here (#167); AppNav navigates to it.
+                    SessionLinkBus.set(sessionLink)
+                } else if (url != null) {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     }

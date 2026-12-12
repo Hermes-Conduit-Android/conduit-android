@@ -37,3 +37,13 @@ object WidgetLaunchBus {
 
     fun consume() { _pending.value = null }
 }
+
+/** A `conduit://session` link, from an intent or a tap in a chat, until AppNav opens its chat (#167). */
+object SessionLinkBus {
+    private val _pending = MutableStateFlow<ConduitSessionLink?>(null)
+    val pending: StateFlow<ConduitSessionLink?> = _pending.asStateFlow()
+
+    fun set(link: ConduitSessionLink) { _pending.value = link }
+
+    fun consume() { _pending.value = null }
+}

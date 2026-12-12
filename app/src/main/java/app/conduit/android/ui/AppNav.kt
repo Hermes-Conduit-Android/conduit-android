@@ -26,6 +26,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.CallVoiceStart
+import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.WidgetLaunchAction
 import app.conduit.android.launch.WidgetLaunchBus
@@ -157,6 +159,22 @@ fun AppNav(
                 }
         }
         WidgetLaunchBus.consume()
+    }
+
+    // A conduit://session link (#167): another app's intent or an "Open Wn"
+    // tap in a chat opens that chat in its own profile, as a notification tap
+    // does, but without the tap's approval or alternate-id handoffs. Held
+    // until the app is signed in.
+    val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
+        if (sessionLink == null) return@LaunchedEffect
+        val route = currentRoute?.destination?.route
+        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        // No launchSingleTop here: the Bot Chat and the workstream share
+        // chat/{stored}, so singleTop would replace the Bot Chat's entry
+        // with the workstream's and Back would no longer return to it.
+        openSessionLink(onScreen) { nav.navigate(it) }
     }
 
     // Something shared from another app waits in a new chat's composer; nothing
@@ -582,6 +600,21 @@ internal fun signInCanReturnToExistingSession(
     isBadCredentials: Boolean,
 ): Boolean =
     previousRoute != null || (hasSavedCredentials && !isBadCredentials)
+
+/**
+ * The route a `conduit://session` link opens (#167), or null when that chat
+ * is already the one on screen ([onScreenStored]), so a second tap or intent
+ * does not stack a copy of it.
+ */
+internal fun sessionLinkRoute(link: ConduitSessionLink, onScreenStored: String?): String? =
+    if (link.sessionId == onScreenStored) null else ChatStoredRoute.build(link.sessionId, link.profile)
+
+/** Opens the waiting session link through [navigate], if it needs opening, and consumes it either way. */
+internal fun openSessionLink(onScreenStored: String?, navigate: (String) -> Unit) {
+    val link = SessionLinkBus.pending.value ?: return
+    sessionLinkRoute(link, onScreenStored)?.let(navigate)
+    SessionLinkBus.consume()
+}
 
 private fun pulseRoute(showSettings: Boolean = false): String =
     "pulse?$ARG_SETTINGS=$showSettings"

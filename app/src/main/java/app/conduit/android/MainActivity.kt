@@ -11,6 +11,8 @@ import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.ShareIntentReader
 import app.conduit.android.launch.WidgetLaunchBus
@@ -139,6 +141,8 @@ class MainActivity : FragmentActivity() {
             ConnectLink.parse(uri)?.let { ConnectLinkBus.set(it) }
             // The widget, a launcher shortcut or a link: open, resume, New Chat, Talk.
             WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }
+            // A chat by id (conduit://session/<id>?profile=<name>, #167), held until signed in.
+            ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
             // The plain new-chat link (conduit://new), held until signed in like the widget's.
             runCatching { java.net.URI(uri) }.getOrNull()
                 ?.takeIf { it.scheme.equals("conduit", true) && it.host.equals("new", true) }
