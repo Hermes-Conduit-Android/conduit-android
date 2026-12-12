@@ -29,14 +29,137 @@ enum class SessionsFilter(private val labelEn: String) {
  */
 object SessionManagement {
 
-    /** Rows a list shows: not archived here or on the host, not deleted from this screen. */
+    /**
+     * Rows a list shows: not archived here or on the host, not deleted from this screen,
+     * and not one of a bot's unlisted workstream sessions (excluding `from_call` voice jobs,
+     * which [BotWorkStore.allWorkstreamSessionIds] already leaves out).
+     */
     fun visible(
         rows: List<SessionSummary>,
         archivedIds: Set<String> = emptySet(),
         deletedIds: Set<String> = emptySet(),
+        workstreamSessionIds: Set<String> = emptySet(),
     ): List<SessionSummary> = rows.filter { row ->
-        !row.archived && row.id !in archivedIds && row.id !in deletedIds
+        !row.archived &&
+            row.id !in archivedIds &&
+            row.id !in deletedIds &&
+            !isWorkstream(row, workstreamSessionIds)
     }
+
+    /** Whether a row is one of a bot's unlisted workstreams (iOS `BotWorkStore.isWorkstream`). */
+    fun isWorkstream(row: SessionSummary, workstreamSessionIds: Set<String>): Boolean {
+        if (workstreamSessionIds.isEmpty()) return false
+        return row.id in workstreamSessionIds || row.id.trim() in workstreamSessionIds
+    }
+
+    /** Drops any session belonging to [workstreamSessionIds] (which excludes `from_call` voice jobs). */
+    fun excludingWorkstreams(
+        rows: List<SessionSummary>,
+        workstreamSessionIds: Set<String>,
+    ): List<SessionSummary> = if (workstreamSessionIds.isEmpty()) {
+        rows
+    } else {
+        rows.filterNot { isWorkstream(it, workstreamSessionIds) }
+    }
+
+    /**
+     * Filters chats for search results, excluding unlisted workstreams and matching title,
+     * preview, last-message preview, or profile name case-insensitively.
+     */
+    fun search(
+        rows: List<SessionSummary>,
+        query: String,
+        workstreamSessionIds: Set<String> = emptySet(),
+    ): List<SessionSummary> {
+        val visibleRows = excludingWorkstreams(rows, workstreamSessionIds)
+        val q = query.trim()
+        if (q.isEmpty()) return visibleRows
+        return visibleRows.filter { s ->
+            s.title.contains(q, ignoreCase = true) ||
+                s.preview?.contains(q, ignoreCase = true) == true ||
+                s.lastMessagePreview?.contains(q, ignoreCase = true) == true ||
+                s.profile?.contains(q, ignoreCase = true) == true
+        }
+    }
+
+    /**
+     * Filters an All-Profiles session catalog, dropping archived rows, bot-owned / excluded rows,
+     * and unlisted workstreams (iOS `AppState+AllProfilesChats.otherProfileRowsShown`).
+     */
+    fun filterAllProfiles(
+        rows: List<SessionSummary>,
+        workstreamSessionIds: Set<String>,
+        excludedSessionIds: Set<String> = emptySet(),
+    ): List<SessionSummary> = rows.filter { row ->
+        !row.archived &&
+            row.id !in excludedSessionIds &&
+            !isWorkstream(row, workstreamSessionIds)
+    }
+
+    /**
+     * Filters chats eligible to appear in home-screen widgets (iOS `AppState+Widgets.swift`):
+     * excludes archived rows, scheduled cron runs, and unlisted workstreams.
+     */
+    fun filterWidgetChoices(
+        rows: List<SessionSummary>,
+        workstreamSessionIds: Set<String>,
+    ): List<SessionSummary> = rows.filter { row ->
+        !row.archived &&
+            !isCron(row) &&
+            !isWorkstream(row, workstreamSessionIds)
+    }
+
+    /**
+     * Picks the newest eligible chat for auto-resume (iOS `AppState+Session.swift` /
+     * `AppState+Reconciliation.swift`), never selecting archived chats, cron runs, Pulse home
+     * chats, bot-owned / excluded chats, or unlisted workstreams.
+     */
+    fun pickAutoResumeSession(
+        rows: List<SessionSummary>,
+        workstreamSessionIds: Set<String>,
+        pulseHomeChatId: String? = null,
+        pulseHomeProfile: String? = null,
+        excludedSessionIds: Set<String> = emptySet(),
+    ): SessionSummary? = rows
+        .filter { row ->
+            !row.archived &&
+                !isCron(row) &&
+                row.id !in excludedSessionIds &&
+                !isPulseHome(row, pulseHomeChatId, pulseHomeProfile) &&
+                !isWorkstream(row, workstreamSessionIds)
+        }
+        .maxWithOrNull(
+            compareBy<SessionSummary> { it.updatedAt != null }
+                .thenBy { it.updatedAt ?: Double.NEGATIVE_INFINITY },
+        )
+
+    /**
+     * Whether opening a linked or notification-targeted session requires refreshing the sessions
+     * catalog first (iOS `openLinkedSession` & `notificationOpenNeedsAuthoritativeRead`).
+     *
+     * Workstreams are intentionally unlisted from the catalog (open ones are hidden by Hermes and
+     * resolved ones are filtered out), so refreshing the catalog can never find them and only
+     * delays opening. Always returns `false` when [sessionId] is in [workstreamSessionIds].
+     */
+    fun linkedSessionNeedsCatalogRefresh(
+        sessionId: String,
+        knownSessionIds: Set<String>,
+        workstreamSessionIds: Set<String>,
+    ): Boolean {
+        val id = sessionId.trim()
+        if (id.isEmpty()) return false
+        if (id in workstreamSessionIds) return false
+        return id !in knownSessionIds
+    }
+
+    /**
+     * Convenience check for navigation/open-chat callers: returns `true` when [sessionId] is a
+     * known workstream session and should skip the sessions catalog refresh and resume directly.
+     */
+    fun shouldSkipCatalogRefreshForOpen(
+        sessionId: String,
+        botWorkStore: BotWorkStore?,
+    ): Boolean = botWorkStore?.isWorkstreamSession(sessionId.trim()) == true
 
     /** Whether a row is a scheduled (cron) run: Hermes' `source` is `cron` (iOS `SessionSource.cron`). */
     fun isCron(row: SessionSummary): Boolean = row.source?.trim()?.lowercase() == "cron"

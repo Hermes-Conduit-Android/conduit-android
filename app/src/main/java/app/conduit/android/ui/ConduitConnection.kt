@@ -1,10 +1,13 @@
 package app.conduit.android.ui
 
-import app.conduit.android.data.ChatIds
+import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BusyInputMode
+import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.NeedsYouApi
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.ProfileConfigOptions
 import app.conduit.android.data.ProfileConfigSchema
 import app.conduit.android.data.ProfileSettingValue
@@ -28,6 +31,7 @@ import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -53,6 +57,20 @@ interface ConduitConnection {
 
     /** Last auth error; [AuthError.BadCredentials] stops reconnecting. */
     val lastError: StateFlow<app.conduit.android.net.AuthError?>
+
+    /** Host `conduit_push` plugin capabilities (`GET /api/plugins/conduit_push/capabilities`). */
+    val pluginCapabilities: StateFlow<NotifierPluginCapabilities>
+        get() = DEFAULT_PLUGIN_CAPABILITIES
+
+    val servesBotWorkstreams: Boolean get() = pluginCapabilities.value.servesBotWorkstreams
+    val servesBotWorkSettings: Boolean get() = pluginCapabilities.value.servesBotWorkSettings
+    val usesConduitProfileParam: Boolean get() = pluginCapabilities.value.usesConduitProfileParam
+    val servesWaitingList: Boolean get() = pluginCapabilities.value.servesWaitingList
+    val servesWorkAdopt: Boolean get() = pluginCapabilities.value.servesWorkAdopt
+    val servesWorkCallEnded: Boolean get() = pluginCapabilities.value.servesWorkCallEnded
+
+    /** Refreshes `GET /api/plugins/conduit_push/capabilities`. */
+    suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities = pluginCapabilities.value
 
     /** Resume saved credentials without requiring initial connect (offline at launch). */
     fun resumeSaved(c: Credentials)
@@ -322,6 +340,12 @@ interface ConduitConnection {
     /** The dashboard's plugin routes for any profile (bot directory); null when there is no dashboard. */
     fun dashboardRequest(): app.conduit.android.push.DashboardRequest? = null
 
+    /** Workstreams & Work Settings API honoring `dashboard-profiles`; null when there is no dashboard. */
+    fun botWorkApi(): BotWorkApi? = null
+
+    /** Waiting-list client (`GET /api/plugins/conduit_push/waiting`); null when there is no dashboard. */
+    fun needsYouApi(): NeedsYouApi? = null
+
     /** The notifier plugin's profile-less room routes (files, invites); null when there is no dashboard. */
     fun roomPluginRequest(): app.conduit.android.data.RoomPluginRequest? = null
 
@@ -387,6 +411,11 @@ interface ConduitConnection {
     suspend fun helperModels(): List<app.conduit.android.data.HelperModelSlot> = emptyList()
     suspend fun setHelperModel(setting: app.conduit.android.data.HelperModelSetting, confirmed: Boolean): app.conduit.android.data.HelperModelSaveResult =
         app.conduit.android.data.HelperModelSaveResult.Saved
+
+    companion object {
+        private val DEFAULT_PLUGIN_CAPABILITIES: StateFlow<NotifierPluginCapabilities> =
+            MutableStateFlow(NotifierPluginCapabilities())
+    }
 }
 
 /** Adapts the real [Connection] to [ConduitConnection]. */
@@ -396,6 +425,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
+    override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities
+
+    override suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities = inner.refreshPluginCapabilities()
 
     override fun resumeSaved(c: Credentials) = inner.resumeSaved(c)
     override fun endQuietReturn() = inner.endQuietReturn()
@@ -575,6 +607,10 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
             inner.dashboardPluginRequest(method, path, profile, query, body)
         }
+
+    override fun botWorkApi(): BotWorkApi = inner.botWorkApi()
+
+    override fun needsYouApi(): NeedsYouApi = inner.needsYouApi()
 
     override fun roomPluginRequest(): app.conduit.android.data.RoomPluginRequest =
         app.conduit.android.data.RoomPluginRequest { method, path, body ->

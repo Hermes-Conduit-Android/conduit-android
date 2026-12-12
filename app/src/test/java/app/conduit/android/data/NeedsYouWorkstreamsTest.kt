@@ -1,0 +1,323 @@
+package app.conduit.android.data
+
+import app.conduit.android.push.DashboardRequest
+import app.conduit.android.push.DirectHostPushWatcher
+import app.conduit.android.push.DirectPollMemory
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NeedsYouWorkstreamsTest {
+
+    private fun json(raw: String): JsonObject =
+        Json.parseToJsonElement(raw) as JsonObject
+
+    @Test
+    fun `parses workstream waiting rows with reason labels and revealsCard false`() {
+        val response = json(
+            """
+            {
+              "gateway_id": "gw-fallback",
+              "gateways": {"device-abc": "gw-own"},
+              "waiting": [
+                {
+                  "id": "w-int",
+                  "kind": "workstream",
+                  "work": "W3",
+                  "reason": "interrupted",
+                  "session_ids": ["ws-3"],
+                  "title": "Refactor parser",
+                  "summary": "Restart stopped the turn",
+                  "at": 1700000300.0
+                },
+                {
+                  "id": "w-scr",
+                  "kind": "workstream",
+                  "work": "W4",
+                  "reason": "screen",
+                  "session_ids": ["ws-4"],
+                  "title": "Sign in to portal",
+                  "summary": "2FA code required",
+                  "at": 1700000200.0
+                },
+                {
+                  "id": "w-ny",
+                  "kind": "workstream",
+                  "work": "W5",
+                  "reason": "needs_you",
+                  "session_ids": ["ws-5"],
+                  "title": "Confirm deploy",
+                  "at": 1700000100.0
+                },
+                {
+                  "id": "w-future",
+                  "kind": "workstream",
+                  "work": "W6",
+                  "reason": "some_new_plugin_reason",
+                  "session_ids": ["ws-6"],
+                  "title": "Future reason",
+                  "at": 1700000050.0
+                },
+                {
+                  "id": "w-no-ref",
+                  "kind": "workstream",
+                  "reason": "interrupted",
+                  "session_ids": ["ws-bad"],
+                  "title": "Missing work ref"
+                },
+                {
+                  "id": "w-no-sessions",
+                  "kind": "workstream",
+                  "work": "W7",
+                  "reason": "screen",
+                  "session_ids": []
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val items = NeedsYouItem.parseList(response, profile = "furina", installationId = "DEVICE-ABC")
+        assertNotNull(items)
+        assertEquals(4, items!!.size)
+
+        val interrupted = items[0]
+        assertEquals("w-int", interrupted.waitId)
+        assertEquals(NeedsYouKind.WORKSTREAM, interrupted.kind)
+        assertEquals("W3", interrupted.work)
+        assertEquals(NeedsYouWorkWait.INTERRUPTED, interrupted.workWait)
+        assertEquals("Cut off before it finished", interrupted.kindLine)
+        assertFalse(interrupted.revealsCard)
+        assertEquals("gw-own", interrupted.relayGatewayId)
+
+        val screen = items[1]
+        assertEquals(NeedsYouWorkWait.SCREEN, screen.workWait)
+        assertEquals("Needs you on its screen", screen.kindLine)
+        assertFalse(screen.revealsCard)
+
+        val needsYou = items[2]
+        assertEquals(NeedsYouWorkWait.NEEDS_YOU, needsYou.workWait)
+        assertEquals("Needs you", needsYou.kindLine)
+        assertFalse(needsYou.revealsCard)
+
+        val future = items[3]
+        assertNull(future.workWait)
+        assertEquals("Needs you", future.kindLine)
+        assertFalse(future.revealsCard)
+    }
+
+    @Test
+    fun `parses open work_propose and timed-out clarify rows from questions array`() {
+        val response = json(
+            """
+            {
+              "gateway_id": "gw-main",
+              "waiting": [
+                {
+                  "id": "apr-1",
+                  "kind": "approval",
+                  "session_ids": ["chat-1"],
+                  "title": "Deploy chat",
+                  "summary": "Run rm -rf build",
+                  "at": 1700000500.0
+                }
+              ],
+              "questions": [
+                {
+                  "id": "P1",
+                  "kind": "proposal",
+                  "ref": "W2",
+                  "at": 1700000400.0,
+                  "text": "Should I push the tag now?",
+                  "status": "open",
+                  "actions": ["approve", "decline"],
+                  "session_ids": ["bot-chat-1", "rt-1"],
+                  "chat_title": "Bot Chat"
+                },
+                {
+                  "id": "Q2",
+                  "kind": "proposal",
+                  "at": 1700000350.0,
+                  "text": "Which target branch?",
+                  "status": "open",
+                  "actions": ["answer"],
+                  "choices": ["main", "release"],
+                  "recommended": "release",
+                  "going_ahead": true,
+                  "session_ids": ["bot-chat-2"],
+                  "chat_title": "Release Bot"
+                },
+                {
+                  "id": "C3",
+                  "kind": "proposal",
+                  "at": 1700000320.0,
+                  "text": "Timed out clarify asking for freeform words",
+                  "status": "open",
+                  "actions": ["answer"],
+                  "session_ids": ["chat-3"],
+                  "chat_title": "Research"
+                },
+                {
+                  "id": "P-closed",
+                  "kind": "proposal",
+                  "at": 1700000310.0,
+                  "text": "Already answered",
+                  "status": "approved",
+                  "actions": ["approve", "decline"],
+                  "session_ids": ["bot-chat-1"]
+                },
+                {
+                  "id": "F-flag",
+                  "kind": "flag",
+                  "at": 1700000300.0,
+                  "text": "Not a proposal",
+                  "session_ids": ["bot-chat-1"]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val items = NeedsYouItem.parseList(response, profile = "default")
+        assertNotNull(items)
+        assertEquals(4, items!!.size)
+
+        val approval = items[0]
+        assertEquals(NeedsYouKind.APPROVAL, approval.kind)
+        assertTrue(approval.revealsCard)
+        assertEquals("Approval needed", approval.kindLine)
+        assertEquals("gw-main", approval.relayGatewayId)
+
+        val propose = items[1]
+        assertEquals("asked-P1", propose.waitId)
+        assertEquals(NeedsYouKind.QUESTION, propose.kind)
+        assertEquals("Bot Chat", propose.title)
+        assertEquals("Should I push the tag now?", propose.summary)
+        assertEquals(listOf("bot-chat-1", "rt-1"), propose.sessionIds)
+        assertNotNull(propose.asked)
+        assertEquals("P1", propose.asked!!.id)
+        assertFalse(propose.revealsCard)
+        assertEquals("Question", propose.kindLine)
+
+        val choiceGoingAhead = items[2]
+        assertEquals("asked-Q2", choiceGoingAhead.waitId)
+        assertFalse(choiceGoingAhead.revealsCard)
+        assertEquals("Going ahead with “release” unless you pick another", choiceGoingAhead.kindLine)
+
+        val timedOutClarify = items[3]
+        assertEquals("asked-C3", timedOutClarify.waitId)
+        assertTrue(timedOutClarify.asked!!.answersInWords)
+        assertFalse(timedOutClarify.revealsCard)
+        assertEquals("Research", timedOutClarify.title)
+    }
+
+    @Test
+    fun `parseList returns null on error payload lacking waiting array`() {
+        assertNull(NeedsYouItem.parseList(json("""{"ok": false, "error": "boom"}"""), profile = "default"))
+    }
+
+    @Test
+    fun `NeedsYouStore suppresses recently answered question during 30s hold`() {
+        var nowMs = 1_000_000L
+        val store = NeedsYouStore(clockMs = { nowMs })
+        val asked = BotWorkCoordination.CoordinationItem.parse(
+            json(
+                """
+                {
+                  "id": "P9",
+                  "kind": "proposal",
+                  "at": 1700000100.0,
+                  "text": "Proceed?",
+                  "status": "open",
+                  "actions": ["approve", "decline"]
+                }
+                """.trimIndent(),
+            ),
+        )!!
+        val item = NeedsYouItem(
+            waitId = "asked-P9",
+            profile = "furina",
+            kind = NeedsYouKind.QUESTION,
+            sessionIds = listOf("s-1"),
+            title = "Furina",
+            summary = "Proceed?",
+            questions = 1,
+            since = 1700000100.0,
+            asked = asked,
+        )
+
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertEquals(1, store.items.value.size)
+
+        // Optimistically drop answered question.
+        store.dropAnsweredQuestion("P9", profile = "furina", dashboardId = "dash-1")
+        assertTrue(store.items.value.isEmpty())
+
+        // In-flight read landing 5s later cannot resurrect it.
+        nowMs += 5_000L
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertTrue(store.items.value.isEmpty())
+
+        // After the 30s hold expires, a fresh read naming it again shows it.
+        nowMs += NeedsYouStore.ANSWERED_QUESTION_HOLD_MS
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertEquals(1, store.items.value.size)
+
+        // Dashboard switch clears items.
+        store.reset(dashboardId = "dash-2")
+        assertTrue(store.items.value.isEmpty())
+    }
+
+    @Test
+    fun `DirectHostPushWatcher routes workstreams poll through workstreamsDashboard and falls back to wait label`() = runBlocking {
+        val workstreamsCalls = mutableListOf<Pair<String, String>>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, profile, _, _ ->
+                if (path == DirectHostPushWatcher.WORKSTREAMS_PATH) {
+                    throw AssertionError("pollWorkstreams should use workstreamsDashboard when provided")
+                }
+                json("""{"waiting": []}""")
+            },
+            activeProfile = { "furina" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(),
+            onAlert = {},
+            workstreamsDashboard = DashboardRequest { _, path, profile, _, _ ->
+                workstreamsCalls += path to profile
+                json("""{"ok": true, "work": []}""")
+            },
+        )
+
+        watcher.pollWorkstreams("furina")
+        assertEquals(listOf(DirectHostPushWatcher.WORKSTREAMS_PATH to "furina"), workstreamsCalls)
+
+        val alerts = DirectHostPushWatcher.parseWaitingAlerts(
+            response = json(
+                """
+                {
+                  "waiting": [
+                    {
+                      "id": "ws-wait-1",
+                      "kind": "workstream",
+                      "work": "W2",
+                      "reason": "interrupted",
+                      "session_ids": ["s-ws-2"],
+                      "title": "Build",
+                      "at": 1700000001.0
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+            profile = "furina",
+        )
+        assertEquals(1, alerts.size)
+        assertEquals("Cut off before it finished", alerts.single().body)
+    }
+}
