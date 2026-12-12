@@ -11,6 +11,7 @@ import app.conduit.android.data.ProfileSettingValue
 import app.conduit.android.data.Resumed
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ReplySpeeds
@@ -141,8 +142,15 @@ interface ConduitConnection {
      */
     suspend fun branchSession(id: String, throughCount: Int?, idempotencyKey: String?): String
 
-    /** `approval.respond {session_id, request_id, choice}`. */
-    suspend fun answerApproval(a: Approval, choice: String)
+    /**
+     * Answers a chat approval: a session authority's prompt (one with an
+     * [Approval.executionGeneration]) with exactly `approval.respond
+     * {session_id, execution_generation, prompt_id, choice}`; a live
+     * `approval` server request with its result frame; otherwise
+     * `approval.respond {session_id, request_id, choice}`. Throws when the
+     * answer was refused or not sent; every outcome settles the card.
+     */
+    suspend fun answerApproval(a: Approval, choice: String): ApprovalRespondOutcome
 
     /**
      * Answers an approval drawn from a push/`/waiting` row whose chat could
@@ -162,9 +170,18 @@ interface ConduitConnection {
 
     /**
      * Answers one question of a `clarify` request: `clarify.lock` for a
-     * gateway qid, the request's response frame when [questionId] is null.
+     * gateway qid, the request's response frame when [questionId] is null;
+     * a session authority's prompt (an [executionGeneration] given, with the
+     * chat's [sessionId]) with exactly `clarify.respond {session_id,
+     * execution_generation, prompt_id, answer}`.
      */
-    suspend fun answerClarify(requestId: String, questionId: String?, answer: String): ClarifyOutcome
+    suspend fun answerClarify(
+        requestId: String,
+        questionId: String?,
+        answer: String,
+        sessionId: String? = null,
+        executionGeneration: Long? = null,
+    ): ClarifyOutcome
 
     // --- chat management (plan 2, task 2.2) ---
 
@@ -414,7 +431,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun retry(id: String) = inner.retry(id)
     override suspend fun branchSession(id: String, throughCount: Int?, idempotencyKey: String?): String =
         inner.branchSession(id, throughCount, idempotencyKey)
-    override suspend fun answerApproval(a: Approval, choice: String) = inner.answerApproval(a, choice)
+    override suspend fun answerApproval(a: Approval, choice: String): ApprovalRespondOutcome =
+        inner.answerApproval(a, choice)
 
     override suspend fun answerWaitingApproval(
         a: Approval,
@@ -444,8 +462,13 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         }
     }
 
-    override suspend fun answerClarify(requestId: String, questionId: String?, answer: String): ClarifyOutcome =
-        inner.answerClarify(requestId, questionId, answer)
+    override suspend fun answerClarify(
+        requestId: String,
+        questionId: String?,
+        answer: String,
+        sessionId: String?,
+        executionGeneration: Long?,
+    ): ClarifyOutcome = inner.answerClarify(requestId, questionId, answer, sessionId, executionGeneration)
 
     override suspend fun renameSession(sessionId: String, title: String): String =
         inner.renameSession(sessionId, title)

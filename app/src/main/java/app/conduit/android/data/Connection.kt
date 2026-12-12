@@ -15,6 +15,7 @@ import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotChatLookupParse
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
@@ -1268,15 +1269,34 @@ class Connection(
      * The frame is written at most once. When the socket refuses it (nothing
      * was sent) the queue call answers instead, so a failed send can be
      * retried; a frame that went out is never followed by a second answer.
+     *
+     * A session authority's prompt (one carrying its [Approval.executionGeneration])
+     * answers in the authority's own shape instead, exactly
+     * `approval.respond {session_id, execution_generation, prompt_id, choice}`
+     * (`gateway/session_controls.py:1142-1146`, iOS `respondToApprovalOutcome`,
+     * `HermesClient.swift:4707-4780`); its `profile` is the socket's to add for
+     * a chat opened under another (`RpcSocket.scopedParams`).
      */
-    suspend fun answerApproval(a: Approval, choice: String) {
+    suspend fun answerApproval(a: Approval, choice: String): ApprovalRespondOutcome {
+        val generation = a.executionGeneration
+        if (generation != null) {
+            return authorityRespond(
+                METHOD_APPROVAL_RESPOND,
+                buildJsonObject {
+                    put("session_id", liveIdFor(a.sessionId))
+                    put("execution_generation", generation)
+                    put("prompt_id", a.requestId)
+                    put("choice", choice)
+                },
+            )
+        }
         val serverRequestId = a.serverRequestId
         if (serverRequestId != null) {
             val written = socket.respondToServerRequest(
                 serverRequestId,
                 buildJsonObject { put("choice", choice) },
             )
-            if (written) return
+            if (written) return ApprovalRespondOutcome.Accepted
         }
         socket.call(
             METHOD_APPROVAL_RESPOND,
@@ -1287,6 +1307,29 @@ class Connection(
                 put("choice", choice)
             },
         )
+        return ApprovalRespondOutcome.Accepted
+    }
+
+    /**
+     * One authority `approval.respond` / `clarify.respond`: `resolved` is
+     * taken; `already_resolved` another surface's answer; `stale_generation`
+     * (the turn that asked ended) and any other word mean nothing waits any
+     * more (`session_pending_controls.py:76-113`, iOS `HermesClient.swift:4749-4780`).
+     * No retry with a fresher generation: an ended turn's prompt can't be
+     * revived. Any other refusal propagates.
+     */
+    private suspend fun authorityRespond(method: String, params: JsonObject): ApprovalRespondOutcome {
+        val result = try {
+            socket.call(method, params)
+        } catch (e: RpcError) {
+            if (SessionAuthority.isStaleGeneration(e)) return ApprovalRespondOutcome.Ended
+            throw e
+        }
+        return when ((result as? JsonObject)?.get("status")?.let { (it as? JsonPrimitive)?.contentOrNull }?.lowercase()) {
+            "resolved" -> ApprovalRespondOutcome.Accepted
+            "already_resolved" -> ApprovalRespondOutcome.AnsweredElsewhere
+            else -> ApprovalRespondOutcome.Ended
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1305,8 +1348,36 @@ class Connection(
      * `clarify.lock` (`methods_prompt.py:1311`, `server_requests.py:349`),
      * a single one through its response frame (`rpc_dispatch.py:62`), so
      * that is what the app sends.
+     *
+     * A session authority's prompt (an [executionGeneration] given) is one
+     * question, answered with exactly `clarify.respond {session_id,
+     * execution_generation, prompt_id, answer}` (`gateway/session_controls.py:1148-1152`,
+     * iOS `HermesClient.swift:4520-4566`); a blank answer is its skip.
      */
-    suspend fun answerClarify(requestId: String, questionId: String?, answer: String): ClarifyOutcome {
+    suspend fun answerClarify(
+        requestId: String,
+        questionId: String?,
+        answer: String,
+        sessionId: String? = null,
+        executionGeneration: Long? = null,
+    ): ClarifyOutcome {
+        if (executionGeneration != null && !sessionId.isNullOrBlank()) {
+            val outcome = authorityRespond(
+                METHOD_CLARIFY_RESPOND,
+                buildJsonObject {
+                    put("session_id", liveIdFor(sessionId))
+                    put("execution_generation", executionGeneration)
+                    put("prompt_id", requestId)
+                    put("answer", answer)
+                },
+            )
+            return when (outcome) {
+                // One question per prompt: taken means none remain.
+                ApprovalRespondOutcome.Accepted -> ClarifyOutcome.Accepted(remaining = emptyList())
+                ApprovalRespondOutcome.AnsweredElsewhere -> ClarifyOutcome.AnsweredElsewhere
+                ApprovalRespondOutcome.Ended -> ClarifyOutcome.Ended
+            }
+        }
         if (questionId == null) {
             val written = socket.respondToServerRequest(
                 requestId,
@@ -2416,6 +2487,7 @@ class Connection(
         private const val METHOD_SESSION_TITLE = "session.title"
         private const val METHOD_SESSION_MUTATE = "session.mutate"
         private const val METHOD_CLARIFY_LOCK = "clarify.lock"
+        private const val METHOD_CLARIFY_RESPOND = "clarify.respond"
         private const val METHOD_CLIENT_CAPABILITIES = "client.capabilities"
         private const val METHOD_IMAGE_ATTACH_BYTES = "image.attach_bytes"
         private const val METHOD_IMAGE_DETACH = "image.detach"

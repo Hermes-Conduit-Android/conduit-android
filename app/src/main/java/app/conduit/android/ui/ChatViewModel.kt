@@ -1691,6 +1691,10 @@ class ChatViewModel(
                 return@launch
             }
             try {
+                // Taken, answered elsewhere (`already_resolved`) or ended
+                // (`stale_generation`): nothing waits on the card any more, so
+                // it goes without an error or notice, as on iOS. An
+                // `approval.settled` that already cleared it leaves nothing to do.
                 connection.answerApproval(approval, choice)
                 applyImmediate { s ->
                     val shown = s.approval
@@ -1956,6 +1960,8 @@ class ChatViewModel(
                     requestId = requestId,
                     questionId = question.id.takeUnless { question.syntheticId },
                     answer = answer,
+                    sessionId = ids.live ?: ids.stored,
+                    executionGeneration = clarify(requestId)?.executionGeneration,
                 )
             ) {
                 is ClarifyOutcome.Accepted -> applyImmediate {
@@ -1963,6 +1969,12 @@ class ChatViewModel(
                 }
                 ClarifyOutcome.Expired ->
                     applyImmediate { ChatReducer.expireClarify(it, requestId, reason = null) }
+                // The turn that asked ended: no longer active, not a timeout (iOS `.ended`).
+                ClarifyOutcome.Ended ->
+                    applyImmediate { ChatReducer.expireClarify(it, requestId, reason = "ended") }
+                // Not "resolved": that keeps a question still marked sending.
+                ClarifyOutcome.AnsweredElsewhere ->
+                    applyImmediate { ChatReducer.expireClarify(it, requestId, reason = "answered_elsewhere") }
             }
         } catch (e: CancellationException) {
             throw e

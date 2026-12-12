@@ -157,6 +157,21 @@ data class SlashInvocation(val name: String, val argument: String, val cleaned: 
 /** Where an approval card is: answerable, its answer on the wire, or withdrawn by Hermes. */
 enum class ApprovalStatus { Pending, Submitting, Expired }
 
+/**
+ * What became of a chat approval answer (iOS `ApprovalResponseOutcome`,
+ * `HermesClient.swift:4684-4694`). Each one settles the card: only a thrown
+ * error leaves it answerable.
+ */
+enum class ApprovalRespondOutcome {
+    Accepted,
+
+    /** The authority's `already_resolved`: another surface answered first. */
+    AnsweredElsewhere,
+
+    /** The turn that asked has ended (`stale_generation`): nothing waits any more. */
+    Ended,
+}
+
 /** A pending command approval. */
 data class Approval(
     val sessionId: String,
@@ -187,6 +202,20 @@ data class Approval(
      * the push/`/waiting` row instead (issue #145).
      */
     val answerViaWaitingPost: Boolean = false,
+    /**
+     * The turn that asked, when the session authority did
+     * (`execution_generation` on a canonical `approval.request` /
+     * resume `prompts[]`, `session_pending_controls.py:19-39`): such a card
+     * answers with `approval.respond {session_id, execution_generation,
+     * prompt_id, choice}`. Null for the TUI gateway's approvals.
+     */
+    val executionGeneration: Long? = null,
+    /**
+     * The choices the authority accepts for this prompt (`["once","deny"]`
+     * plus `session`/`always` when allowed); any other is refused as
+     * `invalid_params`. Null when the payload names none: every button shows.
+     */
+    val choices: List<String>? = null,
 ) {
     /**
      * Whether this card still asks what [other] asked — the same request, the

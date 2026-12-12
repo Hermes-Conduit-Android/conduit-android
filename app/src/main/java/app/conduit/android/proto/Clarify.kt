@@ -106,6 +106,14 @@ data class ClarifyActivity(
      */
     val isExpired: Boolean = false,
     val error: String? = null,
+    /**
+     * The turn that asked, on a session authority's `clarify.request` /
+     * resume `prompts[]` (`session_pending_controls.py:41-53`): such a
+     * request is one question answered with `clarify.respond
+     * {session_id, execution_generation, prompt_id, answer}`. Null for the
+     * TUI gateway's `clarify` server request.
+     */
+    val executionGeneration: Long? = null,
 ) {
     /** Request-level status, derived so a partially answered batch stays presentable. */
     val status: ClarifyStatus
@@ -201,4 +209,10 @@ sealed interface ClarifyOutcome {
 
     /** The gateway timed the request out server-side; the answer wasn't taken. */
     data object Expired : ClarifyOutcome
+
+    /** The session authority's `already_resolved`: another surface answered first. */
+    data object AnsweredElsewhere : ClarifyOutcome
+
+    /** The turn that asked has ended (`stale_generation`): nothing waits any more. */
+    data object Ended : ClarifyOutcome
 }

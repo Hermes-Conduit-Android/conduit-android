@@ -230,6 +230,67 @@ class ClarifyViewModelTest {
         )
     }
 
+    // --- session authority clarify (#173) ---
+
+    private fun TestScope.canonicalChat(conn: FakeConnection): ChatViewModel {
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        conn.tryEmitEvent(
+            StreamEvent.ClarifyRequest(
+                live,
+                ClarifyActivity(
+                    requestId = "clar-1",
+                    questions = listOf(question().copy(syntheticId = true)),
+                    executionGeneration = 7,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `a canonical answer names the chat and the generation that asked`() = runTest {
+        val conn = FakeConnection()
+        conn.clarifyOutcome = ClarifyOutcome.Accepted(remaining = emptyList())
+        val vm = canonicalChat(conn)
+
+        vm.answerClarify("clar-1", "q0", "staging")
+        advanceUntilIdle()
+
+        assertEquals(listOf(FakeConnection.ClarifyCall("clar-1", null, "staging")), conn.clarifyCalls)
+        assertEquals(listOf<Pair<String?, Long?>>(live to 7L), conn.clarifyAuthority)
+        assertEquals(ClarifyStatus.Answered, vm.state.value.clarifies.single().presentationStatus)
+    }
+
+    @Test
+    fun `a canonical answer taken elsewhere reads answered elsewhere without an error`() = runTest {
+        val conn = FakeConnection()
+        conn.clarifyOutcome = ClarifyOutcome.AnsweredElsewhere
+        val vm = canonicalChat(conn)
+
+        vm.answerClarify("clar-1", "q0", "staging")
+        advanceUntilIdle()
+
+        val card = vm.state.value.clarifies.single()
+        assertEquals(ClarifyStatus.Expired, card.presentationStatus)
+        assertEquals("This question was answered elsewhere.", card.error)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a canonical answer whose turn ended reads no longer active`() = runTest {
+        val conn = FakeConnection()
+        conn.clarifyOutcome = ClarifyOutcome.Ended
+        val vm = canonicalChat(conn)
+
+        vm.answerClarify("clar-1", "q0", "staging")
+        advanceUntilIdle()
+
+        assertEquals("This question is no longer active.", vm.state.value.clarifies.single().error)
+        assertNull(vm.state.value.error)
+    }
+
     @Test
     fun `a request cancel event expires the card`() = runTest {
         val conn = FakeConnection()

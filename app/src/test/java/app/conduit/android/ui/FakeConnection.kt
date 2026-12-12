@@ -92,6 +92,10 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     // approval
     val approvalCalls = mutableListOf<Pair<Approval, String>>()
     var approvalError: Throwable? = null
+    var approvalOutcome: app.conduit.android.proto.ApprovalRespondOutcome =
+        app.conduit.android.proto.ApprovalRespondOutcome.Accepted
+    /** Runs while the answer is on the wire, before it returns (events that land mid-call). */
+    var approvalDuringCall: (suspend () -> Unit)? = null
 
     // waiting approval answered from a push/row (`POST /waiting/approval`, #145)
     data class WaitingApprovalCall(val approval: Approval, val choice: String, val profile: String?)
@@ -113,6 +117,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     /** Thrown per call, in order, before [clarifyError]; null entries pass. */
     val clarifyErrors = mutableListOf<Throwable?>()
     val clarifyCalls = mutableListOf<ClarifyCall>()
+    /** The (sessionId, executionGeneration) each answer named, in call order. */
+    val clarifyAuthority = mutableListOf<Pair<String?, Long?>>()
 
     // sessions / profiles
     var sessionsResult: List<SessionSummary> = emptyList()
@@ -264,9 +270,11 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return branchResult ?: "branched-stored"
     }
 
-    override suspend fun answerApproval(a: Approval, choice: String) {
+    override suspend fun answerApproval(a: Approval, choice: String): app.conduit.android.proto.ApprovalRespondOutcome {
         approvalCalls += a to choice
+        approvalDuringCall?.invoke()
         approvalError?.let { throw it }
+        return approvalOutcome
     }
 
     override suspend fun answerWaitingApproval(a: Approval, choice: String, profile: String?): app.conduit.android.push.ApprovalAnswerOutcome {
@@ -285,8 +293,15 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return botChatCreateResult
     }
 
-    override suspend fun answerClarify(requestId: String, questionId: String?, answer: String): ClarifyOutcome {
+    override suspend fun answerClarify(
+        requestId: String,
+        questionId: String?,
+        answer: String,
+        sessionId: String?,
+        executionGeneration: Long?,
+    ): ClarifyOutcome {
         clarifyCalls += ClarifyCall(requestId, questionId, answer)
+        clarifyAuthority += sessionId to executionGeneration
         if (clarifyErrors.isNotEmpty()) clarifyErrors.removeAt(0)?.let { throw it }
         clarifyError?.let { throw it }
         return clarifyOutcome
