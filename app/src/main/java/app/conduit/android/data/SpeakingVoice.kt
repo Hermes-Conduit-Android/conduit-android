@@ -24,30 +24,35 @@ data class EdgeSpeakingVoice(
     val name: String,
     /** The locale/gender line under the name, drawn translated (`tr(descriptor)`). */
     val descriptor: String,
+    /**
+     * What the preview speaks in this voice: a short greeting in the
+     * voice's own language only (catalog literal, not a `tr()` UI string),
+     * so a candidate is always heard in its native tongue.
+     */
+    val sample: String,
 )
 
 /** The Edge voices the picker offers, and Hermes' own default among them. */
 object EdgeSpeakingVoices {
     const val DEFAULT_VOICE_ID = "en-US-AriaNeural"
 
-    /**
-     * The bilingual proof line the preview speaks (drawn through `tr()` at
-     * play time, so a Chinese app language hears Chinese first): the
-     * English clause proves English intelligibility, the Chinese clause
-     * proves the voice actually speaks Chinese — the original bug class.
-     */
-    const val PREVIEW_SAMPLE = "Hello, this is my voice. 你好，這就是我的聲音。"
-
+    // Every id below was synthesis-verified 2026-12-12 on the Hermes host
+    // (edge_tts in the Hermes venv): this catalog's zh long sentence (94
+    // chars, Traditional) + an English control per voice, male candidates
+    // also transcribe-back checked with faster-whisper (small + large-v3).
+    // zh-TW-YunJheNeural is LISTED as Male/General but fails every synth
+    // attempt with NoAudioReceived — do not re-add it blindly; the phone
+    // silently fell back to its female on-device voice when it was picked.
     val catalog: List<EdgeSpeakingVoice> = listOf(
-        EdgeSpeakingVoice("zh-TW-HsiaoChenNeural", "HsiaoChen", "Female · Taiwan"),
-        EdgeSpeakingVoice("zh-TW-YunJheNeural", "YunJhe", "Male · Taiwan"),
-        EdgeSpeakingVoice("zh-CN-XiaoxiaoNeural", "Xiaoxiao", "Female · Mainland China"),
-        EdgeSpeakingVoice("zh-CN-YunjianNeural", "Yunjian", "Male · Mainland China"),
-        EdgeSpeakingVoice("en-US-AriaNeural", "Aria", "Female · United States"),
-        EdgeSpeakingVoice("en-US-GuyNeural", "Guy", "Male · United States"),
-        EdgeSpeakingVoice("en-GB-SoniaNeural", "Sonia", "Female · United Kingdom"),
-        EdgeSpeakingVoice("ja-JP-NanamiNeural", "Nanami", "Female · Japan"),
-        EdgeSpeakingVoice("ko-KR-SunHiNeural", "SunHi", "Female · Korea"),
+        EdgeSpeakingVoice("zh-TW-HsiaoChenNeural", "HsiaoChen", "Female · Taiwan", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-YunxiNeural", "Yunxi", "Male · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-XiaoxiaoNeural", "Xiaoxiao", "Female · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("zh-CN-YunjianNeural", "Yunjian", "Male · Mainland China", "你好，這就是我的聲音。"),
+        EdgeSpeakingVoice("en-US-AriaNeural", "Aria", "Female · United States", "Hello, this is my voice."),
+        EdgeSpeakingVoice("en-US-GuyNeural", "Guy", "Male · United States", "Hello, this is my voice."),
+        EdgeSpeakingVoice("en-GB-SoniaNeural", "Sonia", "Female · United Kingdom", "Hello, this is my voice."),
+        EdgeSpeakingVoice("ja-JP-NanamiNeural", "Nanami", "Female · Japan", "こんにちは！これが私の声です。"),
+        EdgeSpeakingVoice("ko-KR-SunHiNeural", "SunHi", "Female · Korea", "안녕하세요, 제 목소리는 이렇습니다."),
     )
 
     fun byId(id: String): EdgeSpeakingVoice? = catalog.firstOrNull { it.id == id }
@@ -302,12 +307,13 @@ class SpeakingVoiceModel(
      */
     private fun startPreview(profile: String, voiceId: String) {
         stopPreview()
+        val sample = EdgeSpeakingVoices.byId(voiceId)?.sample ?: return
         val token = ++previewToken
         previewProfile = profile
         updateProfile(profile) { it.copy(previewingVoiceId = voiceId, previewFailed = false) }
         previewJob = scope.launch {
             try {
-                previewer.preview(profile, tr(EdgeSpeakingVoices.PREVIEW_SAMPLE))
+                previewer.preview(profile, sample)
                 if (token == previewToken) {
                     updateProfile(profile) { it.copy(previewingVoiceId = null) }
                 }

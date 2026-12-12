@@ -112,7 +112,7 @@ class SpeakingVoiceTest {
     fun `withEdgeVoice sets provider and voice and keeps everything else`() {
         val updated = SpeakingVoiceConfig.withEdgeVoice(
             obj("""{"model":"m","tts":{"enabled":true,"gemini":{"voice":"Kore"},"edge":{"speed":1}}}"""),
-            "zh-TW-YunJheNeural",
+            "zh-CN-YunxiNeural",
         )
         assertEquals("m", updated["model"]!!.jsonPrimitive.content)
         val tts = updated["tts"]!!.jsonObject
@@ -120,7 +120,7 @@ class SpeakingVoiceTest {
         assertEquals(true, tts["enabled"]!!.jsonPrimitive.content.toBoolean())
         assertEquals("Kore", tts["gemini"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
         val edge = tts["edge"]!!.jsonObject
-        assertEquals("zh-TW-YunJheNeural", edge["voice"]!!.jsonPrimitive.content)
+        assertEquals("zh-CN-YunxiNeural", edge["voice"]!!.jsonPrimitive.content)
         assertEquals(1, edge["speed"]!!.jsonPrimitive.content.toInt())
     }
 
@@ -136,11 +136,11 @@ class SpeakingVoiceTest {
     fun `pick reads fresh, puts the config for the profile, and re-reads what landed`() = kotlinx.coroutines.runBlocking {
         server.enqueue(MockResponse().setBody("""{"tts":{"provider":"edge","edge":{"voice":"zh-TW-HsiaoChenNeural"}},"model":"m"}"""))
         server.enqueue(MockResponse().setBody("{}"))
-        server.enqueue(MockResponse().setBody("""{"tts":{"provider":"edge","edge":{"voice":"zh-TW-YunJheNeural"}}}"""))
+        server.enqueue(MockResponse().setBody("""{"tts":{"provider":"edge","edge":{"voice":"zh-CN-YunxiNeural"}}}"""))
 
-        val confirmed = api().pick("conduit-chan", "zh-TW-YunJheNeural")
+        val confirmed = api().pick("conduit-chan", "zh-CN-YunxiNeural")
 
-        assertEquals("zh-TW-YunJheNeural", confirmed.edgeSelectionId)
+        assertEquals("zh-CN-YunxiNeural", confirmed.edgeSelectionId)
         val get = server.takeRequest()
         assertEquals("GET", get.method)
         assertEquals("/api/config?profile=conduit-chan", get.path)
@@ -151,7 +151,7 @@ class SpeakingVoiceTest {
         assertEquals("conduit-chan", body["profile"]!!.jsonPrimitive.content)
         val tts = body["config"]!!.jsonObject["tts"]!!.jsonObject
         assertEquals("edge", tts["provider"]!!.jsonPrimitive.content)
-        assertEquals("zh-TW-YunJheNeural", tts["edge"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
+        assertEquals("zh-CN-YunxiNeural", tts["edge"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
         assertEquals("m", body["config"]!!.jsonObject["model"]!!.jsonPrimitive.content)
         val reread = server.takeRequest()
         assertEquals("GET", reread.method)
@@ -201,9 +201,26 @@ class SpeakingVoiceTest {
         assertEquals(ids.size, ids.toSet().size)
         assertTrue("zh-TW-HsiaoChenNeural" in ids)
         assertTrue("en-US-AriaNeural" in ids)
+        // Synthesis-verified on the host 2026-12-12: YunJhe is listed by
+        // edge_tts but fails every synth (NoAudioReceived) — never re-add.
+        assertTrue("zh-CN-YunxiNeural" in ids)
+        assertFalse("zh-TW-YunJheNeural" in ids)
         assertEquals("en-US-AriaNeural", EdgeSpeakingVoices.DEFAULT_VOICE_ID)
         assertEquals(EdgeSpeakingVoices.DEFAULT_VOICE_ID, EdgeSpeakingVoices.byId("en-US-AriaNeural")?.id)
         assertNull(EdgeSpeakingVoices.byId("xx-YY-NopeNeural"))
+    }
+
+    @Test
+    fun `every catalog voice has a sample in its own language`() {
+        for (voice in EdgeSpeakingVoices.catalog) {
+            assertTrue("${voice.id} sample is blank", voice.sample.isNotBlank())
+            if (voice.id.startsWith("zh-")) {
+                assertFalse(
+                    "${voice.id} sample has Latin letters: ${voice.sample}",
+                    voice.sample.any { it in 'A'..'Z' || it in 'a'..'z' },
+                )
+            }
+        }
     }
 
     // -- model (per bot) ----------------------------------------------------
@@ -312,12 +329,12 @@ class SpeakingVoiceTest {
         model.select("conduit-chan")
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
 
-        assertEquals(listOf("conduit-chan" to "zh-TW-YunJheNeural"), fake.picks)
+        assertEquals(listOf("conduit-chan" to "zh-CN-YunxiNeural"), fake.picks)
         val state = model.state.value
-        assertEquals("zh-TW-YunJheNeural", state.byProfile["conduit-chan"]?.selectedVoiceId)
+        assertEquals("zh-CN-YunxiNeural", state.byProfile["conduit-chan"]?.selectedVoiceId)
         assertEquals("zh-TW-HsiaoChenNeural", state.byProfile["default"]?.selectedVoiceId)
         assertFalse(state.byProfile["default"]?.saveFailed ?: true)
     }
@@ -329,13 +346,13 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         model.select("conduit-chan")
         advanceUntilIdle()
 
         val state = model.state.value
-        assertEquals(listOf("default" to "zh-TW-YunJheNeural"), fake.picks)
-        assertEquals("zh-TW-YunJheNeural", state.byProfile["default"]?.selectedVoiceId)
+        assertEquals(listOf("default" to "zh-CN-YunxiNeural"), fake.picks)
+        assertEquals("zh-CN-YunxiNeural", state.byProfile["default"]?.selectedVoiceId)
         assertEquals("en-GB-SoniaNeural", state.byProfile["conduit-chan"]?.selectedVoiceId)
         assertFalse(state.byProfile["conduit-chan"]?.saveFailed ?: true)
     }
@@ -349,11 +366,11 @@ class SpeakingVoiceTest {
         model.select("conduit-chan")
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
 
         val state = model.state.value
-        assertEquals(listOf("conduit-chan" to "zh-TW-YunJheNeural"), fake.picks)
+        assertEquals(listOf("conduit-chan" to "zh-CN-YunxiNeural"), fake.picks)
         assertEquals("en-GB-SoniaNeural", state.selectedVoiceId)
         assertTrue(state.profileState.saveFailed)
         assertNull(state.profileState.savingVoiceId)
@@ -489,16 +506,19 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
 
         assertEquals(1, previewer.calls.size)
         assertEquals("default", previewer.calls.single().first)
-        assertTrue(previewer.calls.single().second.contains("Hello"))
+        assertEquals(
+            EdgeSpeakingVoices.byId("zh-CN-YunxiNeural")?.sample,
+            previewer.calls.single().second,
+        )
         assertEquals(previewer.calls, previewer.completed)
         assertNull(model.state.value.profileState.previewingVoiceId)
         assertFalse(model.state.value.profileState.previewFailed)
-        assertEquals("zh-TW-YunJheNeural", model.state.value.selectedVoiceId)
+        assertEquals("zh-CN-YunxiNeural", model.state.value.selectedVoiceId)
     }
 
     @Test
@@ -509,7 +529,7 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
 
         assertTrue(previewer.calls.isEmpty())
@@ -543,11 +563,11 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
 
         val slice = model.state.value.profileState
-        assertEquals("zh-TW-YunJheNeural", slice.selectedVoiceId)
+        assertEquals("zh-CN-YunxiNeural", slice.selectedVoiceId)
         assertFalse(slice.saveFailed)
         assertTrue(slice.previewFailed)
         assertNull(slice.previewingVoiceId)
@@ -579,9 +599,9 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         advanceUntilIdle()
-        assertEquals("zh-TW-YunJheNeural", model.state.value.profileState.previewingVoiceId)
+        assertEquals("zh-CN-YunxiNeural", model.state.value.profileState.previewingVoiceId)
 
         model.select("conduit-chan")
         advanceUntilIdle()
@@ -592,7 +612,7 @@ class SpeakingVoiceTest {
         assertTrue(previewer.completed.isEmpty())
         assertNull(state.byProfile["default"]?.previewingVoiceId)
         assertFalse(state.byProfile["default"]?.previewFailed ?: true)
-        assertEquals("zh-TW-YunJheNeural", state.byProfile["default"]?.selectedVoiceId)
+        assertEquals("zh-CN-YunxiNeural", state.byProfile["default"]?.selectedVoiceId)
         assertEquals("en-GB-SoniaNeural", state.byProfile["conduit-chan"]?.selectedVoiceId)
         assertNull(state.byProfile["conduit-chan"]?.previewingVoiceId)
     }
@@ -605,13 +625,13 @@ class SpeakingVoiceTest {
         model.load()
         advanceUntilIdle()
 
-        model.pick("zh-TW-YunJheNeural")
+        model.pick("zh-CN-YunxiNeural")
         model.select("conduit-chan")
         fake.pickGate?.complete(Unit)
         advanceUntilIdle()
 
         val state = model.state.value
-        assertEquals("zh-TW-YunJheNeural", state.byProfile["default"]?.selectedVoiceId)
+        assertEquals("zh-CN-YunxiNeural", state.byProfile["default"]?.selectedVoiceId)
         assertTrue(previewer.calls.isEmpty())
         assertEquals("en-GB-SoniaNeural", state.byProfile["conduit-chan"]?.selectedVoiceId)
         assertNull(state.byProfile["conduit-chan"]?.previewingVoiceId)

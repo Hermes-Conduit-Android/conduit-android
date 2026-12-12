@@ -1078,7 +1078,6 @@ OVERRIDES = {
     "This sets the Hermes speaking voice for the default profile. Other bots keep their own.": {"zh-Hant": "此設定會將 Hermes 說話聲音設為預設設定檔的聲音。其他機器人維持各自的設定。", "zh-Hans": "此设置会将 Hermes 说话声音设为默认配置文件的声音。其他机器人维持各自的设置。"},
     "Hermes voice": {"zh-Hant": "Hermes 的聲音", "zh-Hans": "Hermes 的声音"},
     "This applies when Hermes speaks replies. Choose Hermes above to change this voice.": {"zh-Hant": "當 Hermes 發聲回覆時，此設定才會生效。請在上方選擇 Hermes 以變更此聲音。", "zh-Hans": "当 Hermes 发声回复时，此设置才会生效。请在上方选择 Hermes 以更改此声音。"},
-    "Hello, this is my voice. 你好，這就是我的聲音。": {"zh-Hant": "你好，這就是我的聲音。Hello, this is my voice.", "zh-Hans": "你好，这就是我的声音。Hello, this is my voice."},
     "Voice saved, but the preview couldn't play.": {"zh-Hant": "聲音已儲存，但預覽無法播放。", "zh-Hans": "声音已保存，但预览无法播放。"},
     "Hear a sample": {"zh-Hant": "聽範例", "zh-Hans": "听示例"},
 }
