@@ -19,6 +19,7 @@ import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
+import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.push.ChatOnScreenSync
@@ -91,6 +92,10 @@ class ConduitApp : Application() {
 
     /** Bot pictures kept on this device (`filesDir/bot-pictures`), shared by every face. */
     lateinit var botPictureStore: BotPictureStore
+        private set
+
+    /** Workspace text previews kept on this device (`filesDir/workspace-cache`). */
+    lateinit var workspaceTextCache: WorkspaceTextCache
         private set
 
     /** The push pairing service: relay registration, pairing and encryption keys. */
@@ -327,6 +332,7 @@ class ConduitApp : Application() {
             legacyRoot = File(cacheDir, "chat-cache"),
         )
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
+        workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
 
         // Push transports (Direct Connection, UnifiedPush, FCM relay): the relay
         // registration, transport preferences, and pairing keys live in their own
