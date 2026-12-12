@@ -3,14 +3,15 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- The conduit ring + node, as a monochrome silhouette (system-tinted). -->
+    <!-- Conduit-chan silhouette (system-tinted): headphone band dome + ear-cup
+         blocks merged into the long-hair outline, face knocked out with
+         evenOdd, eyes as filled islands. Ear cups protrude past the hair so
+         the contour steps read at small sizes. -->
     <path
-        android:pathData="M18.13,6.86 A8,8 0 1,1 18.13,17.14"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
+        android:pathData="M4.9,22.2 C4.6,20.1 4.35,18.4 4.3,16.6 C4.35,15.5 4.45,14.6 4.5,13.95 C3.65,13.7 2.55,13.5 2.05,13.4 C1.45,12.1 1.4,10.3 1.75,8.2 C2.6,7.5 3.5,6.9 4.3,6.4 C5.9,2.9 8.8,1.7 12,1.7 C15.2,1.7 18.1,2.9 19.7,6.4 C20.5,6.9 21.4,7.5 22.25,8.2 C22.6,10.3 22.55,12.1 21.95,13.4 C21.45,13.5 20.35,13.7 19.5,13.95 C19.55,14.6 19.65,15.5 19.7,16.6 C19.65,18.4 19.4,20.1 19.1,22.2 C16.7,21.35 14.3,20.9 12,20.85 C9.7,20.9 7.3,21.35 4.9,22.2 Z M12,6.8 C9,6.8 7.15,8.7 7.1,11.5 C7.05,14.4 9.3,16.65 12,16.8 C14.7,16.65 16.95,14.4 16.9,11.5 C16.85,8.7 15,6.8 12,6.8 Z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
     <path
-        android:pathData="M10.4,12 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 Z"
+        android:pathData="M8.3,11.7 a1.25,1.25 0 1,0 2.5,0 a1.25,1.25 0 1,0 -2.5,0 Z M13.2,11.7 a1.25,1.25 0 1,0 2.5,0 a1.25,1.25 0 1,0 -2.5,0 Z"
         android:fillColor="#FFFFFF" />
 </vector>
