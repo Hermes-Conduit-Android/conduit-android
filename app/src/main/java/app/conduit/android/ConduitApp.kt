@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import app.conduit.android.data.AttachmentStaging
+import app.conduit.android.data.BotPictureStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
@@ -86,6 +87,10 @@ class ConduitApp : Application() {
 
     /** Offline copy of the Chats list and opened chats, in the app cache. */
     lateinit var chatCache: ChatCache
+        private set
+
+    /** Bot pictures kept on this device (`filesDir/bot-pictures`), shared by every face. */
+    lateinit var botPictureStore: BotPictureStore
         private set
 
     /** The push pairing service: relay registration, pairing and encryption keys. */
@@ -317,6 +322,7 @@ class ConduitApp : Application() {
         // `OfflineChatCacheStore.defaultDirectory`): it is disposable, and
         // the system may reclaim it.
         chatCache = ChatCache(java.io.File(cacheDir, "chat-cache"))
+        botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
 
         // Push transports (Direct Connection, UnifiedPush, FCM relay): the relay
         // registration, transport preferences, and pairing keys live in their own

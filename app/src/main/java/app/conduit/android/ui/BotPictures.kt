@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import app.conduit.android.data.BotPictureStore
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.botFaceShape
@@ -44,9 +45,17 @@ import kotlinx.coroutines.withContext
  * bot's picture the same way Bots Home does (`profiles.get_asset` through
  * [ConduitConnection.botAvatar]; `BotsViewModel.fetchPicture`), keep it while
  * the screen is composed, and draw it over [BotFace]'s starter face / initials.
+ *
+ * When a [store] is given the read goes through it (the same store Bots
+ * Home uses): a picture kept on disk shows at once on a cold launch, a
+ * stale one while the host is re-asked behind it, and a changed one
+ * replaces the bitmap shown here when the re-read lands.
  */
 @Stable
-class BotPictureCache internal constructor(private val read: suspend (String) -> ByteArray?) {
+class BotPictureCache internal constructor(
+    private val read: suspend (String) -> ByteArray?,
+    private val store: BotPictureStore? = null,
+) {
     /** Pictures by profile name; one with no picture, or not read yet, has no entry. */
     var pictures by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
         private set
@@ -71,16 +80,32 @@ class BotPictureCache internal constructor(private val read: suspend (String) ->
         }
     }
 
+    /**
+     * Forgets [name]'s shown picture and read-so-far, so the next [load]
+     * reads it again (through the store, whose entry the upload path has
+     * already invalidated or replaced).
+     */
+    fun invalidate(name: String) {
+        val pending = synchronized(lock) {
+            done -= name
+            inFlight.remove(name)
+        }
+        pending?.cancel()
+        if (pictures.containsKey(name)) pictures = pictures - name
+    }
+
     private suspend fun readWithRetry(name: String): ImageBitmap? {
         try {
             var lastError: Throwable? = null
             repeat(MAX_ATTEMPTS) { attempt ->
                 try {
-                    val bitmap = read(name)?.let { bytes ->
-                        withContext(Dispatchers.IO) {
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        }
-                    }
+                    val bytes = store?.resolve(
+                        name,
+                        fetch = { read(name) },
+                        scope = scope,
+                        onRefreshed = { fresh -> publishRefreshed(name, fresh) },
+                    ) ?: read(name)
+                    val bitmap = bytes?.let { decode(it) }
                     if (bitmap != null) {
                         pictures = pictures + (name to bitmap)
                         synchronized(lock) { done += name }
@@ -100,6 +125,17 @@ class BotPictureCache internal constructor(private val read: suspend (String) ->
         }
     }
 
+    /** A stale copy's background re-read landed with new bytes: draw them. */
+    private suspend fun publishRefreshed(name: String, bytes: ByteArray) {
+        val bitmap = decode(bytes) ?: return
+        pictures = pictures + (name to bitmap)
+        synchronized(lock) { done += name }
+    }
+
+    private suspend fun decode(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.IO) {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }
+
     /** Cancels every read still running; the screen that remembered this cache calls it on dispose. */
     fun close() = scope.cancel()
 
@@ -110,11 +146,14 @@ class BotPictureCache internal constructor(private val read: suspend (String) ->
     }
 }
 
-/** A [BotPictureCache] over [read], kept while this screen is composed. */
+/** A [BotPictureCache] over [read] (through [store] when given), kept while this screen is composed. */
 @Composable
-internal fun rememberBotPictures(read: suspend (String) -> ByteArray?): BotPictureCache {
+internal fun rememberBotPictures(
+    read: suspend (String) -> ByteArray?,
+    store: BotPictureStore? = null,
+): BotPictureCache {
     val latest = rememberUpdatedState(read)
-    val cache = remember { BotPictureCache { name -> latest.value(name) } }
+    val cache = remember(store) { BotPictureCache({ name -> latest.value(name) }, store) }
     DisposableEffect(cache) { onDispose { cache.close() } }
     return cache
 }
