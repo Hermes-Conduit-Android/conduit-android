@@ -226,7 +226,9 @@ private fun Live(model: BotScreenModel, state: app.conduit.android.data.BotScree
     ) {
         BotScreenWebView(model, Modifier.fillMaxSize())
         when (val stream = state.stream) {
-            BotScreenStream.Connecting -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White)
+            // Idle waits for the page like Connecting does (iOS shows its spinner for both):
+            // a plain black box here reads as a broken screen with nothing to retry.
+            BotScreenStream.Idle, BotScreenStream.Connecting -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White)
             is BotScreenStream.Lost -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.background(Color(0xAA000000)).padding(12.dp)) {
                 Text(stream.reason, color = Color.White, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { scope.launch { model.attach() } }) { Text(tr("Reconnect")) }

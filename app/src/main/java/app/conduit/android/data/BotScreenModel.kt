@@ -70,6 +70,19 @@ data class BotScreenUiState(
 }
 
 /**
+ * Bytes a stream sent before the page was told it opened. The socket pushes bytes on its own
+ * thread while the open reaches the page on the main one, so the first bytes (the RFB banner)
+ * can be offered to the page before `streamOpened` and would be dropped there; they wait here
+ * and flush behind it, in order (iOS `BotScreenStreamPump` cannot lose them: it reads only
+ * after `streamOpened`, issue 2216).
+ */
+private class BotScreenPendingBytes {
+    val lock = Any()
+    var opened = false
+    val bytes = java.io.ByteArrayOutputStream()
+}
+
+/**
  * One bot's screen as a view shows it: status, the live stream and the lease (iOS `BotScreenModel`).
  * The page draws; this owns the socket. Not ported yet: the in-app install with its sudo prompt,
  * the sandbox image switch, the hand back owed across a failed release, "Who is using it".
@@ -256,12 +269,24 @@ class BotScreenModel(
             }
             page.startStream(viewOnly = !_state.value.iHold, tag = generation)
             dialedAt = System.currentTimeMillis()
+            val pending = BotScreenPendingBytes()
             val dialed = opener.open(
                 observed.path, observed.ticket,
                 object : BotScreenStreamListener {
-                    override fun onOpen() { scope.launch { opened(generation) } }
+                    override fun onOpen() { scope.launch { opened(generation, pending) } }
                     override fun onBytes(bytes: ByteArray) {
-                        if (generation == attachGeneration) page.streamData(java.util.Base64.getEncoder().encodeToString(bytes))
+                        if (generation != attachGeneration) return
+                        // The page drops bytes handed to it before it was told the stream opened
+                        // (its fake socket is not ready yet), and the RFB banner is the first
+                        // thing the server sends: hold early bytes and flush them behind opened
+                        // (iOS starts reading only after streamOpened; issue 2216).
+                        synchronized(pending.lock) {
+                            if (!pending.opened) {
+                                pending.bytes.write(bytes)
+                                return
+                            }
+                        }
+                        page.streamData(java.util.Base64.getEncoder().encodeToString(bytes))
                     }
                     override fun onClosed(code: Int) { scope.launch { ended(generation, code) } }
                 },
@@ -328,8 +353,16 @@ class BotScreenModel(
         _state.update { it.copy(stream = BotScreenStream.Lost(reason.ifEmpty { tr("The screen's stream was lost.") })) }
     }
 
-    private fun opened(generation: Int) {
-        if (generation == attachGeneration) page?.streamOpened()
+    private fun opened(generation: Int, pending: BotScreenPendingBytes) {
+        if (generation != attachGeneration) return
+        // Held across the flush so bytes arriving meanwhile queue behind the early ones, never ahead.
+        synchronized(pending.lock) {
+            pending.opened = true
+            page?.streamOpened()
+            val early = pending.bytes.toByteArray()
+            pending.bytes.reset()
+            if (early.isNotEmpty()) page?.streamData(java.util.Base64.getEncoder().encodeToString(early))
+        }
     }
 
     private suspend fun ended(generation: Int, code: Int) {
