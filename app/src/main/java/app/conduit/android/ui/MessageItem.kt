@@ -94,11 +94,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
+import app.conduit.android.data.BotWorkCall
+import app.conduit.android.data.BotWorkLink
+import app.conduit.android.data.BotWorkLinks
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
+import app.conduit.android.data.WorkstreamBrief
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.CardBoard
 import app.conduit.android.proto.Cards
@@ -107,11 +115,16 @@ import app.conduit.android.proto.Role
 import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.cards.CardBoardView
 import app.conduit.android.ui.cards.LiveUpdatedLine
+import app.conduit.android.ui.theme.AccentButtonStyle
+import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitMotion
 import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.rememberReduceMotion
+import app.conduit.android.ui.work.BotWorkLinkCard
+import app.conduit.android.ui.work.WorkStartStatusLine
+import app.conduit.android.ui.work.WorkstreamBriefCard
 import app.conduit.android.voice.faceOf
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -164,23 +177,59 @@ fun MessageItem(
     agentProfileName: String? = null,
     /** Shared picture cache for rendering the active bot's avatar. */
     botPictures: BotPictureCache? = null,
+    /** True when this transcript belongs to a canonical Bot Chat (enables work link cards & auto-linking). */
+    isBotChat: Boolean = false,
+    /** Reactive workstreams store for live link cards, ref auto-linking, and `work_start` status lines. */
+    botWorkStore: BotWorkStore? = null,
+    /** Bot profile owning this chat's workstreams; defaults to [agentProfileName]. */
+    botWorkProfile: String? = null,
+    /** Active dashboard id for same-dashboard link ID mending in [BotWorkLinks.resolveTarget]. */
+    listDashboardId: String? = null,
+    /** Opens an extracted [BotWorkLink] card (in beside pane on wide Bot Chat, or full chat). */
+    onOpenWorkstreamLink: ((BotWorkLink) -> Unit)? = null,
+    /** Opens a workstream referenced by a [BotWorkCall] tool card's expanded "Open W#" button. */
+    onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     when (message.role) {
-        Role.User -> UserBubble(
-            message = message,
-            canReact = canReact,
-            pinned = pinned,
-            onQuote = onQuote,
-            onReact = onReact,
-            onEditAndResend = onEditAndResend,
-            readPreview = readPreview,
-            isComplete = isComplete,
-            imageLoader = imageLoader,
-            resolvePicture = resolvePicture,
-            onOpenPicture = onOpenPicture,
-            modifier = modifier,
-        )
+        Role.User -> {
+            val brief = remember(message.text, message.displayKind) {
+                if (message.displayKind == "steer") null else WorkstreamBrief.parseAny(message.text)
+            }
+            if (brief != null) {
+                Column(
+                    modifier = modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WorkstreamBriefCard(
+                        brief = brief,
+                        timestamp = formatMessageTime(message.timestamp),
+                    )
+                    if (message.reactions.isNotEmpty()) {
+                        ReactionChips(
+                            reactions = message.reactions,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+            } else {
+                UserBubble(
+                    message = message,
+                    canReact = canReact,
+                    pinned = pinned,
+                    onQuote = onQuote,
+                    onReact = onReact,
+                    onEditAndResend = onEditAndResend,
+                    readPreview = readPreview,
+                    isComplete = isComplete,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    onOpenPicture = onOpenPicture,
+                    modifier = modifier,
+                )
+            }
+        }
         Role.Assistant -> AssistantMessage(
             message = message,
             canReact = canReact,
@@ -202,10 +251,74 @@ fun MessageItem(
             agentBot = agentBot,
             agentProfileName = agentProfileName,
             botPictures = botPictures,
+            isBotChat = isBotChat,
+            botWorkStore = botWorkStore,
+            botWorkProfile = botWorkProfile ?: agentProfileName,
+            listDashboardId = listDashboardId,
+            onOpenWorkstreamLink = onOpenWorkstreamLink,
+            onOpenWorkCallSession = onOpenWorkCallSession,
             modifier = modifier,
         )
         Role.System -> SystemMessage(message.text, modifier)
         Role.Clarify -> Unit
+    }
+}
+
+/** Pure Bot Chat reply work-link extraction, ID mending, and bare-ref auto-linking helpers. */
+internal object ChatWorkMessageLogic {
+    data class PreparedReply(
+        val prose: String,
+        val links: List<BotWorkLink>,
+    )
+
+    fun knownRefsToSessionIds(state: BotWorkStoreState?, profile: String?): Map<String, String> {
+        if (state == null || profile.isNullOrBlank()) return emptyMap()
+        return buildMap {
+            state.resolvedList(profile)?.items?.forEach { item ->
+                if (item.sessionId.isNotEmpty()) put(item.ref, item.sessionId)
+            }
+            state.snapshot(profile)?.items?.forEach { item ->
+                if (item.sessionId.isNotEmpty()) put(item.ref, item.sessionId)
+            }
+        }
+    }
+
+    fun prepareAssistantReply(
+        text: String,
+        isBotChat: Boolean,
+        profile: String?,
+        knownRefsToSessionIds: Map<String, String>,
+        listDashboardId: String?,
+    ): PreparedReply {
+        if (!isBotChat || text.isEmpty()) return PreparedReply(prose = text, links = emptyList())
+        val split = BotWorkLinks.split(
+            original = text,
+            keptLink = { written ->
+                BotWorkLinks.resolveTarget(
+                    link = written,
+                    knownRefsToSessionIds = knownRefsToSessionIds,
+                    listDashboard = listDashboardId,
+                ).url
+            },
+        )
+        val proseBase = split?.text ?: text
+        val linkedProse = if (
+            proseBase.isNotEmpty() &&
+            knownRefsToSessionIds.isNotEmpty() &&
+            BotWorkLinks.mayNameWork(proseBase)
+        ) {
+            BotWorkLinks.linkingNamedRefs(proseBase) { ref ->
+                val sid = knownRefsToSessionIds[ref] ?: return@linkingNamedRefs null
+                BotWorkLinks.sessionUrl(
+                    sessionId = sid,
+                    profile = profile?.takeIf { it.isNotBlank() },
+                    dashboardId = listDashboardId,
+                )
+            }
+        } else {
+            proseBase
+        }
+        return PreparedReply(prose = linkedProse, links = split?.links.orEmpty())
     }
 }
 
@@ -638,25 +751,47 @@ private fun AssistantMessage(
     agentBot: BotProfile?,
     agentProfileName: String?,
     botPictures: BotPictureCache?,
+    isBotChat: Boolean,
+    botWorkStore: BotWorkStore?,
+    botWorkProfile: String?,
+    listDashboardId: String?,
+    onOpenWorkstreamLink: ((BotWorkLink) -> Unit)?,
+    onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val readAloud = (context.applicationContext as app.conduit.android.ConduitApp).readAloud
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
+    val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
     var pickerOpen by remember(message.id) { mutableStateOf(false) }
     var replyExpanded by remember(message.id) { mutableStateOf(false) }
+    val knownRefs = remember(workState, botWorkProfile) {
+        ChatWorkMessageLogic.knownRefsToSessionIds(workState, botWorkProfile)
+    }
+    val preparedReply = remember(message.text, isBotChat, botWorkProfile, knownRefs, listDashboardId) {
+        ChatWorkMessageLogic.prepareAssistantReply(
+            text = message.text,
+            isBotChat = isBotChat,
+            profile = botWorkProfile,
+            knownRefsToSessionIds = knownRefs,
+            listDashboardId = listDashboardId,
+        )
+    }
+    val proseForDisplay = preparedReply.prose
+    val workLinks = preparedReply.links
     val collapses = ChatLongReplies.shouldCollapse(
-        message.text,
+        proseForDisplay,
         device.collapseLongReplies,
         device.longReplyLines,
     )
     val shownReply = if (collapses && !replyExpanded) {
-        ChatLongReplies.firstLines(message.text, device.longReplyLines)
+        ChatLongReplies.firstLines(proseForDisplay, device.longReplyLines)
     } else {
-        message.text
+        proseForDisplay
     }
+    val hasVisibleReply = proseForDisplay.isNotEmpty() || workLinks.isNotEmpty()
     val mine = message.reactions.firstOrNull { it.isFromUser }?.emoji
     val parsedTools = remember(message.id, message.tools) {
         message.tools.map { tool -> tool to Cards.boardFor(tool) }
@@ -718,7 +853,7 @@ private fun AssistantMessage(
                         agentProfileName = agentProfileName,
                         botPictures = botPictures,
                     )
-                } else if (message.text.isNotEmpty()) {
+                } else if (hasVisibleReply) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -780,10 +915,13 @@ private fun AssistantMessage(
                     ChatStepGroupCard(
                         steps = stepItems,
                         initiallyExpandedTools = device.stepSummary == ChatStepSummary.Detailed,
+                        botWorkStore = botWorkStore,
+                        botWorkProfile = botWorkProfile,
+                        onOpenWorkCallSession = onOpenWorkCallSession,
                     )
                 }
 
-                if (message.text.isNotEmpty()) {
+                if (proseForDisplay.isNotEmpty()) {
                     MarkdownContent(
                         content = shownReply,
                         modifier = Modifier.fillMaxWidth(),
@@ -796,6 +934,54 @@ private fun AssistantMessage(
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
                             Text(tr(if (replyExpanded) "Show less" else "Show more"), fontSize = 13.sp)
+                        }
+                    }
+                }
+
+                if (workLinks.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        workLinks.forEach { written ->
+                            val linkProfile = written.profile ?: botWorkProfile.orEmpty()
+                            val openLink: () -> Unit = {
+                                val targetKnown = ChatWorkMessageLogic.knownRefsToSessionIds(
+                                    workState,
+                                    linkProfile.ifBlank { botWorkProfile },
+                                )
+                                val resolved = BotWorkLinks.resolveTarget(
+                                    link = written,
+                                    knownRefsToSessionIds = targetKnown,
+                                    listDashboard = listDashboardId,
+                                )
+                                if (onOpenWorkstreamLink != null) {
+                                    onOpenWorkstreamLink(resolved)
+                                } else {
+                                    SessionLinkBus.set(
+                                        ConduitSessionLink(
+                                            sessionId = resolved.sessionId,
+                                            profile = resolved.profile ?: linkProfile.takeIf { it.isNotBlank() },
+                                        ),
+                                    )
+                                }
+                            }
+                            if (botWorkStore != null && linkProfile.isNotBlank()) {
+                                BotWorkLinkCard(
+                                    workStore = botWorkStore,
+                                    link = written,
+                                    profile = linkProfile,
+                                    onOpen = openLink,
+                                )
+                            } else {
+                                BotWorkLinkCard(
+                                    link = written,
+                                    item = null,
+                                    onOpen = openLink,
+                                )
+                            }
                         }
                     }
                 }
@@ -900,6 +1086,9 @@ private sealed interface ChatStepEntry {
 private fun ChatStepGroupCard(
     steps: List<ChatStepEntry>,
     initiallyExpandedTools: Boolean,
+    botWorkStore: BotWorkStore? = null,
+    botWorkProfile: String? = null,
+    onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (steps.isEmpty()) return
@@ -923,6 +1112,9 @@ private fun ChatStepGroupCard(
                 ChatStepRow(
                     step = step,
                     initiallyExpanded = initiallyExpanded,
+                    botWorkStore = botWorkStore,
+                    botWorkProfile = botWorkProfile,
+                    onOpenWorkCallSession = onOpenWorkCallSession,
                 )
             }
         }
@@ -933,6 +1125,9 @@ private fun ChatStepGroupCard(
 private fun ChatStepRow(
     step: ChatStepEntry,
     initiallyExpanded: Boolean,
+    botWorkStore: BotWorkStore? = null,
+    botWorkProfile: String? = null,
+    onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)? = null,
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -944,6 +1139,14 @@ private fun ChatStepRow(
         animationSpec = ConduitMotion.easeSpec(reduceMotion),
         label = "stepChevronRotation",
     )
+
+    val workCall = remember(step) {
+        if (step is ChatStepEntry.Tool) {
+            BotWorkCall.parse(step.tool.name, step.tool.input, step.tool.output)
+        } else {
+            null
+        }
+    }
 
     val isRunning: Boolean
     val title: String
@@ -964,9 +1167,13 @@ private fun ChatStepRow(
             detailOutput = step.content
         }
         is ChatStepEntry.Tool -> {
-            val visual = toolCategoryVisual(step.tool.name)
+            val visual = if (workCall != null) {
+                Icons.AutoMirrored.Rounded.CallSplit to ConduitColors.Accent
+            } else {
+                toolCategoryVisual(step.tool.name)
+            }
             isRunning = !step.tool.done
-            title = prettyToolName(step.tool.name)
+            title = workCall?.title(running = isRunning) ?: prettyToolName(step.tool.name)
             subtitle = if (isRunning) tr("Running") else tr("Done")
             icon = visual.first
             tint = visual.second
@@ -975,7 +1182,18 @@ private fun ChatStepRow(
         }
     }
 
-    val hasDetail = detailInput != null || detailOutput != null
+    val workSessionId = workCall?.sessionId?.takeIf { it.isNotBlank() }
+    val workRef = workCall?.ref?.takeIf { it.isNotBlank() }
+    val workProfile = workCall?.profile?.takeIf { it.isNotBlank() } ?: botWorkProfile.orEmpty()
+    val hasWorkOpenCta = workSessionId != null && workRef != null
+    val hasDetail = detailInput != null || detailOutput != null || hasWorkOpenCta
+    val showCollapsedWorkStartStatus =
+        !expanded &&
+            !isRunning &&
+            workCall?.tool == BotWorkCall.Tool.Start &&
+            workRef != null &&
+            botWorkStore != null &&
+            workProfile.isNotBlank()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1017,15 +1235,27 @@ private fun ChatStepRow(
                     )
                 }
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = ConduitColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ConduitColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showCollapsedWorkStartStatus) {
+                    WorkStartStatusLine(
+                        workStore = botWorkStore,
+                        profile = workProfile,
+                        ref = workRef,
+                        fallback = workCall.text,
+                    )
+                }
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -1052,6 +1282,39 @@ private fun ChatStepRow(
                     .padding(start = 51.dp, end = 14.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (hasWorkOpenCta) {
+                    val openWorkSession: () -> Unit = {
+                        if (onOpenWorkCallSession != null) {
+                            onOpenWorkCallSession(workSessionId, workProfile.takeIf { it.isNotBlank() })
+                        } else {
+                            SessionLinkBus.set(
+                                ConduitSessionLink(
+                                    sessionId = workSessionId,
+                                    profile = workProfile.takeIf { it.isNotBlank() },
+                                ),
+                            )
+                        }
+                    }
+                    if (workCall.tool == BotWorkCall.Tool.Start && botWorkStore != null && workProfile.isNotBlank()) {
+                        WorkStartStatusLine(
+                            workStore = botWorkStore,
+                            profile = workProfile,
+                            ref = workRef,
+                            fallback = workCall.text,
+                            showOpenButton = true,
+                            onOpen = openWorkSession,
+                        )
+                    } else {
+                        ConduitAccentButton(
+                            label = trf("Open %s", workRef),
+                            style = AccentButtonStyle.TONAL,
+                            onClick = {
+                                Haptics.tap(view)
+                                openWorkSession()
+                            },
+                        )
+                    }
+                }
                 detailInput?.let { input ->
                     Text(
                         text = input.lineSequence().take(12).joinToString("\n"),
