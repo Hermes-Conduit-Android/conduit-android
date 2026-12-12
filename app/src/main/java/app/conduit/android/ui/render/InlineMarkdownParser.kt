@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.conduit.android.launch.ConduitSessionLink
 import java.util.Locale
 
 /**
@@ -71,6 +72,14 @@ object InlineMarkdownParser {
     private const val MAX_DEPTH = 4
     private const val ESCAPABLE_CHARS = """\*_~`[]()<>#$|\\!+-."""
     private val SAFE_URL_SCHEMES = setOf("http", "https", "mailto", "tel")
+
+    /**
+     * Hermes Desktop's ` @session:<profile>/<id>` reference the conduit_push
+     * plugin writes right after a workstream's `conduit://session` link
+     * (`events.py::_WORK_LINK_DESKTOP_REF`, same pattern). iOS leaves it out;
+     * here it would read as a raw id (#167).
+     */
+    private val DESKTOP_SESSION_REF = Regex("[ \\t]*@session:[A-Za-z0-9_.:/-]*[A-Za-z0-9_]")
 
     private val INLINE_HTML_TAGS = setOf(
         "u", "ins", "b", "strong", "i", "em", "s", "del", "strike",
@@ -208,6 +217,9 @@ object InlineMarkdownParser {
                         }
                     }
                     i = parsed.nextIndex
+                    if (safeUrl != null && ConduitSessionLink.parse(safeUrl) != null) {
+                        i = skipDesktopSessionRef(s, i, end)
+                    }
                     continue
                 }
             }
@@ -655,7 +667,17 @@ object InlineMarkdownParser {
         val colon = trimmed.indexOf(':')
         if (colon <= 0) return null
         val scheme = trimmed.substring(0, colon).lowercase(Locale.US)
-        return if (scheme in SAFE_URL_SCHEMES) trimmed else null
+        if (scheme in SAFE_URL_SCHEMES) return trimmed
+        // Of the app's own links only a chat by id opens from a message (#167):
+        // a model's reply must not offer a tappable conduit://connect sign-in.
+        return trimmed.takeIf { ConduitSessionLink.parse(it) != null }
+    }
+
+    /** Past the Desktop reference right at [start], when one sits there and ends before [end]. */
+    private fun skipDesktopSessionRef(s: String, start: Int, end: Int): Int {
+        if (start >= end) return start
+        val match = DESKTOP_SESSION_REF.matchAt(s.substring(start, end), 0) ?: return start
+        return start + match.range.last + 1
     }
 
     private fun startsWithAt(s: String, offset: Int, end: Int, prefix: String): Boolean {
