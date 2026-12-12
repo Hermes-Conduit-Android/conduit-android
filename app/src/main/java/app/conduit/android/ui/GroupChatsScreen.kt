@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -462,7 +463,10 @@ private fun NewGroupSheet(
     var busy by remember { mutableStateOf(false) }
     val roomId = remember { "conduit-${UUID.randomUUID().toString().lowercase()}" }
     val scope = rememberCoroutineScope()
-    val pictures = rememberBotPictures { botName -> connection.botAvatar(botName) }
+    val pictures = rememberBotPictures(
+        { botName -> connection.botAvatar(botName) },
+        (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
+    )
 
     LaunchedEffect(connection) {
         bots = try {
@@ -615,7 +619,10 @@ private fun GroupRoomScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val listState = rememberLazyListState()
-    val pictures = rememberBotPictures { botName -> connection.botAvatar(botName) }
+    val pictures = rememberBotPictures(
+        { botName -> connection.botAvatar(botName) },
+        (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
+    )
     var roster by remember { mutableStateOf<List<BotProfile>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }

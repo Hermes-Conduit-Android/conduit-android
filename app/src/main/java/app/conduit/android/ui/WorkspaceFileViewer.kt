@@ -45,16 +45,25 @@ import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspaceFilePreview
 import app.conduit.android.data.WorkspacePaths
+import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.tr
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * A text file from the Folder (iOS `WorkspaceFileSheet`'s reader): Markdown
  * drawn, any other text with line numbers. Pictures open in [PictureViewer];
  * a file the host says is binary says so.
+ *
+ * With a [cache], an opened file is kept on this device (validated
+ * against the listing entry) and reopens from there; Refresh re-reads
+ * anyway. When the host cannot be reached, the last copy shows silently
+ * rather than an error — the stance the chat copy takes — and only a
+ * file with no copy at all reports the failure.
  */
 @Composable
 internal fun WorkspaceFileViewer(
@@ -62,6 +71,7 @@ internal fun WorkspaceFileViewer(
     profile: String,
     entry: WorkspaceEntry,
     onClose: () -> Unit,
+    cache: WorkspaceTextCache? = null,
 ) {
     val context = LocalContext.current
     var preview by remember(entry.path) { mutableStateOf<WorkspaceFilePreview?>(null) }
@@ -69,20 +79,55 @@ internal fun WorkspaceFileViewer(
     var loading by remember(entry.path) { mutableStateOf(true) }
     var reload by remember(entry.path) { mutableIntStateOf(0) }
 
-    LaunchedEffect(entry.path, reload) {
+    LaunchedEffect(entry.path, profile, reload) {
+        val store = cache
+        // A validated hit renders from disk without asking the host;
+        // Refresh (reload > 0) always re-reads.
+        if (store != null && reload == 0) {
+            val hit = withContext(Dispatchers.IO) {
+                store.load(profile, entry.path, entry.size, entry.modified)
+            }
+            if (hit != null) {
+                preview = hit
+                error = null
+                loading = false
+                return@LaunchedEffect
+            }
+        }
         val client = api ?: run {
+            val cached = store?.let {
+                withContext(Dispatchers.IO) { it.loadAny(profile, entry.path) }
+            }
+            if (cached != null) {
+                preview = cached
+                error = null
+            } else {
+                error = tr("Connect to Hermes to browse its files.")
+            }
             loading = false
-            error = tr("Connect to Hermes to browse its files.")
             return@LaunchedEffect
         }
         loading = true
         error = null
         try {
-            preview = client.readText(entry.path, profile)
+            val fetched = client.readText(entry.path, profile)
+            if (store != null && !fetched.binary) {
+                withContext(Dispatchers.IO) {
+                    store.store(profile, entry.path, fetched, entry.size, entry.modified)
+                }
+            }
+            preview = fetched
         } catch (t: CancellationException) {
             throw t
         } catch (t: Throwable) {
-            error = dashboardErrorMessage(t)
+            val cached = store?.let {
+                withContext(Dispatchers.IO) { it.loadAny(profile, entry.path) }
+            }
+            if (cached != null) {
+                preview = cached
+            } else {
+                error = dashboardErrorMessage(t)
+            }
         } finally {
             loading = false
         }

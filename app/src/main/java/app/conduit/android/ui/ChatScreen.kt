@@ -291,7 +291,10 @@ fun ChatScreen(
             else -> raw
         }
     }
-    val botPictures = rememberBotPictures { name -> viewModel.botPicture(name) }
+    val botPictures = rememberBotPictures(
+        { name -> viewModel.botPicture(name) },
+        (context.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
+    )
     val activePictureKey = chatBot?.name ?: profileName
     val activePicture = botPictures.pictures[activePictureKey]
     val avatarGlow by produceState<ProfileGlowRgb?>(

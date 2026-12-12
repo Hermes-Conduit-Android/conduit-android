@@ -332,13 +332,17 @@ fun SessionsScreen(
                     workFeed = { bot ->
                         app.connection.dashboardPluginRequest("GET", BotWorkFeed.PATH, bot, emptyList(), null)
                     },
+                    pictureStore = app.botPictureStore,
                 )
             }
         },
     )
 
     val botsState by botsVm.state.collectAsStateWithLifecycle()
-    val profilePictures = rememberBotPictures { name -> connection.botAvatar(name) }
+    val profilePictures = rememberBotPictures(
+        { name -> connection.botAvatar(name) },
+        (botContext.applicationContext as? ConduitApp)?.botPictureStore,
+    )
     val botsByName = remember(botsState.roster) { botsState.roster.associateBy { it.name } }
     val stripProfiles = remember(state.profiles, state.currentProfile, botsState.order.names) {
         orderProfilesForStrip(

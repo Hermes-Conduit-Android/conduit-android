@@ -25,16 +25,23 @@ import kotlinx.serialization.json.put
  * Offline copy of the Chats list and the transcripts opened from it, ported
  * from iOS `OfflineChatCacheStore` (`Conduit/Services/OfflineChatCache.swift`).
  *
- * Everything lives in JSON files under the app's cache directory, one scope
- * for each (dashboard, profile) pair, so a cold launch or a reconnect shows
- * the last list and the last chats at once while the dashboard is asked
- * again. The copy is presentation only: a live listing or `session.resume`
- * replaces it, and [saveTranscript] refuses a snapshot older than the one on
- * disk, so a stale phone can't replace newer live rows.
+ * Everything lives in JSON files under the app's files directory
+ * (`filesDir/chat-cache` in production), one scope for each (dashboard,
+ * profile) pair — the saved Chats list (`list.json`) included, in the same
+ * scope directory as its transcripts — so a cold launch or a reconnect
+ * shows the last list and the last chats at once while the dashboard is
+ * asked again. The copy is presentation only: a live listing or
+ * `session.resume` replaces it, and [saveTranscript] refuses a snapshot
+ * older than the one on disk, so a stale phone can't replace newer live
+ * rows. The root used to be the (OS-evictable) cache directory; a copy
+ * found at [legacyRoot] is migrated to [root] before the first read (see
+ * [ChatCacheMigration]), and a failed migration keeps reading the old
+ * location rather than losing chats.
  *
  * Bounded like the iOS store: at most [maxSessions] list rows and
- * [maxTranscripts] chats / [maxScopeBytes] per scope, the least recently
- * saved chats going first. A corrupt file is deleted and reads as missing.
+ * [maxTranscripts] chats / [maxScopeBytes] per scope, plus [maxTotalBytes]
+ * across every scope, the least recently saved chats going first. A
+ * corrupt file is deleted and reads as missing.
  */
 class ChatCache(
     private val root: File?,
@@ -42,7 +49,36 @@ class ChatCache(
     private val maxTranscripts: Int = MAX_TRANSCRIPTS,
     private val maxScopeBytes: Long = MAX_SCOPE_BYTES,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val maxTotalBytes: Long = MAX_TOTAL_BYTES,
+    /** Where an older build kept the copy (`cacheDir/chat-cache`); migrated once, on first use. */
+    private val legacyRoot: File? = null,
 ) {
+
+    /** The root reads and writes go to; [legacyRoot] until (unless) the migration lands it. */
+    private var effectiveRoot: File? = root
+
+    /** The one-time legacy migration runs at most once per process. */
+    @Volatile
+    private var migrationAttempted = false
+
+    /**
+     * Moves a legacy copy at [legacyRoot] into [root] before the first
+     * read or write, on that caller's thread (the threads that already do
+     * this cache's file IO). The steady state costs one flag check; the
+     * first access of a cold process checks whether the legacy directory
+     * still exists, and once it is gone (or was never there) that check
+     * is the whole cost. A failed migration falls back to the legacy
+     * root for this process and is retried on the next cold start.
+     */
+    @Synchronized
+    private fun ensureMigrated() {
+        if (migrationAttempted) return
+        migrationAttempted = true
+        val legacy = legacyRoot ?: return
+        val current = root ?: return
+        if (legacy.absolutePath == current.absolutePath) return
+        effectiveRoot = if (ChatCacheMigration.migrate(legacy, current)) current else legacy
+    }
 
     /** The Chats list as it was last shown for one (dashboard, profile) scope. */
     data class SavedList(val savedAt: Long, val sessions: List<SessionSummary>)
@@ -51,7 +87,7 @@ class ChatCache(
     data class SavedTranscript(val sessionId: String, val savedAt: Long, val messages: List<ChatMessage>)
 
     /** Whether there is a directory to write to (tests may pass none). */
-    val enabled: Boolean get() = root != null
+    val enabled: Boolean get() = effectiveRoot != null
 
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
@@ -79,6 +115,7 @@ class ChatCache(
     /** The scope's saved list, or null when nothing is saved (or it is unreadable). */
     @Synchronized
     fun loadList(dashboard: String, profile: String): SavedList? {
+        ensureMigrated()
         val file = listFile(dashboard, profile) ?: return null
         val obj = readObject(file) ?: return null
         val rows = (obj["sessions"] as? JsonArray) ?: return null
@@ -91,6 +128,7 @@ class ChatCache(
     /** Saves the list shown for the scope, capped at [maxSessions] rows. */
     @Synchronized
     fun saveList(dashboard: String, profile: String, sessions: List<SessionSummary>) {
+        ensureMigrated()
         val file = listFile(dashboard, profile) ?: return
         val kept = sessions.take(maxSessions)
         val json = buildJsonObject {
@@ -108,6 +146,7 @@ class ChatCache(
     /** One saved conversation, or null when the scope has none (or it is unreadable). */
     @Synchronized
     fun loadTranscript(dashboard: String, profile: String, sessionId: String): SavedTranscript? {
+        ensureMigrated()
         if (sessionId.isBlank()) return null
         val file = transcriptFile(dashboard, profile, sessionId) ?: return null
         val obj = readObject(file) ?: return null
@@ -129,6 +168,7 @@ class ChatCache(
      */
     @Synchronized
     fun latestSnippet(dashboard: String, profile: String, sessionId: String): String? {
+        ensureMigrated()
         if (sessionId.isBlank()) return null
         val file = transcriptFile(dashboard, profile, sessionId) ?: return null
         val key = file.absolutePath
@@ -153,6 +193,7 @@ class ChatCache(
         messages: List<ChatMessage>,
         savedAt: Long = clock(),
     ): Boolean {
+        ensureMigrated()
         if (sessionId.isBlank()) return false
         val storable = messages.filter { it.role != Role.Clarify && !it.pending }
         if (storable.isEmpty()) return false
@@ -173,6 +214,7 @@ class ChatCache(
         if (!writeAtomically(file, json.toString())) return false
         latestSnippets[file.absolutePath] = SessionSubtitle.fromMessages(storable)
         trimScope(file.parentFile ?: return true, keep = file)
+        trimTotal(keep = file)
         _snippetRevision.value += 1
         return true
     }
@@ -180,6 +222,7 @@ class ChatCache(
     /** Forgets one conversation's saved rows (deleted or archived from this phone). */
     @Synchronized
     fun removeTranscript(dashboard: String, profile: String, sessionId: String) {
+        ensureMigrated()
         val file = transcriptFile(dashboard, profile, sessionId) ?: return
         file.delete()
         if (latestSnippets.containsKey(file.absolutePath)) {
@@ -192,10 +235,14 @@ class ChatCache(
     // Wipes
     // ------------------------------------------------------------------
 
-    /** Sign Out: nothing cached for any dashboard or profile remains. */
+    /** Sign Out: nothing cached for any dashboard or profile remains, in either location. */
     @Synchronized
     fun wipeAll() {
-        root?.deleteRecursively()
+        ensureMigrated()
+        effectiveRoot?.deleteRecursively()
+        // A migration that fell back (or a both-exist cleanup that could
+        // not finish) must not leave the old location behind a sign-out.
+        legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }?.deleteRecursively()
         if (latestSnippets.isNotEmpty()) {
             latestSnippets.clear()
             _snippetRevision.value += 1
@@ -205,9 +252,12 @@ class ChatCache(
     /** Remove Dashboard: forget the address's cache, whichever profile was last shown. */
     @Synchronized
     fun wipeDashboard(dashboard: String) {
+        ensureMigrated()
         if (dashboard.isBlank()) return
-        val directory = File(root ?: return, scopeKey(dashboard))
+        val directory = File(effectiveRoot ?: return, scopeKey(dashboard))
         directory.deleteRecursively()
+        legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }
+            ?.let { File(it, scopeKey(dashboard)).deleteRecursively() }
         val prefix = directory.absolutePath + File.separator
         val forgotten = latestSnippets.keys.filter { it.startsWith(prefix) }
         forgotten.forEach { latestSnippets.remove(it) }
@@ -225,7 +275,7 @@ class ChatCache(
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")
 
     private fun scopeDirectory(dashboard: String, profile: String): File? {
-        val base = root ?: return null
+        val base = effectiveRoot ?: return null
         return File(File(base, scopeKey(dashboard)), scopeKey(profile))
     }
 
@@ -275,6 +325,35 @@ class ChatCache(
                 latestSnippets.remove(file.absolutePath)
                 count -= 1
                 bytes -= length
+            }
+        }
+    }
+
+    /**
+     * Keeps the whole store under [maxTotalBytes] across every scope: the
+     * per-scope budgets above bound one (dashboard, profile) at a time,
+     * but nothing bounded how many scopes accumulated. Whole transcript
+     * files go oldest-saved first — complete `.json` files only, never a
+     * `.tmp` still being written, and never [keep], the file just saved.
+     * Evicting a file forgets its snippet memo with it, so the Chats list
+     * stops deriving a subtitle from a copy that is no longer there.
+     */
+    private fun trimTotal(keep: File) {
+        if (maxTotalBytes <= 0L) return
+        val base = effectiveRoot ?: return
+        val files = base.walkTopDown().filter { it.isFile }.toList()
+        var total = files.sumOf { it.length() }
+        if (total <= maxTotalBytes) return
+        val transcripts = files
+            .filter { it.name.startsWith("chat-") && it.name.endsWith(".json") }
+            .sortedBy { it.lastModified() }
+        for (file in transcripts) {
+            if (total <= maxTotalBytes) break
+            if (file.absolutePath == keep.absolutePath) continue
+            val length = file.length()
+            if (file.delete()) {
+                latestSnippets.remove(file.absolutePath)
+                total -= length
             }
         }
     }
@@ -452,6 +531,14 @@ class ChatCache(
         const val MAX_SESSIONS = 200
         const val MAX_TRANSCRIPTS = 50
         const val MAX_SCOPE_BYTES = 4L * 1024 * 1024
+        /**
+         * Every scope together. Transcripts are text JSON (a scope already
+         * holds at most 4 MB), so 512 MB is a safety net against years of
+         * accumulated dashboards, not a limit anyone should feel: at the
+         * per-scope cap it is over a hundred full scopes before the
+         * oldest whole transcript is evicted.
+         */
+        const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
         /** A copy saved again with the same rows within this long keeps its file. */
         const val UNCHANGED_REWRITE_MS = 5 * 60 * 1000L
         /** Clock skew allowed when comparing row times. */
@@ -459,4 +546,104 @@ class ChatCache(
 
         private const val LIST_FILE = "list.json"
     }
+}
+
+/**
+ * The one-time move of the chat copy from the app cache directory
+ * (`cacheDir/chat-cache`, OS-evictable) to `filesDir/chat-cache`.
+ *
+ * Returns true when [current] is the root to use: nothing to move, the
+ * move landed, or both directories hold a copy (the new one wins and the
+ * old one is deleted best-effort, so a later cold start retries the
+ * cleanup). Returns false only when a legacy copy exists and could not
+ * be moved intact — the caller then keeps reading the legacy location,
+ * so a failed migration can never lose chats. The move is a rename when
+ * the filesystem allows it (the usual case: both directories live under
+ * the app's private data), else copy to a staging sibling, verify every
+ * file's path and length, rename the staging tree into place, and only
+ * then delete the legacy tree.
+ */
+object ChatCacheMigration {
+
+    fun migrate(
+        legacy: File,
+        current: File,
+        rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+    ): Boolean {
+        if (!legacy.exists()) return true
+        if (legacy.absolutePath == current.absolutePath) return true
+        // Anything but a directory is not a shape this cache ever wrote;
+        // keep reading it where it is rather than guessing.
+        if (!legacy.isDirectory) return false
+        if (!legacy.hasAnyFile()) return true
+        if (current.exists() && !current.isDirectory) return false
+        if (current.hasAnyFile()) {
+            // Both hold a copy (a downgrade/upgrade bounce, a restored
+            // backup): the new location's chats win.
+            runCatching { legacy.deleteRecursively() }
+            return true
+        }
+        current.parentFile?.mkdirs()
+        // An empty directory at the destination would refuse the rename
+        // on some filesystems; it holds nothing, so it can go.
+        if (current.isDirectory) current.delete()
+        if (runCatching { rename(legacy, current) }.getOrDefault(false)) return true
+        return copyVerifyReplace(legacy, current, rename)
+    }
+
+    private fun copyVerifyReplace(
+        legacy: File,
+        current: File,
+        rename: (File, File) -> Boolean,
+    ): Boolean {
+        val staging = File(current.parentFile ?: current, current.name + ".migrating")
+        return try {
+            staging.deleteRecursively()
+            if (!copyTree(legacy, staging) || !sameFiles(legacy, staging)) {
+                staging.deleteRecursively()
+                false
+            } else {
+                if (current.exists()) current.delete()
+                val landed = runCatching { rename(staging, current) }.getOrDefault(false)
+                if (!landed) {
+                    staging.deleteRecursively()
+                    false
+                } else {
+                    // Best-effort: a leftover legacy tree is cleaned (and
+                    // ignored in favour of the new one) next cold start.
+                    runCatching { legacy.deleteRecursively() }
+                    true
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { staging.deleteRecursively() }
+            false
+        }
+    }
+
+    private fun copyTree(from: File, to: File): Boolean = try {
+        from.walkTopDown().forEach { source ->
+            val target = File(to, source.toRelativeString(from))
+            if (source.isDirectory) {
+                target.mkdirs()
+            } else {
+                target.parentFile?.mkdirs()
+                source.copyTo(target, overwrite = true)
+            }
+        }
+        true
+    } catch (t: Throwable) {
+        false
+    }
+
+    /** Every file under [a] exists under [b] with the same length, and vice versa. */
+    private fun sameFiles(a: File, b: File): Boolean {
+        fun snapshot(dir: File): Map<String, Long> =
+            dir.walkTopDown().filter { it.isFile }
+                .associate { it.toRelativeString(dir) to it.length() }
+        return snapshot(a) == snapshot(b)
+    }
+
+    private fun File.hasAnyFile(): Boolean =
+        isFile || (isDirectory && walkTopDown().any { it.isFile })
 }

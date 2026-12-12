@@ -16,6 +16,7 @@ import app.conduit.android.data.BotOrder
 import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotOrderSyncLedger
+import app.conduit.android.data.BotPictureStore
 import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotProfileDetails
 import app.conduit.android.data.BotSaveResult
@@ -27,12 +28,14 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What Bots Home shows (iOS `V2BotsView` + `BotRosterView`). */
 data class BotsUiState(
@@ -99,6 +102,8 @@ class BotsViewModel(
     /** Shares the headings' order with the host (`bots.categories`); null keeps it on this device. */
     private val categorySync: BotOrderSync? = null,
     private val categoryLedger: BotOrderSyncLedger? = null,
+    /** The durable bot-picture copy, shared with the pickers and headers; null reads the host every time. */
+    private val pictureStore: BotPictureStore? = null,
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
@@ -256,8 +261,11 @@ class BotsViewModel(
     private fun loadPictures(bots: List<BotProfile>) {
         for (bot in bots) {
             if (!bot.hasAvatar) {
-                // A picture removed elsewhere stops showing.
+                // A picture removed elsewhere stops showing, on disk too.
                 if (pictureRequested.remove(bot.name)) _state.update { it.copy(pictures = it.pictures - bot.name) }
+                pictureStore?.let { store ->
+                    viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
+                }
                 continue
             }
             if (!pictureRequested.add(bot.name)) continue
@@ -265,30 +273,55 @@ class BotsViewModel(
         }
     }
 
-    private fun fetchPicture(name: String) {
+    private fun fetchPicture(name: String, forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            val bitmap = try {
-                connection.botAvatar(name)?.let { bytes ->
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            val store = pictureStore
+            val bytes = if (store == null) {
+                try {
+                    connection.botAvatar(name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
+            } else {
+                // A forced read (the picker just uploaded a new picture)
+                // drops the stored copy first, so a failed re-read can
+                // never resurrect the old picture from disk.
+                if (forceRefresh) withContext(Dispatchers.IO) { store.remove(name) }
+                store.resolve(
+                    name,
+                    fetch = { connection.botAvatar(name) },
+                    scope = viewModelScope,
+                    forceRefresh = forceRefresh,
+                    onRefreshed = { fresh -> publishPicture(name, fresh) },
+                )
             }
-            if (bitmap == null) {
+            val shown = bytes != null && publishPicture(name, bytes)
+            if (!shown) {
                 // Read again with the next roster.
                 pictureRequested.remove(name)
-            } else {
-                _state.update { it.copy(pictures = it.pictures + (name to bitmap)) }
             }
         }
+    }
+
+    /** Decodes [bytes] as [name]'s picture and shows it; false when they are not a picture. */
+    private fun publishPicture(name: String, bytes: ByteArray): Boolean {
+        val bitmap = try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        _state.update { it.copy(pictures = it.pictures + (name to bitmap)) }
+        return true
     }
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {
         pictureRequested.add(name)
-        fetchPicture(name)
+        fetchPicture(name, forceRefresh = true)
     }
 
     // --- order (iOS `AppState+BotOrder`) ---
@@ -423,7 +456,10 @@ class BotsViewModel(
     fun delete(bot: BotProfile) = manage { manager ->
         val message = manager.delete(bot, connection.savedCredentials()?.profile ?: "default")
         if (message != null) _state.update { it.copy(error = message) }
-        else _state.update { it.copy(pictures = it.pictures - bot.name) }
+        else {
+            _state.update { it.copy(pictures = it.pictures - bot.name) }
+            pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
+        }
     }
 
     private fun manage(block: suspend (BotManager) -> Unit) {
@@ -487,6 +523,7 @@ class BotsViewModel(
             if (draft.removesAvatar && draft.newAvatarPng == null) {
                 pictureRequested.remove(bot.name)
                 _state.update { it.copy(pictures = it.pictures - bot.name) }
+                pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
             }
             afterWrite()
         }

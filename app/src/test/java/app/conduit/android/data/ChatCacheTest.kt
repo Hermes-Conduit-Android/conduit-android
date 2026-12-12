@@ -30,7 +30,8 @@ class ChatCacheTest {
         maxSessions: Int = 200,
         maxTranscripts: Int = 50,
         maxScopeBytes: Long = 4L * 1024 * 1024,
-    ) = ChatCache(root, maxSessions, maxTranscripts, maxScopeBytes)
+        maxTotalBytes: Long = ChatCache.MAX_TOTAL_BYTES,
+    ) = ChatCache(root, maxSessions, maxTranscripts, maxScopeBytes, maxTotalBytes = maxTotalBytes)
 
     private fun row(id: String, title: String = "Chat $id") = SessionSummary(
         id = id,
@@ -202,6 +203,74 @@ class ChatCacheTest {
         // Forgetting the saved chat forgets its snippet too.
         cache.removeTranscript("https://one.example", "default", "s1")
         assertNull(cache.latestSnippet("https://one.example", "default", "s1"))
+    }
+
+    @Test
+    fun `the total cap evicts the oldest transcript across scopes, whole`() {
+        val text = "x".repeat(100)
+        val wide = ChatCache(root, clock = { 42L })
+        assertTrue(wide.saveTranscript(
+            "https://one.example", "default", "s1",
+            listOf(message("a1", text, timestamp = 1.0)),
+        ))
+        Thread.sleep(20)
+        assertTrue(wide.saveTranscript(
+            "https://two.example", "default", "s2",
+            listOf(message("a2", text, timestamp = 1.0)),
+        ))
+        // Exactly the two stored files fit; a third same-size transcript
+        // must evict the oldest, even though it is another scope's.
+        val stored = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val capped = ChatCache(root, clock = { 42L }, maxTotalBytes = stored)
+        // Populate the snippet memo for the file about to be evicted.
+        assertEquals(text, capped.latestSnippet("https://one.example", "default", "s1"))
+        Thread.sleep(20)
+
+        assertTrue(capped.saveTranscript(
+            "https://two.example", "default", "s3",
+            listOf(message("a3", text, timestamp = 1.0)),
+        ))
+
+        assertNull(capped.loadTranscript("https://one.example", "default", "s1"))
+        assertTrue(capped.loadTranscript("https://two.example", "default", "s2") != null)
+        assertTrue(capped.loadTranscript("https://two.example", "default", "s3") != null)
+        // The memo went with the file, so no stale subtitle survives.
+        assertNull(capped.latestSnippet("https://one.example", "default", "s1"))
+    }
+
+    @Test
+    fun `a legacy cacheDir copy migrates to the durable root on first read`() {
+        val legacy = Files.createTempDirectory("chat-cache-legacy").toFile()
+        val currentParent = Files.createTempDirectory("chat-cache-current").toFile()
+        val current = File(currentParent, "chat-cache")
+        try {
+            val old = ChatCache(legacy)
+            old.saveList("https://one.example", "default", listOf(row("a")))
+            assertTrue(old.saveTranscript(
+                "https://one.example", "default", "s1",
+                listOf(message("a1", "hi")),
+            ))
+
+            val migrated = ChatCache(root = current, legacyRoot = legacy)
+            assertEquals(
+                listOf("a"),
+                migrated.loadList("https://one.example", "default")!!.sessions.map { it.id },
+            )
+            assertEquals(
+                "hi",
+                migrated.loadTranscript("https://one.example", "default", "s1")!!.messages.single().text,
+            )
+            assertFalse(legacy.exists())
+            assertTrue(current.isDirectory)
+            // A fresh cache over the new root reads the migrated copy.
+            assertEquals(
+                "hi",
+                ChatCache(current).loadTranscript("https://one.example", "default", "s1")!!.messages.single().text,
+            )
+        } finally {
+            legacy.deleteRecursively()
+            currentParent.deleteRecursively()
+        }
     }
 
     @Test

@@ -378,6 +378,7 @@ fun WorkspaceScreen(
             profile = profile,
             entry = entry,
             onClose = { viewing = null },
+            cache = (context.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache,
         )
     }
 
