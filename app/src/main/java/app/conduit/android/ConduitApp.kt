@@ -85,7 +85,7 @@ class ConduitApp : Application() {
     /** The biometric unlock a saved sign-in can ask for at launch. */
     val appLock = AppLock()
 
-    /** Offline copy of the Chats list and opened chats, in the app cache. */
+    /** Offline copy of the Chats list and opened chats, kept in `filesDir` so the OS cannot evict it. */
     lateinit var chatCache: ChatCache
         private set
 
@@ -318,10 +318,14 @@ class ConduitApp : Application() {
 
         conduitConnection = ConnectionAdapter(connection)
 
-        // The offline copy lives in the app's cache directory (iOS
-        // `OfflineChatCacheStore.defaultDirectory`): it is disposable, and
-        // the system may reclaim it.
-        chatCache = ChatCache(java.io.File(cacheDir, "chat-cache"))
+        // The offline copy lives in the app's files directory, where the
+        // system cannot reclaim it; a copy an older build left in the
+        // cache directory is migrated there before its first read (and
+        // kept readable in place if that move ever fails).
+        chatCache = ChatCache(
+            root = File(filesDir, "chat-cache"),
+            legacyRoot = File(cacheDir, "chat-cache"),
+        )
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
 
         // Push transports (Direct Connection, UnifiedPush, FCM relay): the relay
