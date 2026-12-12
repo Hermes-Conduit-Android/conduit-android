@@ -77,6 +77,7 @@ fun ConduitTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitleContent: (@Composable () -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     backContentDescription: String = tr("Back"),
     centerTitle: Boolean = false,
@@ -146,7 +147,9 @@ fun ConduitTopBar(
                     textAlign = if (centerTitle) TextAlign.Center else TextAlign.Start,
                     modifier = Modifier.semantics { heading() },
                 )
-                if (!subtitle.isNullOrBlank()) {
+                if (subtitleContent != null) {
+                    subtitleContent()
+                } else if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
