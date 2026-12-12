@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -68,7 +70,9 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PushPin
@@ -79,6 +83,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -147,6 +152,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.ArtifactItem
+import app.conduit.android.data.ArtifactKind
 import app.conduit.android.data.BotCategories
 import app.conduit.android.data.BotCategoryOps
 import app.conduit.android.data.BotCategorySection
@@ -154,6 +161,11 @@ import app.conduit.android.data.BotDrop
 import app.conduit.android.data.BotLiveStatus
 import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotSearch
+import app.conduit.android.data.BotWorkRefresh
+import app.conduit.android.data.BotWorkSnapshot
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.BotWorkStoreState
+import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.RpcSocketClosedException
@@ -163,12 +175,15 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.StarterFace
+import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ClampedFontScale
+import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitAddButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
+import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitLiveDot
 import app.conduit.android.ui.theme.ConduitMotion
 import app.conduit.android.ui.theme.ConduitRadius
@@ -184,6 +199,8 @@ import app.conduit.android.ui.theme.botFaceShape
 import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
+import app.conduit.android.ui.work.BotOverviewSheet
+import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -248,6 +265,22 @@ fun BotsScreen(
     onOpenRoom: ((String) -> Unit)? = null,
     /** Optional connection for loading hosted group rooms inline; defaults to app connection. */
     connection: ConduitConnection? = null,
+    /** App-scoped workstream store shared with Bot Chat and Work panels; defaults to [ConduitApp.botWorkStore]. */
+    botWorkStore: BotWorkStore? = null,
+    /** App-scoped waiting-list store; defaults to [ConduitApp.needsYouStore]. */
+    needsYouStore: NeedsYouStore? = null,
+    /** Whether the connected plugin reports `bot-workstreams` capability. */
+    servesBotWorkstreams: Boolean = true,
+    /** Opens a workstream's session directly from `BotOverviewSheet` / `BotWorkPanel`. */
+    onOpenWorkstreamSession: (sessionId: String, profile: String) -> Unit = { _, _ -> },
+    /** Opens a waiting regular chat directly when tapping a portrait's Needs You pill. */
+    onOpenNeedsYouChat: (sessionId: String, profile: String) -> Unit = { _, _ -> },
+    /** Opens a bot's live screen from `BotOverviewSheet`. */
+    onOpenBotScreen: (profile: String) -> Unit = {},
+    /** Opens a hosted group room from `BotOverviewSheet` / `BotWorkPanel`. */
+    onOpenGroupRoom: (roomId: String) -> Unit = {},
+    /** Opens the Artifacts screen for a bot from `BotOverviewSheet`. */
+    onOpenBotArtifacts: (profile: String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -255,17 +288,29 @@ fun BotsScreen(
     val reduceMotion = rememberReduceMotion()
     val largeFontScale = LocalDensity.current.fontScale >= 1.35f
 
-    val effectiveConnection = remember(connection, context) {
-        connection ?: (context.applicationContext as? ConduitApp)?.conduitConnection
+    val app = context.applicationContext as? ConduitApp
+    val effectiveConnection = remember(connection, app) {
+        connection ?: app?.conduitConnection
+    }
+    val effectiveWorkStore = remember(botWorkStore, app) {
+        botWorkStore ?: app?.botWorkStore
+    }
+    val effectiveNeedsYouStore = remember(needsYouStore, app) {
+        needsYouStore ?: app?.needsYouStore
     }
     val fallbackSocketFlow = remember { MutableStateFlow<SocketState?>(null) }
     val socketState by (effectiveConnection?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+    val fallbackWorkFlow = remember { MutableStateFlow(BotWorkStoreState()) }
+    val workStoreState by (effectiveWorkStore?.state ?: fallbackWorkFlow).collectAsStateWithLifecycle()
+    val dashboardKey = remember(effectiveConnection, socketState) {
+        effectiveConnection?.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+    }
 
-    // Refresh workstream/live statuses periodically while Bots Home is visible.
-    LaunchedEffect(state.roster) {
-        while (true) {
+    // Read workstreams/live statuses once on tab show, connect, roster load, or capability change
+    // (iOS `V2BotsHome.swift:1549`, `BotRosterView.swift:2868` — never polled on Bots Home).
+    LaunchedEffect(state.roster, socketState, servesBotWorkstreams) {
+        if (socketState == SocketState.Open && state.roster.isNotEmpty()) {
             viewModel.refreshStatuses()
-            delay(20_000)
         }
     }
 
@@ -401,9 +446,52 @@ fun BotsScreen(
     var renamingCategory by remember { mutableStateOf<String?>(null) }
     var deletingCategory by remember { mutableStateOf<String?>(null) }
     var categoryFor by remember { mutableStateOf<BotProfile?>(null) }
+    var overviewBot by remember { mutableStateOf<BotProfile?>(null) }
     val drag = remember { BotDragState() }
 
+    // Poll workstreams only while BotOverviewSheet is open (iOS `BotWorkPanel` busy/idle cadence).
+    LaunchedEffect(overviewBot?.name, socketState, servesBotWorkstreams, effectiveWorkStore) {
+        val target = overviewBot ?: return@LaunchedEffect
+        val store = effectiveWorkStore ?: return@LaunchedEffect
+        if (!servesBotWorkstreams || socketState != SocketState.Open) return@LaunchedEffect
+        while (true) {
+            store.refresh(target.name)
+            delay(BotWorkRefresh.intervalMs(store.snapshot(target.name)))
+        }
+    }
+
     val openBot: (BotProfile) -> Unit = { bot -> viewModel.openChat(bot, onOpenChat) }
+    val handleStatusTap: (BotProfile, BotPortraitStatus) -> Unit = { bot, status ->
+        Haptics.tap(view)
+        val wait = viewModel.chatWaitForPillTap(
+            profile = bot.name,
+            status = status,
+            servesBotWorkstreams = servesBotWorkstreams,
+        )
+        val waitSessionId = wait?.sessionIds?.firstOrNull { it.isNotBlank() }
+        if (wait != null && waitSessionId != null) {
+            onOpenNeedsYouChat(waitSessionId, wait.profile)
+        } else if (effectiveWorkStore != null) {
+            overviewBot = bot
+        } else {
+            openBot(bot)
+        }
+    }
+    val workUi = BotsHomeWorkUi(
+        workStore = effectiveWorkStore,
+        snapshots = workStoreState.snapshots,
+        servesBotWorkstreams = servesBotWorkstreams,
+        dashboardKey = dashboardKey,
+        isOverviewOpen = overviewBot != null,
+        onOpenOverview = { bot ->
+            if (effectiveWorkStore != null) {
+                overviewBot = bot
+            } else {
+                openBot(bot)
+            }
+        },
+        onStatusTap = handleStatusTap,
+    )
     val handleOpenRoom: (GroupRoom) -> Unit = { room ->
         Haptics.tap(view)
         if (onOpenRoom != null) {
@@ -432,7 +520,16 @@ fun BotsScreen(
         canEdit = onEditBot != null,
         canReorder = onReorder != null && state.visible.size > 1,
         canDelete = { bot -> viewModel.canDelete(bot) },
+        canShowWork = { bot ->
+            if (effectiveWorkStore == null || !servesBotWorkstreams) {
+                false
+            } else {
+                val snap = workStoreState.snapshot(bot.name)
+                snap == null || snap.isOn || snap.items.isNotEmpty() || snap.resolvedCount > 0
+            }
+        },
         onOpenChat = openBot,
+        onOpenWork = { bot -> overviewBot = bot },
         onEdit = { bot -> onEditBot?.invoke(bot) },
         onTogglePin = { bot -> viewModel.setPinned(bot, !bot.isPinned) },
         onCategory = { bot -> categoryFor = bot },
@@ -641,6 +738,7 @@ fun BotsScreen(
                                 onOpen = openBot,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
+                                workUi = workUi,
                                 groupSection = groupSectionData,
                                 bottomPadding = bottomPadding,
                             )
@@ -650,7 +748,9 @@ fun BotsScreen(
                                 state.shown.any { it.isPinned } &&
                                 state.shown.any { !it.isPinned }
                             val adaptiveMode = when {
-                                !isSearching && !hasCategories && !hasPinnedBand && !largeFontScale && state.shown.size == 1 ->
+                                // Matches iOS `BotsHomeLayout.of`: 1 bot stays Solo even at large font scale;
+                                // 2 bots fall back to Grid at large font scale so two faces never crowd.
+                                !isSearching && !hasCategories && !hasPinnedBand && state.shown.size == 1 ->
                                     BotsAdaptiveLayout.Solo
                                 !isSearching && !hasCategories && !hasPinnedBand && !largeFontScale && state.shown.size == 2 ->
                                     BotsAdaptiveLayout.Pair
@@ -671,6 +771,7 @@ fun BotsScreen(
                                 onOpen = openBot,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
+                                workUi = workUi,
                                 groupSection = groupSectionData,
                                 bottomPadding = bottomPadding,
                             )
@@ -732,6 +833,240 @@ fun BotsScreen(
             },
             onDismiss = { deleteFor = null },
         )
+    }
+
+    overviewBot?.let { bot ->
+        val store = effectiveWorkStore
+        if (store != null) {
+            val roomsById = remember(roomsState.rooms) { roomsState.rooms.associateBy { it.roomId } }
+            BotOverviewSheet(
+                workStore = store,
+                profile = bot.name,
+                botName = botDisplayName(bot),
+                onChat = {
+                    overviewBot = null
+                    openBot(bot)
+                },
+                onDismiss = { overviewBot = null },
+                onOpenWorkstream = { item ->
+                    val sid = item.sessionId.trim()
+                    if (sid.isNotEmpty()) {
+                        overviewBot = null
+                        onOpenWorkstreamSession(sid, bot.name)
+                    }
+                },
+                showsWork = servesBotWorkstreams,
+                isConnected = socketState == SocketState.Open,
+                botAvatar = {
+                    BotFace(
+                        bot = bot,
+                        size = 52.dp,
+                        picture = state.pictures[bot.name],
+                    )
+                },
+                roomNameForId = { roomId -> roomsById[roomId]?.name },
+                hasGroupRoom = { roomId -> roomId in roomsById },
+                onOpenGroupRoom = { roomId ->
+                    overviewBot = null
+                    if (onOpenRoom != null) {
+                        onOpenRoom(roomId)
+                    } else {
+                        onOpenGroupRoom(roomId)
+                    }
+                },
+                onOpenBotScreen = {
+                    overviewBot = null
+                    if (onScreen != null) {
+                        onScreen(bot)
+                    } else {
+                        onOpenBotScreen(bot.name)
+                    }
+                },
+                onAnswerQuestion = { question, answer ->
+                    val answered = store.answerQuestion(
+                        profile = bot.name,
+                        questionId = question.id,
+                        answer = answer,
+                    )
+                    if (answered) {
+                        effectiveNeedsYouStore?.dropAnsweredQuestion(
+                            questionId = question.id,
+                            profile = bot.name,
+                        )
+                    }
+                },
+                artifactsContent = {
+                    BotOverviewArtifactsTab(
+                        botName = botDisplayName(bot),
+                        connection = effectiveConnection,
+                        profile = bot.name,
+                        isConnected = socketState == SocketState.Open,
+                        onOpenArtifacts = {
+                            overviewBot = null
+                            onOpenBotArtifacts(bot.name)
+                        },
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** Artifacts tab inside `BotOverviewSheet`: previews the bot's recent artifacts with a jump to full Artifacts. */
+@Composable
+private fun BotOverviewArtifactsTab(
+    botName: String,
+    connection: ConduitConnection?,
+    profile: String,
+    isConnected: Boolean,
+    onOpenArtifacts: () -> Unit,
+) {
+    val api = remember(connection) { connection?.artifactsApi() }
+    var loading by remember(profile, api) { mutableStateOf(api != null && isConnected) }
+    var items by remember(profile, api) { mutableStateOf<List<ArtifactItem>>(emptyList()) }
+    var loadFailed by remember(profile, api) { mutableStateOf(false) }
+
+    LaunchedEffect(profile, api, isConnected) {
+        if (api == null || !isConnected) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = items.isEmpty()
+        loadFailed = false
+        try {
+            val page = api.page(profile = profile)
+            items = page.items.take(8)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            loadFailed = items.isEmpty()
+        } finally {
+            loading = false
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when {
+            loading -> {
+                item(key = "artifacts_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = ConduitColors.Accent,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+            items.isEmpty() -> {
+                item(key = "artifacts_empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (loadFailed) {
+                                tr("Couldn't load artifacts right now.")
+                            } else {
+                                trf("No artifacts from %s yet.", botName)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ConduitColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        ConduitAccentButton(
+                            label = tr("Open Artifacts"),
+                            icon = Icons.Rounded.CollectionsBookmark,
+                            style = AccentButtonStyle.TONAL,
+                            onClick = onOpenArtifacts,
+                        )
+                    }
+                }
+            }
+            else -> {
+                item(key = "artifacts_list") {
+                    ConduitSettingsCard(
+                        cornerRadius = 18.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            items.forEachIndexed { index, artifact ->
+                                if (index > 0) {
+                                    ConduitHairlineDivider(insetStart = 50.dp, insetEnd = 0.dp)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button, onClick = onOpenArtifacts)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = when (artifact.kind) {
+                                            ArtifactKind.Image, ArtifactKind.Video -> Icons.Rounded.Image
+                                            ArtifactKind.Page -> Icons.Rounded.Web
+                                            ArtifactKind.Link -> Icons.Rounded.Link
+                                            ArtifactKind.Audio, ArtifactKind.Document, ArtifactKind.File -> Icons.Rounded.Description
+                                        },
+                                        contentDescription = null,
+                                        tint = ConduitColors.Accent,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = artifact.name.ifBlank { artifact.kind.title },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ConduitColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val detail = artifact.sessionTitle.takeIf { it.isNotBlank() } ?: artifact.kind.title
+                                        Text(
+                                            text = detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ConduitColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = ConduitColors.TextTertiary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item(key = "artifacts_open_all") {
+                    ConduitAccentButton(
+                        label = tr("Show All"),
+                        icon = Icons.Rounded.CollectionsBookmark,
+                        style = AccentButtonStyle.TONAL,
+                        onClick = onOpenArtifacts,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -814,11 +1149,24 @@ private sealed interface BotsAdaptiveLayout {
     }
 }
 
+/** Workstreams UI state and handlers threaded through Bots Home cells and Solo layout. */
+private data class BotsHomeWorkUi(
+    val workStore: BotWorkStore?,
+    val snapshots: Map<String, BotWorkSnapshot>,
+    val servesBotWorkstreams: Boolean,
+    val dashboardKey: String?,
+    val isOverviewOpen: Boolean,
+    val onOpenOverview: (BotProfile) -> Unit,
+    val onStatusTap: (BotProfile, BotPortraitStatus) -> Unit,
+)
+
 private class BotContextMenuCallbacks(
     val canEdit: Boolean,
     val canReorder: Boolean,
     val canDelete: (BotProfile) -> Boolean,
+    val canShowWork: (BotProfile) -> Boolean,
     val onOpenChat: (BotProfile) -> Unit,
+    val onOpenWork: (BotProfile) -> Unit,
     val onEdit: (BotProfile) -> Unit,
     val onTogglePin: (BotProfile) -> Unit,
     val onCategory: (BotProfile) -> Unit,
@@ -1214,6 +1562,7 @@ private fun BotsAdaptiveRoster(
     onOpen: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
     groupSection: BotsHomeGroupSectionData,
     bottomPadding: Dp,
 ) {
@@ -1249,6 +1598,7 @@ private fun BotsAdaptiveRoster(
                             onOpen = { onOpen(soloBot) },
                             actions = actions,
                             menuCallbacks = menuCallbacks,
+                            workUi = workUi,
                         )
                     }
                 }
@@ -1265,6 +1615,7 @@ private fun BotsAdaptiveRoster(
                             onOpen = onOpen,
                             actions = actions,
                             menuCallbacks = menuCallbacks,
+                            workUi = workUi,
                         )
                     }
                 }
@@ -1285,6 +1636,7 @@ private fun BotsAdaptiveRoster(
                                 onOpen = onOpen,
                                 actions = actions,
                                 menuCallbacks = menuCallbacks,
+                                workUi = workUi,
                                 allowDrag = false,
                             )
                         }
@@ -1319,6 +1671,7 @@ private fun BotsAdaptiveRoster(
                                 onOpen = onOpen,
                                 actions = actions,
                                 menuCallbacks = menuCallbacks,
+                                workUi = workUi,
                             )
                         }
                         val restSections = if (state.sections != null) {
@@ -1342,6 +1695,7 @@ private fun BotsAdaptiveRoster(
                                             onOpen = onOpen,
                                             actions = actions,
                                             menuCallbacks = menuCallbacks,
+                                            workUi = workUi,
                                         )
                                     }
                                 }
@@ -1369,6 +1723,7 @@ private fun BotsAdaptiveRoster(
                                     onOpen = onOpen,
                                     actions = actions,
                                     menuCallbacks = menuCallbacks,
+                                    workUi = workUi,
                                 )
                             }
                         }
@@ -1385,6 +1740,7 @@ private fun BotsAdaptiveRoster(
                                     onOpen = onOpen,
                                     actions = actions,
                                     menuCallbacks = menuCallbacks,
+                                    workUi = workUi,
                                 )
                             }
                         } else {
@@ -1403,6 +1759,7 @@ private fun BotsAdaptiveRoster(
                                             onOpen = onOpen,
                                             actions = actions,
                                             menuCallbacks = menuCallbacks,
+                                            workUi = workUi,
                                         )
                                     }
                                 }
@@ -1430,6 +1787,7 @@ private fun BotsAdaptiveRoster(
                         onOpen = onOpen,
                         actions = actions,
                         menuCallbacks = menuCallbacks,
+                        workUi = workUi,
                         allowDrag = false,
                     )
                 }
@@ -1455,6 +1813,7 @@ private fun BotsAdaptiveRoster(
                             onOpen = onOpen,
                             actions = actions,
                             menuCallbacks = menuCallbacks,
+                            workUi = workUi,
                             allowDrag = false,
                         )
                     }
@@ -2232,6 +2591,7 @@ private fun SoloBotSection(
     onOpen: () -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
@@ -2261,6 +2621,7 @@ private fun SoloBotSection(
                 onOpen = onOpen,
                 actions = actions,
                 menuCallbacks = menuCallbacks,
+                workUi = workUi,
             )
 
             if (bio.isNotEmpty()) {
@@ -2285,6 +2646,16 @@ private fun SoloBotSection(
                     preview = preview,
                     lastActiveLabel = lastActiveLabel,
                     onClick = onOpen,
+                )
+            }
+
+            if (workUi.workStore != null && workUi.servesBotWorkstreams) {
+                BotsHomeWorkSection(
+                    workStore = workUi.workStore,
+                    profile = bot.name,
+                    botName = botName,
+                    onOpenOverview = { workUi.onOpenOverview(bot) },
+                    moving = motionAllowed && !workUi.isOverviewOpen,
                 )
             }
         }
@@ -2417,6 +2788,7 @@ private fun PairBotsSection(
     onOpen: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
 ) {
     val view = LocalView.current
     Box(
@@ -2448,6 +2820,7 @@ private fun PairBotsSection(
                         onOpen = { onOpen(bot) },
                         actions = actions,
                         menuCallbacks = menuCallbacks,
+                        workUi = workUi,
                     )
                     val preview = bot.canonicalSession?.preview?.trim()?.takeIf { it.isNotEmpty() }
                         ?: bot.profileDescription.trim().takeIf { it.isNotEmpty() }
@@ -2502,6 +2875,7 @@ private fun BotGridSection(
     onOpen: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
     allowDrag: Boolean = true,
 ) {
     BoxWithConstraints(
@@ -2541,6 +2915,7 @@ private fun BotGridSection(
                                 onOpen = { onOpen(bot) },
                                 actions = actions,
                                 menuCallbacks = menuCallbacks,
+                                workUi = workUi,
                                 allowDrag = allowDrag,
                             )
                         }
@@ -2574,6 +2949,7 @@ private fun BotPortraitCell(
     onOpen: () -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
     allowDrag: Boolean = true,
 ) {
     val view = LocalView.current
@@ -2589,6 +2965,26 @@ private fun BotPortraitCell(
             ?: ConduitColors.Accent
     }
 
+    // Finish ripple & green checkmark badge on live `readyCount` increase (iOS `BotPortraitCell.ReadyCount`).
+    val currentSnapshot = if (workUi.servesBotWorkstreams) workUi.snapshots[bot.name] else null
+    val readySample = BotReadyCountSample.of(workUi.dashboardKey, currentSnapshot)
+    var previousReadySample by remember(bot.name) { mutableStateOf<BotReadyCountSample?>(null) }
+    var finishedAtMs by remember(bot.name) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(readySample) {
+        val prev = previousReadySample
+        previousReadySample = readySample
+        if (BotFinishRipple.shouldRipple(prev, readySample)) {
+            finishedAtMs = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(finishedAtMs) {
+        val stamp = finishedAtMs ?: return@LaunchedEffect
+        delay(BotFinishRipple.BADGE_DURATION_MS)
+        if (finishedAtMs == stamp) {
+            finishedAtMs = null
+        }
+    }
+
     var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val cellScale by animateFloatAsState(
@@ -2597,14 +2993,16 @@ private fun BotPortraitCell(
         label = "botPortraitDropScale",
     )
 
-    // 30 fps gated animation phase for comet sweep, breathing NeedsYou halo, and marching WaitingOn dashes.
-    val needsLiveClock = motionAllowed && (
+    // 30 fps gated animation phase for comet sweep, breathing NeedsYou halo, marching WaitingOn dashes, and finish ripple.
+    val animatesNow = motionAllowed && !workUi.isOverviewOpen
+    val needsLiveClock = animatesNow && (
         activeStatus is BotPortraitStatus.NeedsYou ||
             activeStatus is BotPortraitStatus.Working ||
             activeStatus is BotPortraitStatus.Helping ||
             activeStatus is BotPortraitStatus.Agents ||
             activeStatus is BotPortraitStatus.Replying ||
-            activeStatus is BotPortraitStatus.WaitingOn
+            activeStatus is BotPortraitStatus.WaitingOn ||
+            finishedAtMs != null
         )
     val motionSeconds = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(needsLiveClock) {
@@ -2661,12 +3059,12 @@ private fun BotPortraitCell(
             modifier = Modifier.padding(bottom = if (showPillOnFace) 10.dp else 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val hasActiveRing = isDropTarget || activeStatus != null
+            val hasActiveRing = isDropTarget || activeStatus != null || (animatesNow && finishedAtMs != null)
             Box(
                 modifier = Modifier.size(ringFrameSize),
                 contentAlignment = Alignment.Center,
             ) {
-                // Only draw a status/drop ring when the bot is actively busy or targeted.
+                // Only draw a status/drop ring when the bot is actively busy, targeted, or rippling a finish.
                 // Idle bots sit cleanly on the canvas with zero outer outline or gap.
                 if (hasActiveRing) {
                     Canvas(
@@ -2703,7 +3101,7 @@ private fun BotPortraitCell(
                             }
 
                             activeStatus is BotPortraitStatus.NeedsYou -> {
-                                val breath = if (motionAllowed) {
+                                val breath = if (animatesNow) {
                                     ((1.0 - cos(2.0 * PI * (t / 2.6))) / 2.0).toFloat()
                                 } else {
                                     0.5f
@@ -2737,7 +3135,7 @@ private fun BotPortraitCell(
                                 activeStatus is BotPortraitStatus.Agents ||
                                 activeStatus is BotPortraitStatus.Replying -> {
                                 val ringAccent = if (activeStatus is BotPortraitStatus.Working) auraColor else botColor
-                                if (!motionAllowed) {
+                                if (!animatesNow) {
                                     val strokePx = 2.5.dp.toPx()
                                     val (topLeft, rectSize, cr) = flushRingGeometry(strokePx)
                                     drawRoundRect(
@@ -2798,7 +3196,7 @@ private fun BotPortraitCell(
                                 val (topLeft, rectSize, cr) = flushRingGeometry(strokePx)
                                 val dashPx = 5.dp.toPx()
                                 val gapPx = 6.dp.toPx()
-                                val phase = if (motionAllowed) (t * 18f) % (dashPx + gapPx) else 0f
+                                val phase = if (animatesNow) (t * 18f) % (dashPx + gapPx) else 0f
                                 drawRoundRect(
                                     color = botColor.copy(alpha = 0.85f),
                                     topLeft = topLeft,
@@ -2821,6 +3219,28 @@ private fun BotPortraitCell(
                                     size = rectSize,
                                     cornerRadius = cr,
                                     style = Stroke(width = strokePx + overlapPx),
+                                )
+                            }
+                        }
+
+                        // Expanding green finish ripple when `readyCount` increased on a live read (iOS `BotPortraitMotion.ripple`).
+                        val finishedStamp = finishedAtMs
+                        if (animatesNow && finishedStamp != null) {
+                            val elapsedMs = System.currentTimeMillis() - finishedStamp
+                            if (elapsedMs in 0L until BotFinishRipple.RIPPLE_DURATION_MS) {
+                                val (rippleScale, rippleAlpha) = BotFinishRipple.rippleFrame(elapsedMs)
+                                val rippleSide = facePx * rippleScale
+                                val rippleTopLeft = Offset(
+                                    center.x - rippleSide / 2f,
+                                    center.y - rippleSide / 2f,
+                                )
+                                val rippleCorner = rippleSide * cornerRatio
+                                drawRoundRect(
+                                    color = Color(0xFF34C759).copy(alpha = rippleAlpha),
+                                    topLeft = rippleTopLeft,
+                                    size = Size(rippleSide, rippleSide),
+                                    cornerRadius = CornerRadius(rippleCorner, rippleCorner),
+                                    style = Stroke(width = 2.dp.toPx()),
                                 )
                             }
                         }
@@ -2869,6 +3289,23 @@ private fun BotPortraitCell(
                 }
             }
 
+            if (finishedAtMs != null && activeStatus !is BotPortraitStatus.NeedsYou) {
+                PortraitCornerBadge(
+                    background = Color(0xFF34C759),
+                    size = 24.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = tr("Ready"),
+                        tint = Color.Black,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+
             if (activeStatus is BotPortraitStatus.NeedsYou) {
                 Box(
                     modifier = Modifier
@@ -2876,17 +3313,21 @@ private fun BotPortraitCell(
                         .offset(x = 2.dp, y = (-2).dp)
                         .clip(CircleShape)
                         .background(ConduitColors.Background)
+                        .clickable(role = Role.Button) {
+                            workUi.onStatusTap(bot, activeStatus)
+                        }
                         .padding(2.dp),
                 ) {
                     NeedsYouCountBadge(count = activeStatus.count)
                 }
             }
 
-            // Overlapping bottom-rim status pill
+            // Overlapping bottom-rim status pill (tappable separately from portrait avatar)
             if (!largeFontScale && activeStatus != null) {
                 BotStatusPillView(
                     status = activeStatus,
                     onFace = true,
+                    onClick = { workUi.onStatusTap(bot, activeStatus) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(y = 8.dp),
@@ -2921,6 +3362,7 @@ private fun BotPortraitCell(
             BotStatusPillView(
                 status = activeStatus,
                 onFace = false,
+                onClick = { workUi.onStatusTap(bot, activeStatus) },
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -2954,6 +3396,7 @@ private fun BotStatusPillView(
     status: BotPortraitStatus,
     onFace: Boolean,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     if (status == BotPortraitStatus.Idle) return
     val (tint, icon, label) = when (status) {
@@ -3010,6 +3453,9 @@ private fun BotStatusPillView(
             .background(ConduitColors.Background, shape)
             .background(tint.copy(alpha = 0.14f), shape)
             .border(1.dp, tint.copy(alpha = 0.50f), shape)
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
+            )
             .padding(horizontal = 8.dp, vertical = if (onFace) 3.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3050,6 +3496,16 @@ private fun BotContextDropdownMenu(
                 callbacks.onOpenChat(bot)
             },
         )
+        if (callbacks.canShowWork(bot)) {
+            DropdownMenuItem(
+                text = { Text(tr("Work")) },
+                leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    callbacks.onOpenWork(bot)
+                },
+            )
+        }
         if (callbacks.canEdit) {
             DropdownMenuItem(
                 text = { Text(tr("Edit Bot")) },
@@ -3290,6 +3746,7 @@ private fun BotsList(
     onOpen: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
     groupSection: BotsHomeGroupSectionData,
     bottomPadding: Dp,
 ) {
@@ -3317,7 +3774,7 @@ private fun BotsList(
             }
         } else if (isSearching) {
             items(state.shown, key = { it.name }) { bot ->
-                BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
             }
         } else if (hasPinnedBand) {
             val pinned = state.shown.filter { it.isPinned }
@@ -3331,7 +3788,7 @@ private fun BotsList(
                 )
             }
             items(pinned, key = { "pinned:${it.name}" }) { bot ->
-                BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
             }
             val restSections = if (state.sections != null) {
                 BotCategories.sections(rest, state.categoryOrder) { it.category?.name }
@@ -3345,7 +3802,7 @@ private fun BotsList(
                     }
                     if (section.id !in state.folded) {
                         items(section.items, key = { "${section.id}/${it.name}" }) { bot ->
-                            BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                            BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                         }
                     }
                 }
@@ -3364,14 +3821,14 @@ private fun BotsList(
                     )
                 }
                 items(rest, key = { "rest:${it.name}" }) { bot ->
-                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
             }
         } else {
             val sections = state.sections
             if (sections == null) {
                 items(state.shown, key = { it.name }) { bot ->
-                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
             } else {
                 sections.forEach { section ->
@@ -3380,7 +3837,7 @@ private fun BotsList(
                     }
                     if (section.id !in state.folded) {
                         items(section.items, key = { "${section.id}/${it.name}" }) { bot ->
-                            BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                            BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                         }
                     }
                 }
@@ -3390,7 +3847,7 @@ private fun BotsList(
         if (isSearching && matchingHiddenBots.isNotEmpty()) {
             items(matchingHiddenBots, key = { "search-hidden:${it.name}" }) { bot ->
                 Box(Modifier.alpha(0.6f)) {
-                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                    BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
             }
         } else if (!isSearching && hiddenBots.isNotEmpty()) {
@@ -3404,7 +3861,7 @@ private fun BotsList(
             if (showHiddenBots) {
                 items(hiddenBots, key = { "hidden:${it.name}" }) { bot ->
                     Box(Modifier.alpha(0.6f)) {
-                        BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks)
+                        BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                     }
                 }
             }
@@ -3432,6 +3889,7 @@ private fun BotRow(
     state: BotsUiState,
     onOpen: (BotProfile) -> Unit,
     menuCallbacks: BotContextMenuCallbacks,
+    workUi: BotsHomeWorkUi,
 ) {
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
@@ -3595,7 +4053,15 @@ private fun BotRow(
                     }
                     if (activeStatus is BotPortraitStatus.NeedsYou) {
                         Spacer(Modifier.width(6.dp))
-                        NeedsYouCountBadge(count = activeStatus.count)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    workUi.onStatusTap(bot, activeStatus)
+                                },
+                        ) {
+                            NeedsYouCountBadge(count = activeStatus.count)
+                        }
                     }
                 }
             }

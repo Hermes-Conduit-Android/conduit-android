@@ -3,13 +3,16 @@ package app.conduit.android.ui
 import app.conduit.android.data.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,7 +25,11 @@ import app.conduit.android.ui.theme.ConduitColors
  * of [BotPortraitStatus.title]. An idle bot says nothing.
  */
 @Composable
-fun BotStatusPill(status: BotPortraitStatus, modifier: Modifier = Modifier) {
+fun BotStatusPill(
+    status: BotPortraitStatus,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val title = status.title
     if (title.isEmpty()) return
     val tint = when (status.tone) {
@@ -39,8 +46,12 @@ fun BotStatusPill(status: BotPortraitStatus, modifier: Modifier = Modifier) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
+            .clip(CircleShape)
             .background(tint.copy(alpha = 0.14f), CircleShape)
             .border(1.dp, tint.copy(alpha = 0.35f), CircleShape)
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
+            )
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }

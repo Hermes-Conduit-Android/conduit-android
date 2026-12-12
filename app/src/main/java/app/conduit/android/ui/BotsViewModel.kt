@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BotCategories
+import app.conduit.android.data.BotLiveChats
 import app.conduit.android.data.BotLiveStatus
 import app.conduit.android.data.BotCategoryOps
 import app.conduit.android.data.BotCategoryStore
@@ -21,9 +22,15 @@ import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotProfileDetails
 import app.conduit.android.data.BotSaveResult
 import app.conduit.android.data.BotSearch
+import app.conduit.android.data.BotWorkSnapshot
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.NeedsYouItem
+import app.conduit.android.data.NeedsYouKind
+import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.GroupRoom
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -104,52 +111,172 @@ class BotsViewModel(
     private val categoryLedger: BotOrderSyncLedger? = null,
     /** The durable bot-picture copy, shared with the pickers and headers; null reads the host every time. */
     private val pictureStore: BotPictureStore? = null,
+    /** App-scoped reactive store for bots' workstreams; falls back to [workFeed] only when null. */
+    private val botWorkStore: BotWorkStore? = null,
+    /** App-scoped store for waiting chats / approvals / questions across profiles. */
+    private val needsYouStore: NeedsYouStore? = null,
+    /** Whether the connected plugin reports `bot-workstreams` capability. */
+    private val servesBotWorkstreamsProvider: () -> Boolean = { connection.servesBotWorkstreams },
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
+    private var legacySnapshots: Map<String, BotWorkSnapshot> = emptyMap()
+    private var liveChatRows: Map<String, List<BotLiveStatus.Row>> = emptyMap()
+    private var roomsCache: List<GroupRoom> = emptyList()
 
     /**
-     * Reads every shown bot's work and sets its status pill (iOS
-     * `refreshBotWork` + `BotPortraitStatus.of`). A bot whose read fails
-     * (a host without the plugin's workstreams) keeps no pill.
+     * Reads every shown bot's work, live sessions, talking rooms, and waits once (iOS
+     * `refreshBotWork` + `BotPortraitStatus.of`). Reacts live to [BotWorkStore] and
+     * [NeedsYouStore] updates without polling.
      */
     fun refreshStatuses() {
-        val feed = workFeed ?: return
+        if (botWorkStore == null && workFeed == null && needsYouStore == null && connection.groupsApi() == null) return
         if (statusJob?.isActive == true) return
         val bots = _state.value.visible.map { it.name }
         if (bots.isEmpty()) return
         statusJob = viewModelScope.launch {
-            // Rooms talking now (one groups.state each) and each bot's chats from its profile's live registry.
             val groups = connection.groupsApi()
-            val rooms = try { if (groups != null) groups.list() else emptyList() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            val rooms = try {
+                if (groups != null) groups.list() else emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            roomsCache = rooms
             talking = try {
-                if (groups != null && rooms.isNotEmpty()) BotLiveStatus.readTalking(groups, rooms, talking) else BotLiveStatus.Talking(emptySet(), emptyMap())
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { talking }
+                if (groups != null && rooms.isNotEmpty()) {
+                    BotLiveStatus.readTalking(groups, rooms, talking)
+                } else {
+                    BotLiveStatus.Talking(emptySet(), emptyMap())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                talking
+            }
+
+            val workStore = botWorkStore
+            val feed = workFeed
+            val waitingStore = needsYouStore
+            val waitingApi = if (waitingStore != null && connection.servesWaitingList) {
+                connection.needsYouApi()
+            } else {
+                null
+            }
+            val servesWork = servesBotWorkstreamsProvider()
+
             val results = bots.map { name ->
                 async {
-                    val snapshot = try {
-                        feed(name)?.let { BotWorkFeed.snapshot(it) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
+                    val legacySnapshot = if (workStore != null) {
+                        if (servesWork) {
+                            try {
+                                workStore.refresh(name)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Keep cached/last snapshot on transient refresh errors.
+                            }
+                        }
+                        null
+                    } else if (feed != null && servesWork) {
+                        try {
+                            feed(name)?.let { BotWorkFeed.snapshot(it) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
                         null
                     }
-                    val chats = try {
-                        connection.activeSessions(name)?.let { BotLiveStatus.chats(BotLiveStatus.rows(it), snapshot?.workstreamSessionIds.orEmpty()) }
+
+                    if (waitingStore != null && waitingApi != null) {
+                        try {
+                            val waits = waitingApi.fetchWaiting(name)
+                            if (waits != null) waitingStore.apply(waits, profile = name)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Keep last known waits on transient errors.
+                        }
+                    }
+
+                    val rows = try {
+                        connection.activeSessions(name)?.let { BotLiveStatus.rows(it) }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         null
                     }
-                    val talkingIn = BotLiveStatus.talkingRoomNames(name, rooms, talking.ids)
-                    // A bot the plugin can't read and nothing else says anything about keeps no pill.
-                    val status = if (snapshot == null && chats == null && talkingIn.isEmpty()) null else BotPortraitStatus.of(snapshot, talkingIn, chats)
-                    name to status
+                    Triple(name, legacySnapshot, rows)
                 }
             }.map { it.await() }
-            _state.update { st ->
-                st.copy(statuses = results.mapNotNull { (n, s) -> if (s == null || s == BotPortraitStatus.Idle) null else n to s }.toMap())
+
+            if (workStore == null) {
+                val updatedLegacy = HashMap<String, BotWorkSnapshot>()
+                for ((name, snap, _) in results) {
+                    if (snap != null) updatedLegacy[name] = snap
+                }
+                legacySnapshots = updatedLegacy
             }
+            val updatedRows = HashMap(liveChatRows)
+            for ((name, _, rows) in results) {
+                if (rows != null) updatedRows[name] = rows else updatedRows.remove(name)
+            }
+            liveChatRows = updatedRows
+            recomputeStatuses()
+        }
+    }
+
+    /** Current workstream snapshot for [profile] from [BotWorkStore] or legacy fallback. */
+    fun workSnapshot(profile: String): BotWorkSnapshot? =
+        botWorkStore?.snapshot(profile) ?: legacySnapshots[profile]
+
+    /**
+     * Resolves whether tapping [profile]'s portrait status pill should jump directly to a
+     * waiting regular chat (`NeedsYouItem`) or open `BotOverviewSheet` (`null`), matching
+     * iOS `BotPortraitCell.chatWaitThePillOpens` (`V2BotsHome.swift:1440-1446`).
+     */
+    fun chatWaitForPillTap(
+        profile: String,
+        status: BotPortraitStatus,
+        servesBotWorkstreams: Boolean = servesBotWorkstreamsProvider(),
+    ): NeedsYouItem? = BotsWorkstreamsLogic.chatWaitThePillOpens(
+        profile = profile,
+        status = status,
+        snapshot = workSnapshot(profile),
+        servesBotWorkstreams = servesBotWorkstreams,
+        needsYouItems = needsYouStore?.items?.value.orEmpty(),
+        liveRows = liveChatRows[profile],
+    )
+
+    private fun recomputeStatuses() {
+        val bots = _state.value.roster.map { it.name }
+        if (bots.isEmpty()) return
+        val servesWork = servesBotWorkstreamsProvider()
+        val waits = needsYouStore?.items?.value.orEmpty()
+        val nextStatuses = LinkedHashMap<String, BotPortraitStatus>()
+        for (name in bots) {
+            val snapshot = if (servesWork) workSnapshot(name) else null
+            val chats = BotsWorkstreamsLogic.botLiveChats(
+                profile = name,
+                rows = liveChatRows[name],
+                needsYouItems = waits,
+                leavingOut = snapshot?.sessionIds.orEmpty(),
+            )
+            val talkingIn = BotLiveStatus.talkingRoomNames(name, roomsCache, talking.ids)
+            val status = if (snapshot == null && chats == null && talkingIn.isEmpty()) {
+                null
+            } else {
+                BotPortraitStatus.of(snapshot, talkingIn, chats)
+            }
+            if (status != null && status != BotPortraitStatus.Idle) {
+                nextStatuses[name] = status
+            }
+        }
+        _state.update { st ->
+            if (st.statuses == nextStatuses) st else st.copy(statuses = nextStatuses)
         }
     }
 
@@ -205,6 +332,14 @@ class BotsViewModel(
         }
         // A saved sign-in's socket opens later: load again once it reopens.
         viewModelScope.launch { connection.reconnected.collect { reload() } }
+        // React live to shared workstream snapshots, waiting items, and plugin capability updates.
+        botWorkStore?.let { store ->
+            viewModelScope.launch { store.state.collect { recomputeStatuses() } }
+        }
+        needsYouStore?.let { store ->
+            viewModelScope.launch { store.items.collect { recomputeStatuses() } }
+        }
+        viewModelScope.launch { connection.pluginCapabilities.collect { recomputeStatuses() } }
         reload()
     }
 
@@ -224,6 +359,7 @@ class BotsViewModel(
                 if (snapshot != null) {
                     serverInjectsProtocol = snapshot.supportsBotProtocol
                     loadPictures(snapshot.bots)
+                    recomputeStatuses()
                     scheduleOrderSync(delayMillis = 0)
                     scheduleCategorySync(delayMillis = 0)
                 }
@@ -604,5 +740,216 @@ class DeviceBotCategoryLedger(context: android.content.Context) : BotOrderSyncLe
 
     private companion object {
         const val KEY = "conduit.bots.categories.synced"
+    }
+}
+
+/**
+ * Snapshot ready-count observation key for finish-ripple detection
+ * (iOS `BotPortraitCell.ReadyCount`, `V2BotsHome.swift:1829-1839`).
+ */
+data class BotReadyCountSample(
+    val dashboardKey: String?,
+    val count: Int?,
+    val isKept: Boolean,
+) {
+    companion object {
+        fun of(dashboardKey: String?, snapshot: BotWorkSnapshot?): BotReadyCountSample =
+            BotReadyCountSample(
+                dashboardKey = dashboardKey,
+                count = snapshot?.readyCount,
+                isKept = snapshot?.isKept ?: false,
+            )
+    }
+}
+
+/**
+ * Pure finish-ripple detection and animation geometry matching iOS `BotPortraitCell` +
+ * `BotPortraitMotion` (`V2BotsHome.swift:1561-1565, 2657-2658, 2743-2752`).
+ */
+object BotFinishRipple {
+    /** Expanding green ring ripple duration (iOS `BotPortraitMotion.ripple = 1.2s`). */
+    const val RIPPLE_DURATION_MS: Long = 1_200L
+
+    /** Green corner checkmark visibility duration (iOS `BotPortraitMotion.finishShown = 1600ms`). */
+    const val BADGE_DURATION_MS: Long = 1_600L
+
+    /**
+     * Returns true iff [next] is a live ready-count increase over [previous] on the same
+     * dashboard. Cold-start disk-cache hydration (`previous.isKept == true`), dashboard
+     * switches, initial mounts, and equal/decreased counts never fire a ripple.
+     */
+    fun shouldRipple(previous: BotReadyCountSample?, next: BotReadyCountSample): Boolean {
+        if (previous == null) return false
+        if (previous.dashboardKey != next.dashboardKey) return false
+        if (previous.isKept || next.isKept) return false
+        val was = previous.count ?: return false
+        val now = next.count ?: return false
+        return now > was
+    }
+
+    /** Returns `(scale, alpha)` for the expanding ring at [elapsedMs] after completion. */
+    fun rippleFrame(elapsedMs: Long): Pair<Float, Float> {
+        val progress = (elapsedMs.toFloat() / RIPPLE_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+        val scale = 1f + 0.9f * progress
+        val alpha = 0.9f * (1f - progress)
+        return scale to alpha
+    }
+}
+
+/** Resolved navigation action when the user taps a [NeedsYouItem] row. */
+sealed interface NeedsYouTapAction {
+    data class OpenGroupRoom(val roomId: String) : NeedsYouTapAction
+    data class OpenChat(
+        val sessionId: String,
+        val profile: String,
+        /** False for workstream waits and asked-questions: open chat directly without scrolling to a card. */
+        val revealsCard: Boolean,
+        val isWorkstream: Boolean,
+    ) : NeedsYouTapAction
+}
+
+/**
+ * Pure Bots Home & Needs You workstreams coordination logic ported from iOS
+ * `AppState+LiveStatusEveryProfile.swift`, `V2BotsHome.swift`, and `AppState+NeedsYou.swift`.
+ */
+object BotsWorkstreamsLogic {
+
+    /**
+     * Merges profile-scoped `session.active_list` rows with [NeedsYouStore] items for [profile],
+     * excluding workstream sessions in [leavingOut] and asked-questions (`asked != null`, which
+     * `BotWorkSnapshot.needsYouCount` already counts).
+     */
+    fun botLiveChats(
+        profile: String,
+        rows: List<BotLiveStatus.Row>?,
+        needsYouItems: List<NeedsYouItem>,
+        leavingOut: Set<String> = emptySet(),
+    ): BotLiveChats? {
+        val waits = needsYouItems.count { item ->
+            item.roomId == null &&
+                item.asked == null &&
+                item.profile.equals(profile, ignoreCase = true) &&
+                item.sessionIds.none { it in leavingOut }
+        }
+        val fromRegistry = rows?.let { BotLiveStatus.chats(it, leavingOut) }
+        if (fromRegistry == null) {
+            return if (waits > 0) BotLiveChats(waiting = waits, working = 0) else null
+        }
+        return fromRegistry.copy(waiting = maxOf(fromRegistry.waiting, waits))
+    }
+
+    /**
+     * Returns the newest regular-chat wait for [profile] (iOS `AppState.newestBotChatWait`):
+     * prefers [needsYouItems] (sorted newest-first), falling back to a profile-scoped
+     * `session.active_list` row whose status is `"waiting"`.
+     */
+    fun newestBotChatWait(
+        profile: String,
+        needsYouItems: List<NeedsYouItem>,
+        liveRows: List<BotLiveStatus.Row>? = null,
+        leavingOut: Set<String> = emptySet(),
+    ): NeedsYouItem? {
+        needsYouItems.firstOrNull { item ->
+            item.roomId == null &&
+                item.asked == null &&
+                item.profile.equals(profile, ignoreCase = true) &&
+                item.sessionIds.none { it in leavingOut }
+        }?.let { return it }
+
+        val rows = liveRows ?: return null
+        if (rows.isEmpty() || !rows.all { it.profileScoped }) return null
+        val waitingRow = rows.lastOrNull { row ->
+            val openId = row.storedId.ifEmpty { row.runtimeId }
+            row.status == "waiting" && openId.isNotEmpty() && row.ids.none { it in leavingOut }
+        } ?: return null
+        val openId = waitingRow.storedId.ifEmpty { waitingRow.runtimeId }
+        return NeedsYouItem(
+            waitId = "registry:$openId",
+            profile = profile,
+            kind = NeedsYouKind.APPROVAL,
+            sessionIds = listOf(openId),
+        )
+    }
+
+    /**
+     * Determines what tapping a portrait status pill opens (iOS `BotPortraitCell.chatWaitThePillOpens`):
+     * returns a regular chat [NeedsYouItem] iff [status] is [BotPortraitStatus.NeedsYou] and the bot
+     * has zero workstream waits (`work.needsYouCount == 0`); otherwise returns null so the caller
+     * opens `BotOverviewSheet`.
+     */
+    fun chatWaitThePillOpens(
+        profile: String,
+        status: BotPortraitStatus,
+        snapshot: BotWorkSnapshot?,
+        servesBotWorkstreams: Boolean,
+        needsYouItems: List<NeedsYouItem>,
+        liveRows: List<BotLiveStatus.Row>? = null,
+    ): NeedsYouItem? {
+        if (status !is BotPortraitStatus.NeedsYou) return null
+        val activeSnapshot = if (servesBotWorkstreams) snapshot else null
+        val workNeedsYou = if (activeSnapshot?.isOn == true) activeSnapshot.needsYouCount else 0
+        if (workNeedsYou > 0) return null
+        return newestBotChatWait(
+            profile = profile,
+            needsYouItems = needsYouItems,
+            liveRows = liveRows,
+            leavingOut = activeSnapshot?.sessionIds.orEmpty(),
+        )
+    }
+
+    /**
+     * Resolves a tap on a [NeedsYouItem] row in `SessionsScreen`'s Needs You sheet:
+     * - Group room waits open the group room.
+     * - Workstream & asked-question rows carry `revealsCard == false` so the target chat opens
+     *   directly without attempting to scroll to an inline approval card.
+     */
+    fun resolveNeedsYouTap(item: NeedsYouItem): NeedsYouTapAction? {
+        item.roomId?.takeIf { it.isNotBlank() }?.let { roomId ->
+            return NeedsYouTapAction.OpenGroupRoom(roomId)
+        }
+        val sessionId = item.sessionIds.firstOrNull { it.isNotBlank() } ?: return null
+        return NeedsYouTapAction.OpenChat(
+            sessionId = sessionId,
+            profile = item.profile,
+            revealsCard = item.revealsCard,
+            isWorkstream = item.kind == NeedsYouKind.WORKSTREAM,
+        )
+    }
+
+    /** Waiting count for [profile] on a profile chip without double-counting work + store waits. */
+    fun waitingCountForProfile(
+        profile: String,
+        botStatuses: Map<String, BotPortraitStatus>,
+        needsYouItems: List<NeedsYouItem>,
+    ): Int {
+        val statusCount = botStatuses.entries
+            .firstOrNull { it.key.equals(profile, ignoreCase = true) }
+            ?.value
+            ?.let { (it as? BotPortraitStatus.NeedsYou)?.count }
+            ?: 0
+        val storeCount = needsYouItems.count { it.profile.equals(profile, ignoreCase = true) }
+        return maxOf(statusCount, storeCount)
+    }
+
+    /** Bots whose status says `NeedsYou` but have no explicit item in [needsYouItems]. */
+    fun uncoveredNeedsYouBots(
+        needsYouItems: List<NeedsYouItem>,
+        botStatuses: Map<String, BotPortraitStatus>,
+    ): List<Pair<String, Int>> {
+        val coveredProfiles = needsYouItems.mapTo(HashSet()) { it.profile.lowercase() }
+        return botStatuses.entries.mapNotNull { (profile, status) ->
+            val count = (status as? BotPortraitStatus.NeedsYou)?.count ?: 0
+            if (count > 0 && profile.lowercase() !in coveredProfiles) profile to count else null
+        }
+    }
+
+    /** Aggregate Needs You badge count across [needsYouItems], uncovered bots, and unread chats. */
+    fun totalNeedsYouCount(
+        needsYouItems: List<NeedsYouItem>,
+        botStatuses: Map<String, BotPortraitStatus>,
+        unreadSessionsCount: Int,
+    ): Int {
+        val uncovered = uncoveredNeedsYouBots(needsYouItems, botStatuses).sumOf { it.second }
+        return needsYouItems.size + uncovered + unreadSessionsCount
     }
 }
