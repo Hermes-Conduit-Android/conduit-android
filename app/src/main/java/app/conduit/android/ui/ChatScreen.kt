@@ -240,7 +240,21 @@ internal object ChatWorkstreamsLogic {
     }
 
     /**
-     * Identifies a canonical Bot Chat (`"Bot Chat"` title or matching `chatBot.canonicalSessionId`).
+     * The roster's bot for the chat's profile; the default profile also
+     * matches the bot the roster marks as default.
+     */
+    fun chatBotFor(roster: List<BotProfile>, profileName: String): BotProfile? =
+        roster.firstOrNull { it.name.equals(profileName, ignoreCase = true) }
+            ?: if (BotMode.isDefaultProfile(profileName)) {
+                roster.firstOrNull { it.isDefault || BotMode.isDefaultProfile(it.name) }
+            } else {
+                null
+            }
+
+    /**
+     * Identifies a canonical Bot Chat (`"Bot Chat"` title or the roster's
+     * `canonical_session`, by its registry id or its lineage tip: Bots Home
+     * opens the tip, which differs from the id once the chat was compressed).
      * A session already matched to a workstream is never treated as the canonical Bot Chat.
      */
     fun isBotChat(
@@ -251,22 +265,30 @@ internal object ChatWorkstreamsLogic {
     ): Boolean {
         if (isWorkstream) return false
         if (chatTitle?.trim() == BotMode.CANONICAL_CHAT_TITLE) return true
-        val canonicalId = chatBot?.canonicalSessionId
-        return canonicalId != null && canonicalId in sessionIds
+        val canonical = chatBot?.canonicalSession ?: return false
+        return listOf(canonical.id, canonical.resolvedId)
+            .any { !it.isNullOrBlank() && it.trim() in sessionIds }
     }
 
-    /** Resolves the top bar title, falling back to `activeWorkstream.shownTitle` on default/blank titles. */
+    /**
+     * Resolves the top bar title, falling back to `activeWorkstream.shownTitle` on default/blank titles.
+     * A Bot Chat is born hidden, so the session list never gives it a title; when
+     * [isBotChat] knows it from the roster, a blank title reads as the agent's name,
+     * the same as the canonical `"Bot Chat"` title does.
+     */
     fun resolveShownTitle(
         chatTitle: String?,
         fallbackTitle: String,
         agentName: String,
         activeWorkstream: BotWorkItem?,
+        isBotChat: Boolean = false,
     ): String {
         val raw = chatTitle?.trim().orEmpty()
         if (activeWorkstream != null && (raw.isEmpty() || raw.equals(DEFAULT_NEW_CONVERSATION_TITLE, ignoreCase = true))) {
             return activeWorkstream.shownTitle
         }
         return when {
+            raw.isEmpty() && isBotChat -> agentName
             raw.isEmpty() -> fallbackTitle
             raw == BotMode.CANONICAL_CHAT_TITLE -> agentName
             else -> raw
@@ -470,12 +492,7 @@ fun ChatScreen(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val profileName = viewModel.activeProfile
     val chatBot = remember(botRoster, profileName) {
-        botRoster.firstOrNull { it.name.equals(profileName, ignoreCase = true) }
-            ?: if (BotMode.isDefaultProfile(profileName)) {
-                botRoster.firstOrNull { it.isDefault || BotMode.isDefaultProfile(it.name) }
-            } else {
-                null
-            }
+        ChatWorkstreamsLogic.chatBotFor(botRoster, profileName)
     }
     val botScreenSupported = rememberChatBotScreenSupport(
         connection,
@@ -510,11 +527,12 @@ fun ChatScreen(
     }
     val workstreamsEnabled = servesBotWorkstreams && botWorkStore != null
     val botSnapshot = workState?.snapshot(profileName)
-    val shownTitle = remember(chatTitle, title, agentName, activeWorkstream) {
+    val shownTitle = remember(chatTitle, title, agentName, activeWorkstream, isBotChat) {
         ChatWorkstreamsLogic.resolveShownTitle(
             chatTitle = chatTitle,
             fallbackTitle = title,
             agentName = agentName,
+            isBotChat = isBotChat,
             activeWorkstream = activeWorkstream,
         )
     }

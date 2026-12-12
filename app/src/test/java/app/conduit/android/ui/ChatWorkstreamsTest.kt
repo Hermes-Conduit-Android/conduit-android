@@ -291,6 +291,60 @@ class ChatWorkstreamsTest {
         assertEquals("Furina", ChatWorkstreamsLogic.resolveShownTitle(BotMode.CANONICAL_CHAT_TITLE, "Chat", "Furina", null))
     }
 
+    // A Bot Chat is born hidden: opened from its portrait on Bots Home, the
+    // session list gives it no title, so the roster's canonical_session names it.
+    private fun canonical(id: String, tip: String? = null) =
+        BotCanonicalSession(id = id, resolvedId = tip, lastActive = null, preview = null)
+
+    private val portraitRoster = listOf(
+        BotProfile(name = "default", displayName = "Ayla", isDefault = true, canonicalSession = canonical("bc-default")),
+        BotProfile(name = "nova", displayName = "Nova", canonicalSession = canonical("bc-nova")),
+    )
+
+    /** What ChatScreen draws for a chat opened on [profile] with [ids] and no title. */
+    private fun untitledTitle(profile: String, ids: Set<String>): String {
+        val chatBot = ChatWorkstreamsLogic.chatBotFor(portraitRoster, profile)
+        val isBotChat = ChatWorkstreamsLogic.isBotChat(null, chatBot, ids, isWorkstream = false)
+        return ChatWorkstreamsLogic.resolveShownTitle(
+            chatTitle = null,
+            fallbackTitle = "Chat",
+            agentName = ComposerPlaceholder.agentName(profile, portraitRoster),
+            activeWorkstream = null,
+            isBotChat = isBotChat,
+        )
+    }
+
+    @Test
+    fun `the default bot's Bot Chat opened from its portrait with no title shows the agent's name`() {
+        assertEquals("Ayla", untitledTitle("default", setOf("bc-default", "live-1")))
+    }
+
+    @Test
+    fun `a secondary bot's Bot Chat opened from its portrait with no title shows the agent's name`() {
+        assertEquals("Nova", untitledTitle("nova", setOf("bc-nova", "live-2")))
+    }
+
+    @Test
+    fun `an untitled chat that isn't the bot's Bot Chat keeps the fallback title`() {
+        assertEquals("Chat", untitledTitle("nova", setOf("other-chat")))
+        assertEquals("Chat", untitledTitle("default", setOf("bc-nova")))
+        assertEquals("Chat", untitledTitle("ghost", setOf("bc-nova")))
+    }
+
+    @Test
+    fun `a compressed Bot Chat is recognised by the canonical session's lineage tip`() {
+        val bot = BotProfile(name = "nova", canonicalSession = canonical("bc-nova", tip = "bc-nova-tip"))
+        assertTrue(ChatWorkstreamsLogic.isBotChat(null, bot, setOf("bc-nova-tip"), isWorkstream = false))
+        assertFalse(ChatWorkstreamsLogic.isBotChat(null, bot, setOf("other"), isWorkstream = false))
+        assertFalse(ChatWorkstreamsLogic.isBotChat(null, BotProfile(name = "nova", canonicalSession = canonical("bc-nova", tip = "")), setOf(""), isWorkstream = false))
+    }
+
+    @Test
+    fun `a workstream with no title keeps its own title, not the agent's name`() {
+        val ws = workItem(ref = "W5", title = "Migrate cache")
+        assertEquals("Migrate cache", ChatWorkstreamsLogic.resolveShownTitle(null, "Chat", "Nova", ws, isBotChat = true))
+    }
+
     @Test
     fun `unmatchedLookupPlan loads resolved once for known workstream else polls refresh`() {
         assertEquals(
