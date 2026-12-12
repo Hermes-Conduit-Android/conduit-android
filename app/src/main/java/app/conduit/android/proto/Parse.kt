@@ -485,6 +485,22 @@ object Parse {
     private const val CRON_JOB_BLOCK_END = "]\n\n"
     private const val CRON_JOB_RUN_TIME_PREFIX = "[CURRENT RUN TIME:"
 
+    // A cron job's `skills` load ahead of its prompt (hermes-agent
+    // `cron/scheduler_prompt.py:_load_cron_skill_parts`): the activation
+    // note, the whole skill payload, then the instruction marker carrying
+    // the scheduler preamble + job prompt. The marker is matched from the
+    // END (hermes-agent `session_rules/turns.py`
+    // `extract_user_instruction_from_skill_message`): a skill body may
+    // quote the marker, and frontmatter arrays/tags carry `]`s, so no
+    // bracket-counting boundary is safe.
+    private const val SKILL_INVOCATION_PREFIX = "[IMPORTANT: The user has invoked the \""
+    private const val SKILL_INVOCATION_SUFFIX =
+        "\" skill, indicating they want you to follow its instructions. " +
+            "The full skill content is loaded below.]\n\n"
+    private const val SKILL_INSTRUCTION_MARKER =
+        "The user has provided the following instruction alongside the skill invocation: "
+    private const val SKILL_RUNTIME_NOTE = "\n\n[Runtime note:"
+
     /**
      * The job prompt after a scheduled cron job's scheduler preamble
      * (hermes-agent `cron/scheduler_prompt.py`), or null when [text] does
@@ -495,23 +511,84 @@ object Parse {
      * bounded head is scanned, as in [hasCompactionSummaryPrefix]; a miss
      * leaves the row exactly as it arrived.
      *
+     * A job that also loads a skill prepends the whole skill payload
+     * ahead of that same preamble (see [stripCronSkillPreamble]), and a
+     * gateway that already projected the turn to its typed invocation
+     * (see [stripProjectedCronSkillPreamble]) arrives whitespace-folded;
+     * both fold to the same remainder here.
+     *
      * Internal so the offline cache can fold pre-fix copies out the same
      * way (see `ChatCache.decodeMessage`).
      */
     internal fun stripCronJobPreamble(text: String): String? {
-        if (!text.startsWith(CRON_JOB_PREAMBLE_ANCHOR)) return null
-        val head = text.take(CRON_JOB_PREAMBLE_SCAN_LIMIT)
-        val terminator = head.indexOf(CRON_JOB_BLOCK_END)
-        if (terminator < 0) return null
-        var remainderStart = terminator + CRON_JOB_BLOCK_END.length
-        if (text.startsWith(CRON_JOB_RUN_TIME_PREFIX, remainderStart)) {
-            val runtimeEnd = minOf(text.length, remainderStart + CRON_JOB_PREAMBLE_SCAN_LIMIT)
-            val runtimeTerminator = text.subSequence(remainderStart, runtimeEnd)
-                .indexOf(CRON_JOB_BLOCK_END)
-            if (runtimeTerminator < 0) return null
-            remainderStart += runtimeTerminator + CRON_JOB_BLOCK_END.length
+        if (text.startsWith(CRON_JOB_PREAMBLE_ANCHOR)) {
+            val head = text.take(CRON_JOB_PREAMBLE_SCAN_LIMIT)
+            val terminator = head.indexOf(CRON_JOB_BLOCK_END)
+            if (terminator < 0) return null
+            var remainderStart = terminator + CRON_JOB_BLOCK_END.length
+            if (text.startsWith(CRON_JOB_RUN_TIME_PREFIX, remainderStart)) {
+                val runtimeEnd = minOf(text.length, remainderStart + CRON_JOB_PREAMBLE_SCAN_LIMIT)
+                val runtimeTerminator = text.subSequence(remainderStart, runtimeEnd)
+                    .indexOf(CRON_JOB_BLOCK_END)
+                if (runtimeTerminator < 0) return null
+                remainderStart += runtimeTerminator + CRON_JOB_BLOCK_END.length
+            }
+            return text.substring(remainderStart)
         }
-        return text.substring(remainderStart)
+        return stripCronSkillPreamble(text) ?: stripProjectedCronSkillPreamble(text)
+    }
+
+    /**
+     * The instruction after a raw skill payload in a cron-shaped row, or
+     * null when [text] does not open with the exact single-skill activation
+     * note (hermes-agent `cron/scheduler_prompt.py:259`,
+     * `agent/skill_commands.py:897`) followed by a skill payload
+     * (frontmatter or a body heading) and the instruction marker. The
+     * instruction is matched from the last marker, since the body may
+     * quote it. A cron instruction carries the scheduler preamble, which
+     * folds out through [stripCronJobPreamble] as usual; any other
+     * instruction is the real remainder verbatim. Prose that merely
+     * starts with `[IMPORTANT:` never matches the full shape.
+     */
+    private fun stripCronSkillPreamble(text: String): String? {
+        if (!text.startsWith(SKILL_INVOCATION_PREFIX)) return null
+        val nameEnd = text.indexOf('"', SKILL_INVOCATION_PREFIX.length)
+        if (nameEnd < 0 || nameEnd == SKILL_INVOCATION_PREFIX.length) return null
+        if (!text.startsWith(SKILL_INVOCATION_SUFFIX, nameEnd)) return null
+        val contentStart = nameEnd + SKILL_INVOCATION_SUFFIX.length
+        if (!text.startsWith("---\n", contentStart) && !text.startsWith("# ", contentStart)) {
+            return null
+        }
+        val marker = text.lastIndexOf(SKILL_INSTRUCTION_MARKER)
+        if (marker < contentStart) return null
+        var instruction = text.substring(marker + SKILL_INSTRUCTION_MARKER.length)
+        val runtimeNote = instruction.indexOf(SKILL_RUNTIME_NOTE)
+        if (runtimeNote >= 0) instruction = instruction.substring(0, runtimeNote)
+        if (instruction.startsWith(CRON_JOB_PREAMBLE_ANCHOR)) {
+            return stripCronJobPreamble(instruction)
+        }
+        return instruction
+    }
+
+    /**
+     * The job prompt after a gateway-projected cron skill row, or null.
+     * Hermes' history projection collapses a skill turn to
+     * `/<skill> <instruction>` with whitespace folded
+     * (`tui_gateway/session_history.py:_skill_scaffold_projection`), so a
+     * cron job's instruction arrives as one line and the hint's
+     * `]\n\n` terminators are gone. The run-time block still ends at its
+     * own `]`: a date string carries no `]`.
+     */
+    private fun stripProjectedCronSkillPreamble(text: String): String? {
+        if (!text.startsWith("/")) return null
+        val nameEnd = text.indexOf(' ')
+        if (nameEnd <= 1) return null
+        if (!text.startsWith(CRON_JOB_PREAMBLE_ANCHOR, nameEnd + 1)) return null
+        val runTimeStart = text.indexOf(CRON_JOB_RUN_TIME_PREFIX, nameEnd)
+        if (runTimeStart < 0) return null
+        val runTimeEnd = text.indexOf(']', runTimeStart)
+        if (runTimeEnd < 0) return null
+        return text.substring(runTimeEnd + 1).trimStart()
     }
 
     /**

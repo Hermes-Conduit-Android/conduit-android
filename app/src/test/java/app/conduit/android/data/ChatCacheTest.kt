@@ -249,6 +249,31 @@ class ChatCacheTest {
     }
 
     @Test
+    fun `a pre-fix cached cron skill dump heals into a system row on decode`() {
+        val cache = cache()
+        val jobPrompt = "Sync the group and post a one-line report."
+        // As a pre-fix copy holds it: one user row carrying the whole
+        // skill payload ahead of the scheduler preamble and job prompt.
+        val preFixUser = ChatMessage(
+            id = "u1",
+            role = Role.User,
+            text = "[IMPORTANT: The user has invoked the \"computer-use\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\n---\nname: computer-use\ntags: [desktop, cua]\n---\n\n# Computer Use\n\nBody [with brackets].\n\nThe user has provided the following instruction alongside the skill invocation: [IMPORTANT: You are running as a scheduled cron job. DELIVERY: Send your final report as your reply in this chat. SILENT: If there is nothing new to report, reply with exactly [SILENT] and nothing else; a lone [SILENT] suppresses delivery entirely. FAILURE: If a check fails, say so plainly in the report; never emit [CRON_FAILURE] yourself. RECURSION: Never schedule another run of this job and never emit [SILENT] as part of a real report.]\n\n[CURRENT RUN TIME: Friday, December 12, 2026 10:01 PM Asia/Taipei]\n\n$jobPrompt",
+            timestamp = 1.0,
+        )
+
+        assertTrue(cache.saveTranscript(
+            "https://one.example", "default", "s1",
+            listOf(preFixUser, message("a1", "Report posted.", timestamp = 2.0)),
+        ))
+        val loaded = cache.loadTranscript("https://one.example", "default", "s1")!!
+
+        assertEquals(Role.System, loaded.messages[0].role)
+        assertEquals(jobPrompt, loaded.messages[0].text)
+        assertEquals("cron_job", loaded.messages[0].displayKind)
+        assertEquals("Report posted.", loaded.messages[1].text)
+    }
+
+    @Test
     fun `a saved cron report keeps its kind through the cache`() {
         val cache = cache()
         val cron = ChatMessage(
