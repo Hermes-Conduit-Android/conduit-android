@@ -156,6 +156,7 @@ import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotSearch
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
@@ -359,13 +360,21 @@ fun BotsScreen(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: RpcSocketClosedException) {
+                isRefreshing = false
+                // The socket died mid-read: no banner with the raw
+                // "socket is not open". Keep loading; this effect is keyed
+                // on the socket state, so the reopen lists the rooms again.
+                if (roomsState.rooms.isEmpty()) {
+                    roomsState = roomsState.copy(loading = true, error = null)
+                }
             } catch (e: Exception) {
                 isRefreshing = false
                 // Only surface a rooms error when we have no cached rooms to display.
                 if (roomsState.rooms.isEmpty()) {
                     roomsState = roomsState.copy(
                         loading = false,
-                        error = e.message?.takeIf { it.isNotBlank() } ?: tr("Couldn't load your group chats."),
+                        error = tr("Couldn't load your group chats."),
                     )
                 }
             }
