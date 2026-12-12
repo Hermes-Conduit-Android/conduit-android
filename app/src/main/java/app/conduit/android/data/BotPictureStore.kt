@@ -123,7 +123,7 @@ class BotPictureStore(
             return cached.bytes
         }
         val fresh = fetchQuietly(fetch)
-        if (!fresh.isNullOrEmpty()) {
+        if (fresh != null && fresh.isNotEmpty()) {
             withContext(ioDispatcher) { put(name, fresh) }
             return fresh
         }
@@ -137,7 +137,7 @@ class BotPictureStore(
         onRefreshed: suspend (ByteArray) -> Unit,
     ) {
         val fresh = fetchQuietly(fetch)
-        if (fresh.isNullOrEmpty()) return
+        if (fresh == null || fresh.isEmpty()) return
         val changed = !fresh.contentEquals(staleBytes)
         withContext(ioDispatcher) { put(name, fresh) }
         if (!changed) return
