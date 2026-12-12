@@ -399,7 +399,7 @@ fun BotEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = tr("Work"),
+                            text = tr("Work (workstreams)", fallback = "Work"),
                             color = ConduitColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,

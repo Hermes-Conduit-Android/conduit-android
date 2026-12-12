@@ -392,6 +392,7 @@ fun SessionsScreen(
                     pictureStore = app.botPictureStore,
                     botWorkStore = effectiveWorkStore ?: app.botWorkStore,
                     needsYouStore = effectiveNeedsYouStore ?: app.needsYouStore,
+                    dashboardIdProvider = { app.activeWorkDashboardScope() },
                     servesBotWorkstreamsProvider = { servesBotWorkstreams ?: connection.servesBotWorkstreams },
                 )
             }
@@ -488,10 +489,11 @@ fun SessionsScreen(
         val store = effectiveNeedsYouStore ?: return@LaunchedEffect
         if (!pluginCaps.servesWaitingList) return@LaunchedEffect
         val api = connection.needsYouApi() ?: return@LaunchedEffect
+        val scopeId = appInstance?.activeWorkDashboardScope() ?: store.currentDashboardId()
         for (profile in stripProfiles) {
             try {
                 val listed = api.fetchWaiting(profile)
-                if (listed != null) store.apply(listed, profile = profile)
+                if (listed != null) store.apply(listed, profile = profile, dashboardId = scopeId)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -1165,7 +1167,7 @@ fun SessionsScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                         if (uncoveredNeedsYouBots.isNotEmpty()) {
-                            ConduitSectionHeader(title = tr("Bots waiting"), count = uncoveredNeedsYouBots.size)
+                            ConduitSectionHeader(title = tr("Bots"), count = uncoveredNeedsYouBots.size)
                             ConduitSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()

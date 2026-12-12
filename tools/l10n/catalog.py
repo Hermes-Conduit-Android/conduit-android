@@ -18,7 +18,9 @@ def load(ios):
                     if pl and set(x['variations'])=={'plural'} and all('stringUnit' in c for c in pl.values()) and 'other' in pl:
                         tr[l]={c:v['stringUnit']['value'] for c,v in pl.items()}
             if len(tr)<len(LANGS): continue          # device variations etc.
-            if not any(isinstance(v,dict) for v in tr.values()): pass
+            if not any(isinstance(v,dict) for v in tr.values()):
+                en_su=loc.get('en',{}).get('stringUnit',{}).get('value')
+                if en_su is not None: tr['en']=en_su
             else:
                 en=loc.get('en',{}).get('variations',{}).get('plural')
                 tr['en']={c:v['stringUnit']['value'] for c,v in en.items()} if en else k

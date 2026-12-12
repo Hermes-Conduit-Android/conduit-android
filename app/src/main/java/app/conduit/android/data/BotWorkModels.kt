@@ -874,7 +874,7 @@ data class BotWorkSnapshot(
             if (needsYouCount > 0) parts += trf("%s needs you", needsYouCount)
             if (readyCount > 0) parts += trf("%s ready", readyCount)
             if (parts.isEmpty() && (items.isNotEmpty() || resolvedCount > 0 || backgroundCount > 0)) {
-                return tr("Work")
+                return tr("Work (workstreams)", fallback = "Work")
             }
             return if (parts.isEmpty()) null else parts.joinToString(" · ")
         }

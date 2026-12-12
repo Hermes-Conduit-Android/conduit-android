@@ -275,6 +275,72 @@ class NeedsYouWorkstreamsTest {
     }
 
     @Test
+    fun `NeedsYouStore dropAnsweredQuestion stays consistent across dashboardId scopes`() {
+        var nowMs = 2_000_000L
+        val store = NeedsYouStore(clockMs = { nowMs })
+        val asked = BotWorkCoordination.CoordinationItem.parse(
+            json(
+                """
+                {
+                  "id": "Q42",
+                  "kind": "proposal",
+                  "at": 1700000200.0,
+                  "text": "Ship fix?",
+                  "status": "open",
+                  "actions": ["approve", "decline"]
+                }
+                """.trimIndent(),
+            ),
+        )!!
+        val item = NeedsYouItem(
+            waitId = "asked-Q42",
+            profile = "furina",
+            kind = NeedsYouKind.QUESTION,
+            sessionIds = listOf("s-chat"),
+            title = "Furina",
+            summary = "Ship fix?",
+            questions = 1,
+            since = 1700000200.0,
+            asked = asked,
+        )
+
+        // Startup initializes store with active dashboard scope.
+        store.reset(dashboardId = "dash-1")
+        assertEquals("dash-1", store.currentDashboardId())
+
+        // Polling calls apply() without explicit dashboardId (e.g. legacy/test callers) — keeps "dash-1".
+        store.apply(listOf(item), profile = "furina")
+        assertEquals("dash-1", store.currentDashboardId())
+        assertEquals(1, store.items.value.size)
+
+        // Stale drop from another dashboard must NOT remove active dashboard's question.
+        store.dropAnsweredQuestion("Q42", profile = "furina", dashboardId = "dash-other")
+        assertEquals(1, store.items.value.size)
+
+        // Matching dashboard drop (e.g. ChatAskedQuestionBar / BotWorkPanel / BotsScreen) removes it immediately.
+        store.dropAnsweredQuestion("Q42", profile = "furina", dashboardId = "dash-1")
+        assertTrue(store.items.value.isEmpty())
+
+        // In-flight read for "dash-1" cannot resurrect it during the hold window.
+        nowMs += 5_000L
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertTrue(store.items.value.isEmpty())
+
+        // After hold expires and item returns, dropping with omitted/null dashboardId still targets active "dash-1".
+        nowMs += NeedsYouStore.ANSWERED_QUESTION_HOLD_MS
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertEquals(1, store.items.value.size)
+
+        store.dropAnsweredQuestion("Q42", profile = "furina", dashboardId = null)
+        assertTrue(store.items.value.isEmpty())
+
+        // And hold suppresses immediate re-apply for "dash-1".
+        nowMs += 5_000L
+        store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
+        assertTrue(store.items.value.isEmpty())
+    }
+
+    @Test
     fun `DirectHostPushWatcher routes workstreams poll through workstreamsDashboard and falls back to wait label`() = runBlocking {
         val workstreamsCalls = mutableListOf<Pair<String, String>>()
         val watcher = DirectHostPushWatcher(

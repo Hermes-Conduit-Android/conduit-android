@@ -503,7 +503,7 @@ fun BotWorkSettingsScreen(
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
-        title = tr("Work"),
+        title = tr("Work (workstreams)", fallback = "Work"),
         onBack = onBack,
     ) {
         val settings = state.settings
@@ -511,7 +511,7 @@ fun BotWorkSettingsScreen(
             settings == null && state.loadFailed -> {
                 item(key = "work-load-failed") {
                     WorkSettingsSection(
-                        title = tr("Work"),
+                        title = tr("Work (workstreams)", fallback = "Work"),
                         icon = Icons.Rounded.WarningAmber,
                         iconTint = ConduitColors.Attention,
                     ) {
@@ -563,7 +563,7 @@ fun BotWorkSettingsScreen(
                 item(key = "work-section") {
                     val enabled = !state.isSaving
                     WorkSettingsSection(
-                        title = tr("Work"),
+                        title = tr("Work (workstreams)", fallback = "Work"),
                         icon = Icons.Rounded.AccountTree,
                         iconTint = ConduitColors.Accent,
                         enabled = enabled,
@@ -955,7 +955,6 @@ private fun WorkToggleRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    val toggleDescription = trf("Toggle %s", title)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -975,7 +974,7 @@ private fun WorkToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = toggleDescription },
+            modifier = Modifier.semantics { contentDescription = title },
         )
     }
 }

@@ -399,6 +399,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"Velocidad de respuesta"</string>
     <string name="l_2e347f4ceb23" formatted="false">"En la respuesta"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"No se pudo cambiar quién puede encontrarlo. Inténtalo de nuevo."</string>
+    <string name="l_2e6e1054179a" formatted="false">"Este Hermes no tiene modelos auxiliares que configurar."</string>
     <string name="l_2e80cb89b697" formatted="false">"No se guardó el razonamiento."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Sitio web"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Sin notificaciones por la mañana"</string>
@@ -1097,6 +1098,7 @@
     <string name="l_86399037a923" formatted="false">"Chica gato"</string>
     <string name="l_863f1bca1f07" formatted="false">"Respuesta lista"</string>
     <string name="l_864d819e5fcf" formatted="false">"Modelos de respaldo"</string>
+    <string name="l_8665aed3624f" formatted="false">"Pendiente"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes no pudo atender eso ahora mismo."</string>
     <string name="l_869044846d3e" formatted="false">"Has dejado de compartir. No se pudo contactar con el host, así que Conduit borrará los datos allí la próxima vez que se conecte."</string>
     <string name="l_87044d520094" formatted="false">"Archivo presente %s"</string>
@@ -1357,6 +1359,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"Memoria y delegación"</string>
     <string name="l_a6af5376d76d" formatted="false">"Proveedor de memoria"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Esta sala se disolvió."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Mostrar artefactos"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Visible"</string>
     <string name="l_a70f57b89079" formatted="false">"No lo tengo claro"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Mínimo"</string>
@@ -1746,6 +1749,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes está poniendo una alarma"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Usa al menos una letra o un número."</string>
     <string name="l_d37b0132e882" formatted="false">"p. ej., Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"No se pudieron cargar los modelos."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Cambiar nombre"</string>
     <string name="l_d404968ea90b" formatted="false">"Medio"</string>
     <string name="l_d420052d31cc" formatted="false">"Cada…"</string>
@@ -2023,6 +2027,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"Prueba, soluciona problemas o cambia tu conexión"</string>
     <string name="l_f50ef880a65e" formatted="false">"Imagen que se usa cuando el backend de terminal es Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Cualquier prefijo de ruta que use tu proxy."</string>
+    <string name="l_f59086afaf91" formatted="false">"Trabajo"</string>
     <string name="l_f5add37aec7d" formatted="false">"Ya tengo un dominio o un proxy inverso"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Permite que un agente delegado inicie y coordine sus propios delegados, hasta la profundidad de arriba."</string>
     <string name="l_f5d332a557db" formatted="false">"«Mostrar en cada chat» muestra el pensamiento de Hermes en todos los chats. «A petición» lo oculta, con «Mostrar pensamiento» en el menú de una serie de pasos y en el ⋯ de una respuesta. «Desactivado» lo oculta en todas partes."</string>

@@ -672,6 +672,7 @@ fun AppNav(
                             pictureStore = app.botPictureStore,
                             botWorkStore = app.botWorkStore,
                             needsYouStore = app.needsYouStore,
+                            dashboardIdProvider = { app.activeWorkDashboardScope() },
                             servesBotWorkstreamsProvider = { connection.servesBotWorkstreams },
                         )
                     }

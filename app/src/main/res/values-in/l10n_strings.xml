@@ -383,6 +383,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"Kecepatan balasan"</string>
     <string name="l_2e347f4ceb23" formatted="false">"Dalam balasan"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Tidak bisa mengubah siapa yang bisa menemukannya. Coba lagi."</string>
+    <string name="l_2e6e1054179a" formatted="false">"Hermes ini tidak punya model pembantu untuk diatur."</string>
     <string name="l_2e80cb89b697" formatted="false">"Penalaran tidak disimpan."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Situs web"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Tanpa notifikasi di pagi hari"</string>
@@ -1061,6 +1062,7 @@
     <string name="l_86399037a923" formatted="false">"Gadis Kucing"</string>
     <string name="l_863f1bca1f07" formatted="false">"Respons siap"</string>
     <string name="l_864d819e5fcf" formatted="false">"Model cadangan"</string>
+    <string name="l_8665aed3624f" formatted="false">"Belum dikerjakan"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes tidak bisa menerimanya saat ini."</string>
     <string name="l_869044846d3e" formatted="false">"Berbagi nonaktif. Host tidak dapat dijangkau, jadi Conduit akan menghapus datanya di sana saat terhubung lagi."</string>
     <string name="l_87044d520094" formatted="false">"File ada %s"</string>
@@ -1313,6 +1315,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"Memori &amp; delegasi"</string>
     <string name="l_a6af5376d76d" formatted="false">"Penyedia memori"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Ruang ini telah dibubarkan."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Tampilkan artefak"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Ditampilkan"</string>
     <string name="l_a70f57b89079" formatted="false">"Saya tidak yakin"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -1694,6 +1697,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes sedang memasang alarm"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Gunakan setidaknya satu huruf atau angka."</string>
     <string name="l_d37b0132e882" formatted="false">"mis. Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"Tidak dapat memuat model."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Ganti Nama"</string>
     <string name="l_d404968ea90b" formatted="false">"Sedang"</string>
     <string name="l_d420052d31cc" formatted="false">"Setiap…"</string>
@@ -1965,6 +1969,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"Uji, pecahkan masalah, atau ubah koneksi Anda"</string>
     <string name="l_f50ef880a65e" formatted="false">"Image yang dipakai saat backend terminal adalah Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Awalan jalur apa pun yang digunakan proxy Anda."</string>
+    <string name="l_f59086afaf91" formatted="false">"Kerja"</string>
     <string name="l_f5add37aec7d" formatted="false">"Saya sudah punya domain atau reverse proxy"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Izinkan agen delegasi memulai dan mengoordinasikan delegasinya sendiri, hingga kedalaman di atas."</string>
     <string name="l_f5d332a557db" formatted="false">"\"Tampilkan di setiap obrolan\" menampilkan pemikiran Hermes di setiap obrolan. \"Saat diminta\" menyembunyikannya, dengan \"Tampilkan pemikiran\" di menu rangkaian langkah dan ⋯ balasan. \"Mati\" menyembunyikannya di mana saja."</string>

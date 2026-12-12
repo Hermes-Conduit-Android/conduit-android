@@ -111,6 +111,15 @@ class ConduitApp : Application() {
     lateinit var botWorkStore: BotWorkStore
         private set
 
+    /** Active dashboard identifier shared by [botWorkCache] and [needsYouStore]. */
+    fun activeWorkDashboardScope(): String? =
+        (dashboardRegistry.activeId()?.takeIf { it.isNotBlank() }
+            ?: (connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
+                ?.trim()
+                ?.trimEnd('/')
+                ?.lowercase())
+            ?.takeIf { it.isNotBlank() }
+
     /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
     val needsYouStore: NeedsYouStore = NeedsYouStore()
 
@@ -354,14 +363,8 @@ class ConduitApp : Application() {
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
         workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
 
-        val workDashboardScope = {
-            dashboardRegistry.activeId()?.takeIf { it.isNotBlank() }
-                ?: (connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
-                    ?.trim()
-                    ?.trimEnd('/')
-                    ?.lowercase()
-                    .orEmpty()
-        }
+        val workDashboardScope = { activeWorkDashboardScope().orEmpty() }
+        needsYouStore.reset(dashboardId = activeWorkDashboardScope())
         botWorkCache = BotWorkDiskCache(
             root = File(filesDir, BotWorkDiskCache.DIR_NAME),
             dashboardId = workDashboardScope,
@@ -553,7 +556,7 @@ class ConduitApp : Application() {
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
             botWorkStore.switchDashboard()
-            needsYouStore.reset(dashboardId = workDashboardScope().takeIf { it.isNotBlank() })
+            needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
             directPushWatcher.clearReplyCursors()
             syncDirectNotificationRuntime(checkNow = true)

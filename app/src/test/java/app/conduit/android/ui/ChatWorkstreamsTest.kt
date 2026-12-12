@@ -1,6 +1,8 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.AppStrings
 import app.conduit.android.data.BotWorkAction
+import app.conduit.android.data.BotWorkChecklistItem
 import app.conduit.android.data.BotWorkCoordination
 import app.conduit.android.data.BotWorkItem
 import app.conduit.android.data.BotWorkKind
@@ -11,6 +13,7 @@ import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
+import app.conduit.android.data.tr
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalStatus
@@ -360,6 +363,47 @@ class ChatWorkstreamsTest {
     fun `destructive session menu actions are hidden on workstream chats`() {
         assertFalse(ChatWorkstreamsLogic.allowsDestructiveSessionMenuActions(workItem()))
         assertTrue(ChatWorkstreamsLogic.allowsDestructiveSessionMenuActions(null))
+    }
+
+    @Test
+    fun `visibleWorkstreamPlan shows checklist only for open workstreams and hides on resolved`() {
+        val steps = listOf(
+            BotWorkChecklistItem(index = 0, step = "Audit auth", state = BotWorkChecklistItem.State.DONE),
+            BotWorkChecklistItem(index = 1, step = "Add tests", state = BotWorkChecklistItem.State.DOING),
+        )
+        val openWithPlan = workItem(status = "running", closed = false).copy(checklist = steps)
+        val resolvedWithPlan = workItem(status = "done", closed = true).copy(checklist = steps)
+        val openWithoutPlan = workItem(status = "running", closed = false).copy(checklist = emptyList())
+
+        val shown = ChatWorkstreamsLogic.visibleWorkstreamPlan(openWithPlan)
+        assertNotNull(shown)
+        assertEquals(2, shown!!.items.size)
+        assertNull(ChatWorkstreamsLogic.visibleWorkstreamPlan(resolvedWithPlan))
+        assertNull(ChatWorkstreamsLogic.visibleWorkstreamPlan(openWithoutPlan))
+        assertNull(ChatWorkstreamsLogic.visibleWorkstreamPlan(null))
+    }
+
+    @Test
+    fun `tr with fallback returns English fallback on JVM and distinct workstreams translation when resolved`() {
+        val previous = AppStrings.resolver
+        try {
+            AppStrings.resolver = null
+            assertEquals("Work", tr("Work (workstreams)", fallback = "Work"))
+            assertEquals("Work", snapshot("furina", items = listOf(workItem(status = "idle"))).stripText)
+
+            AppStrings.resolver = { key ->
+                when (key) {
+                    "Work (workstreams)" -> "作業"
+                    "Work" -> "職場"
+                    else -> null
+                }
+            }
+            assertEquals("作業", tr("Work (workstreams)", fallback = "Work"))
+            assertEquals("職場", tr("Work"))
+            assertEquals("作業", snapshot("furina", items = listOf(workItem(status = "idle"))).stripText)
+        } finally {
+            AppStrings.resolver = previous
+        }
     }
 
     // --- Bot Chat reply work links, ID mending & bare ref linking ---

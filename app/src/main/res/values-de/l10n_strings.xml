@@ -391,6 +391,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"Antwortgeschwindigkeit"</string>
     <string name="l_2e347f4ceb23" formatted="false">"Im Verlauf"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Konnte nicht ändern, wer es finden kann. Versuch es noch einmal."</string>
+    <string name="l_2e6e1054179a" formatted="false">"Dieses Hermes hat keine Hilfsmodelle zum Einstellen."</string>
     <string name="l_2e80cb89b697" formatted="false">"Das Denkniveau wurde nicht gespeichert."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Website"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Keine Mitteilungen morgens"</string>
@@ -1079,6 +1080,7 @@
     <string name="l_86399037a923" formatted="false">"Katzenmädchen"</string>
     <string name="l_863f1bca1f07" formatted="false">"Antwort bereit"</string>
     <string name="l_864d819e5fcf" formatted="false">"Ersatzmodelle"</string>
+    <string name="l_8665aed3624f" formatted="false">"Offen"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes konnte das gerade nicht annehmen."</string>
     <string name="l_869044846d3e" formatted="false">"Das Teilen ist aus. Der Host war nicht erreichbar, daher löscht Conduit die Daten dort, sobald es sich das nächste Mal verbindet."</string>
     <string name="l_87044d520094" formatted="false">"Datei vorhanden %s"</string>
@@ -1335,6 +1337,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"Gedächtnis &amp; Agenten"</string>
     <string name="l_a6af5376d76d" formatted="false">"Gedächtnisanbieter"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Dieser Raum wurde aufgelöst."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Artefakte einblenden"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Eingeblendet"</string>
     <string name="l_a70f57b89079" formatted="false">"Ich bin mir nicht sicher"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -1720,6 +1723,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes stellt einen Wecker"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Verwende mindestens einen Buchstaben oder eine Zahl."</string>
     <string name="l_d37b0132e882" formatted="false">"z. B. Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"Modelle konnten nicht geladen werden."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Umbenennen"</string>
     <string name="l_d404968ea90b" formatted="false">"Mittel"</string>
     <string name="l_d420052d31cc" formatted="false">"Alle …"</string>
@@ -1994,6 +1998,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"Verbindung testen, Fehler beheben oder ändern"</string>
     <string name="l_f50ef880a65e" formatted="false">"Image für das Terminal-Backend Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Jedes Pfadpräfix, das dein Proxy nutzt."</string>
+    <string name="l_f59086afaf91" formatted="false">"Arbeit"</string>
     <string name="l_f5add37aec7d" formatted="false">"Ich habe bereits eine Domain oder einen Reverse-Proxy"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Lass einen delegierten Agenten eigene Delegierte starten und koordinieren, bis zur obigen Tiefe."</string>
     <string name="l_f5d332a557db" formatted="false">"„In jedem Chat zeigen“ zeigt das Denken von Hermes in jedem Chat. „Auf Anfrage“ blendet es aus, mit „Denkprozess anzeigen“ im Menü eines Durchlaufs und im ⋯ einer Antwort. „Aus“ blendet es überall aus."</string>

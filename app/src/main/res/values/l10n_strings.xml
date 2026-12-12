@@ -547,6 +547,7 @@
     <string name="l_2e347f4ceb23" formatted="false">"Inline"</string>
     <string name="l_2e434c69e5b6" formatted="false">"invalid dashboard URL: %s"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Couldn't change who can find it. Try again."</string>
+    <string name="l_2e6e1054179a" formatted="false">"This Hermes has no helper models to set."</string>
     <string name="l_2e80cb89b697" formatted="false">"The reasoning was not saved."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Website"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"No notifications in the morning"</string>
@@ -1090,7 +1091,6 @@
     <string name="l_5f2d0adb5e00" formatted="false">"Answered %s"</string>
     <string name="l_5f3b4d379595" formatted="false">"Connecting to %s…"</string>
     <string name="l_5f55e9f3c697" formatted="false">"Conduit is downloading its update."</string>
-    <string name="l_5f8b29d4173f" formatted="false">"Bots waiting"</string>
     <string name="l_5f8d8011ce93" formatted="false">"%s only passes on what its workstreams report."</string>
     <string name="l_5faa59d4bc37" formatted="false">"Result"</string>
     <string name="l_5fbae11ede93" formatted="false">"Default model"</string>
@@ -1517,6 +1517,7 @@
     <string name="l_86399037a923" formatted="false">"Catgirl"</string>
     <string name="l_863f1bca1f07" formatted="false">"Response ready"</string>
     <string name="l_864d819e5fcf" formatted="false">"Fallback models"</string>
+    <string name="l_8665aed3624f" formatted="false">"To do"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes couldn't take that just now."</string>
     <string name="l_868ca0562eb1" formatted="false">"A call you answer starts on the speaker instead of the earpiece, unless headphones or a car are connected. For every bot, on this phone. Takes effect once live voice is added."</string>
     <string name="l_869044846d3e" formatted="false">"Sharing is off. The host couldn't be reached, so Conduit deletes the data there the next time it connects."</string>
@@ -1836,7 +1837,7 @@
     <string name="l_a3bf77878934" formatted="false">"Prompt cache cold"</string>
     <string name="l_a3c634b03e61" formatted="false">"What's overdue or due within a day"</string>
     <string name="l_a3c686e711e4" formatted="false">"Category"</string>
-    <string name="l_a3e7596b5c7b" formatted="false">"%s · resolved by %s"</string>
+    <string name="l_a3e7596b5c7b" formatted="false">"%1$s · resolved by %2$s"</string>
     <string name="l_a3ef6f9faac3" formatted="false">"Kanban board actions"</string>
     <string name="l_a3fff48a9af0" formatted="false">"Biometric Lock"</string>
     <string name="l_a41dc240ef72" formatted="false">"Their agents: %s"</string>
@@ -1875,6 +1876,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Memory provider"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"This room was disbanded."</string>
     <string name="l_a6dd1b60b9f7" formatted="false">"Browser sign-in failed. Try again."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Show artifacts"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Shown"</string>
     <string name="l_a70f57b89079" formatted="false">"I’m not sure"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -2404,6 +2406,7 @@
     <string name="l_d36529ae87b3" formatted="false">"Connect to Hermes"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Use at least one letter or number."</string>
     <string name="l_d37b0132e882" formatted="false">"e.g. Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"Could not load models."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Rename"</string>
     <string name="l_d404968ea90b" formatted="false">"Medium"</string>
     <string name="l_d420052d31cc" formatted="false">"Every…"</string>
@@ -2778,6 +2781,7 @@
     <string name="l_f50ef880a65e" formatted="false">"Image used when the terminal backend is Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Any path prefix your proxy uses."</string>
     <string name="l_f5414db6d634" formatted="false">"Couldn't save the speaking voice. The previous voice is still in use."</string>
+    <string name="l_f59086afaf91" formatted="false">"Work"</string>
     <string name="l_f5add37aec7d" formatted="false">"I already have a domain or reverse proxy"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Let a delegate agent start and coordinate its own delegates, up to the depth above."</string>
     <string name="l_f5d332a557db" formatted="false">"Show puts Hermes' thinking in every chat. On request hides it, with Show thinking in a run's menu and a reply's ⋯. Off hides it everywhere."</string>

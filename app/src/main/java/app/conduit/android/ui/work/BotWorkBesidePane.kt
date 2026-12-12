@@ -251,20 +251,24 @@ fun BotWorkBesidePane(
 
         launch {
             connection.reconnected.collect {
-                runCatching { connection.resume(item.sessionId, profile) }
-                    .onSuccess { fresh ->
-                        silenceFilter.reset()
-                        chatIds = fresh.ids
-                        val clean = BotWorkBesideLogic.sanitizeResumedMessages(fresh.messages)
-                        val refreshed = ChatState(
-                            messages = clean,
-                            busy = fresh.running,
-                            streaming = fresh.running && clean.lastOrNull()?.role == Role.Assistant,
-                            error = null,
-                            approval = fresh.approval,
-                        )
-                        chatState = fresh.pendingClarify?.let { ChatReducer.upsertClarify(refreshed, it) } ?: refreshed
-                    }
+                try {
+                    val fresh = connection.resume(item.sessionId, profile)
+                    silenceFilter.reset()
+                    chatIds = fresh.ids
+                    val clean = BotWorkBesideLogic.sanitizeResumedMessages(fresh.messages)
+                    val refreshed = ChatState(
+                        messages = clean,
+                        busy = fresh.running,
+                        streaming = fresh.running && clean.lastOrNull()?.role == Role.Assistant,
+                        error = null,
+                        approval = fresh.approval,
+                    )
+                    chatState = fresh.pendingClarify?.let { ChatReducer.upsertClarify(refreshed, it) } ?: refreshed
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Keep last rendered transcript if reconnect resume fails.
+                }
             }
         }
     }
@@ -416,7 +420,13 @@ fun BotWorkBesidePane(
             val targetId = chatIds.live ?: chatIds.stored
             scope.launch {
                 if (chatState.busy && targetId.isNotBlank()) {
-                    runCatching { connection.interrupt(targetId) }
+                    try {
+                        connection.interrupt(targetId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Best-effort interrupt; socket state reflects any disconnect.
+                    }
                 } else if (canStopWorkstream) {
                     workStore.act(profile = profile, ref = liveItem.ref, action = BotWorkAction.STOP)
                 }

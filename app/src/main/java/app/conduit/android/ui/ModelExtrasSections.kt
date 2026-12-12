@@ -351,7 +351,7 @@ fun HelperModelSlotScreen(
                 val activeSlot = slot
                 when {
                     failed && activeSlot == null -> {
-                        Footnote(tr("Couldn't load Hermes' model catalog."))
+                        Footnote(tr("Could not load models."))
                         ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
                     }
                     !loaded || providers == null -> Box(
@@ -360,7 +360,7 @@ fun HelperModelSlotScreen(
                     ) {
                         CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
                     }
-                    activeSlot == null -> Footnote(tr("This Hermes has no helper model slots."))
+                    activeSlot == null -> Footnote(tr("This Hermes has no helper models to set."))
                     else -> HelperSlotCard(
                         slot = activeSlot,
                         providers = providers,

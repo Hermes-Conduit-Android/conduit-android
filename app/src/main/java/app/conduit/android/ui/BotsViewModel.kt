@@ -115,6 +115,8 @@ class BotsViewModel(
     private val botWorkStore: BotWorkStore? = null,
     /** App-scoped store for waiting chats / approvals / questions across profiles. */
     private val needsYouStore: NeedsYouStore? = null,
+    /** Active dashboard scope passed to [NeedsYouStore.apply] so drops from Chat/Bots always match. */
+    private val dashboardIdProvider: (() -> String?)? = null,
     /** Whether the connected plugin reports `bot-workstreams` capability. */
     private val servesBotWorkstreamsProvider: () -> Boolean = { connection.servesBotWorkstreams },
 ) : ViewModel() {
@@ -194,7 +196,10 @@ class BotsViewModel(
                     if (waitingStore != null && waitingApi != null) {
                         try {
                             val waits = waitingApi.fetchWaiting(name)
-                            if (waits != null) waitingStore.apply(waits, profile = name)
+                            if (waits != null) {
+                                val scopeId = dashboardIdProvider?.invoke() ?: waitingStore.currentDashboardId()
+                                waitingStore.apply(waits, profile = name, dashboardId = scopeId)
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {

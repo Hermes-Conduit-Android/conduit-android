@@ -101,6 +101,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -150,6 +151,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.ArtifactItem
@@ -449,14 +453,37 @@ fun BotsScreen(
     var overviewBot by remember { mutableStateOf<BotProfile?>(null) }
     val drag = remember { BotDragState() }
 
-    // Poll workstreams only while BotOverviewSheet is open (iOS `BotWorkPanel` busy/idle cadence).
-    LaunchedEffect(overviewBot?.name, socketState, servesBotWorkstreams, effectiveWorkStore) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Poll workstreams only while BotOverviewSheet is open, foregrounded, and work policy is on
+    // (iOS `BotWorkPanel` busy/idle cadence).
+    LaunchedEffect(
+        overviewBot?.name,
+        socketState,
+        servesBotWorkstreams,
+        effectiveWorkStore,
+        isLifecycleResumed,
+    ) {
         val target = overviewBot ?: return@LaunchedEffect
         val store = effectiveWorkStore ?: return@LaunchedEffect
-        if (!servesBotWorkstreams || socketState != SocketState.Open) return@LaunchedEffect
+        if (!servesBotWorkstreams || socketState != SocketState.Open || !isLifecycleResumed) {
+            return@LaunchedEffect
+        }
         while (true) {
             store.refresh(target.name)
-            delay(BotWorkRefresh.intervalMs(store.snapshot(target.name)))
+            val snap = store.snapshot(target.name)
+            if (snap?.isOn == false) return@LaunchedEffect
+            delay(BotWorkRefresh.intervalMs(snap))
         }
     }
 
@@ -892,6 +919,7 @@ fun BotsScreen(
                         effectiveNeedsYouStore?.dropAnsweredQuestion(
                             questionId = question.id,
                             profile = bot.name,
+                            dashboardId = app?.activeWorkDashboardScope(),
                         )
                     }
                 },
@@ -978,16 +1006,16 @@ private fun BotOverviewArtifactsTab(
                     ) {
                         Text(
                             text = if (loadFailed) {
-                                tr("Couldn't load artifacts right now.")
+                                tr("Artifacts couldn't load")
                             } else {
-                                trf("No artifacts from %s yet.", botName)
+                                tr("No Artifacts Yet")
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = ConduitColors.TextSecondary,
                             textAlign = TextAlign.Center,
                         )
                         ConduitAccentButton(
-                            label = tr("Open Artifacts"),
+                            label = tr("Show artifacts"),
                             icon = Icons.Rounded.CollectionsBookmark,
                             style = AccentButtonStyle.TONAL,
                             onClick = onOpenArtifacts,
@@ -3498,7 +3526,7 @@ private fun BotContextDropdownMenu(
         )
         if (callbacks.canShowWork(bot)) {
             DropdownMenuItem(
-                text = { Text(tr("Work")) },
+                text = { Text(tr("Work (workstreams)", fallback = "Work")) },
                 leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null) },
                 onClick = {
                     onDismiss()

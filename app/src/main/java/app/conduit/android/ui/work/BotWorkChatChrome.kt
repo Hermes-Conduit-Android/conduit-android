@@ -839,7 +839,7 @@ fun BotsHomeWorkSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = tr("Work"),
+                text = tr("Work (workstreams)", fallback = "Work"),
                 style = MaterialTheme.typography.labelLarge,
                 color = ConduitColors.TextSecondary,
                 modifier = Modifier.semantics { heading() },

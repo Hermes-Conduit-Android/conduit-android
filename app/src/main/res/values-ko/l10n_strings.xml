@@ -383,6 +383,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"답장 속도"</string>
     <string name="l_2e347f4ceb23" formatted="false">"답변 안에서"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"찾을 수 있는 대상을 변경하지 못했습니다. 다시 시도하세요."</string>
+    <string name="l_2e6e1054179a" formatted="false">"이 Hermes에는 설정할 보조 모델이 없습니다."</string>
     <string name="l_2e80cb89b697" formatted="false">"추론 수준이 저장되지 않았습니다."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"웹사이트"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"아침에는 알림 없음"</string>
@@ -1061,6 +1062,7 @@
     <string name="l_86399037a923" formatted="false">"캣걸"</string>
     <string name="l_863f1bca1f07" formatted="false">"응답 준비됨"</string>
     <string name="l_864d819e5fcf" formatted="false">"대체 모델"</string>
+    <string name="l_8665aed3624f" formatted="false">"할 일"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes가 지금은 그 요청을 받을 수 없었습니다."</string>
     <string name="l_869044846d3e" formatted="false">"공유가 꺼졌어요. 호스트에 연결할 수 없어서 다음에 연결될 때 Conduit이 호스트의 데이터를 삭제해요."</string>
     <string name="l_87044d520094" formatted="false">"%s 파일 있음"</string>
@@ -1313,6 +1315,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"메모리 및 위임"</string>
     <string name="l_a6af5376d76d" formatted="false">"메모리 제공자"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"이 방은 해산됐어요."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"아티팩트 보기"</string>
     <string name="l_a70f2efcefa6" formatted="false">"표시됨"</string>
     <string name="l_a70f57b89079" formatted="false">"잘 모르겠어요"</string>
     <string name="l_a711cca9a4a9" formatted="false">"최소"</string>
@@ -1694,6 +1697,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes가 알람을 설정하고 있어요"</string>
     <string name="l_d370a0ebf7df" formatted="false">"문자나 숫자를 하나 이상 사용하세요."</string>
     <string name="l_d37b0132e882" formatted="false">"예: Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"모델을 불러올 수 없습니다."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"이름 변경"</string>
     <string name="l_d404968ea90b" formatted="false">"보통"</string>
     <string name="l_d420052d31cc" formatted="false">"간격"</string>
@@ -1965,6 +1969,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"연결 테스트, 문제 해결 또는 변경"</string>
     <string name="l_f50ef880a65e" formatted="false">"터미널 백엔드가 Singularity일 때 사용하는 이미지입니다."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"프록시에서 사용하는 모든 경로 접두사."</string>
+    <string name="l_f59086afaf91" formatted="false">"작업"</string>
     <string name="l_f5add37aec7d" formatted="false">"이미 도메인이나 리버스 프록시가 있어요"</string>
     <string name="l_f5c8d04f7345" formatted="false">"위임 에이전트가 자체 위임 에이전트를 시작하고 조정하도록 허용합니다(위의 깊이까지)."</string>
     <string name="l_f5d332a557db" formatted="false">"'모든 채팅에서 보기'는 Hermes의 생각을 모든 채팅에 보여줘요. '요청할 때만'은 숨기고, 단계 묶음의 메뉴와 답장의 ⋯에 '생각 보기'를 둬요. '끔'은 어디에서도 보여주지 않아요."</string>

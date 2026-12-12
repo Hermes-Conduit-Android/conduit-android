@@ -383,6 +383,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"返信の速度"</string>
     <string name="l_2e347f4ceb23" formatted="false">"返信内"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"見つけられる相手を変更できませんでした。もう一度お試しください。"</string>
+    <string name="l_2e6e1054179a" formatted="false">"このHermesには設定できる補助モデルがありません。"</string>
     <string name="l_2e80cb89b697" formatted="false">"推論レベルは保存されませんでした。"</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Webサイト"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"朝は通知しない"</string>
@@ -1061,6 +1062,7 @@
     <string name="l_86399037a923" formatted="false">"ネコ娘"</string>
     <string name="l_863f1bca1f07" formatted="false">"応答完了"</string>
     <string name="l_864d819e5fcf" formatted="false">"代替モデル"</string>
+    <string name="l_8665aed3624f" formatted="false">"未着手"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes は今それを受け付けられませんでした。"</string>
     <string name="l_869044846d3e" formatted="false">"共有をオフにしました。ホストに接続できなかったため、次に接続したときに Conduit がホスト上のデータを削除します。"</string>
     <string name="l_87044d520094" formatted="false">"%sにファイルあり"</string>
@@ -1313,6 +1315,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"メモリと委任"</string>
     <string name="l_a6af5376d76d" formatted="false">"メモリプロバイダ"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"このグループは解散されました。"</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"アーティファクトを表示"</string>
     <string name="l_a70f2efcefa6" formatted="false">"表示中"</string>
     <string name="l_a70f57b89079" formatted="false">"よくわからない"</string>
     <string name="l_a711cca9a4a9" formatted="false">"最小"</string>
@@ -1694,6 +1697,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermesがアラームを設定しています"</string>
     <string name="l_d370a0ebf7df" formatted="false">"文字または数字を1つ以上使用してください。"</string>
     <string name="l_d37b0132e882" formatted="false">"例：Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"モデルを読み込めませんでした。"</string>
     <string name="l_d3f4cb898fbe" formatted="false">"名前を変更"</string>
     <string name="l_d404968ea90b" formatted="false">"中"</string>
     <string name="l_d420052d31cc" formatted="false">"間隔"</string>
@@ -1965,6 +1969,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"接続のテスト、トラブルシューティング、変更"</string>
     <string name="l_f50ef880a65e" formatted="false">"ターミナルのバックエンドが Singularity のときに使うイメージです。"</string>
     <string name="l_f53cfc74c3e1" formatted="false">"プロキシで使用している任意のパスプレフィックス。"</string>
+    <string name="l_f59086afaf91" formatted="false">"作業"</string>
     <string name="l_f5add37aec7d" formatted="false">"ドメインまたはリバースプロキシを設定済み"</string>
     <string name="l_f5c8d04f7345" formatted="false">"委任エージェントが独自の委任エージェントを開始して調整できるようにします（上記の深さまで）。"</string>
     <string name="l_f5d332a557db" formatted="false">"「すべてのチャットで表示」はHermesの思考をすべてのチャットに表示します。「必要なときだけ」は非表示にし、ステップの一連のメニューと返信の⋯に「思考を表示」を出します。「オフ」はどこにも表示しません。"</string>

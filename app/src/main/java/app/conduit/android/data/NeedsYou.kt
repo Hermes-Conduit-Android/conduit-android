@@ -272,13 +272,16 @@ class NeedsYouStore(
     private var dashboardId: String? = null
     private val answeredQuestions = ArrayList<AnsweredQuestion>()
 
+    /** Currently active dashboard scope held by this store. */
+    fun currentDashboardId(): String? = synchronized(lock) { dashboardId }
+
     fun count(profile: String): Int =
         _items.value.count { it.profile.equals(profile, ignoreCase = true) }
 
     fun apply(
         read: List<NeedsYouItem>,
         profile: String,
-        dashboardId: String? = this.dashboardId,
+        dashboardId: String? = currentDashboardId(),
     ) {
         synchronized(lock) {
             if (dashboardId != this.dashboardId) {
@@ -302,14 +305,15 @@ class NeedsYouStore(
     fun dropAnsweredQuestion(
         questionId: String,
         profile: String,
-        dashboardId: String? = this.dashboardId,
+        dashboardId: String? = null,
     ) {
         synchronized(lock) {
-            if (dashboardId != this.dashboardId) return
+            val effectiveDashboardId = dashboardId ?: this.dashboardId
+            if (effectiveDashboardId != this.dashboardId) return
             val waitId = "asked-$questionId"
             val now = clockMs()
             pruneAnsweredLocked(now)
-            answeredQuestions += AnsweredQuestion(waitId, profile, now, dashboardId)
+            answeredQuestions += AnsweredQuestion(waitId, profile, now, effectiveDashboardId)
             val kept = _items.value.filterNot {
                 it.waitId == waitId && it.profile.equals(profile, ignoreCase = true)
             }

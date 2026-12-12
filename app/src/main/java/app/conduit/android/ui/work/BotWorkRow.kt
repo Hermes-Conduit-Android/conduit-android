@@ -835,7 +835,7 @@ fun WorkstreamChecklistCard(
             val statusLabel = when (step.status) {
                 BotWorkPlanItem.Status.COMPLETED -> tr("Done")
                 BotWorkPlanItem.Status.IN_PROGRESS -> tr("In progress")
-                BotWorkPlanItem.Status.PENDING -> tr("Pending")
+                BotWorkPlanItem.Status.PENDING -> tr("To do")
             }
 
             Row(

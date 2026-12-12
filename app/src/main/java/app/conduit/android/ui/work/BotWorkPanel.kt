@@ -1140,9 +1140,9 @@ private fun WorkPanelItemRow(
     onAction: suspend (BotWorkItem, BotWorkAction, String?, String?) -> Boolean,
     onManage: (BotWorkItem, BotWorkManageAction) -> Unit,
 ) {
-    val groupName = remember(item.room) { item.room.takeIf { it.isNotEmpty() }?.let(roomNameForId) }
+    val groupName = item.room.takeIf { it.isNotEmpty() }?.let(roomNameForId)
     val roomAvailable = item.room.isNotEmpty() && hasGroupRoom(item.room) && onOpenGroupRoom != null
-    val modelText = remember(item.model) {
+    val modelText = remember(item.model, resolveModelDisplay) {
         item.model?.let { spec ->
             resolveModelDisplay?.invoke(spec) ?: BotWorkRowLogic.formatModelDisplay(spec)
         }
@@ -1314,7 +1314,7 @@ fun BotOverviewSheet(
                     selectedOption = shownSection,
                     labelOf = { section ->
                         when (section) {
-                            BotOverviewSection.WORK -> tr("Work")
+                            BotOverviewSection.WORK -> tr("Work (workstreams)", fallback = "Work")
                             BotOverviewSection.HOLDS -> tr("Holds")
                             BotOverviewSection.ARTIFACTS -> tr("Artifacts")
                         }

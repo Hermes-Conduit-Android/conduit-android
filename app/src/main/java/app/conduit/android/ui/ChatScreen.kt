@@ -148,6 +148,7 @@ import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.cards.CardActions
 import app.conduit.android.ui.cards.ProvideCardActions
@@ -191,6 +192,7 @@ import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -310,6 +312,13 @@ internal object ChatWorkstreamsLogic {
     /** Whether a session action (Rename / Archive / Delete) is allowed on this chat. */
     fun allowsDestructiveSessionMenuActions(activeWorkstream: BotWorkItem?): Boolean =
         activeWorkstream == null
+
+    /**
+     * The open workstream's checklist plan to show in the chat's Tasks dock, or `null` when no
+     * workstream is active or it is already resolved/closed (matching iOS `AppState+ChatCards.swift:44`).
+     */
+    fun visibleWorkstreamPlan(activeWorkstream: BotWorkItem?): BotWorkPlan? =
+        activeWorkstream?.takeIf { !it.isClosed }?.checklistPlan
 
     /**
      * Whether an unmatched bot chat should look up its workstream identity (`loadResolved` once if
@@ -513,6 +522,26 @@ fun ChatScreen(
     var workPanelOpen by rememberSaveable(profileName, isBotChat) { mutableStateOf(false) }
     var workBesideItem by remember(profileName, isBotChat) { mutableStateOf<BotWorkItem?>(null) }
 
+    var groupRoomsById by remember(profileName) { mutableStateOf<Map<String, GroupRoom>>(emptyMap()) }
+    LaunchedEffect(connection, connectionStatus.connected, isBotChat, workstreamsEnabled, workPanelOpen) {
+        if (!isBotChat || !workstreamsEnabled || !connectionStatus.connected) return@LaunchedEffect
+        if (!workPanelOpen && groupRoomsById.isNotEmpty()) return@LaunchedEffect
+        val api = connection.groupsApi() ?: return@LaunchedEffect
+        try {
+            groupRoomsById = api.list().associateBy { it.roomId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Keep previously loaded group rooms on transient failure.
+        }
+    }
+    val roomNameForId: (String) -> String? = remember(groupRoomsById) {
+        { roomId -> groupRoomsById[roomId]?.name }
+    }
+    val hasGroupRoom: (String) -> Boolean = remember(groupRoomsById) {
+        { roomId -> roomId in groupRoomsById }
+    }
+
     LaunchedEffect(initialOpenWorkPanel, isBotChat, workstreamsEnabled) {
         if (initialOpenWorkPanel && isBotChat && workstreamsEnabled) {
             workPanelOpen = true
@@ -683,7 +712,11 @@ fun ChatScreen(
         if (store != null) {
             val ok = store.answerQuestion(profile = profileName, questionId = question.id, answer = given)
             if (ok) {
-                needsYouStore?.dropAnsweredQuestion(question.id, profileName, dashboardId = activeDashboardId)
+                needsYouStore?.dropAnsweredQuestion(
+                    questionId = question.id,
+                    profile = profileName,
+                    dashboardId = conduitApp?.activeWorkDashboardScope(),
+                )
             }
         }
     }
@@ -1486,10 +1519,10 @@ fun ChatScreen(
                             )
                         }
 
-                        activeWorkstream?.checklistPlan?.let { checklistPlan ->
+                        ChatWorkstreamsLogic.visibleWorkstreamPlan(activeWorkstream)?.let { checklistPlan ->
                             WorkstreamPlanDock(
                                 plan = checklistPlan,
-                                workRef = activeWorkstream.ref,
+                                workRef = activeWorkstream!!.ref,
                                 initiallyExpanded = activeWorkstream.isWorking,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
@@ -1587,6 +1620,8 @@ fun ChatScreen(
                             workPanelOpen = false
                         },
                         onOpenWorkstream = { item -> openWorkstreamItem(item, profileName) },
+                        roomNameForId = roomNameForId,
+                        hasGroupRoom = hasGroupRoom,
                         onOpenGroupRoom = onOpenGroupRoom,
                         onOpenBotScreen = openBotScreenAction,
                         onAct = handleWorkAct,
@@ -1646,6 +1681,8 @@ fun ChatScreen(
                     },
                     showsWork = true,
                     isConnected = connectionStatus.connected,
+                    roomNameForId = roomNameForId,
+                    hasGroupRoom = hasGroupRoom,
                     onOpenGroupRoom = onOpenGroupRoom,
                     onOpenBotScreen = openBotScreenAction,
                     onAct = handleWorkAct,
@@ -1667,7 +1704,7 @@ fun ChatScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             ConduitAccentButton(
-                                label = tr("Open Artifacts"),
+                                label = tr("Show artifacts"),
                                 icon = Icons.Rounded.AutoAwesomeMosaic,
                                 style = AccentButtonStyle.TONAL,
                                 onClick = {
@@ -2525,7 +2562,7 @@ private fun WorkstreamPlanDock(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = trf("Tasks (%s/%s)", doneCount, plan.items.size),
+                        text = "${tr("Tasks")} · ${trf("%s of %s", doneCount, plan.items.size)}",
                         style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                         fontWeight = FontWeight.SemiBold,
                         color = ConduitColors.TextPrimary,
@@ -2543,7 +2580,7 @@ private fun WorkstreamPlanDock(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (expanded) tr("Collapse") else tr("Expand"),
+                    contentDescription = if (expanded) tr("Show less") else tr("Show more"),
                     tint = ConduitColors.TextSecondary,
                     modifier = Modifier.size(18.dp),
                 )

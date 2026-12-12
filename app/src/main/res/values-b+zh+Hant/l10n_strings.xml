@@ -523,6 +523,7 @@
     <string name="l_2e347f4ceb23" formatted="false">"回覆內"</string>
     <string name="l_2e434c69e5b6" formatted="false">"主控台網址無效：%s"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"無法變更誰能找到它。請再試一次。"</string>
+    <string name="l_2e6e1054179a" formatted="false">"此 Hermes 沒有可設定的輔助模型。"</string>
     <string name="l_2e80cb89b697" formatted="false">"推理等級未儲存。"</string>
     <string name="l_2e8a57cc5c47" formatted="false">"網站"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"早上不發通知"</string>
@@ -1045,7 +1046,6 @@
     <string name="l_5f2d0adb5e00" formatted="false">"已回答 %s"</string>
     <string name="l_5f3b4d379595" formatted="false">"正在連線到 %s…"</string>
     <string name="l_5f55e9f3c697" formatted="false">"Conduit 正在下載更新。"</string>
-    <string name="l_5f8b29d4173f" formatted="false">"等待中的機器人"</string>
     <string name="l_5f8d8011ce93" formatted="false">"%s 只轉達其工作流程的回報。"</string>
     <string name="l_5faa59d4bc37" formatted="false">"結果"</string>
     <string name="l_5fbae11ede93" formatted="false">"預設模型"</string>
@@ -1463,6 +1463,7 @@
     <string name="l_86399037a923" formatted="false">"貓娘"</string>
     <string name="l_863f1bca1f07" formatted="false">"回覆就緒"</string>
     <string name="l_864d819e5fcf" formatted="false">"備用模型"</string>
+    <string name="l_8665aed3624f" formatted="false">"待辦"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes 現在無法接收這個請求。"</string>
     <string name="l_868ca0562eb1" formatted="false">"你接聽的來電會從喇叭開始播放，而不是聽筒，除非已連接耳機或車用裝置。適用於每一個機器人，僅限這支手機。加入即時語音後生效。"</string>
     <string name="l_869044846d3e" formatted="false">"已關閉共享。無法連線到主機，Conduit 會在下次連線時刪除主機上的資料。"</string>
@@ -1809,6 +1810,7 @@
     <string name="l_a6af5376d76d" formatted="false">"記憶供應商"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"此群組已解散。"</string>
     <string name="l_a6dd1b60b9f7" formatted="false">"瀏覽器登入失敗，請再試一次。"</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"顯示產物"</string>
     <string name="l_a70f2efcefa6" formatted="false">"已顯示"</string>
     <string name="l_a70f57b89079" formatted="false">"我不確定"</string>
     <string name="l_a711cca9a4a9" formatted="false">"極低"</string>
@@ -2326,6 +2328,7 @@
     <string name="l_d36529ae87b3" formatted="false">"連線到 Hermes"</string>
     <string name="l_d370a0ebf7df" formatted="false">"請至少使用一個字母或數字。"</string>
     <string name="l_d37b0132e882" formatted="false">"例如 Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"無法載入模型。"</string>
     <string name="l_d3f4cb898fbe" formatted="false">"重新命名"</string>
     <string name="l_d404968ea90b" formatted="false">"中"</string>
     <string name="l_d420052d31cc" formatted="false">"每隔…"</string>
@@ -2691,6 +2694,7 @@
     <string name="l_f50ef880a65e" formatted="false">"終端機後端為 Singularity 時使用的映像檔。"</string>
     <string name="l_f53cfc74c3e1" formatted="false">"你的代理伺服器使用的任何路徑前綴。"</string>
     <string name="l_f5414db6d634" formatted="false">"無法儲存說話聲音。先前的聲音仍在使用中。"</string>
+    <string name="l_f59086afaf91" formatted="false">"工作"</string>
     <string name="l_f5add37aec7d" formatted="false">"我已有網域或反向代理伺服器"</string>
     <string name="l_f5c8d04f7345" formatted="false">"允許委派代理程式啟動並協調自己的委派代理程式，最多到上方的深度。"</string>
     <string name="l_f5d332a557db" formatted="false">"「在每個聊天中顯示」會在所有聊天中顯示 Hermes 的思考過程。「需要時顯示」會隱藏它，並在步驟組的選單和回覆的⋯中提供「顯示思考過程」。「關閉」則在任何地方都隱藏。"</string>

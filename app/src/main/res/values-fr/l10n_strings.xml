@@ -399,6 +399,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"Vitesse des réponses"</string>
     <string name="l_2e347f4ceb23" formatted="false">"Dans la réponse"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Impossible de changer qui peut le trouver. Réessaie."</string>
+    <string name="l_2e6e1054179a" formatted="false">"Cet Hermes n’a aucun modèle auxiliaire à régler."</string>
     <string name="l_2e80cb89b697" formatted="false">"Le raisonnement n’a pas été enregistré."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Site web"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Aucune notification le matin"</string>
@@ -1097,6 +1098,7 @@
     <string name="l_86399037a923" formatted="false">"Fille-chat"</string>
     <string name="l_863f1bca1f07" formatted="false">"Réponse prête"</string>
     <string name="l_864d819e5fcf" formatted="false">"Modèles de secours"</string>
+    <string name="l_8665aed3624f" formatted="false">"À faire"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes n’a pas pu prendre cela pour l’instant."</string>
     <string name="l_869044846d3e" formatted="false">"Le partage est désactivé. L’hôte était injoignable : Conduit supprimera les données sur celui-ci lors de sa prochaine connexion."</string>
     <string name="l_87044d520094" formatted="false">"Fichier présent %s"</string>
@@ -1357,6 +1359,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"Mémoire et délégation"</string>
     <string name="l_a6af5376d76d" formatted="false">"Fournisseur de mémoire"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Ce salon a été dissous."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Afficher les artefacts"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Affiché"</string>
     <string name="l_a70f57b89079" formatted="false">"Je ne sais pas trop"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -1746,6 +1749,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes règle une alarme"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Utilisez au moins une lettre ou un chiffre."</string>
     <string name="l_d37b0132e882" formatted="false">"p. ex. Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"Impossible de charger les modèles."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Renommer"</string>
     <string name="l_d404968ea90b" formatted="false">"Moyen"</string>
     <string name="l_d420052d31cc" formatted="false">"Toutes les…"</string>
@@ -2023,6 +2027,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"Tester, dépanner ou modifier votre connexion"</string>
     <string name="l_f50ef880a65e" formatted="false">"Image utilisée quand le backend du terminal est Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"N'importe quel préfixe de chemin utilisé par votre proxy."</string>
+    <string name="l_f59086afaf91" formatted="false">"Travail"</string>
     <string name="l_f5add37aec7d" formatted="false">"J'ai déjà un domaine ou un proxy inverse"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Permet à un agent délégué de lancer et coordonner ses propres délégués, jusqu'à la profondeur ci-dessus."</string>
     <string name="l_f5d332a557db" formatted="false">"« Afficher dans chaque discussion » montre la réflexion de Hermes partout. « Sur demande » la masque, avec « Afficher la réflexion » dans le menu d'une série d'étapes et le ⋯ d'une réponse. « Désactivé » la masque partout."</string>

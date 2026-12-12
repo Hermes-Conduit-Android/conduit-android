@@ -407,6 +407,7 @@
     <string name="l_2e19a706b1fe" formatted="false">"Скорость ответа"</string>
     <string name="l_2e347f4ceb23" formatted="false">"В ответе"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Не удалось изменить, кто видит запись. Попробуйте ещё раз."</string>
+    <string name="l_2e6e1054179a" formatted="false">"В этом Hermes нет вспомогательных моделей для настройки."</string>
     <string name="l_2e80cb89b697" formatted="false">"Уровень рассуждений не сохранён."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Веб-сайт"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Без уведомлений утром"</string>
@@ -1115,6 +1116,7 @@
     <string name="l_86399037a923" formatted="false">"Кошкодевочка"</string>
     <string name="l_863f1bca1f07" formatted="false">"Ответ готов"</string>
     <string name="l_864d819e5fcf" formatted="false">"Резервные модели"</string>
+    <string name="l_8665aed3624f" formatted="false">"Нужно сделать"</string>
     <string name="l_866be12cd814" formatted="false">"Hermes сейчас не смог это принять."</string>
     <string name="l_869044846d3e" formatted="false">"Обмен выключен. Хост был недоступен, поэтому Conduit удалит данные на нём при следующем подключении."</string>
     <string name="l_87044d520094" formatted="false">"Файл найден %s"</string>
@@ -1379,6 +1381,7 @@
     <string name="l_a69fcdcb8891" formatted="false">"Память и агенты"</string>
     <string name="l_a6af5376d76d" formatted="false">"Провайдер памяти"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Эта комната расформирована."</string>
+    <string name="l_a6e0858cbd5b" formatted="false">"Показать артефакты"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Показано"</string>
     <string name="l_a70f57b89079" formatted="false">"Не знаю точно"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Минимальный"</string>
@@ -1772,6 +1775,7 @@
     <string name="l_d36147e66703" formatted="false">"Hermes ставит будильник"</string>
     <string name="l_d370a0ebf7df" formatted="false">"Используйте хотя бы одну букву или цифру."</string>
     <string name="l_d37b0132e882" formatted="false">"например, Skunkworks"</string>
+    <string name="l_d3ba172374f9" formatted="false">"Не удалось загрузить модели."</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Переименовать"</string>
     <string name="l_d404968ea90b" formatted="false">"Средний"</string>
     <string name="l_d420052d31cc" formatted="false">"Каждые…"</string>
@@ -2052,6 +2056,7 @@
     <string name="l_f4e2c47048f1" formatted="false">"Проверка, устранение неполадок или изменение подключения"</string>
     <string name="l_f50ef880a65e" formatted="false">"Образ для бэкенда терминала Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Любой префикс пути, который использует ваш прокси."</string>
+    <string name="l_f59086afaf91" formatted="false">"Работа"</string>
     <string name="l_f5add37aec7d" formatted="false">"У меня уже есть домен или обратный прокси"</string>
     <string name="l_f5c8d04f7345" formatted="false">"Позволить делегированному агенту запускать и координировать собственных делегатов, до указанной выше глубины."</string>
     <string name="l_f5d332a557db" formatted="false">"«Показывать во всех чатах» показывает размышления Hermes в каждом чате. «По запросу» скрывает их, оставляя «Показывать размышления» в меню серии шагов и в ⋯ ответа. «Выкл.» скрывает их везде."</string>
