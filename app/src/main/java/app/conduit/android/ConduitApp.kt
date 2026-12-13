@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.PowerManager
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
 import app.conduit.android.data.BotWorkDiskCache
@@ -47,6 +49,7 @@ import app.conduit.android.push.RelayClient
 import app.conduit.android.push.SeenStore
 import app.conduit.android.push.UnifiedPushConnector
 import app.conduit.android.push.directPollIntervalMs
+import app.conduit.android.push.directRingsPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
@@ -127,6 +130,9 @@ class ConduitApp : Application() {
 
     @Volatile
     private var lastKnownBotProfiles: List<String> = emptyList()
+
+    @Volatile
+    private var lastPluginCapabilities: NotifierPluginCapabilities? = null
 
     /** The push pairing service: relay registration, pairing and encryption keys. */
     lateinit var pushService: PushService
@@ -477,7 +483,17 @@ class ConduitApp : Application() {
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
         }
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val isPowerSave = { powerManager?.isPowerSaveMode == true }
+        val isMetered = { connectivityManager?.isActiveNetworkMetered == true }
         connection.onPluginCapabilitiesLoaded = { caps ->
+            val prev = lastPluginCapabilities
+            lastPluginCapabilities = caps
+            if (prev != null && prev != caps) {
+                directPushWatcher.resetBackoff()
+                if (directPushWatcher.isRunning) directPushWatcher.wake()
+            }
             if (caps.servesBotWorkstreams) {
                 val profiles = lastKnownBotProfiles.ifEmpty {
                     pushStore.directKnownProfiles.ifEmpty { listOf(activeProfile()) }
@@ -496,13 +512,15 @@ class ConduitApp : Application() {
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
             // Issue #208: 20 s on screen or without the socket, 5 min off screen with it, stretched
             // by battery saver / metered network (iOS PowerPolicy.swift `PollCadence.stretched`).
-            pollIntervalMs = {
-                directPollIntervalMs(
-                    foreground = hasForegroundActivity(),
-                    socketConnected = connection.status.value.connected,
-                    powerSave = (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode,
-                    metered = (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered,
-                )
+            pollIntervalMs = { directPollIntervalMs(hasForegroundActivity(), connection.status.value.connected, isPowerSave(), isMetered()) },
+            ringsPollIntervalMs = { directRingsPollIntervalMs(isPowerSave(), isMetered()) },
+            elapsedClock = SystemClock::elapsedRealtime,
+            callsAllowed = {
+                pushStore.notificationPreferences.calls &&
+                    connection.pluginCapabilities.value.mightSupport(NotifierPluginCapabilities.CAPABILITY_HERMES_CALLS)
+            },
+            workstreamsAllowed = {
+                connection.pluginCapabilities.value.mightSupport(NotifierPluginCapabilities.CAPABILITY_BOT_WORKSTREAMS)
             },
             callsStatus = { profile -> app.conduit.android.data.HermesCallsApi(pushDashboard).status(profile) },
             ringProfiles = { connection.profilesForBackground() },
@@ -538,7 +556,7 @@ class ConduitApp : Application() {
             memory = directPollMemory,
             memoryScope = currentDashboardScope,
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
-            onTriggerSweep = { profile -> directPushWatcher.checkNow(appScope, profile) },
+            onTriggerSweep = { profile -> directPushWatcher.checkWaitingNow(appScope, profile) },
         )
         chatOnScreenSync = ChatOnScreenSync(
             dashboard = pushDashboard,
@@ -559,6 +577,7 @@ class ConduitApp : Application() {
         )
         connection.onSignedOut = {
             lastKnownBotProfiles = emptyList()
+            lastPluginCapabilities = null
             botWorkStore.switchDashboard()
             botWorkCache.wipeAll()
             needsYouStore.reset()
@@ -567,6 +586,7 @@ class ConduitApp : Application() {
         }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
+            lastPluginCapabilities = null
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
@@ -582,8 +602,7 @@ class ConduitApp : Application() {
 
         // Whether a path exists now, so the status doesn't claim a reconnect
         // nobody can make (iOS `networkPathUsable`, AppState.swift:257).
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        connection.networkChanged(available = cm.activeNetwork != null)
+        connection.networkChanged(available = connectivityManager?.activeNetwork != null)
 
         // Resume saved credentials once per process (not per Activity/onCreate):
         // marks signed in + starts reconnect; offline at launch still retries.
@@ -613,12 +632,15 @@ class ConduitApp : Application() {
         }
 
         // Network change detection: drop the socket so the reconnect loop runs.
+        // Skip the initial registration callback when a path was already active (iOS `sawFirstPath`).
+        val skipInitialAvailable = AtomicBoolean(connectivityManager?.activeNetwork != null)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (skipInitialAvailable.compareAndSet(true, false)) return
                 connection.networkChanged(available = true)
                 appUpdater.refreshNetworkState()
                 if (pushService.shouldRunDirectWatcher()) {
-                    directPushWatcher.checkNow(appScope)
+                    if (directPushWatcher.isRunning) directPushWatcher.wake() else directPushWatcher.checkNow(appScope)
                 }
             }
 
@@ -630,20 +652,18 @@ class ConduitApp : Application() {
             }
 
             override fun onLost(network: Network) {
+                skipInitialAvailable.set(false)
                 connection.networkChanged(available = false)
                 appUpdater.refreshNetworkState()
             }
         }
-        cm.registerDefaultNetworkCallback(callback)
+        connectivityManager?.registerDefaultNetworkCallback(callback)
 
-        // Issue #208: off screen the sweep waits 5 min while the socket carries waits; when the
-        // socket drops, the sweep is the fast path again, so it runs now instead of after the wait.
-        // Only a true -> false edge wakes it, and wakes are conflated in the watcher, so a flapping
-        // socket makes at most one sweep per drop. Launched once per process.
+        // Issue #208: wake running loop on recoverable socket drop to return to 20 s pace.
         appScope.launch {
             var wasConnected = false
             connection.status.collect { status ->
-                if (wasConnected && !status.connected) directPushWatcher.wake()
+                if (wasConnected && !status.connected && status.recovering && directPushWatcher.isRunning) directPushWatcher.wake()
                 wasConnected = status.connected
             }
         }
@@ -707,11 +727,9 @@ class ConduitApp : Application() {
         DirectPushJobService.schedule(this)
         if (startedActivities > 0) {
             directWebSocketBridge.start(appScope)
-            directPushWatcher.start(appScope)
-            // Wake the loop, not a one-shot sweep: a loop asleep for a background interval
-            // would otherwise wait it out before polling at the on-screen pace (issue #208;
-            // iOS `runNeedsYouPoll` polls only while the scene is active).
-            if (checkNow) directPushWatcher.wake()
+            // Start or wake atomically: a fresh start sweeps at once without buffering a second
+            // sweep, while an already-running background loop wakes immediately (issue #208).
+            directPushWatcher.start(appScope, wakeIfRunning = checkNow)
             if (pushStore.liveBackgroundEnabled) {
                 DirectNotificationService.startIfEligible(this)
             } else {

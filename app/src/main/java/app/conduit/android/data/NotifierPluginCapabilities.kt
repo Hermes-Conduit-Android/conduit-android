@@ -107,6 +107,7 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_BOT_WORK_SETTINGS = BotWorkApi.CAPABILITY_WORK_SETTINGS
         const val CAPABILITY_DASHBOARD_PROFILES = BotWorkApi.CAPABILITY_DASHBOARD_PROFILES
         const val CAPABILITY_WAITING_LIST = "waiting-list"
+        const val CAPABILITY_HERMES_CALLS = "hermes-calls"
         const val CAPABILITY_WORK_ADOPT = BotWorkApi.CAPABILITY_ADOPT
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
 

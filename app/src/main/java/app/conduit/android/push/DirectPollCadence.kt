@@ -7,9 +7,9 @@ package app.conduit.android.push
  * once and triggers a sweep on every finished turn, so the timed sweep is a
  * backstop: 5 min.
  *
- * Battery saver stretches it three times, a metered network twice; the
- * stretches don't multiply. iOS `DeviceConditions.pollStretch`
- * (Conduit/Services/PowerPolicy.swift).
+ * Battery saver stretches the 20 s pace three times, a metered network twice;
+ * stretches don't compound and cap at 5 min (matching iOS `PollCadence.stretched`
+ * and staying safely below [DirectHostPushWatcher.QUIET_TURNS_SAFE_GAP_SECONDS]).
  */
 fun directPollIntervalMs(
     foreground: Boolean,
@@ -27,5 +27,11 @@ fun directPollIntervalMs(
         metered -> 2L
         else -> 1L
     }
-    return base * stretch
+    return (base * stretch).coerceAtMost(DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS)
 }
+
+/** Off-screen rings-only pace: 20 s normally, 30 s on battery saver or metered (< 45 s unanswered timeout). */
+fun directRingsPollIntervalMs(powerSave: Boolean, metered: Boolean): Long =
+    if (powerSave || metered) DirectHostPushWatcher.BACKGROUND_RINGS_STRETCHED_INTERVAL_MS
+    else DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS
+
