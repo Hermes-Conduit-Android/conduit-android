@@ -3,7 +3,13 @@ package app.conduit.android.push
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.proto.HermesCallSettings
 import app.conduit.android.proto.HermesCallsStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -1545,5 +1551,83 @@ class DirectHostPushWatcherTest {
         val alert = alerts.single()
         assertEquals("echo hi\n", alert.command)
         assertFalse(alert.allowsPushAnswers)
+    }
+
+    @Test
+    fun `issue 187 - throwing onAlert isolates failures across feeds, stops failing feed, and retries unclaimed alerts`() = runBlocking {
+        val memory = DirectPollMemory(InMemoryPushStore())
+        val empty = json("""{"rings":[],"sessions":[],"approvals":[]}""")
+        val feeds = mutableMapOf(
+            DirectHostPushWatcher.FEED_REPORTS_PATH to json("""{"reports":[{"id":"r_seed","feed_id":"f_1","feed_name":"CI","title":"Seed","severity":"info","read_at":null}]}"""),
+            DirectHostPushWatcher.WORKSTREAMS_PATH to json("""{"ok":true,"work":[{"ref":"W9","title":"Nightly","status":"working","session_id":"ws-9"}]}"""),
+        )
+        val failingIds = mutableSetOf(
+            "wait:default:apr-2", "reply:default:rep-187", "pulse:card-187",
+            "roominvite:lnk-187:room-187", "feedreport:f_1:r_187", "workstream:default:W9:done:1700000200000",
+        )
+        val expectedRetryIds = failingIds + "wait:default:apr-3"
+        val attempted = mutableListOf<String>()
+        val announced = mutableListOf<String>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, _, _, _ -> feeds[path] ?: empty },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = memory,
+            onAlert = { alert ->
+                attempted += alert.id
+                if (alert.id in failingIds) throw IOException("post failed: ${alert.id}")
+                announced += alert.id
+            },
+        )
+
+        assertEquals(0, watcher.pollOnce()) // seed feed reports + active workstream
+
+        feeds[DirectHostPushWatcher.WAITING_PATH] = json("""{"waiting":[{"id":"apr-1","kind":"approval","title":"A1","summary":"s1"},{"id":"apr-2","kind":"approval","title":"A2","summary":"s2"},{"id":"apr-3","kind":"approval","title":"A3","summary":"s3"}],"replies":[{"id":"rep-187","kind":"reply","session_id":"s-2","text":"Legacy"}]}""")
+        feeds[DirectHostPushWatcher.PULSE_FEED_PATH] = json("""{"cards":[{"id":"card-187","kind":"noticed","level":"push","title":"Pulse","news":"News"}]}""")
+        feeds[DirectHostPushWatcher.ROOM_INVITES_PATH] = json("""{"invites":[{"link":"lnk-187","room_id":"room-187","name":"Ops","from":"Alex","status":"waiting"}]}""")
+        feeds[DirectHostPushWatcher.FEED_REPORTS_PATH] = json("""{"reports":[{"id":"r_187","feed_id":"f_1","feed_name":"CI","title":"Alert","severity":"warning","read_at":null}]}""")
+        feeds[DirectHostPushWatcher.WORKSTREAMS_PATH] = json("""{"ok":true,"work":[{"ref":"W9","title":"Nightly","status":"done","result":"Passed","session_id":"ws-9","updated_at":1700000200.0}]}""")
+        feeds[DirectHostPushWatcher.LINK_ASKS_PATH] = json("""{"asks":[{"id":"ask-187","name":"Sam","asked":"Ping?","profile":"default","status":"held"}]}""")
+
+        assertEquals(2, watcher.pollOnce())
+        assertEquals(listOf("wait:default:apr-1", "linkask:ask-187"), announced)
+        assertFalse("wait:default:apr-3" in attempted)
+        expectedRetryIds.forEach { assertFalse(it, memory.hasSeen(it)) }
+
+        failingIds.clear()
+        assertEquals(7, watcher.pollOnce())
+        assertEquals(expectedRetryIds + setOf("wait:default:apr-1", "linkask:ask-187"), announced.toSet())
+        assertEquals(9, announced.size)
+        assertEquals(0, watcher.pollOnce())
+    }
+
+    @Test
+    fun `issue 187 - start loop and checkNow survive pollOnce exceptions while cancellation propagates`() = runBlocking {
+        val dashboard = DashboardRequest { _, path, _, _, _ ->
+            if (path == DirectHostPushWatcher.WAITING_PATH) json("""{"waiting":[{"id":"apr-loop","kind":"approval","title":"Ok","summary":"Polling"}]}""")
+            else json("""{"rings":[],"cards":[],"sessions":[]}""")
+        }
+        fun watcher(profile: () -> String = { "default" }, onAlert: (DirectAlert) -> Unit = {}) = DirectHostPushWatcher(
+            dashboard = dashboard, activeProfile = profile, isSignedIn = { true },
+            memory = DirectPollMemory(), onAlert = onAlert, pollIntervalMs = 10L, maxBackoffMs = 20L,
+        )
+        var calls = 0
+        val delivered = CompletableDeferred<DirectAlert>()
+        val loopWatcher = watcher(profile = { if (++calls == 1) error("transient") else "default" }, onAlert = { delivered.complete(it) })
+        val scope = CoroutineScope(coroutineContext + Job())
+        try {
+            loopWatcher.start(scope)
+            assertEquals("wait:default:apr-loop", withTimeout(5_000L) { delivered.await().id })
+            assertTrue(loopWatcher.isRunning && calls >= 2)
+            loopWatcher.stop()
+            assertFalse(loopWatcher.isRunning)
+
+            var checkRan = false
+            watcher(profile = { checkRan = true; error("checkNow boom") }).checkNow(scope)
+            withTimeout(5_000L) { scope.coroutineContext[Job]!!.children.forEach { it.join() } }
+            assertTrue(checkRan && scope.coroutineContext[Job]!!.isActive)
+        } finally {
+            loopWatcher.stop()
+            scope.cancel()
+        }
+        assertTrue(runCatching { watcher(onAlert = { throw CancellationException("cancelled") }).pollOnce() }.exceptionOrNull() is CancellationException)
     }
 }
