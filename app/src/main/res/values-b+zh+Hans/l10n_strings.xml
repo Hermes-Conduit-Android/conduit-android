@@ -368,6 +368,7 @@
     <string name="l_20089565f1b2" formatted="false">"你会在早上处理"</string>
     <string name="l_200e35e2302e" formatted="false">"打开 %s"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s 个令牌"</string>
+    <string name="l_2018785dc084" formatted="false">"定时任务"</string>
     <string name="l_203bc66d7067" formatted="false">"脸孔"</string>
     <string name="l_2043e8158da8" formatted="false">"目前没有任何内容等你批准或回复。"</string>
     <string name="l_20518d92a5b0" formatted="false">"无法在此删除此配置。"</string>
@@ -887,6 +888,7 @@
     <string name="l_4ebd9dc99218" formatted="false">"%s 处理你的请求时遇到了问题。"</string>
     <string name="l_4ec332b0f17e" formatted="false">"搜索模型或输入 ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"试一次测试来电"</string>
+    <string name="l_4eca6976dd1b" formatted="false">"展开定时任务"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"开始于 %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse 提到了这件事：%s\n\n查明哪里出了问题，并把它修好。"</string>
     <string name="l_4f207a935b7c" formatted="false">"开始计时"</string>
@@ -985,6 +987,7 @@
     <string name="l_58043510b213" formatted="false">"转向"</string>
     <string name="l_58089a8f7e50" formatted="false">"无法打开此文件"</string>
     <string name="l_580f6ab716ab" formatted="false">"测试连接"</string>
+    <string name="l_581fe220079c" formatted="false">"收起定时任务"</string>
     <string name="l_582d9a78d21a" formatted="false">"移除密钥"</string>
     <string name="l_5837eea18d69" formatted="false">"麦克风当前不可用。"</string>
     <string name="l_5853af6a915c" formatted="false">"前瞻没有提到它"</string>

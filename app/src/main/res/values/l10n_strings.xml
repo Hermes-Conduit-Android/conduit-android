@@ -389,6 +389,7 @@
     <string name="l_200ea2b23dd6_many" formatted="false">"%s tokens"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s tokens"</string>
+    <string name="l_2018785dc084" formatted="false">"Cron job"</string>
     <string name="l_203bc66d7067" formatted="false">"Face"</string>
     <string name="l_2043e8158da8" formatted="false">"Nothing is waiting for your approval or reply right now."</string>
     <string name="l_20518d92a5b0" formatted="false">"This profile can't be deleted from here."</string>
@@ -926,6 +927,7 @@
     <string name="l_4ebd9dc99218" formatted="false">"%s ran into a problem with your request."</string>
     <string name="l_4ec332b0f17e" formatted="false">"Search models or enter ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"Try a test call"</string>
+    <string name="l_4eca6976dd1b" formatted="false">"Expand cron job"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"Started %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse brought this up: %s\n\nFind out what's wrong and fix it."</string>
     <string name="l_4f207a935b7c" formatted="false">"Start timer"</string>
@@ -1030,6 +1032,7 @@
     <string name="l_58043510b213" formatted="false">"Steered"</string>
     <string name="l_58089a8f7e50" formatted="false">"Couldn't open this file"</string>
     <string name="l_580f6ab716ab" formatted="false">"Test Connection"</string>
+    <string name="l_581fe220079c" formatted="false">"Collapse cron job"</string>
     <string name="l_582d9a78d21a" formatted="false">"Remove key"</string>
     <string name="l_5837eea18d69" formatted="false">"The microphone is not available right now."</string>
     <string name="l_5853af6a915c" formatted="false">"The look ahead passed over it"</string>

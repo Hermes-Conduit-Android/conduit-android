@@ -368,6 +368,7 @@
     <string name="l_20089565f1b2" formatted="false">"你會在早上處理"</string>
     <string name="l_200e35e2302e" formatted="false">"打開 %s"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s 個 token"</string>
+    <string name="l_2018785dc084" formatted="false">"排程工作"</string>
     <string name="l_203bc66d7067" formatted="false">"臉孔"</string>
     <string name="l_2043e8158da8" formatted="false">"目前沒有任何內容等你核准或回覆。"</string>
     <string name="l_20518d92a5b0" formatted="false">"無法在這裡刪除此設定檔。"</string>
@@ -887,6 +888,7 @@
     <string name="l_4ebd9dc99218" formatted="false">"%s 處理你的請求時遇到問題。"</string>
     <string name="l_4ec332b0f17e" formatted="false">"搜尋模型或輸入 ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"試一次測試來電"</string>
+    <string name="l_4eca6976dd1b" formatted="false">"展開排程工作"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"開始於 %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse 提到了這件事：%s\n\n查明哪裡出了問題，並把它修好。"</string>
     <string name="l_4f207a935b7c" formatted="false">"開始計時"</string>
@@ -985,6 +987,7 @@
     <string name="l_58043510b213" formatted="false">"轉向"</string>
     <string name="l_58089a8f7e50" formatted="false">"無法打開此檔案"</string>
     <string name="l_580f6ab716ab" formatted="false">"測試連線"</string>
+    <string name="l_581fe220079c" formatted="false">"收合排程工作"</string>
     <string name="l_582d9a78d21a" formatted="false">"移除金鑰"</string>
     <string name="l_5837eea18d69" formatted="false">"麥克風目前無法使用。"</string>
     <string name="l_5853af6a915c" formatted="false">"前瞻沒有提到它"</string>
