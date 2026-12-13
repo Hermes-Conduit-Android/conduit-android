@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +86,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +103,7 @@ import app.conduit.android.data.BotWorkLink
 import app.conduit.android.data.BotWorkLinks
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
+import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
@@ -259,7 +264,17 @@ fun MessageItem(
             onOpenWorkCallSession = onOpenWorkCallSession,
             modifier = modifier,
         )
-        Role.System -> SystemMessage(message.text, modifier)
+        Role.System -> {
+            // Only the cron_job kind collapses (display only; the #135
+            // cronReports filter in ChatScreen still hides these rows
+            // entirely when the setting is off). Every other system row
+            // renders exactly as before.
+            if (ChatCronReports.isCronReport(message)) {
+                CronJobMessage(message = message, modifier = modifier)
+            } else {
+                SystemMessage(message.text, modifier)
+            }
+        }
         Role.Clarify -> Unit
     }
 }
@@ -1453,6 +1468,77 @@ private fun SystemMessage(text: String, modifier: Modifier = Modifier) {
         color = ConduitColors.TextSecondary,
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
+}
+
+/**
+ * A `cron_job` system row collapsed by default: a compact header
+ * (schedule glyph, the short label from [ChatCronReports.headerLabel],
+ * chevron) that taps open to the full row text, rendered exactly as
+ * [SystemMessage] renders every other system row. Display only — the
+ * expansion lives in saveable UI state keyed by message id (rotation
+ * keeps it; nothing is written to the offline cache), and the
+ * `cronReports` setting still hides these rows entirely when off.
+ */
+@Composable
+private fun CronJobMessage(message: ChatMessage, modifier: Modifier = Modifier) {
+    val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val reduceMotion = rememberReduceMotion()
+    var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = ConduitMotion.easeSpec(reduceMotion),
+        label = "cronJobChevronRotation",
+    )
+    val label = ChatCronReports.headerLabel(message.text, tr("Cron job"))
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = SemanticsRole.Button) {
+                    Haptics.tap(view)
+                    expanded = !expanded
+                }
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(vertical = 6.dp)
+                .semantics(mergeDescendants = true) {
+                    stateDescription = if (expanded) tr("Expanded") else tr("Collapsed")
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = ConduitColors.Scheduled,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = device.fontStyle.fontFamily(),
+                    fontWeight = device.fontStyle.bodyFontWeight(),
+                    fontSize = MaterialTheme.typography.bodySmall.fontSize * device.textSize.scale,
+                ),
+                color = ConduitColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (expanded) tr("Collapse cron job") else tr("Expand cron job"),
+                tint = ConduitColors.TextTertiary,
+                modifier = Modifier
+                    .size(17.dp)
+                    .rotate(chevronRotation),
+            )
+        }
+        if (expanded) {
+            SystemMessage(message.text)
+        }
+    }
 }
 
 @Composable

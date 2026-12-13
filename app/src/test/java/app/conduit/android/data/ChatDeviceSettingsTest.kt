@@ -172,6 +172,62 @@ class ChatDeviceSettingsTest {
         assertFalse(ChatCronReports.isCronReport(reply))
     }
 
+    // --- collapsed cron header label ---
+
+    @Test
+    fun `cron header label is the first non-empty line`() {
+        assertEquals(
+            "Your previous run's output",
+            ChatCronReports.headerLabel("Your previous run's output\n\nBody", "Cron job"),
+        )
+        assertEquals(
+            "First line",
+            ChatCronReports.headerLabel("\n\n  \nFirst line\nSecond line", "Cron job"),
+        )
+        assertEquals("Only line", ChatCronReports.headerLabel("Only line", "Cron job"))
+    }
+
+    @Test
+    fun `cron header label strips leading markdown hashes`() {
+        assertEquals(
+            "Your previous run's output",
+            ChatCronReports.headerLabel("## Your previous run's output\n\nBody", "Cron job"),
+        )
+        assertEquals(
+            "Heading",
+            ChatCronReports.headerLabel("  ### Heading  \nBody", "Cron job"),
+        )
+        assertEquals(
+            "NoSpace",
+            ChatCronReports.headerLabel("##NoSpace\nBody", "Cron job"),
+        )
+        // A hashes-only line is empty as a label, so the next line wins.
+        assertEquals(
+            "Real first line",
+            ChatCronReports.headerLabel("##\nReal first line\nBody", "Cron job"),
+        )
+    }
+
+    @Test
+    fun `cron header label falls back when there is no usable line`() {
+        assertEquals("Cron job", ChatCronReports.headerLabel("", "Cron job"))
+        assertEquals("Cron job", ChatCronReports.headerLabel("   \n\t\n  ", "Cron job"))
+        assertEquals("Cron job", ChatCronReports.headerLabel("## \n###", "Cron job"))
+        assertEquals("Fallback", ChatCronReports.headerLabel("", "Fallback"))
+    }
+
+    @Test
+    fun `cron header label handles CRLF and keeps a long first line whole`() {
+        assertEquals(
+            "Title",
+            ChatCronReports.headerLabel("## Title\r\nBody", "Cron job"),
+        )
+        // No arbitrary character cap: the composable ellipsizes the
+        // returned line to one line at its own width.
+        val long = "word ".repeat(50).trim()
+        assertEquals(long, ChatCronReports.headerLabel("$long\nBody", "Cron job"))
+    }
+
     @Test
     fun `hiding cron reports leaves every other kind untouched in both states`() {
         val kinds = listOf(

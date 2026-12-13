@@ -133,6 +133,23 @@ object ChatCronReports {
      */
     fun visibleMessages(messages: List<ChatMessage>, showCronReports: Boolean): List<ChatMessage> =
         if (showCronReports) messages else messages.filterNot { isCronReport(it) }
+
+    /**
+     * The collapsed header's short label for a cron row: its first
+     * non-empty line, with any leading markdown hashes stripped (the
+     * remainder often opens with `## Your previous run's output`). A
+     * line that is only hashes counts as empty, so the next non-empty
+     * line wins. [fallback] (the localized "Cron job") is used when
+     * [text] has no such line. The label is returned whole; the
+     * composable ellipsizes it to one line at its own width.
+     */
+    fun headerLabel(text: String, fallback: String): String {
+        for (rawLine in text.lineSequence()) {
+            val cleaned = rawLine.trim().trimStart('#').trim()
+            if (cleaned.isNotEmpty()) return cleaned
+        }
+        return fallback
+    }
 }
 
 /** Every device-only chat setting at once, as the screens read it. */
