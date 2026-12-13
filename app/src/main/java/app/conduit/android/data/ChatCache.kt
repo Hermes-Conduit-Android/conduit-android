@@ -211,7 +211,12 @@ class ChatCache(
             put("saved_at", savedAt)
             put("messages", JsonArray(storable.map(::encodeMessage)))
         }
-        if (!writeAtomically(file, json.toString())) return false
+        if (!writeAtomically(file, json.toString())) {
+            if (!file.isFile && latestSnippets.remove(file.absolutePath) != null) {
+                _snippetRevision.value += 1
+            }
+            return false
+        }
         latestSnippets[file.absolutePath] = SessionSubtitle.fromMessages(storable)
         trimScope(file.parentFile ?: return true, keep = file)
         trimTotal(keep = file)
@@ -300,12 +305,10 @@ class ChatCache(
     private fun writeAtomically(file: File, text: String): Boolean = try {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(text)
-        if (!temp.renameTo(file)) {
-            file.delete()
-            temp.renameTo(file)
-        }
-        true
+        runCatching {
+            temp.writeText(text)
+            temp.renameTo(file) || run { file.delete(); temp.renameTo(file) }
+        }.getOrDefault(false).also { if (!it) temp.delete() }
     } catch (t: Throwable) {
         false
     }
