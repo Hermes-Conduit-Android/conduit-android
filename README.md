@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/play/assets/feature-1024x500.png" alt="Conduit for Android" width="900">
-</p>
-
 # Conduit for Android
 
 **Your self-hosted Hermes, in your pocket.**
