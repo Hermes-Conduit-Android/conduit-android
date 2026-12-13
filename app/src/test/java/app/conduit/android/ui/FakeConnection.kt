@@ -20,6 +20,7 @@ import app.conduit.android.proto.SessionCompress
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCatalog
+import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,8 +86,9 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var slashCatalogResult: SlashCatalog = SlashCatalog(commands = emptyList())
     var slashCatalogError: Throwable? = null
     val slashCatalogCalls = mutableListOf<String?>()
-    var slashExecResult: String? = null
+    var slashExecResult: SlashExecResult = SlashExecResult.Empty
     var slashExecError: Throwable? = null
+    var slashExecHandler: ((String, String) -> SlashExecResult)? = null
     val slashExecCalls = mutableListOf<Pair<String, String>>()   // (id, command)
 
     // interrupt
@@ -259,8 +261,9 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return slashCatalogResult
     }
 
-    override suspend fun slashExec(id: String, command: String): String? {
+    override suspend fun slashExec(id: String, command: String): SlashExecResult {
         slashExecCalls += id to command
+        slashExecHandler?.let { return it(id, command) }
         slashExecError?.let { throw it }
         return slashExecResult
     }

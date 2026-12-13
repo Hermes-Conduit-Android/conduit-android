@@ -1289,7 +1289,7 @@ class ConnectionTest {
         assertFalse(catalog.commands.any { it.name == "snapshot" })
 
         val output = conn.slashExec("e7d5f071", "status")
-        assertEquals("  runtime_coordination_required", output)
+        assertEquals(app.conduit.android.proto.SlashExecResult.Print("  runtime_coordination_required"), output)
 
         val catalogFrame = listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == "commands.catalog" }
         assertEquals("e7d5f071", catalogFrame["params"]?.jsonObject?.get("session_id")?.jsonPrimitive?.contentOrNull)
@@ -1297,6 +1297,76 @@ class ConnectionTest {
         val execParams = execFrame["params"]!!.jsonObject
         assertEquals("e7d5f071", execParams["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("status", execParams["command"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `slash exec falls back to command dispatch on rpc rejection and keeps error precedence`() = runBlocking {
+        fun rpcErr(id: Any, code: Int, msg: String) = """{"jsonrpc":"2.0","id":$id,"error":{"code":$code,"message":"$msg"}}"""
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            val params = frame["params"]?.jsonObject
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "slash.exec" -> when (params?.get("command")?.jsonPrimitive?.contentOrNull) {
+                    "my-skill arg1 arg2" -> rpcErr(id, 4018, "skill command: use command.dispatch for /my-skill")
+                    "busy-cmd" -> rpcErr(id, 4009, "session busy")
+                    "update", "snapshot" -> rpcErr(id, 4001, "unsupported_command")
+                    "broken-skill" -> rpcErr(id, 4018, "skill command: use command.dispatch for /broken-skill")
+                    else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+                }
+                "command.dispatch" -> when (params?.get("name")?.jsonPrimitive?.contentOrNull) {
+                    "my-skill" -> """{"jsonrpc":"2.0","id":$id,"result":{"type":"skill","message":"Run my-skill with arg1 arg2"}}"""
+                    "busy-cmd", "snapshot" -> rpcErr(id, 4018, "not a quick/plugin/bundle/skill command")
+                    "update" -> rpcErr(id, 4018, "quick command failed")
+                    "broken-skill" -> rpcErr(id, 4018, "skill crashed")
+                    else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(
+            app.conduit.android.proto.SlashExecResult.Send("Run my-skill with arg1 arg2"),
+            conn.slashExec("e7d5f071", "/my-skill arg1 arg2"),
+        )
+        val dispatchFrame = listener.jsonFrames.first {
+            it["method"]?.jsonPrimitive?.contentOrNull == "command.dispatch" &&
+                it["params"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull == "my-skill"
+        }
+        assertEquals("arg1 arg2", dispatchFrame["params"]?.jsonObject?.get("arg")?.jsonPrimitive?.contentOrNull)
+
+        suspend fun slashError(cmd: String) = (runCatching { conn.slashExec("e7d5f071", cmd) }.exceptionOrNull() as? RpcError)?.message
+        assertEquals("session busy", slashError("busy-cmd"))
+        assertEquals("quick command failed", slashError("update"))
+        assertEquals("unsupported_command", slashError("snapshot"))
+        assertEquals("skill crashed", slashError("broken-skill"))
+    }
+
+    @Test
+    fun `slash exec does not fall back to command dispatch on socket drop`() = runBlocking {
+        val listener = FakeServer { frame ->
+            // Drop socket when slash.exec arrives without answering.
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "slash.exec") {
+                null
+            } else {
+                """{"jsonrpc":"2.0","id":${frame["id"]},"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val dropJob = launch {
+            delay(50)
+            listener.closeServerSocket()
+        }
+        val err = runCatching { conn.slashExec("e7d5f071", "status") }.exceptionOrNull()
+        dropJob.join()
+
+        assertTrue(err is app.conduit.android.net.RpcSocketClosedException)
+        assertTrue(listener.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "command.dispatch" })
     }
 
     @Test

@@ -29,6 +29,7 @@ import app.conduit.android.proto.SessionCompress
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCatalog
+import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -145,8 +146,8 @@ interface ConduitConnection {
     /** `commands.catalog {session_id?}`. */
     suspend fun slashCatalog(id: String?): SlashCatalog
 
-    /** `slash.exec {session_id, command}` -> what it prints, if anything. */
-    suspend fun slashExec(id: String, command: String): String?
+    /** `slash.exec {session_id, command}` (with `command.dispatch` fallback) -> parsed action. */
+    suspend fun slashExec(id: String, command: String): SlashExecResult
 
     /** `session.interrupt {session_id (live)[, execution_generation]}`. */
     suspend fun interrupt(id: String)
@@ -464,7 +465,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun react(id: String, target: ReactionTarget, emoji: String?): ReactionResult =
         inner.react(id, target, emoji)
     override suspend fun slashCatalog(id: String?): SlashCatalog = inner.slashCatalog(id)
-    override suspend fun slashExec(id: String, command: String): String? = inner.slashExec(id, command)
+    override suspend fun slashExec(id: String, command: String): SlashExecResult = inner.slashExec(id, command)
     override suspend fun interrupt(id: String) = inner.interrupt(id)
     override suspend fun retry(id: String) = inner.retry(id)
     override suspend fun branchSession(id: String, throughCount: Int?, idempotencyKey: String?): String =

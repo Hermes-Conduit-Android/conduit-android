@@ -1114,6 +1114,7 @@
     <string name="l_88952ce6d956_one" formatted="false">"%s mensagem comprimida."</string>
     <string name="l_88952ce6d956_other" formatted="false">"%s mensagens comprimidas."</string>
     <string name="l_88b829cb1087" formatted="false">"O que não vence em até um dia"</string>
+    <string name="l_88b88becfe9f" formatted="false">"⚠️ Aliases de comando demais."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Relatórios"</string>
     <string name="l_88d8294ba01a" formatted="false">"Todos os seus bots neste Hermes."</string>
     <string name="l_897ac855f273" formatted="false">"O slug não pode ser alterado depois da criação."</string>
@@ -1168,6 +1169,7 @@
     <string name="l_8f7254caa07b" formatted="false">"Divisão de tarefas do Kanban"</string>
     <string name="l_8f8dde3b2fd6" formatted="false">"Perguntando a %s…"</string>
     <string name="l_8f937028824a" formatted="false">"O Grok Live não está disponível neste servidor Hermes: %s"</string>
+    <string name="l_8fe4468cfeca" formatted="false">"⚠️ O destino do alias falhou: %s"</string>
     <string name="l_9062621a7a2a" formatted="false">"· falhou"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s em andamento"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s em andamento"</string>
@@ -1573,6 +1575,7 @@
     <string name="l_bde601cd333f" formatted="false">"Toque para falar com o Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 ou every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"O Hermes está verificando esta habilidade…"</string>
+    <string name="l_bef53ab2f83f" formatted="false">"⚠️ O comando falhou: %s"</string>
     <string name="l_bf29a7ca84ea" formatted="false">"Você age sobre elas de madrugada"</string>
     <string name="l_bf4c47836eb8" formatted="false">"%s: Pular o que você já sabe"</string>
     <string name="l_bf6eb89957f0" formatted="false">"Grok Live"</string>

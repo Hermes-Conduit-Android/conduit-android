@@ -1123,7 +1123,7 @@ object Parse {
 
         fun add(command: SlashCommand) {
             if (command.name.isEmpty() || commands.containsKey(command.name)) return
-            if (command.name in slashCommandsWithoutConduitRoute) return
+            if (command.category != "User commands" && command.name in slashCommandsWithoutConduitRoute) return
             commands[command.name] = command
         }
 
@@ -1175,22 +1175,27 @@ object Parse {
         return map
     }
 
-    /** What a `slash.exec` result prints: an exec/plugin output, a prefill notice, an alias's output. */
-    fun slashOutput(result: JsonElement): String? {
-        val obj = result as? JsonObject ?: return null
-        val type = stringOf(obj["type"]).orEmpty()
-        val output = stringOf(obj["output"]) ?: stringOf(obj["message"]) ?: stringOf(obj["notice"]) ?: ""
-        val printed = when (type) {
-            "send", "skill" -> return null
-            "prefill" -> stringOf(obj["notice"]).orEmpty()
-            "alias" -> {
-                val target = stringOf(obj["target"]) ?: stringOf(obj["command"]) ?: stringOf(obj["name"]) ?: ""
-                if (target.isEmpty()) output else ""
+    /** Parsed `slash.exec` / `command.dispatch` result, matching iOS `handleSlashResult`. */
+    fun slashExecResult(result: JsonElement): SlashExecResult {
+        val obj = result as? JsonObject ?: return SlashExecResult.Empty
+        fun field(vararg keys: String): String? = keys.firstNotNullOfOrNull { stringOf(obj[it])?.ifEmpty { null } }
+        val output = field("output", "message", "notice")
+        return when (stringOf(obj["type"])) {
+            "send", "skill" -> field("message", "output", "notice")?.let(SlashExecResult::Send)
+            "prefill" -> {
+                val message = field("message", "output")
+                val notice = field("notice")
+                if (message != null || notice != null) SlashExecResult.Prefill(message, notice) else null
             }
-            else -> output
-        }
-        return printed.takeIf { it.isNotEmpty() }
+            "alias" -> listOf("target", "command", "name")
+                .firstNotNullOfOrNull { field(it)?.trim()?.trimStart('/')?.trim()?.ifEmpty { null } }
+                ?.let(SlashExecResult::Alias) ?: output?.let(SlashExecResult::Print)
+            else -> output?.let(SlashExecResult::Print)
+        } ?: SlashExecResult.Empty
     }
+
+    /** What a `slash.exec` result prints: an exec/plugin output, a prefill notice, an alias's output. */
+    fun slashOutput(result: JsonElement): String? = slashExecResult(result).printedText
 
     /**
      * `/title Rename` -> ("title", "Rename", "title Rename"). Null for text that
@@ -1199,14 +1204,11 @@ object Parse {
     fun parseSlashCommand(text: String): SlashInvocation? {
         val trimmed = text.trimStart()
         if (!trimmed.startsWith("/")) return null
-        val cleaned = trimmed.trimStart('/').trim()
-        val parts = cleaned.split(" ", limit = 2).filter { it.isNotEmpty() }
-        val first = parts.firstOrNull() ?: return null
-        return SlashInvocation(
-            name = normalizedSlashName(first),
-            argument = parts.getOrNull(1) ?: "",
-            cleaned = cleaned,
-        )
+        val cleaned = trimmed.trimStart('/').trim().ifEmpty { return null }
+        val ws = cleaned.indexOfFirst(Char::isWhitespace)
+        val first = if (ws < 0) cleaned else cleaned.substring(0, ws)
+        val argument = if (ws < 0) "" else cleaned.substring(ws + 1).trimStart()
+        return SlashInvocation(normalizedSlashName(first), argument, cleaned)
     }
 
     private fun slashCommand(value: JsonElement, category: String?): SlashCommand? {

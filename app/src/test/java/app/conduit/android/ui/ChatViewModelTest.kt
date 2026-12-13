@@ -25,6 +25,7 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.Role
+import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1077,7 +1078,7 @@ class ChatViewModelTest {
     @Test
     fun `a typed slash command runs slash exec and prints its output`() = runTest {
         val conn = FakeConnection()
-        conn.slashExecResult = app.conduit.android.proto.Parse.slashOutput(
+        conn.slashExecResult = Parse.slashExecResult(
             kotlinx.serialization.json.Json.parseToJsonElement(fixture("slash_exec.json")),
         )
         val vm = ChatViewModel(conn, ids)
@@ -1093,6 +1094,228 @@ class ChatViewModelTest {
         val note = vm.state.value.messages.last()
         assertEquals(Role.System, note.role)
         assertEquals("  runtime_coordination_required", note.text)
+    }
+
+    @Test
+    fun `slash exec send and skill results submit the returned prompt directly`() = runTest {
+        val conn = FakeConnection()
+        conn.slashExecResult = SlashExecResult.Send("/already-slash-prefixed goal prompt")
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        vm.onComposerChange("/goal do abcxyz")
+        vm.sendComposer()
+        assertEquals("", vm.composer.value)
+        advanceUntilIdle()
+
+        assertEquals(listOf(live to "goal do abcxyz"), conn.slashExecCalls)
+        assertEquals(listOf(live to "/already-slash-prefixed goal prompt"), conn.sendCalls)
+        val last = vm.state.value.messages.last()
+        assertEquals(Role.User, last.role)
+        assertEquals("/already-slash-prefixed goal prompt", last.text)
+        assertTrue(vm.state.value.busy)
+    }
+
+    @Test
+    fun `slash exec prefill prints notice and fills composer`() = runTest {
+        val conn = FakeConnection()
+        conn.slashExecResult = SlashExecResult.Prefill(message = "Draft goal text", notice = "Review before sending.")
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        vm.onComposerChange("/goal draft something")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals("Draft goal text", vm.composer.value)
+        val note = vm.state.value.messages.last()
+        assertEquals(Role.System, note.role)
+        assertEquals("Review before sending.", note.text)
+        assertTrue(conn.sendCalls.isEmpty())
+    }
+
+    @Test
+    fun `slash exec alias follows target with typed argument and caps recursion depth`() = runTest {
+        val conn = FakeConnection()
+        conn.slashExecHandler = { _, command ->
+            when (command) {
+                "first topic" -> SlashExecResult.Alias("/second")
+                "second topic" -> SlashExecResult.Alias("third")
+                "third topic" -> SlashExecResult.Send("Expanded prompt for topic")
+                else -> SlashExecResult.Empty
+            }
+        }
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        vm.send("/first topic")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(live to "first topic", live to "second topic", live to "third topic"),
+            conn.slashExecCalls,
+        )
+        assertEquals(listOf(live to "Expanded prompt for topic"), conn.sendCalls)
+
+        // Infinite alias loop stops at max depth with a system note.
+        conn.slashExecCalls.clear()
+        conn.slashExecHandler = { _, _ -> SlashExecResult.Alias("loop") }
+        vm.send("/loop")
+        advanceUntilIdle()
+        assertEquals(5, conn.slashExecCalls.size)
+        assertEquals("⚠️ Too many command aliases.", vm.state.value.messages.last().text)
+
+        // Alias target failure appends an alias error system note.
+        conn.slashExecHandler = { _, command ->
+            if (command == "bad") SlashExecResult.Alias("broken")
+            else throw RpcError(4009, "session busy", null)
+        }
+        vm.send("/bad")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.messages.last().text.startsWith("⚠️ Alias target failed:"))
+    }
+
+    @Test
+    fun `slash send error removes optimistic bubble and preserves prior busy state`() = runTest {
+        val conn = FakeConnection()
+        conn.slashExecResult = SlashExecResult.Send("Goal prompt")
+        conn.sendError = RpcError(4009, "session busy", null)
+        val vm = ChatViewModel(conn, ids, initialBusy = true)
+        advanceUntilIdle()
+
+        vm.submitInMode("/goal do abc", app.conduit.android.data.BusyInputMode.Steer)
+        advanceUntilIdle()
+
+        assertEquals(listOf(live to "goal do abc"), conn.slashExecCalls)
+        assertTrue(vm.state.value.messages.isEmpty())
+        assertTrue(vm.state.value.busy)
+        assertTrue(vm.state.value.error?.contains("Failed to send") == true)
+    }
+
+    @Test
+    fun `slash failure formats unsupported command detail as a system note`() = runTest {
+        val conn = FakeConnection()
+        val detailData = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"reason":"unsupported_command","detail":"Use the app menu."}""",
+        )
+        conn.slashExecError = RpcError(4001, "unsupported_command", detailData)
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        vm.send("/snapshot")
+        advanceUntilIdle()
+
+        val note = vm.state.value.messages.last()
+        assertEquals(Role.System, note.role)
+        assertEquals("Hermes doesn't run /snapshot for Conduit chats.\nUse the app menu.", note.text)
+    }
+
+    @Test
+    fun `slash command does nothing before a new chat resolves a session id`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ChatIds(live = null, stored = ""))
+        advanceUntilIdle()
+
+        vm.onComposerChange("/status")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertTrue(conn.slashExecCalls.isEmpty())
+        assertEquals("/status", vm.composer.value)
+    }
+
+    @Test
+    fun `onReconnected keeps streaming assistant bubble last when a slash note exists`() = runTest {
+        val conn = FakeConnection()
+        conn.slashExecResult = SlashExecResult.Print("Status ok")
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        vm.send("/status")
+        advanceUntilIdle()
+
+        conn.resumeResult = app.conduit.android.data.Resumed(
+            ids = ids,
+            messages = listOf(
+                ChatMessage("u1", Role.User, "hi", timestamp = 10.0),
+                ChatMessage("a1", Role.Assistant, "Working", timestamp = 20.0),
+            ),
+            running = true,
+        )
+        conn.reconnected.emit(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(Role.User, Role.System, Role.Assistant), vm.state.value.messages.map { it.role })
+        assertTrue(vm.state.value.streaming)
+        conn.events.emit(StreamEvent.MessageDelta(live, " on it"))
+        advanceTimeBy(ChatViewModel.COALESCE_MS + 10)
+        assertEquals(3, vm.state.value.messages.size)
+        assertEquals("Working on it", vm.state.value.messages.last().text)
+    }
+
+    @Test
+    fun `mergeLocalSlashNotes interleaves by timestamp and deduplicates matching system text`() {
+        val existing = listOf(
+            ChatMessage("slash-1", Role.System, "Between", timestamp = 15.0),
+            ChatMessage("slash-2", Role.System, "Already there", timestamp = 25.0),
+            ChatMessage("slash-3", Role.System, "Latest", timestamp = 35.0),
+        )
+        val resumed = listOf(
+            ChatMessage("u1", Role.User, "first", timestamp = 10.0),
+            ChatMessage("a1", Role.Assistant, "second", timestamp = 20.0),
+            ChatMessage("s1", Role.System, "Already there", timestamp = 25.0),
+        )
+        val merged = ChatViewModel.mergeLocalSlashNotes(existing, resumed)
+        assertEquals(listOf("first", "Between", "second", "Already there", "Latest"), merged.map { it.text })
+    }
+
+    @Test
+    fun `slash system notes survive refresh, reconnect, and leaving and reopening the chat`() = runTest {
+        val dir = java.io.File.createTempFile("chat-cache-slash", "").apply { delete(); mkdirs() }
+        try {
+            val cache = app.conduit.android.data.ChatCache(dir)
+            val conn = FakeConnection()
+            conn.saved = Credentials(
+                baseUrl = "https://hermes.example",
+                mode = AuthMode.Token("tok"),
+                profile = "default",
+            )
+            val serverUser = ChatMessage("u1", Role.User, "hi", timestamp = 100.0)
+            conn.resumeResult = app.conduit.android.data.Resumed(
+                ids = ids,
+                messages = listOf(serverUser),
+                running = false,
+            )
+            conn.slashExecResult = SlashExecResult.Print("Goal set: ship it")
+
+            val vm = ChatViewModel.forStored(conn, stored, cache = cache, ioDispatcher = StandardTestDispatcher(testScheduler))
+            advanceUntilIdle()
+
+            vm.send("/goal status")
+            advanceUntilIdle()
+            assertEquals("Goal set: ship it", vm.state.value.messages.last().text)
+
+            // Refresh preserves the slash note alongside Hermes's transcript.
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(listOf("hi", "Goal set: ship it"), vm.state.value.messages.map { it.text })
+
+            // Reconnect also preserves the slash note.
+            conn.reconnected.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("hi", "Goal set: ship it"), vm.state.value.messages.map { it.text })
+
+            // Wait for cache write, then reopen the chat in a fresh ViewModel.
+            advanceTimeBy(ChatViewModel.CACHE_WRITE_DELAY_MS + 100)
+            advanceUntilIdle()
+
+            val reopened = ChatViewModel.forStored(conn, stored, cache = cache, ioDispatcher = StandardTestDispatcher(testScheduler))
+            advanceUntilIdle()
+            assertEquals(listOf("hi", "Goal set: ship it"), reopened.state.value.messages.map { it.text })
+            assertEquals(Role.System, reopened.state.value.messages.last().role)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
@@ -1471,7 +1694,7 @@ class ChatViewModelTest {
     @Test
     fun `a side-question choice sends the message as its slash command`() = runTest {
         val conn = FakeConnection()
-        conn.slashExecResult = "answer"
+        conn.slashExecResult = SlashExecResult.Print("answer")
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
 

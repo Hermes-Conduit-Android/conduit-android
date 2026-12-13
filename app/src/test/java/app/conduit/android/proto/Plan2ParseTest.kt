@@ -152,6 +152,42 @@ class Plan2ParseTest {
     }
 
     @Test
+    fun `slash exec result parses send, skill, prefill, alias, print, and empty`() {
+        fun parse(raw: String) = Parse.slashExecResult(json.parseToJsonElement(raw))
+        assertEquals(SlashExecResult.Print("  runtime_coordination_required"), parse(fixture("slash_exec.json")))
+        assertEquals(SlashExecResult.Send("Work on abcxyz"), parse("""{"type":"send","message":"Work on abcxyz"}"""))
+        assertEquals(SlashExecResult.Send("fallback output"), parse("""{"type":"skill","output":"fallback output"}"""))
+        assertEquals(SlashExecResult.Prefill("Draft words", "Filled in."), parse("""{"type":"prefill","message":"Draft words","notice":"Filled in."}"""))
+        assertEquals(SlashExecResult.Prefill(null, "Type your answer"), parse("""{"type":"prefill","notice":"Type your answer"}"""))
+        assertEquals(SlashExecResult.Alias("status"), parse("""{"type":"alias","target":"/status"}"""))
+        assertEquals(SlashExecResult.Alias("second"), parse("""{"type":"alias","command":"second"}"""))
+        assertEquals(SlashExecResult.Alias("third"), parse("""{"type":"alias","target":"","command":"","name":"third"}"""))
+        assertEquals(SlashExecResult.Print("Fallback"), parse("""{"type":"alias","target":"/","output":"Fallback"}"""))
+        assertEquals(SlashExecResult.Print("Status"), parse("""{"type":"alias","output":"Status"}"""))
+        assertEquals(SlashExecResult.Print("Plugin ok"), parse("""{"type":"plugin","output":"","message":"Plugin ok"}"""))
+        assertEquals(SlashExecResult.Prefill("Draft", null), parse("""{"type":"prefill","message":"","output":"Draft"}"""))
+        assertEquals(SlashExecResult.Send("Skill prompt"), parse("""{"type":"skill","message":"","output":"Skill prompt"}"""))
+        assertEquals(SlashExecResult.Empty, parse("""{"type":"send","message":""}"""))
+    }
+
+    @Test
+    fun `slash catalog keeps user quick commands even if they match hidden built-in names`() {
+        val payload = json.parseToJsonElement(
+            """
+            {
+              "categories": [
+                {"name": "User commands", "pairs": [["/update", "My quick update"]]},
+                {"name": "System", "pairs": [["/snapshot", "Built-in snapshot"]]}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val catalog = Parse.slashCatalog(payload)
+        assertTrue(catalog.commands.any { it.name == "update" && it.description == "My quick update" })
+        assertFalse(catalog.commands.any { it.name == "snapshot" })
+    }
+
+    @Test
     fun `parse slash command strips the slash and splits the argument`() {
         val title = Parse.parseSlashCommand("  /title Rename this chat ")
         assertNotNull(title)
@@ -162,6 +198,14 @@ class Plan2ParseTest {
         val bare = Parse.parseSlashCommand("/status")
         assertEquals("status", bare!!.name)
         assertEquals("", bare.argument)
+
+        val spaced = Parse.parseSlashCommand("/skill   foo   bar")
+        assertEquals("skill", spaced!!.name)
+        assertEquals("foo   bar", spaced.argument)
+
+        val multiline = Parse.parseSlashCommand("/skill\nline two")
+        assertEquals("skill", multiline!!.name)
+        assertEquals("line two", multiline.argument)
 
         assertNull(Parse.parseSlashCommand("/"))
         assertNull(Parse.parseSlashCommand("hello /status"))

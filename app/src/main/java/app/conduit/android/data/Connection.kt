@@ -43,6 +43,7 @@ import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageParse
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCatalog
+import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import kotlinx.coroutines.CoroutineScope
@@ -811,7 +812,7 @@ class Connection(
             socket.call(METHOD_SESSION_COMPRESS, params, timeoutMs = SESSION_COMPRESS_TIMEOUT_MS)
         } catch (e: RpcError) {
             if (e.code == METHOD_NOT_FOUND) {
-                return SessionCompress(status = "compressed", headline = slashExec(id, "compress"))
+                return SessionCompress(status = "compressed", headline = slashExec(id, "compress").printedText)
             }
             throw e
         }
@@ -1217,16 +1218,32 @@ class Connection(
         return Parse.slashCatalog(socket.call(METHOD_COMMANDS_CATALOG, params))
     }
 
-    /** `slash.exec {session_id, command}` (leading slash stripped) -> what it prints, if anything. */
-    suspend fun slashExec(id: String, command: String): String? {
-        val result = socket.call(
-            METHOD_SLASH_EXEC,
-            buildJsonObject {
-                put("session_id", liveIdFor(id))
-                put("command", command)
-            },
-        )
-        return Parse.slashOutput(result)
+    /** `slash.exec {session_id, command}` with RPC-only fallback to `command.dispatch` (iOS `executeGatewaySlash`). */
+    suspend fun slashExec(id: String, command: String): SlashExecResult {
+        val live = liveIdFor(id)
+        val cleaned = command.trim().trimStart('/').trim()
+        val result = try {
+            socket.call(METHOD_SLASH_EXEC, buildJsonObject {
+                put("session_id", live)
+                put("command", cleaned)
+            })
+        } catch (rejection: RpcError) {
+            val parsed = Parse.parseSlashCommand("/$cleaned") ?: throw rejection
+            try {
+                socket.call(METHOD_COMMAND_DISPATCH, buildJsonObject {
+                    put("session_id", live)
+                    put("name", parsed.name)
+                    put("arg", parsed.argument)
+                })
+            } catch (e: Throwable) {
+                val unknown = (e as? RpcError)?.message?.startsWith("not a quick/plugin") == true
+                val useDispatch = e is CancellationException ||
+                    if (parsed.name in Parse.slashCommandsWithoutConduitRoute) !unknown
+                    else rejection.message.contains(METHOD_COMMAND_DISPATCH)
+                throw if (useDispatch) e else rejection
+            }
+        }
+        return Parse.slashExecResult(result)
     }
 
     /**
@@ -2650,6 +2667,7 @@ class Connection(
         private const val METHOD_MESSAGE_REACT = "message.react"
         private const val METHOD_COMMANDS_CATALOG = "commands.catalog"
         private const val METHOD_SLASH_EXEC = "slash.exec"
+        private const val METHOD_COMMAND_DISPATCH = "command.dispatch"
         private const val METHOD_APPROVAL_RESPOND = "approval.respond"
         private const val METHOD_CONFIG_SET = "config.set"
         private const val METHOD_SESSION_TITLE = "session.title"

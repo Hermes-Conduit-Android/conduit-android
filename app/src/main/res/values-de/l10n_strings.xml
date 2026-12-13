@@ -1095,6 +1095,7 @@
     <string name="l_88952ce6d956_one" formatted="false">"%s Nachricht komprimiert."</string>
     <string name="l_88952ce6d956_other" formatted="false">"%s Nachrichten komprimiert."</string>
     <string name="l_88b829cb1087" formatted="false">"Was nicht innerhalb eines Tages fällig ist"</string>
+    <string name="l_88b88becfe9f" formatted="false">"⚠️ Zu viele Befehls-Aliasse."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Berichte"</string>
     <string name="l_88d8294ba01a" formatted="false">"Alle deine Bots auf diesem Hermes."</string>
     <string name="l_897ac855f273" formatted="false">"Der Slug ist nach dem Erstellen unveränderlich."</string>
@@ -1148,6 +1149,7 @@
     <string name="l_8f7254caa07b" formatted="false">"Kanban-Aufgaben aufteilen"</string>
     <string name="l_8f8dde3b2fd6" formatted="false">"Frage %s…"</string>
     <string name="l_8f937028824a" formatted="false">"Grok Live ist auf diesem Hermes-Server nicht verfügbar: %s"</string>
+    <string name="l_8fe4468cfeca" formatted="false">"⚠️ Alias-Ziel fehlgeschlagen: %s"</string>
     <string name="l_9062621a7a2a" formatted="false">"· fehlgeschlagen"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s in Arbeit"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s in Arbeit"</string>
@@ -1548,6 +1550,7 @@
     <string name="l_bde601cd333f" formatted="false">"Tippe, um mit Hermes zu sprechen."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 oder every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"Hermes prüft diesen Skill …"</string>
+    <string name="l_bef53ab2f83f" formatted="false">"⚠️ Befehl fehlgeschlagen: %s"</string>
     <string name="l_bf29a7ca84ea" formatted="false">"Du reagierst nachts darauf"</string>
     <string name="l_bf4c47836eb8" formatted="false">"%s: Überspringen, was du schon weißt"</string>
     <string name="l_bf6eb89957f0" formatted="false">"Grok Live"</string>
