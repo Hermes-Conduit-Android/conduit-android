@@ -1,3 +1,4 @@
+import { createCipheriv, createECDH, ECDH, hkdfSync, randomBytes } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -9,6 +10,7 @@ const MAX_ENDPOINT_CHARS = 2048;
 // UnifiedPush distributors (ntfy, NextPush, Sunup) commonly cap message bodies around 4 KB.
 const MAX_MESSAGE_BYTES = 4096;
 const MAX_TTL_S = 2_419_200;
+const DEFAULT_TTL_S = 86_400; // autopush-rs / Sunup require TTL on every push
 
 const METADATA_HOSTS = new Set([
   '169.254.169.254',
@@ -35,6 +37,65 @@ class DisallowedEndpointAddressError extends Error {
 
 export function isUnifiedPushEndpoint(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value);
+}
+
+function decodeBase64Url(raw, expectedLength) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(trimmed)) return null;
+  const buf = Buffer.from(trimmed, 'base64url');
+  return buf.length === expectedLength && buf.toString('base64url') === trimmed.replace(/=+$/, '') ? buf : null;
+}
+
+/** Validates RFC 8291 WebPush keys (`p256dh` 65B uncompressed P-256 point, `auth` 16B secret). */
+export function validateWebPushKeys(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p256dh = decodeBase64Url(raw.p256dh, 65);
+  const auth = decodeBase64Url(raw.auth, 16);
+  if (!p256dh || p256dh[0] !== 0x04 || !auth) return null;
+  try {
+    const point = ECDH.convertKey(p256dh, 'prime256v1', undefined, undefined, 'uncompressed');
+    if (!Buffer.isBuffer(point) || point.length !== 65 || point[0] !== 0x04) return null;
+  } catch {
+    return null;
+  }
+  return { p256dh: p256dh.toString('base64url'), auth: auth.toString('base64url') };
+}
+
+/** Encrypts plaintext using RFC 8291 / RFC 8188 single-record `aes128gcm`. */
+export function encryptWebPushPayload(plaintext, webpushKeys, { salt, ephemeralPrivateKey, recordSize = 4096 } = {}) {
+  const valid = validateWebPushKeys(webpushKeys);
+  if (!valid) throw new Error('Invalid WebPush keys');
+  if (!Number.isInteger(recordSize) || recordSize < 18 || recordSize > 0xffffffff) {
+    throw new RangeError('recordSize must be an integer between 18 and 4294967295');
+  }
+  const toBuf = (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v, 'base64url'));
+  const hkdf = (ikm, s, info, len) => Buffer.from(hkdfSync('sha256', ikm, s, info, len));
+  const uaPublic = toBuf(valid.p256dh);
+  const plaintextBuf = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(String(plaintext), 'utf8');
+  if (plaintextBuf.length + 17 > recordSize) {
+    throw new RangeError('Plaintext exceeds single-record aes128gcm recordSize');
+  }
+  const ecdh = createECDH('prime256v1');
+  if (ephemeralPrivateKey) ecdh.setPrivateKey(toBuf(ephemeralPrivateKey));
+  else ecdh.generateKeys();
+  const asPublic = ecdh.getPublicKey(null, 'uncompressed');
+  const msgSalt = salt ? toBuf(salt) : randomBytes(16);
+  if (msgSalt.length !== 16) throw new Error('Salt must be 16 bytes');
+
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0'), uaPublic, asPublic]);
+  const ikm = hkdf(ecdh.computeSecret(uaPublic), toBuf(valid.auth), keyInfo, 32);
+  const cek = hkdf(ikm, msgSalt, 'Content-Encoding: aes128gcm\0', 16);
+  const nonce = hkdf(ikm, msgSalt, 'Content-Encoding: nonce\0', 12);
+
+  const cipher = createCipheriv('aes-128-gcm', cek, nonce);
+  const ciphertext = Buffer.concat([cipher.update(plaintextBuf), cipher.update(Buffer.from([0x02])), cipher.final(), cipher.getAuthTag()]);
+  const header = Buffer.alloc(86);
+  msgSalt.copy(header, 0);
+  header.writeUInt32BE(recordSize, 16);
+  header[20] = 65;
+  asPublic.copy(header, 21);
+  return Buffer.concat([header, ciphertext]);
 }
 
 /**
@@ -315,17 +376,24 @@ export class UnifiedPushClient {
       ...(notification.pushType ? { push_type: notification.pushType } : {}),
       ...(notification.collapseId ? { collapse_id: notification.collapseId } : {}),
     };
-    const body = JSON.stringify(envelope);
-    if (Buffer.byteLength(body) > MAX_MESSAGE_BYTES) {
-      return { ok: false, status: 413, reason: 'PayloadTooLarge' };
-    }
-
+    const jsonBody = JSON.stringify(envelope);
+    const hasExpiration = notification.expiration != null && Number.isFinite(Number(notification.expiration));
     const headers = {
-      'content-type': 'application/json; charset=utf-8',
+      ttl: String(hasExpiration ? ttlSeconds(notification.expiration) : DEFAULT_TTL_S),
       urgency: notification.priority === 5 ? 'low' : 'high',
+      'content-type': 'application/json; charset=utf-8',
     };
-    if (notification.expiration !== undefined) {
-      headers.ttl = String(ttlSeconds(notification.expiration));
+    let body = jsonBody;
+    if (notification.webpushKeys) {
+      const validKeys = validateWebPushKeys(notification.webpushKeys);
+      if (!validKeys) return { ok: false, status: 400, reason: 'BadWebPushKeys' };
+      const plaintextBuf = Buffer.from(jsonBody, 'utf8');
+      if (plaintextBuf.length + 103 > MAX_MESSAGE_BYTES) return { ok: false, status: 413, reason: 'PayloadTooLarge' };
+      body = encryptWebPushPayload(plaintextBuf, validKeys);
+      headers['content-type'] = 'application/octet-stream';
+      headers['content-encoding'] = 'aes128gcm';
+    } else if (Buffer.byteLength(body) > MAX_MESSAGE_BYTES) {
+      return { ok: false, status: 413, reason: 'PayloadTooLarge' };
     }
     if (notification.collapseId) {
       const topic = String(notification.collapseId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);

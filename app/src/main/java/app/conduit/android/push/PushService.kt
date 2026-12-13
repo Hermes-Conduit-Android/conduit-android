@@ -363,7 +363,8 @@ class PushService(
             } catch (_: PushException) {
             }
         }
-        val created = relay.registerEndpoint(relayUrl, endpoint, syncedPrefs)
+        val webPushKeys = WebPushCrypto.ensureKeys(store).publicKeys()
+        val created = relay.registerEndpoint(relayUrl, endpoint, syncedPrefs, webPushKeys = webPushKeys)
         store.registration = RelayRegistration(
             relayUrl = relayUrl,
             installationId = created.installationId,
@@ -374,19 +375,21 @@ class PushService(
     }
 
     private suspend fun updateUnifiedPushRelay(registration: RelayRegistration, endpoint: String) {
+        val webPushKeys = WebPushCrypto.ensureKeys(store).publicKeys()
         if (relay.updateEndpoint(
                 registration.relayUrl,
                 registration.installationId,
                 registration.credential,
                 endpoint,
                 registration.preferences,
+                webPushKeys = webPushKeys,
             )
         ) {
             store.registration = registration.copy(deviceToken = endpoint)
             return
         }
         store.registration = null
-        val created = relay.registerEndpoint(registration.relayUrl, endpoint, registration.preferences)
+        val created = relay.registerEndpoint(registration.relayUrl, endpoint, registration.preferences, webPushKeys = webPushKeys)
         store.registration = RelayRegistration(
             relayUrl = registration.relayUrl,
             installationId = created.installationId,
@@ -758,7 +761,15 @@ class PushService(
     /** Called by [UnifiedPushReceiver] when the distributor unregisters this app. */
     fun onUnifiedPushUnregistered() {
         store.unifiedPushEndpoint = null
+        store.unifiedPushToken = null
         _unifiedPushEndpoint.value = null
+        refreshResolvedState()
+    }
+
+    /** Clears a pending UnifiedPush token on pre-endpoint registration failure (AND_3.0.0). */
+    fun onUnifiedPushRegistrationFailed(@Suppress("UNUSED_PARAMETER") reason: String?) {
+        if (!store.unifiedPushEndpoint.isNullOrBlank()) return
+        store.unifiedPushToken = null
         refreshResolvedState()
     }
 

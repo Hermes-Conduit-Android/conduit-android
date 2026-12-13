@@ -155,6 +155,7 @@ class RelayClient(
         relayUrl: String,
         tokenOrEndpoint: String,
         isUnifiedPush: Boolean = false,
+        webPushKeys: WebPushPublicKeys? = null,
     ): String {
         // Begin waiting before asking, so a nonce pushed ahead of the 202
         // answer still lands in the slot.
@@ -171,6 +172,7 @@ class RelayClient(
                     if (isUnifiedPush) {
                         put("platform", "unifiedpush")
                         put("endpoint", tokenOrEndpoint)
+                        webPushKeys?.let { put("webpush_keys", it.toJson()) }
                     } else {
                         put("device_token", tokenOrEndpoint)
                     }
@@ -202,6 +204,7 @@ class RelayClient(
         relayUrl: String,
         endpoint: String,
         preferences: NotificationPreferences,
+        webPushKeys: WebPushPublicKeys? = null,
     ): Registration {
         fun body(proof: String?) = buildJsonObject {
             put("bundle_id", BUNDLE_ID)
@@ -209,11 +212,12 @@ class RelayClient(
             put("endpoint", endpoint)
             put("environment", "production")
             put("preferences", preferences.toJson())
+            webPushKeys?.let { put("webpush_keys", it.toJson()) }
             proof?.let { put("token_proof", it) }
         }
         var answer = request("POST", relayUrl, "/v1/installations", bearer = null, body = body(null))
         if (isTokenProofRequired(answer)) {
-            val proof = awaitTokenProof(relayUrl, endpoint, isUnifiedPush = true)
+            val proof = awaitTokenProof(relayUrl, endpoint, isUnifiedPush = true, webPushKeys = webPushKeys)
             answer = request("POST", relayUrl, "/v1/installations", bearer = null, body = body(proof))
         }
         val accepted = requireSuccess(answer)
@@ -238,17 +242,19 @@ class RelayClient(
         credential: String,
         endpoint: String,
         preferences: NotificationPreferences,
+        webPushKeys: WebPushPublicKeys? = null,
     ): Boolean {
         fun body(proof: String?) = buildJsonObject {
             put("platform", "unifiedpush")
             put("endpoint", endpoint)
             put("preferences", preferences.toJson())
+            webPushKeys?.let { put("webpush_keys", it.toJson()) }
             proof?.let { put("token_proof", it) }
         }
         var answer = request("PUT", relayUrl, "/v1/installations/$installationId", bearer = credential, body = body(null))
         if (answer.status == 401) return false
         if (isTokenProofRequired(answer)) {
-            val proof = awaitTokenProof(relayUrl, endpoint, isUnifiedPush = true)
+            val proof = awaitTokenProof(relayUrl, endpoint, isUnifiedPush = true, webPushKeys = webPushKeys)
             answer = request("PUT", relayUrl, "/v1/installations/$installationId", bearer = credential, body = body(proof))
             if (answer.status == 401) return false
         }

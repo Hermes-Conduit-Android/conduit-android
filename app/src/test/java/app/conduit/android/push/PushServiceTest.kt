@@ -804,6 +804,15 @@ class PushServiceTest {
             val chBody = Json.parseToJsonElement(req2.body.readUtf8()).jsonObject
             assertEquals("unifiedpush", chBody["platform"]!!.jsonPrimitive.content)
             assertEquals("https://ntfy.sh/up-proven", chBody["endpoint"]!!.jsonPrimitive.content)
+            assertNotNull(store.unifiedPushWebPushKeys)
+            assertEquals(
+                store.unifiedPushWebPushKeys!!.p256dh,
+                chBody["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content,
+            )
+            assertEquals(
+                store.unifiedPushWebPushKeys!!.auth,
+                chBody["webpush_keys"]!!.jsonObject["auth"]!!.jsonPrimitive.content,
+            )
             assertTrue(push.onTokenChallenge(nonce))
             regJob.join()
         }
@@ -811,6 +820,10 @@ class PushServiceTest {
         val req3 = server.takeRequest()
         val regBody = Json.parseToJsonElement(req3.body.readUtf8()).jsonObject
         assertEquals(nonce, regBody["token_proof"]!!.jsonPrimitive.content)
+        assertEquals(
+            store.unifiedPushWebPushKeys!!.p256dh,
+            regBody["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content,
+        )
         val sentPrefs = regBody["preferences"]!!.jsonObject
         assertEquals(false, sentPrefs["pulse"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(false, sentPrefs["call_requested"]!!.jsonPrimitive.content.toBoolean())
@@ -824,10 +837,39 @@ class PushServiceTest {
         val updBody = Json.parseToJsonElement(req4.body.readUtf8()).jsonObject
         assertEquals("unifiedpush", updBody["platform"]!!.jsonPrimitive.content)
         assertEquals("https://ntfy.sh/up-proven", updBody["endpoint"]!!.jsonPrimitive.content)
+        assertEquals(
+            store.unifiedPushWebPushKeys!!.p256dh,
+            updBody["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content,
+        )
 
         // Stray FCM token refresh must NOT overwrite the UnifiedPush registration even when unifiedPushEndpoint is null.
         val countBeforeRefresh = server.requestCount
         push.tokenRefreshed("fcm:stray-after-unreg")
         assertEquals(countBeforeRefresh, server.requestCount)
+    }
+
+    @Test
+    fun `onUnifiedPushRegistrationFailed clears token only when no endpoint is stored yet`() {
+        val store = InMemoryPushStore().apply {
+            unifiedPushDistributor = "org.unifiedpush.distributor.sunup"
+            unifiedPushToken = "tok-pending"
+            unifiedPushEndpoint = null
+        }
+        val push = service(store, FakeDashboard(), tokens = FakeToken(available = false), unifiedPush = FakeUnifiedPush())
+
+        push.onUnifiedPushRegistrationFailed("NETWORK")
+        assertNull(store.unifiedPushToken)
+
+        // Once an endpoint is stored, REGISTRATION_FAILED must be ignored and keep the active token.
+        store.unifiedPushToken = "tok-active"
+        store.unifiedPushEndpoint = "https://updates.push.services.mozilla.com/wpush/v1/live"
+        push.onUnifiedPushRegistrationFailed("INTERNAL_ERROR")
+        assertEquals("tok-active", store.unifiedPushToken)
+
+        // UNREGISTERED clears both unifiedPushEndpoint and unifiedPushToken so stale broadcasts fail closed.
+        push.onUnifiedPushUnregistered()
+        assertNull(store.unifiedPushEndpoint)
+        assertNull(store.unifiedPushToken)
+        assertNull(push.unifiedPushEndpoint.value)
     }
 }

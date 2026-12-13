@@ -249,7 +249,7 @@ export class RelayStore {
     if (this.dirty) this.save();
   }
 
-  createInstallation({ bundleId, deviceToken, voipToken, watchVoipToken, wantedWatchVoipToken, locationToken, environment, preferences }) {
+  createInstallation({ bundleId, deviceToken, voipToken, watchVoipToken, wantedWatchVoipToken, locationToken, webpushKeys, environment, preferences }) {
     this.assertInstallationCapacity();
     const id = randomUUID();
     const deviceSecret = randomBytes(32).toString('base64url');
@@ -270,6 +270,7 @@ export class RelayStore {
       // The phone's location push token: Hermes can ask it for a fresh
       // location (the phone answers its own host, never through here).
       ...(locationToken ? { locationToken } : {}),
+      ...(webpushKeys ? { webpushKeys } : {}),
       environment,
       deviceSecretHash: hashSecret(deviceSecret),
       gateways: {},
@@ -372,28 +373,31 @@ export class RelayStore {
     const voipToken = changes.voipToken === undefined ? (installation.voipToken ?? null) : changes.voipToken;
     const watchVoipToken = changes.watchVoipToken === undefined ? (installation.watchVoipToken ?? null) : changes.watchVoipToken;
     const locationToken = changes.locationToken === undefined ? (installation.locationToken ?? null) : changes.locationToken;
+    const webpushKeys = changes.webpushKeys === undefined ? (installation.webpushKeys ?? null) : changes.webpushKeys;
     const preferences = changes.preferences
       ? normalizePreferences({ ...installation.preferences, ...changes.preferences })
       : installation.preferences;
     const active = changes.active ?? installation.active;
-    return { installation, deviceToken, voipToken, watchVoipToken, locationToken, preferences, active };
+    return { installation, deviceToken, voipToken, watchVoipToken, locationToken, webpushKeys, preferences, active };
   }
 
   wouldUpdateInstallation(id, changes) {
     const normalized = this.normalizedInstallationChanges(id, changes);
     if (!normalized) return false;
-    const { installation, deviceToken, voipToken, watchVoipToken, locationToken, preferences, active } = normalized;
+    const { installation, deviceToken, voipToken, watchVoipToken, locationToken, webpushKeys, preferences, active } = normalized;
     const preferencesChanged = !preferencesEqual(preferences, installation.preferences);
     return deviceToken !== installation.deviceToken || voipToken !== (installation.voipToken ?? null)
       || watchVoipToken !== (installation.watchVoipToken ?? null)
       || locationToken !== (installation.locationToken ?? null)
+      || webpushKeys?.p256dh !== installation.webpushKeys?.p256dh
+      || webpushKeys?.auth !== installation.webpushKeys?.auth
       || preferencesChanged || active !== installation.active;
   }
 
   updateInstallation(id, changes) {
     const normalized = this.normalizedInstallationChanges(id, changes);
     if (!normalized) return null;
-    const { installation, deviceToken, voipToken, watchVoipToken, locationToken, preferences, active } = normalized;
+    const { installation, deviceToken, voipToken, watchVoipToken, locationToken, webpushKeys, preferences, active } = normalized;
     if (!this.wouldUpdateInstallation(id, changes)) return publicInstallation(installation);
     installation.deviceToken = deviceToken;
     if (voipToken) installation.voipToken = voipToken;
@@ -404,6 +408,8 @@ export class RelayStore {
     } else delete installation.watchVoipToken;
     if (locationToken) installation.locationToken = locationToken;
     else delete installation.locationToken;
+    if (webpushKeys) installation.webpushKeys = webpushKeys;
+    else delete installation.webpushKeys;
     installation.preferences = preferences;
     installation.active = active;
     installation.updatedAt = new Date().toISOString();
@@ -1003,6 +1009,7 @@ function publicInstallation(installation) {
     // The Watch token it sent is held by another phone's installation.
     ...(!installation.watchVoipToken && installation.wantedWatchVoipToken ? { watch_voip_elsewhere: true } : {}),
     location: Boolean(installation.locationToken),
+    ...(installation.webpushKeys ? { webpush: true } : {}),
     updated_at: installation.updatedAt,
   };
 }

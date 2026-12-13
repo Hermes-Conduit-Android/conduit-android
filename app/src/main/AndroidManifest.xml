@@ -74,7 +74,7 @@
         </intent>
         <!-- UnifiedPush distributors (ntfy, NextPush, Sunup) on Android 11+. -->
         <intent>
-            <action android:name="org.unifiedpush.android.distributor.ACTION_REGISTER" />
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
         </intent>
     </queries>
 
@@ -188,12 +188,22 @@
             android:exported="true"
             tools:ignore="ExportedReceiver">
             <intent-filter>
-                <action android:name="org.unifiedpush.android.connector.ACTION_MESSAGE" />
-                <action android:name="org.unifiedpush.android.connector.ACTION_NEW_ENDPOINT" />
-                <action android:name="org.unifiedpush.android.connector.ACTION_REGISTRATION_FAILED" />
-                <action android:name="org.unifiedpush.android.connector.ACTION_UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
             </intent-filter>
         </receiver>
+
+        <!-- UnifiedPush AND_3 service allowing distributors (e.g., Sunup) to bind during Doze. -->
+        <service
+            android:name=".push.UnifiedPushRaiseService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.RAISE_TO_FOREGROUND" />
+            </intent-filter>
+        </service>
 
         <!-- Direct Connection periodic background poller (JobScheduler, API 26+). -->
         <service
