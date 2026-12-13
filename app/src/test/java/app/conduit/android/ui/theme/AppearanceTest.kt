@@ -5,7 +5,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.proto.ProjectSummary
+import app.conduit.android.ui.connectionDotColor
 import app.conduit.android.ui.markColor
+import app.conduit.android.ui.projectColor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -55,6 +59,8 @@ class AppearanceTest {
 
     @Test
     fun `light theme swaps the backgrounds, text and status colors`() {
+        val repo = ProjectSummary(id = "repo-1", title = "Conduit")
+        assertEquals(ConduitColors.Attention, projectColor(repo))
         AppearanceSettings.apply(ThemePreference.LIGHT, AccentChoice.AMBER)
         assertEquals(Color(0xFFF0F2FA), ConduitColors.Background)
         assertEquals(Color(0xFFF2F2F7), ConduitColors.Surface)
@@ -62,6 +68,9 @@ class AppearanceTest {
         assertEquals(Color(0xFF8C5E21), ConduitColors.Accent)
         assertEquals(Color(0xFFD70015), ConduitColors.Destructive)
         assertNotEquals(Color(0xFF61CD80), ConduitColors.Success)
+        assertEquals(Color(0xFFBD6B0A), projectColor(repo))
+        assertEquals(ConduitColors.Success, connectionDotColor(ConnectionStatus(connected = true)))
+        assertEquals(ConduitColors.Attention, connectionDotColor(ConnectionStatus(recovering = true)))
     }
 
     @Test
