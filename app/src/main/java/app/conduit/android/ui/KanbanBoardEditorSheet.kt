@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,11 +53,13 @@ import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 /** What the board editor opens on (iOS `KanbanBoardEditorMode`): a new board, or the loaded one's settings. */
+@Serializable
 sealed interface KanbanBoardEditorTarget {
-    data object New : KanbanBoardEditorTarget
-    data class Settings(val board: KanbanBoardInfo) : KanbanBoardEditorTarget
+    @Serializable data object New : KanbanBoardEditorTarget
+    @Serializable data class Settings(val board: KanbanBoardInfo) : KanbanBoardEditorTarget
 }
 
 /** The Default Workspace picker rows (iOS `KanbanBoardEditorView.WorkspaceRow`). */
@@ -83,15 +86,17 @@ fun KanbanBoardEditorSheet(
     val board = (target as? KanbanBoardEditorTarget.Settings)?.board
 
     var projects by remember(target) { mutableStateOf<List<KanbanProject>>(emptyList()) }
-    var name by remember(target) { mutableStateOf(board?.name.orEmpty()) }
-    var descriptionText by remember(target) { mutableStateOf(board?.description.orEmpty()) }
-    var projectId by remember(target) { mutableStateOf(board?.projectId?.takeIf { it.isNotEmpty() }) }
-    var workspaceRow by remember(target) { mutableStateOf(WorkspaceRow.None) }
-    var customPath by remember(target) { mutableStateOf("") }
-    var slug by remember(target) { mutableStateOf(board?.slug.orEmpty()) }
-    var manualSlug by remember(target) { mutableStateOf(false) }
-    var baseline by remember(target) { mutableStateOf(board) }
-    var seedDraft by remember(target) { mutableStateOf<KanbanBoardEditorDraft?>(null) }
+    var name by rememberSaveable(target) { mutableStateOf(board?.name.orEmpty()) }
+    var descriptionText by rememberSaveable(target) { mutableStateOf(board?.description.orEmpty()) }
+    var projectId by rememberSaveable(target) { mutableStateOf(board?.projectId?.takeIf { it.isNotEmpty() }) }
+    var workspaceRow by rememberSaveable(target) { mutableStateOf(WorkspaceRow.None) }
+    var customPath by rememberSaveable(target) { mutableStateOf("") }
+    var slug by rememberSaveable(target) { mutableStateOf(board?.slug.orEmpty()) }
+    var manualSlug by rememberSaveable(target) { mutableStateOf(false) }
+    var baseline by rememberSaveable(target, stateSaver = jsonSaver()) { mutableStateOf(board) }
+    var seedDraft by rememberSaveable(target, stateSaver = jsonSaver()) {
+        mutableStateOf<KanbanBoardEditorDraft?>(null)
+    }
     var saving by remember(target) { mutableStateOf(false) }
     var errorMessage by remember(target) { mutableStateOf<String?>(null) }
     var notice by remember(target) { mutableStateOf<String?>(null) }

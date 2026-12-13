@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,24 +82,27 @@ fun TaskComposerSheet(
     onSubmit: suspend (KanbanTaskDraft) -> Boolean,
 ) {
     val editing = editingTask != null
+    val taskKey = editingTask?.id
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(editingTask?.title ?: "") }
-    var body by remember { mutableStateOf(editingTask?.body ?: "") }
-    var priority by remember {
+    var title by rememberSaveable(taskKey) { mutableStateOf(editingTask?.title ?: "") }
+    var body by rememberSaveable(taskKey) { mutableStateOf(editingTask?.body ?: "") }
+    var priority by rememberSaveable(taskKey) {
         mutableStateOf(
             editingTask?.priority?.takeIf { held -> kanbanPriorityOptions.any { it.value == held } } ?: 0,
         )
     }
-    var lane by remember { mutableStateOf(editingTask?.status ?: initialLane) }
-    var assignee by remember {
+    var lane by rememberSaveable(taskKey) { mutableStateOf(editingTask?.status ?: initialLane) }
+    var assignee by rememberSaveable(taskKey, stateSaver = jsonSaver()) {
         mutableStateOf<KanbanAssigneeSelection>(
             editingTask?.assignee?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let { KanbanAssigneeSelection.Profile(it) }
                 ?: if (editing) KanbanAssigneeSelection.Parked else KanbanAssigneeSelection.InheritDefault,
         )
     }
-    var workspaceKind by remember { mutableStateOf(KanbanWorkspaceKind.initialKind(boardDefaultWorkspaceKind)) }
-    var workspacePath by remember { mutableStateOf("") }
+    var workspaceKind by rememberSaveable(taskKey) {
+        mutableStateOf(KanbanWorkspaceKind.initialKind(boardDefaultWorkspaceKind))
+    }
+    var workspacePath by rememberSaveable(taskKey) { mutableStateOf("") }
     var profiles by remember { mutableStateOf<List<String>>(emptyList()) }
     var resolvedDefault by remember { mutableStateOf("default") }
     var isSaving by remember { mutableStateOf(false) }

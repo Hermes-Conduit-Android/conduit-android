@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.data.tr
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -55,18 +56,20 @@ object KanbanBoardSlugPolicy {
 }
 
 /** How a board's default workspace is represented in the editor (iOS `KanbanDefaultWorkspaceChoice`). */
+@Serializable
 sealed interface KanbanDefaultWorkspace {
     /** Follow the selected project's primary repository. */
-    data object ProjectDefault : KanbanDefaultWorkspace
+    @Serializable data object ProjectDefault : KanbanDefaultWorkspace
 
     /** No workdir (scratch workspaces); `""` clears the field. */
-    data object None : KanbanDefaultWorkspace
+    @Serializable data object None : KanbanDefaultWorkspace
 
     /** An explicit directory path. */
-    data class Custom(val path: String) : KanbanDefaultWorkspace
+    @Serializable data class Custom(val path: String) : KanbanDefaultWorkspace
 }
 
 /** The editor's draft for New Board / Board Settings (iOS `KanbanBoardEditorDraft`). */
+@Serializable
 data class KanbanBoardEditorDraft(
     val name: String,
     val description: String,

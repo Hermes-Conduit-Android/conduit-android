@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,22 +140,24 @@ fun BotEditorScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var seededBotName by remember { mutableStateOf(bot?.name) }
-    var draft by remember {
+    var seededBotName by rememberSaveable(target) { mutableStateOf(bot?.name) }
+    var detailsSeeded by rememberSaveable(target) { mutableStateOf(false) }
+    var capabilitiesCloneSource by rememberSaveable(target) { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(target, stateSaver = jsonSaver()) {
         mutableStateOf(seedBotEditorDraftIfNeeded(BotEditorDraft(), bot, seededBotName = null).first)
     }
     var details by remember { mutableStateOf<BotProfileDetails?>(null) }
     var detailsFailed by remember { mutableStateOf(false) }
     var reloadDetails by remember { mutableStateOf(0) }
     var catalog by remember { mutableStateOf<ProfileModelDefaults?>(null) }
-    var showsAdvanced by remember { mutableStateOf(false) }
+    var showsAdvanced by rememberSaveable(target) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmModel by remember { mutableStateOf<String?>(null) }
     var pickedPreview by remember { mutableStateOf<Bitmap?>(null) }
     // New Category…'s name prompt (BotCategories).
-    var namingCategory by remember { mutableStateOf(false) }
-    var categoryName by remember { mutableStateOf("") }
+    var namingCategory by rememberSaveable(target) { mutableStateOf(false) }
+    var categoryName by rememberSaveable(target) { mutableStateOf("") }
 
     // Edit Bot: seed roster metadata if `bot` arrived asynchronously, then load full details
     // (description, SOUL, model pin, skills, tools, MCP).
@@ -171,25 +174,31 @@ fun BotEditorScreen(
             detailsFailed = true
         } else {
             details = loaded
-            draft = draft.copy(
-                description = loaded.description.ifEmpty { draft.description },
-                soul = loaded.soul,
-                provider = loaded.provider,
-                model = loaded.model,
-                capabilities = loaded.capabilities,
-                capabilitiesBaseline = loaded.capabilities,
-            )
+            if (!detailsSeeded) {
+                draft = draft.copy(
+                    description = loaded.description.ifEmpty { draft.description },
+                    soul = loaded.soul,
+                    provider = loaded.provider,
+                    model = loaded.model,
+                    capabilities = loaded.capabilities,
+                    capabilitiesBaseline = loaded.capabilities,
+                )
+                detailsSeeded = true
+            }
         }
     }
     // New Bot: the Start From profile's skills, tools and MCP, staged until Create.
     LaunchedEffect(isCreating, draft.cloneFrom) {
         if (!isCreating) return@LaunchedEffect
         if (draft.cloneFrom.isBlank()) {
+            capabilitiesCloneSource = ""
             draft = draft.copy(capabilities = null, capabilitiesBaseline = null)
             return@LaunchedEffect
         }
+        if (capabilitiesCloneSource == draft.cloneFrom && draft.capabilities != null) return@LaunchedEffect
         val loaded = viewModel.capabilitiesOf(draft.cloneFrom)
         draft = draft.copy(capabilities = loaded, capabilitiesBaseline = loaded)
+        capabilitiesCloneSource = draft.cloneFrom
     }
     // The model catalog for the Model pickers.
     LaunchedEffect(showsAdvanced) {

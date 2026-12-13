@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,7 +136,7 @@ fun ProjectsScreen(
     var opened by remember { mutableStateOf<ProjectSummary?>(null) }
     var page by remember { mutableStateOf<ProjectPageState?>(null) }
     var pageLoading by remember { mutableStateOf(false) }
-    var createOpen by remember { mutableStateOf(false) }
+    var createOpen by rememberSaveable { mutableStateOf(false) }
     var renameProject by remember { mutableStateOf<ProjectSummary?>(null) }
     var deleteProject by remember { mutableStateOf<ProjectSummary?>(null) }
     var renameSession by remember { mutableStateOf<SessionSummary?>(null) }
