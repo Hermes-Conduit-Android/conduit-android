@@ -1,5 +1,7 @@
 package app.conduit.android.push
 
+import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -176,7 +178,7 @@ class RelayClient(
             )
             requireSuccess(asked)
             return withTimeoutOrNull(tokenProofTimeoutMs) { waiting.await() }
-                ?: throw PushException(TOKEN_PROOF_TIMEOUT_MESSAGE)
+                ?: throw PushException(tr(TOKEN_PROOF_TIMEOUT_MESSAGE))
         } finally {
             tokenChallenges.clear(waiting)
         }
@@ -306,9 +308,9 @@ class RelayClient(
         body: JsonObject?,
     ): Answer = withContext(Dispatchers.IO) {
         val base = relayUrl.trim().trimEnd('/').toHttpUrlOrNull()
-            ?: throw PushException("The push relay's address isn't a URL Conduit can use.")
+            ?: throw PushException(tr("The push relay's address isn't a URL Conduit can use."))
         if (!allowsCredentialTransport(base)) {
-            throw PushException("The push relay must use HTTPS (or this phone's own loopback address).")
+            throw PushException(tr("The push relay must use HTTPS (or this phone's own loopback address)."))
         }
         val url = base.newBuilder().addPathSegments(path.trim('/')).build()
         val builder = Request.Builder().url(url)
@@ -324,7 +326,7 @@ class RelayClient(
         val response = try {
             client.newCall(builder.build()).execute()
         } catch (e: IOException) {
-            throw PushException(UNREACHABLE_MESSAGE, e)
+            throw PushException(tr(UNREACHABLE_MESSAGE), e)
         }
         response.use { answered ->
             Answer(answered.code, parseObjectOrNull(answered.body?.string().orEmpty()))
@@ -350,23 +352,23 @@ class RelayClient(
     private fun messageFor(status: Int, body: JsonObject?): String {
         val code = body?.string("error") ?: ""
         return when {
-            status == 401 -> "The push relay no longer knows this phone. Turn notifications off and on again."
-            code == "invalid_topic" -> "This relay sends to another app, not Conduit. Check the relay's app id."
-            code == "invalid_device_token" -> "The push relay refused this phone's notification token. Turn notifications off and on again."
+            status == 401 -> tr("The push relay no longer knows this phone. Turn notifications off and on again.")
+            code == "invalid_topic" -> tr("This relay sends to another app, not Conduit. Check the relay's app id.")
+            code == "invalid_device_token" -> tr("The push relay refused this phone's notification token. Turn notifications off and on again.")
             code == "token_proof_required" ->
-                "The push relay wants registration proof Conduit couldn't complete. Turn notifications off and on again, then try again."
+                tr("The push relay wants registration proof Conduit couldn't complete. Turn notifications off and on again, then try again.")
             code == "token_proof_invalid" ->
-                "The push relay refused this phone's registration proof. Turn notifications off and on again, then try again."
-            code == "installation_limit_reached" -> "The push relay is full. Try again later, or raise the relay's limit."
-            status == 429 -> "The push relay is busy right now. Wait a moment, then try again."
-            status == 400 -> if (code.isNotBlank()) "The push relay refused this request ($code)." else "The push relay refused this request."
-            status in 500..599 -> "The push relay had a problem. Check the relay's logs, then try again."
-            else -> "The push relay didn't accept this request" + if (code.isNotBlank()) " ($code)." else "."
+                tr("The push relay refused this phone's registration proof. Turn notifications off and on again, then try again.")
+            code == "installation_limit_reached" -> tr("The push relay is full. Try again later, or raise the relay's limit.")
+            status == 429 -> tr("The push relay is busy right now. Wait a moment, then try again.")
+            status == 400 -> if (code.isNotBlank()) trf("The push relay refused this request (%s).", code) else tr("The push relay refused this request.")
+            status in 500..599 -> tr("The push relay had a problem. Check the relay's logs, then try again.")
+            else -> if (code.isNotBlank()) trf("The push relay didn't accept this request (%s).", code) else tr("The push relay didn't accept this request.")
         }
     }
 
     private fun malformedAnswer(): PushException =
-        PushException("The push relay's answer wasn't one Conduit understands.")
+        PushException(tr("The push relay's answer wasn't one Conduit understands."))
 
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }

@@ -46,10 +46,10 @@ fun ConnectionSetupScreen(
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    val (statusText, statusColor) = when (socketState) {
-        SocketState.Open -> "Connected" to ConduitColors.Success
-        SocketState.Connecting -> "Connecting…" to ConduitColors.Attention
-        SocketState.Closed -> "Disconnected" to ConduitColors.Attention
+    val statusText = connectionStatusLabel(socketState)
+    val statusColor = when (socketState) {
+        SocketState.Open -> ConduitColors.Success
+        SocketState.Connecting, SocketState.Closed -> ConduitColors.Attention
     }
     InfoPage(tr("Connection Setup"), onBack) {
         InfoSection("Your connection") {
@@ -69,15 +69,15 @@ fun ConnectionSetupScreen(
                         true to tr("Reconnected to Hermes.")
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
-                        false to "Couldn't reach Hermes: ${e.message.orEmpty().ifBlank { "no answer" }}"
+                    } catch (_: Exception) {
+                        false to connectionTestFailureMessage()
                     } finally {
                         testing = false
                     }
                 }
             }
             result?.let { (ok, message) ->
-                Text(tr(message), color = if (ok) ConduitColors.Success else ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                Text(message, color = if (ok) ConduitColors.Success else ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
             }
         }
 
@@ -99,14 +99,7 @@ fun ConnectionSetupScreen(
         InfoSection(tr("Reach Hermes with Tailscale")) {
             Footnote(tr("Use Tailscale when you want to reach Hermes securely while away from home."))
             Footnote(tr("Tailscale gives you secure access from anywhere, including the recommended Tailscale Serve path:"))
-            Checklist(
-                "1. Tailscale is installed on the Hermes machine.",
-                "2. Tailscale is installed on this phone.",
-                "3. Both are signed in to the same tailnet.",
-                "4. The Hermes dashboard is running.",
-                "5. Hermes configures Tailscale Serve for the dashboard.",
-                "6. Hermes tells you the address to enter into Conduit.",
-            )
+            Checklist(tailscaleChecklistLines(), numbered = true)
             Footnote(tr("Conduit never installs or configures Tailscale, and it doesn’t assume an address or port — Hermes tells you what to use."))
         }
         InfoSection(tr("Use your existing HTTPS domain")) {
@@ -122,16 +115,40 @@ fun ConnectionSetupScreen(
             Footnote(tr("Conduit will not ask you to expose a raw public port, create firewall rules, or bypass certificate checks."))
         }
         ActionButton("Change Connection", ConduitColors.Accent, onClick = onChangeConnection)
-        Footnote("Change Connection signs out of this dashboard so you can enter a different address.")
+        Footnote(tr("Change Connection signs out of this dashboard so you can enter a different address."))
     }
 }
 
+internal fun connectionStatusLabel(socketState: SocketState): String = when (socketState) {
+    SocketState.Open -> tr("Connected")
+    SocketState.Connecting -> tr("Connecting…")
+    SocketState.Closed -> tr("Disconnected")
+}
+
+internal fun connectionTestFailureMessage(): String =
+    tr("Conduit couldn't reach your Hermes dashboard. Check this device's network connection and that the dashboard is running.")
+
+internal fun tailscaleChecklistLines(): List<String> = listOf(
+    tr("Tailscale is installed on the Hermes machine."),
+    tr("Tailscale is installed on this phone."),
+    tr("Both are signed in to the same tailnet."),
+    tr("The Hermes dashboard is running."),
+    tr("Hermes configures Tailscale Serve for the dashboard."),
+    tr("Hermes tells you the address to enter into Conduit."),
+)
+
 @Composable
-private fun Checklist(vararg lines: String) {
-    lines.forEach { line ->
+private fun Checklist(vararg lines: String) = Checklist(lines.toList())
+
+@Composable
+private fun Checklist(lines: List<String>, numbered: Boolean = false) {
+    lines.forEachIndexed { index, line ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val numbered = line.firstOrNull()?.isDigit() == true
-            if (!numbered) Text("✓", color = ConduitColors.Success, fontSize = 13.sp)
+            if (numbered) {
+                Text("${index + 1}.", color = ConduitColors.TextSecondary, fontSize = 13.sp)
+            } else {
+                Text("✓", color = ConduitColors.Success, fontSize = 13.sp)
+            }
             Text(line, color = ConduitColors.TextPrimary, fontSize = 14.sp, lineHeight = 18.sp)
         }
     }

@@ -77,9 +77,6 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `ui/ConnectionSetupAssistant.kt`
 - Tailscale
 
-### `ui/ConnectionSetupScreen.kt`
-- 1. Tailscale is installed on the Hermes machine.
-
 ### `ui/PulseLookViews.kt`
 - EEEE, MMMM d, yyyy
 - EEE, MMM d

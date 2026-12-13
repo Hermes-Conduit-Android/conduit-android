@@ -1,5 +1,6 @@
 package app.conduit.android.push
 
+import app.conduit.android.data.AppStrings
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +31,7 @@ class RelayClientTest {
     }
 
     @After fun tearDown() {
+        AppStrings.resolver = null
         runCatching { server.shutdown() }
     }
 
@@ -259,6 +261,86 @@ class RelayClientTest {
             assertTrue(e.message!!.contains("registration proof"))
             assertFalse(e.message!!.contains("RELAY_TOKEN_PROOF"))
         }
+    }
+
+    @Test
+    fun `relay errors localize through AppStrings`() = runBlocking {
+        val translations = mapOf(
+            "The push relay's address isn't a URL Conduit can use." to "L10N_BAD_URL",
+            "The push relay must use HTTPS (or this phone's own loopback address)." to "L10N_HTTPS",
+            "The push relay no longer knows this phone. Turn notifications off and on again." to "L10N_401",
+            "This relay sends to another app, not Conduit. Check the relay's app id." to "L10N_INVALID_TOPIC",
+            "The push relay refused this phone's notification token. Turn notifications off and on again." to "L10N_INVALID_TOKEN",
+            "The push relay wants registration proof Conduit couldn't complete. Turn notifications off and on again, then try again." to "L10N_PROOF_REQUIRED",
+            "The push relay refused this phone's registration proof. Turn notifications off and on again, then try again." to "L10N_PROOF_INVALID",
+            "The push relay is full. Try again later, or raise the relay's limit." to "L10N_LIMIT",
+            "The push relay is busy right now. Wait a moment, then try again." to "L10N_429",
+            "The push relay refused this request (%s)." to "L10N_400_CODE:%s",
+            "The push relay refused this request." to "L10N_400",
+            "The push relay had a problem. Check the relay's logs, then try again." to "L10N_5XX",
+            "The push relay didn't accept this request (%s)." to "L10N_OTHER_CODE:%s",
+            "The push relay didn't accept this request." to "L10N_OTHER",
+            "The push relay's answer wasn't one Conduit understands." to "L10N_MALFORMED",
+            "The push relay sent a registration proof to this phone, but it didn't arrive. Check this device's network connection, then try again." to "L10N_PROOF_TIMEOUT",
+            "Conduit couldn't reach the push relay. Check this device's network connection, then try again." to "L10N_UNREACHABLE",
+        )
+        AppStrings.resolver = { key -> translations[key] }
+
+        suspend fun captureError(block: suspend () -> Unit): String {
+            return try {
+                block()
+                fail("expected PushException")
+                ""
+            } catch (e: PushException) {
+                e.message!!
+            }
+        }
+
+        assertEquals("L10N_BAD_URL", captureError { client.register("not a url", "tok", NotificationPreferences()) })
+        assertEquals("L10N_HTTPS", captureError { client.register("http://example.com", "tok", NotificationPreferences()) })
+
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"not_installation":true}"""))
+        assertEquals("L10N_MALFORMED", captureError { client.register(relayUrl(), "tok", NotificationPreferences()) })
+
+        val statusCases = listOf(
+            401 to "{}" to "L10N_401",
+            400 to """{"error":"invalid_topic"}""" to "L10N_INVALID_TOPIC",
+            400 to """{"error":"invalid_device_token"}""" to "L10N_INVALID_TOKEN",
+            403 to """{"error":"token_proof_invalid"}""" to "L10N_PROOF_INVALID",
+            403 to """{"error":"installation_limit_reached"}""" to "L10N_LIMIT",
+            429 to "{}" to "L10N_429",
+            400 to """{"error":"bad_field"}""" to "L10N_400_CODE:bad_field",
+            400 to "{}" to "L10N_400",
+            503 to "{}" to "L10N_5XX",
+            418 to """{"error":"teapot"}""" to "L10N_OTHER_CODE:teapot",
+            418 to "{}" to "L10N_OTHER",
+        )
+        for ((responseSpec, expected) in statusCases) {
+            val (code, body) = responseSpec
+            server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+            assertEquals(expected, captureError { client.register(relayUrl(), "tok", NotificationPreferences()) })
+        }
+
+        // token_proof_required on a follow-up (e.g. createPairing) hits messageFor directly
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"token_proof_required"}"""))
+        assertEquals("L10N_PROOF_REQUIRED", captureError {
+            client.createPairing(relayUrl(), "inst-1", "secret", "dash-1")
+        })
+
+        // token proof timeout
+        val impatient = RelayClient(OkHttpClient(), tokenProofTimeoutMs = 100)
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"token_proof_required"}"""))
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"challenge_sent":true}"""))
+        assertEquals("L10N_PROOF_TIMEOUT", captureError {
+            impatient.register(relayUrl(), "tok", NotificationPreferences())
+        })
+
+        // IOException unreachable
+        val closedUrl = relayUrl()
+        server.shutdown()
+        assertEquals("L10N_UNREACHABLE", captureError {
+            client.register(closedUrl, "tok", NotificationPreferences())
+        })
     }
 
 }

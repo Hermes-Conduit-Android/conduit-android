@@ -427,6 +427,7 @@
     <string name="l_240010734199" formatted="false">"%s / %s. One line per thing worth a call; Hermes checks it before each call it decides to make."</string>
     <string name="l_2407a569bae3" formatted="false">"Autocorrect and capitalise sentences"</string>
     <string name="l_24345a14377f" formatted="false">"Today"</string>
+    <string name="l_244183e3caa7" formatted="false">"The push relay refused this request."</string>
     <string name="l_244c710f7abf" formatted="false">"Quick Things Here"</string>
     <string name="l_24544bebed36" formatted="false">"Pinned reply"</string>
     <string name="l_247604bba4ba" formatted="false">"The plugin didn't say which pairing it made."</string>
@@ -787,6 +788,7 @@
     <string name="l_44236eafd6b4" formatted="false">"This question was answered elsewhere."</string>
     <string name="l_444e71745be9" formatted="false">"Brings up less"</string>
     <string name="l_4457909b6858" formatted="false">"Android Data Saver is on, so auto-updates are turned off."</string>
+    <string name="l_445fa31b9ff3" formatted="false">"The push relay didn't accept this request."</string>
     <string name="l_4476bb4369ad" formatted="false">"Add a DashScope API key on your Hermes server."</string>
     <string name="l_4481948392a8" formatted="false">"Nothing"</string>
     <string name="l_44866bbfe29a" formatted="false">"Ringtones &amp; auto-answer"</string>
@@ -934,6 +936,7 @@
     <string name="l_4ffc67b62aae" formatted="false">"Weekdays"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Every minute"</string>
+    <string name="l_500f7927a419" formatted="false">"This relay sends to another app, not Conduit. Check the relay's app id."</string>
     <string name="l_5014c9f9f9f1_few" formatted="false">"One share can carry %s files."</string>
     <string name="l_5014c9f9f9f1_many" formatted="false">"One share can carry %s files."</string>
     <string name="l_5014c9f9f9f1_one" formatted="false">"One share can carry %s file."</string>
@@ -1091,6 +1094,7 @@
     <string name="l_5f2d0adb5e00" formatted="false">"Answered %s"</string>
     <string name="l_5f3b4d379595" formatted="false">"Connecting to %s…"</string>
     <string name="l_5f55e9f3c697" formatted="false">"Conduit is downloading its update."</string>
+    <string name="l_5f55f9aefc70" formatted="false">"The push relay is busy right now. Wait a moment, then try again."</string>
     <string name="l_5f8d8011ce93" formatted="false">"%s only passes on what its workstreams report."</string>
     <string name="l_5faa59d4bc37" formatted="false">"Result"</string>
     <string name="l_5fbae11ede93" formatted="false">"Default model"</string>
@@ -1144,6 +1148,7 @@
     <string name="l_649133d4e46a" formatted="false">"You said things from this chat aren't relevant"</string>
     <string name="l_64ae43e8fe76" formatted="false">"Cost"</string>
     <string name="l_64b56771319a" formatted="false">"Board synced"</string>
+    <string name="l_64c512db41bc" formatted="false">"The push relay had a problem. Check the relay's logs, then try again."</string>
     <string name="l_64dd60fe1a04" formatted="false">"Background"</string>
     <string name="l_64fbd995d3b6" formatted="false">"Change"</string>
     <string name="l_650a3c3ab602" formatted="false">"This applies when Hermes speaks replies. Choose Hermes above to change this voice."</string>
@@ -1413,6 +1418,7 @@
     <string name="l_7c2525a1d421" formatted="false">"Nothing here matches."</string>
     <string name="l_7c305ef3718e" formatted="false">"Checking GitHub Releases…"</string>
     <string name="l_7c34811b76fb" formatted="false">"Hermes answered the Pulse feed without a cards list."</string>
+    <string name="l_7c3e544c0ba5" formatted="false">"The push relay refused this phone's registration proof. Turn notifications off and on again, then try again."</string>
     <string name="l_7c62a1424469" formatted="false">"Available"</string>
     <string name="l_7ce0f33b74e0" formatted="false">"It stops the room's work and can't be reopened."</string>
     <string name="l_7ceacdcaab4c" formatted="false">"Privacy policy"</string>
@@ -1562,6 +1568,7 @@
     <string name="l_8b02f3de3906" formatted="false">"Not connected"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s answers and does quick things in its Bot Chat. Anything that takes longer runs in the background, and you’re told there when it’s done."</string>
     <string name="l_8b3c2462e7bd" formatted="false">"Turn off, keep it"</string>
+    <string name="l_8b417fa06a2d" formatted="false">"The push relay is full. Try again later, or raise the relay's limit."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Your calendar, reminders or a scheduled job covers it"</string>
     <string name="l_8b82a80f368d" formatted="false">"Start over?"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduit work watch"</string>
@@ -1586,6 +1593,7 @@
     <string name="l_8d65c4e273cb_one" formatted="false">"Every %s hour"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"Every %s hours"</string>
     <string name="l_8d6b34815ba4" formatted="false">"Display Name"</string>
+    <string name="l_8d87f6060d1b" formatted="false">"The push relay sent a registration proof to this phone, but it didn't arrive. Check this device's network connection, then try again."</string>
     <string name="l_8da2959d3753" formatted="false">"socket is not open"</string>
     <string name="l_8dbe80503c12" formatted="false">"Installed context-management engine."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
@@ -1776,6 +1784,7 @@
     <string name="l_9e25a34e635a" formatted="false">"Hours"</string>
     <string name="l_9e47d8624d2c" formatted="false">"Shared notes"</string>
     <string name="l_9e4e4dbac2bb" formatted="false">"Retry sending: %s"</string>
+    <string name="l_9e65ef47d7c7" formatted="false">"The push relay no longer knows this phone. Turn notifications off and on again."</string>
     <string name="l_9e7dc4117128" formatted="false">"Recommended for remote access"</string>
     <string name="l_9eb224e91347" formatted="false">"Briefings, quiet hours &amp; pulse memory"</string>
     <string name="l_9ed67beadf30" formatted="false">"%s of %s tokens"</string>
@@ -1807,6 +1816,7 @@
     <string name="l_a126722ec044" formatted="false">"Needs attention"</string>
     <string name="l_a1473c1b6b50" formatted="false">"The connection to %s was lost."</string>
     <string name="l_a14ef88302f2" formatted="false">"Hermes controls Running; use the dispatcher/claim path instead of setting it manually."</string>
+    <string name="l_a16bcdcc0073" formatted="false">"The push relay refused this phone's notification token. Turn notifications off and on again."</string>
     <string name="l_a16d4c23c544" formatted="false">"What you log: energy, water, caffeine, protein, carbohydrates, fat"</string>
     <string name="l_a1abda4c303b" formatted="false">"None / Scratch"</string>
     <string name="l_a1b5439c6792" formatted="false">"Add your first Hermes dashboard"</string>
@@ -2152,6 +2162,7 @@
     <string name="l_bde601cd333f" formatted="false">"Tap to talk to Hermes."</string>
     <string name="l_bdec3556341c" formatted="false">"socket closed%s"</string>
     <string name="l_be092316097a" formatted="false">"Memory &amp; Delegation"</string>
+    <string name="l_be2cd0e66a61" formatted="false">"The push relay refused this request (%s)."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 or every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"Hermes is scanning this skill…"</string>
     <string name="l_bee54c9cc30c" formatted="false">"Something went wrong."</string>
@@ -2310,6 +2321,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Show this session's token usage"</string>
     <string name="l_cb79cdf92800" formatted="false">"Skipped earlier"</string>
     <string name="l_cb9ce97bfc9a" formatted="false">"Lessons"</string>
+    <string name="l_cbc7904e5cb1" formatted="false">"Conduit couldn't reach the push relay. Check this device's network connection, then try again."</string>
     <string name="l_cbdd3be8a1eb" formatted="false">"Conduit opens your browser to sign in. After you finish there, come back here and Conduit will connect."</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Context"</string>
     <string name="l_cc2147f0bad4" formatted="false">"Reconnect if sign-in was refused."</string>
@@ -2754,6 +2766,7 @@
     <string name="l_f2151bf6f4c1" formatted="false">"Memory, compression, and child agents"</string>
     <string name="l_f226bef92420" formatted="false">"Tap to review it in Conduit."</string>
     <string name="l_f264604373df" formatted="false">"In the background"</string>
+    <string name="l_f277fd295763" formatted="false">"The push relay wants registration proof Conduit couldn't complete. Turn notifications off and on again, then try again."</string>
     <string name="l_f27a59a10c21" formatted="false">"Couldn't choose who answers, so everyone will."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image unavailable"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"This question is no longer active."</string>
@@ -2842,6 +2855,7 @@
     <string name="l_fb06270f7c21" formatted="false">"Page"</string>
     <string name="l_fb28d6b441d1" formatted="false">"Couldn't read the screen."</string>
     <string name="l_fb28ea16c3e3" formatted="false">"No Scheduled Jobs"</string>
+    <string name="l_fb87681bca01" formatted="false">"The push relay didn't accept this request (%s)."</string>
     <string name="l_fb8f0c8722b2" formatted="false">"You asked: %s · %s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Update"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Server-side path for new workspaces."</string>
