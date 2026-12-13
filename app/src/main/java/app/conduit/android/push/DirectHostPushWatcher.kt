@@ -7,13 +7,14 @@ import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.HermesCallsStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -161,7 +162,12 @@ class DirectHostPushWatcher(
     private val isSignedIn: () -> Boolean,
     private val memory: DirectPollMemory,
     private val onAlert: (DirectAlert) -> Unit,
-    private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
+    /**
+     * The loop's base interval, read before every wait so a change of state
+     * (screen, socket, battery saver, metered network) applies at the next
+     * one: [directPollIntervalMs] in the app (issue #208).
+     */
+    private val pollIntervalMs: () -> Long = { DEFAULT_POLL_INTERVAL_MS },
     private val maxBackoffMs: Long = MAX_BACKOFF_MS,
     private val unsupportedBackoffMs: Long = UNSUPPORTED_BACKOFF_MS,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -211,6 +217,13 @@ class DirectHostPushWatcher(
     @Volatile
     private var consecutiveFailures: Int = 0
 
+    /**
+     * Cuts the loop's wait short ([wake]). Conflated: wakes that arrive while
+     * a sweep runs make one more sweep, not one each. iOS `WakeableSleep`
+     * (Conduit/Services/PowerPolicy.swift).
+     */
+    private val wakeups = Channel<Unit>(Channel.CONFLATED)
+
     /** Endpoint path -> epoch ms until which it is backed off after HTTP 404/405/501. */
     private val unsupportedUntilMs = ConcurrentHashMap<String, Long>()
 
@@ -246,10 +259,13 @@ class DirectHostPushWatcher(
     fun start(scope: CoroutineScope) {
         synchronized(loopLock) {
             if (loopJob?.isActive == true) return
+            // The loop sweeps at once: a wake from before it started would make a second sweep
+            // (iOS `WakeableSleep.clearPendingWake`).
+            wakeups.tryReceive()
             loopJob = scope.launch {
                 while (currentCoroutineContext().isActive) {
                     if (!pollGuarded()) consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(MAX_BACKOFF_SHIFT)
-                    delay(nextDelayMs())
+                    withTimeoutOrNull(nextDelayMs()) { wakeups.receive() }
                 }
             }
         }
@@ -261,6 +277,15 @@ class DirectHostPushWatcher(
             loopJob?.cancel()
             loopJob = null
         }
+    }
+
+    /**
+     * Ends the loop's current wait: it sweeps now and takes its next interval
+     * afresh, so coming on screen or losing the socket doesn't wait out a
+     * 5 min background interval (issue #208). iOS `WakeableSleep.wake`.
+     */
+    fun wake() {
+        wakeups.trySend(Unit)
     }
 
     /** Triggers an immediate one-shot check (optionally scoped to a single [profileOverride]). */
@@ -1026,8 +1051,10 @@ class DirectHostPushWatcher(
 
     internal fun nextDelayMs(): Long {
         val shift = consecutiveFailures.coerceIn(0, MAX_BACKOFF_SHIFT)
-        val scaled = pollIntervalMs shl shift
-        return scaled.coerceAtMost(maxBackoffMs)
+        val base = pollIntervalMs()
+        val scaled = base shl shift
+        // A stretched background base is already past the failure cap: failures don't lengthen it.
+        return scaled.coerceAtMost(maxOf(maxBackoffMs, base))
     }
 
     private sealed interface RequestResult {
@@ -1062,6 +1089,8 @@ class DirectHostPushWatcher(
         const val WORKSTREAMS_PATH = "/api/plugins/conduit_push/workstreams"
         const val DEFAULT_PROFILE = "default"
         const val DEFAULT_POLL_INTERVAL_MS = 20_000L
+        /** Off screen with the chat socket up: the socket carries waits, the sweep is a backstop (issue #208). */
+        const val BACKGROUND_CONNECTED_POLL_INTERVAL_MS = 5L * 60L * 1000L
         /** How long one [ringProfiles] roster read serves sweeps before the next read. */
         const val RINGS_PROFILES_REFRESH_MS = 5L * 60L * 1000L
         const val MAX_BACKOFF_MS = 5L * 60L * 1000L

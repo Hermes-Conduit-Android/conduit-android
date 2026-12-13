@@ -6,9 +6,14 @@ import app.conduit.android.proto.HermesCallsStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DirectHostPushWatcherTest {
 
     private fun json(raw: String): JsonObject = Json.parseToJsonElement(raw).jsonObject
@@ -278,7 +284,7 @@ class DirectHostPushWatcherTest {
             isSignedIn = { true },
             memory = DirectPollMemory(),
             onAlert = {},
-            pollIntervalMs = 10_000L,
+            pollIntervalMs = { 10_000L },
             maxBackoffMs = 80_000L,
         )
 
@@ -1607,7 +1613,7 @@ class DirectHostPushWatcherTest {
         }
         fun watcher(profile: () -> String = { "default" }, onAlert: (DirectAlert) -> Unit = {}) = DirectHostPushWatcher(
             dashboard = dashboard, activeProfile = profile, isSignedIn = { true },
-            memory = DirectPollMemory(), onAlert = onAlert, pollIntervalMs = 10L, maxBackoffMs = 20L,
+            memory = DirectPollMemory(), onAlert = onAlert, pollIntervalMs = { 10L }, maxBackoffMs = 20L,
         )
         var calls = 0
         val delivered = CompletableDeferred<DirectAlert>()
@@ -1629,5 +1635,102 @@ class DirectHostPushWatcherTest {
             scope.cancel()
         }
         assertTrue(runCatching { watcher(onAlert = { throw CancellationException("cancelled") }).pollOnce() }.exceptionOrNull() is CancellationException)
+    }
+
+    /** Issue #208: a loop watcher whose `/waiting` reads record the virtual time of each sweep. */
+    private fun TestScope.cadenceWatcher(
+        sweeps: MutableList<Long>,
+        fail: () -> Boolean = { false },
+        interval: () -> Long,
+    ) = DirectHostPushWatcher(
+        dashboard = DashboardRequest { _, path, _, _, _ ->
+            if (path == DirectHostPushWatcher.WAITING_PATH && sweeps.lastOrNull() != testScheduler.currentTime) {
+                sweeps += testScheduler.currentTime
+            }
+            if (fail()) throw IOException("offline")
+            JsonObject(emptyMap())
+        },
+        activeProfile = { "default" },
+        isSignedIn = { true },
+        memory = DirectPollMemory(),
+        onAlert = {},
+        pollIntervalMs = interval,
+    )
+
+    @Test
+    fun `issue 208 - off screen with the socket up sweeps every 5 min, on screen every 20 s`() = runTest {
+        val background = mutableListOf<Long>()
+        val bg = cadenceWatcher(background) { directPollIntervalMs(false, socketConnected = true, powerSave = false, metered = false) }
+        bg.start(backgroundScope)
+        advanceTimeBy(20_001L)
+        assertEquals(listOf(0L), background)
+        advanceTimeBy(280_000L)
+        assertEquals(listOf(0L, 300_000L), background)
+        bg.stop()
+
+        val foreground = mutableListOf<Long>()
+        val fg = cadenceWatcher(foreground) { directPollIntervalMs(true, socketConnected = true, powerSave = false, metered = false) }
+        val t0 = testScheduler.currentTime
+        fg.start(backgroundScope)
+        advanceTimeBy(40_001L)
+        assertEquals(listOf(t0, t0 + 20_000L, t0 + 40_000L), foreground)
+        fg.stop()
+    }
+
+    @Test
+    fun `issue 208 - wake ends a background wait at once and the next wait takes the new interval`() = runTest {
+        var onScreen = false
+        val sweeps = mutableListOf<Long>()
+        val watcher = cadenceWatcher(sweeps) { directPollIntervalMs(onScreen, socketConnected = true, powerSave = false, metered = false) }
+        watcher.start(backgroundScope)
+        advanceTimeBy(60_000L)
+        onScreen = true
+        // Repeated wakes (a flapping socket, several activities starting) are conflated: one sweep.
+        watcher.wake()
+        watcher.wake()
+        watcher.wake()
+        runCurrent()
+        assertEquals(listOf(0L, 60_000L), sweeps)
+        advanceTimeBy(20_001L)
+        assertEquals(listOf(0L, 60_000L, 80_000L), sweeps)
+        watcher.stop()
+    }
+
+    @Test
+    fun `issue 208 - a wake from before start does not make a second sweep at start`() = runTest {
+        val sweeps = mutableListOf<Long>()
+        val watcher = cadenceWatcher(sweeps) { DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS }
+        watcher.wake()
+        watcher.start(backgroundScope)
+        advanceTimeBy(20_000L)
+        assertEquals(listOf(0L), sweeps)
+        advanceTimeBy(1L)
+        assertEquals(listOf(0L, 20_000L), sweeps)
+        watcher.stop()
+    }
+
+    @Test
+    fun `issue 208 - failures back off from the base, capped at the larger of the cap and the base`() = runTest {
+        val onScreen = mutableListOf<Long>()
+        val fg = cadenceWatcher(onScreen, fail = { true }) { DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS }
+        fg.start(backgroundScope)
+        // Each failure doubles the next wait: 40 s, 80 s, 160 s.
+        advanceTimeBy(280_001L)
+        assertEquals(listOf(0L, 40_000L, 120_000L, 280_000L), onScreen)
+        fg.stop()
+
+        val t0 = testScheduler.currentTime
+        val offScreen = mutableListOf<Long>()
+        val bg = cadenceWatcher(offScreen, fail = { true }) { DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS }
+        bg.start(backgroundScope)
+        advanceTimeBy(600_001L)
+        assertEquals(listOf(t0, t0 + 300_000L, t0 + 600_000L), offScreen)
+        bg.stop()
+
+        // Battery saver off screen (15 min) stays above the 5 min failure cap.
+        val saver = cadenceWatcher(mutableListOf(), fail = { true }) { 3L * DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS }
+        saver.pollOnce()
+        saver.pollOnce()
+        assertEquals(900_000L, saver.nextDelayMs())
     }
 }
