@@ -834,18 +834,39 @@ class Connection(
      * `session.compress {session_id}` — the dedicated manual-compression RPC
      * the chat's `/compress` runs (docs/protocol/plan2.md §9; iOS
      * `compressSession`, HermesClient.swift:5417-5442). Its LLM-scale budget
-     * lets a large chat finish; a gateway older than the method falls back to
-     * the typed command through `slash.exec`, as iOS does.
+     * lets a large chat finish. The session authority has no
+     * `session.compress`: there a compression is a `session.mutate`
+     * (operation `compress`, fenced by revision and generation), and its
+     * `slash.exec` refuses `/compress` (iOS `compressSession`,
+     * HermesClient.swift:5507-5531). A socket that hasn't said it is the
+     * authority tries `session.compress` first; a shape refusal goes on to
+     * the mutation, and only a gateway that has neither falls back to the
+     * typed command through `slash.exec`.
      */
     suspend fun compressSession(id: String): SessionCompress {
-        val params = buildJsonObject { put("session_id", liveIdFor(id)) }
-        val result = try {
-            socket.call(METHOD_SESSION_COMPRESS, params, timeoutMs = SESSION_COMPRESS_TIMEOUT_MS)
-        } catch (e: RpcError) {
-            if (e.code == METHOD_NOT_FOUND) {
-                return SessionCompress(status = "compressed", headline = slashExec(id, "compress").printedText)
+        val target = liveIdFor(id)
+        if (!speaksSessionAuthority) {
+            val params = buildJsonObject { put("session_id", target) }
+            try {
+                val result = socket.call(METHOD_SESSION_COMPRESS, params, timeoutMs = SESSION_COMPRESS_TIMEOUT_MS)
+                return ContextParse.compressResult(result)
+            } catch (e: RpcError) {
+                if (!SessionAuthority.refusesShape(e)) throw e
+                // No `session.compress` here: the authority's mutation next.
             }
-            throw e
+        }
+        val result = try {
+            authorityMutation(
+                target,
+                "compress",
+                JsonObject(emptyMap()),
+                fencesGeneration = true,
+                timeoutMs = SESSION_COMPRESS_TIMEOUT_MS,
+            )
+        } catch (e: RpcError) {
+            if (speaksSessionAuthority || !SessionAuthority.refusesShape(e)) throw e
+            // Neither verb: an older gateway that still runs the typed command.
+            return SessionCompress(status = "compressed", headline = slashExec(id, "compress").printedText)
         }
         return ContextParse.compressResult(result)
     }
@@ -1583,24 +1604,48 @@ class Connection(
      * rename. A rename fences no generation (iOS sends none for `rename`),
      * so a generation-only refusal retries on revision alone.
      */
-    private suspend fun authorityMutateRename(sessionId: String, title: String, profile: String?): JsonElement {
+    private suspend fun authorityMutateRename(sessionId: String, title: String, profile: String?): JsonElement =
+        authorityMutation(sessionId, "rename", buildJsonObject { put("title", title) }, profile = profile)
+
+    /**
+     * A `session.mutate` on the authority (iOS `authorityMutation`,
+     * HermesClient.swift:2954): fenced by the session's revision, and by its
+     * turn generation for what changes the conversation ([fencesGeneration]:
+     * compress), which Hermes refuses without one. A `revision_conflict` /
+     * `stale_generation` refusal carrying the current fences goes again once
+     * with them, under a fresh `request_id`.
+     */
+    private suspend fun authorityMutation(
+        sessionId: String,
+        operation: String,
+        payload: JsonObject,
+        fencesGeneration: Boolean = false,
+        profile: String? = null,
+        timeoutMs: Long? = null,
+    ): JsonElement {
         fun params(): JsonObject = buildJsonObject {
             put("session_id", sessionId)
             put("request_id", java.util.UUID.randomUUID().toString().lowercase())
-            put("operation", "rename")
-            put("payload", buildJsonObject { put("title", title) })
+            put("operation", operation)
+            put("payload", payload)
             put("expected_revision", sessionRevisions.expected(sessionId))
+            if (fencesGeneration) put("expected_generation", knownGeneration(sessionId, sessionId) ?: 0L)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }
+        suspend fun send(): JsonElement =
+            if (timeoutMs != null) socket.call(METHOD_SESSION_MUTATE, params(), timeoutMs = timeoutMs)
+            else socket.call(METHOD_SESSION_MUTATE, params())
         val result = try {
-            socket.call(METHOD_SESSION_MUTATE, params())
+            send()
         } catch (e: RpcError) {
             if (!SessionAuthority.isRevisionRetry(e)) throw e
             SessionAuthority.errorRevision(e)?.let { sessionRevisions.note(sessionId, it) }
-            socket.call(METHOD_SESSION_MUTATE, params())
+            if (fencesGeneration) SessionAuthority.errorExecutionGeneration(e)?.let { noteGeneration(sessionId, it) }
+            send()
         }
         sessionRevisions.noteFromResult(result, sessionId)
+        if (fencesGeneration) noteGeneration(sessionId, SessionAuthority.executionGenerationOf(result))
         return result
     }
 
@@ -2784,9 +2829,6 @@ class Connection(
         private const val METHOD_PROJECTS_CREATE = "projects.create"
         private const val METHOD_PROJECTS_UPDATE = "projects.update"
         private const val METHOD_PROJECTS_DELETE = "projects.delete"
-
-        /** JSON-RPC's "method not found" (`-32601`), an older gateway's signal. */
-        private const val METHOD_NOT_FOUND = -32601
 
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L

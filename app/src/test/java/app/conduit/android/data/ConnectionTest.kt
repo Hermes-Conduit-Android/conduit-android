@@ -1549,6 +1549,122 @@ class ConnectionTest {
         )
     }
 
+    // --- compress: session.compress vs the authority's session.mutate ---
+
+    private fun methodsSent(listener: FakeServer): List<String?> =
+        listener.jsonFrames.map { it["method"]?.jsonPrimitive?.contentOrNull }
+
+    @Test
+    fun `compress on a session authority socket is a session mutate, never slash exec`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"target_session_id":"s1","revision":5,"execution_generation":3,"summary":{"headline":"Compressed: 40 → 12 messages"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        val result = conn.compressSession("s1")
+
+        assertEquals("Compressed: 40 → 12 messages", result.headline)
+        val methods = methodsSent(listener)
+        assertFalse(methods.contains("session.compress"))
+        assertFalse(methods.contains("slash.exec"))
+        val params = listener.jsonFrames.first {
+            it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate"
+        }["params"]!!.jsonObject
+        assertEquals("s1", params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("compress", params["operation"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(0, params["expected_revision"]?.jsonPrimitive?.int)
+        assertEquals(0, params["expected_generation"]?.jsonPrimitive?.int)
+        assertNotNull(params["request_id"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `compress refused as an unknown method goes to the mutate before slash exec`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.compress" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"unknown method: session.compress","data":{"reason":"unknown_method"}}}"""
+                "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"status":"noop","summary":{"noop":true,"headline":"No changes from compression"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val result = conn.compressSession("s1")
+
+        assertEquals("No changes from compression", result.headline)
+        val methods = methodsSent(listener)
+        assertTrue(methods.indexOf("session.compress") < methods.indexOf("session.mutate"))
+        assertFalse(methods.contains("slash.exec"))
+    }
+
+    @Test
+    fun `a stale generation on the compress mutate goes again once with the carried generation`() = runBlocking {
+        val mutateCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.mutate" -> if (mutateCalls.incrementAndGet() == 1) {
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4090,"message":"stale_generation","data":{"reason":"stale_generation","revision":4,"execution_generation":9}}}"""
+                } else {
+                    """{"jsonrpc":"2.0","id":$id,"result":{"revision":5,"execution_generation":10,"summary":{"headline":"Compressed"}}}"""
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        conn.compressSession("s1")
+
+        val mutates = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }
+        assertEquals(2, mutates.size)
+        val retry = mutates[1]["params"]!!.jsonObject
+        assertEquals(4, retry["expected_revision"]?.jsonPrimitive?.int)
+        assertEquals(9, retry["expected_generation"]?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun `a gateway with neither compress verb still runs the typed command`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.compress", "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"method not found"}}"""
+                "slash.exec" -> """{"jsonrpc":"2.0","id":$id,"result":{"output":"Compressed."}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.compressSession("s1")
+
+        val methods = methodsSent(listener)
+        assertTrue(methods.contains("session.mutate"))
+        assertTrue(methods.indexOf("session.mutate") < methods.indexOf("slash.exec"))
+    }
+
     // --- clarify (plan 2, task 2.4) ---
 
     @Test
