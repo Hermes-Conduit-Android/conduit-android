@@ -42,6 +42,8 @@ class CallsSettingsModel(
      * stops nothing: the host's answer below is still the truth told here.
      */
     private val pollRingsNow: suspend (String) -> Int = { 0 },
+    /** Notified after [backend.save] persists updated call settings for [profile]. */
+    private val onSettingsSaved: (String, HermesCallSettings) -> Unit = { _, _ -> },
 ) {
     data class State(
         /** Nil until read from the host. */
@@ -103,6 +105,7 @@ class CallsSettingsModel(
                 _state.update { current ->
                     current.copy(status = current.status?.copy(settings = saved), draft = if (current.draft == settings) saved else current.draft)
                 }
+                runCatching { onSettingsSaved(profile, saved) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

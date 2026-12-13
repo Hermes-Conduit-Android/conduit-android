@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import app.conduit.android.ConduitApp
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,15 @@ class DirectPushJobService : JobService() {
         val app = application as? ConduitApp ?: return false
         if (!app.pushService.shouldRunDirectWatcher()) {
             cancel(this)
+            return false
+        }
+        if (shouldSkipSweep(
+                DirectNotificationService.isActive,
+                app.directPushWatcher.isRunning,
+                app.directPushWatcher.lastFullSweepElapsedMs,
+                SystemClock.elapsedRealtime(),
+            )
+        ) {
             return false
         }
         activeJob?.cancel()
@@ -56,7 +66,19 @@ class DirectPushJobService : JobService() {
         const val JOB_ID = 42107
         const val PERIODIC_INTERVAL_MS = 15L * 60L * 1000L
         const val FLEX_MS = 5L * 60L * 1000L
+        /** Skip a redundant JobScheduler sweep when the live FGS swept within this window on elapsedRealtime. */
+        const val FRESH_SWEEP_MS = 6L * 60L * 1000L
         private const val TAG = "ConduitDirectPush"
+
+        /** Skip when the live FGS swept recently on elapsedRealtime (Doze-safe). */
+        internal fun shouldSkipSweep(
+            serviceActive: Boolean,
+            watcherRunning: Boolean,
+            lastSweepElapsedMs: Long,
+            nowElapsedMs: Long,
+            freshnessMs: Long = FRESH_SWEEP_MS,
+        ): Boolean = serviceActive && watcherRunning && lastSweepElapsedMs > 0L &&
+            (nowElapsedMs - lastSweepElapsedMs) in 0L until freshnessMs
 
         /**
          * Schedules the periodic Direct Connection background poll if not

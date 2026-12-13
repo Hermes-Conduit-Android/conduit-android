@@ -68,7 +68,6 @@ class DirectNotificationService : Service() {
         }
         app.directWebSocketBridge.start(app.appScope)
         app.directPushWatcher.start(app.appScope)
-        app.directPushWatcher.checkNow(app.appScope)
         DirectPushJobService.schedule(this)
         return START_STICKY
     }

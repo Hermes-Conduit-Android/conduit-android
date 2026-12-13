@@ -168,4 +168,16 @@ class CallsSettingsModelTest {
         assertEquals("Couldn't reach Hermes to ring. Check your connection and try again.", m.state.value.testMessage)
         assertFalse(m.state.value.testing)
     }
+
+    @Test
+    fun `onSettingsSaved fires only after a successful save`() = runTest {
+        val fake = Fake(HermesCallSettings(enabled = false))
+        val savedEvents = mutableListOf<Pair<String, Boolean>>()
+        val m = CallsSettingsModel(this, fake, "conduit-chan", debounceMillis = 100, onSettingsSaved = { p, s -> savedEvents += p to s.enabled })
+        m.load(); advanceUntilIdle()
+        fake.failSave = true; m.change { it.copy(enabled = true) }; advanceUntilIdle()
+        assertTrue(savedEvents.isEmpty())
+        fake.failSave = false; m.change { it.copy(enabled = true) }; advanceUntilIdle()
+        assertEquals(listOf("conduit-chan" to true), savedEvents)
+    }
 }

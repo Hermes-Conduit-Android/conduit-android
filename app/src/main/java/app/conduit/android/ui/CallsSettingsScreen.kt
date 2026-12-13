@@ -135,6 +135,7 @@ fun CallsSettingsScreen(
                     app.pushClient.activeTransportState.value == ActivePushTransport.DIRECT
             },
             pollRingsNow = { p -> app.directPushWatcher.pollRingsOnce(p) },
+            onSettingsSaved = { p, saved -> app.directPushWatcher.updateCallsEnabled(p, saved.enabled) },
         )
     }
     LaunchedEffect(model) { model.load() }
