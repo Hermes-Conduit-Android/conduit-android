@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -1985,6 +1986,34 @@ class ConnectionTest {
 
         withTimeout(5_000) { while (conn.state.value != SocketState.Open) delay(10) }
         assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
+    fun `repeated drops followed immediately by foregrounded never lose the wakeup`() = runBlocking {
+        var currentWs = FakeServer(respond = autoRespond())
+        enqueueWs(currentWs)
+        val conn = connection(delays = { 30_000 })
+        conn.signIn(tokenCreds())
+        assertEquals(SocketState.Open, conn.state.value)
+
+        val cycles = 25
+        repeat(cycles) { cycle ->
+            currentWs.closeServerSocket()
+            val closed = withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Closed } }
+            assertNotNull("cycle $cycle timed out waiting for Closed (state=${conn.state.value})", closed)
+
+            val nextWs = FakeServer(respond = autoRespond())
+            enqueueWs(nextWs)
+            conn.foregrounded()
+
+            val opened = withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Open } }
+            assertNotNull(
+                "cycle $cycle timed out waiting for Open (state=${conn.state.value}, requests=${server.requestCount})",
+                opened,
+            )
+            currentWs = nextWs
+        }
+        assertEquals(1 + cycles, server.requestCount)
     }
 
     @Test

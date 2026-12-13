@@ -47,12 +47,14 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -216,16 +218,22 @@ class Connection(
     // --- reconnect bookkeeping ---
     @Volatile private var signedIn = false
     @Volatile private var manualClose = false
-    private val reconnecting = AtomicBoolean(false)
+    private val reconnectLock = Any()
+    private var activeReconnectJob: Job? = null
     private val connectingInSignIn = AtomicBoolean(false)
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
 
-    /** The running loop's backoff wait, which [foregrounded] cuts short. */
-    @Volatile private var backoffWake: CompletableDeferred<Unit>? = null
+    /** The running loop's backoff wait, guarded by [reconnectLock]. */
+    private var backoffWake: CompletableDeferred<Unit>? = null
 
-    /** A foreground return asked for the retry now; the next backoff wait honours it. */
-    @Volatile private var retryNowRequested = false
+    /**
+     * Highest [RpcSocket.generation] at which [foregrounded] asked for an
+     * immediate retry, or -1 when none is pending. Guarded by [reconnectLock]
+     * alongside [backoffWake] so check-then-publish cannot lose a wakeup and a
+     * finishing connect never clears a foreground return from a newer drop.
+     */
+    private var retryNowGen: Int = -1
 
     /** Whether a path can reach the dashboard: iOS `networkPathUsable` (AppState.swift:257). */
     @Volatile private var networkPathUsable = true
@@ -363,6 +371,10 @@ class Connection(
         credentials = c
         store.save(c)
         reconnectAttempts = 0
+        val connectedGen = socket.openedGeneration
+        synchronized(reconnectLock) {
+            if (retryNowGen <= connectedGen) retryNowGen = -1
+        }
         ensureReconnectCollector()
         publishStatus()
         if (previousDashboard != nextDashboard) {
@@ -430,6 +442,9 @@ class Connection(
         applyCloudflareAccess(c)
         store.save(c)
         reconnectAttempts = 0
+        synchronized(reconnectLock) {
+            retryNowGen = -1
+        }
         ensureReconnectCollector()
         publishStatus()
         if (previousDashboard != null && previousDashboard != nextDashboard) {
@@ -443,9 +458,15 @@ class Connection(
         manualClose = true
         signedIn = false
         credentials = null
-        reconnecting.set(false)
-        reconnectJob?.cancel()
-        reconnectJob = null
+        synchronized(reconnectLock) {
+            activeReconnectJob?.cancel()
+            activeReconnectJob = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+            backoffWake?.complete(Unit)
+            backoffWake = null
+            retryNowGen = -1
+        }
         socket.close()
         store.clear()
         // The token goes with the sign-in; the client must not carry it.
@@ -471,9 +492,10 @@ class Connection(
     fun networkChanged(available: Boolean = true) {
         log("networkChanged(available=$available): dropping socket")
         networkPathUsable = available
+        if (!manualClose) {
+            socket.close()
+        }
         publishStatus()
-        if (manualClose) return
-        socket.close()
     }
 
     /**
@@ -483,7 +505,8 @@ class Connection(
      * `handleScenePhase`). Signed out, or already open: nothing.
      *
      * Only one reconnect loop ever runs: a loop already waiting is woken, and
-     * one that isn't is started. [reconnecting] is the one owner of both.
+     * one that isn't is started. [reconnectLock] and [activeReconnectJob] own
+     * the single active loop.
      */
     fun foregrounded() {
         if (manualClose || !signedIn) return
@@ -493,11 +516,19 @@ class Connection(
         scope.launch { reportPresentedCapabilities() }
         if (socket.state.value == SocketState.Open) return
         log("foregrounded: retrying now")
-        // Set before the wake: a loop that has not reached its wait yet must
-        // still see the request, never miss it and sleep out the whole backoff.
-        retryNowRequested = true
-        backoffWake?.complete(Unit)
-        startReconnect(immediateFirst = true)
+        val gen = socket.generation
+        val jobToStart = synchronized(reconnectLock) {
+            if (manualClose || !signedIn || credentials == null) return
+            if (hasActiveReconnectLocked()) {
+                if (gen > retryNowGen) retryNowGen = gen
+                backoffWake?.complete(Unit)
+                null
+            } else {
+                retryNowGen = -1
+                launchReconnectLocked(immediateFirst = true)
+            }
+        }
+        jobToStart?.start()
     }
 
     /**
@@ -2419,21 +2450,22 @@ class Connection(
     }
 
     private fun ensureReconnectCollector() {
-        if (reconnectJob != null) return
-        reconnectJob = scope.launch {
-            socket.state.collect { st ->
-                log("socket state: $st")
-                // The header's dot follows every socket transition, the
-                // first quiet retries included (iOS `isRecoveringConnection`).
-                publishStatus()
-                if (st == SocketState.Closed && signedIn && !manualClose && !connectingInSignIn.get()) {
-                    scheduleReconnect()
+        synchronized(reconnectLock) {
+            if (reconnectJob?.isActive == true) return
+            reconnectJob = scope.launch {
+                socket.state.collect { st ->
+                    log("socket state: $st")
+                    // The header's dot follows every socket transition, the
+                    // first quiet retries included (iOS `isRecoveringConnection`).
+                    publishStatus()
+                    if (st == SocketState.Closed && signedIn && !manualClose && !connectingInSignIn.get()) {
+                        scheduleReconnect()
+                    }
                 }
             }
         }
     }
 
-    @Synchronized
     private fun scheduleReconnect() = startReconnect(immediateFirst = false)
 
     /**
@@ -2442,15 +2474,59 @@ class Connection(
      * retry now); later attempts keep the ordinary backoff.
      */
     private fun startReconnect(immediateFirst: Boolean) {
-        if (!signedIn || manualClose) return
-        if (!reconnecting.compareAndSet(false, true)) return
-        scope.launch {
+        if (!signedIn || manualClose || credentials == null) return
+        val jobToStart = synchronized(reconnectLock) {
+            if (!signedIn || manualClose || credentials == null) return
+            if (hasActiveReconnectLocked()) return
+            launchReconnectLocked(immediateFirst = immediateFirst)
+        }
+        jobToStart.start()
+    }
+
+    /**
+     * True while a reconnect job has been created (including while still in its
+     * initial [CoroutineStart.LAZY] `New` state before [Job.start] runs, where
+     * [Job.isActive] is still false) and has neither completed nor cancelled.
+     * Caller must hold [reconnectLock].
+     */
+    private fun hasActiveReconnectLocked(): Boolean {
+        val job = activeReconnectJob ?: return false
+        return !job.isCompleted && !job.isCancelled
+    }
+
+    /** Caller must hold [reconnectLock]; returns a LAZY job to start outside the lock. */
+    private fun launchReconnectLocked(immediateFirst: Boolean): Job {
+        return scope.launch(start = CoroutineStart.LAZY) {
             try {
                 reconnectLoop(immediateFirst = immediateFirst)
             } finally {
-                reconnecting.set(false)
+                val myJob = coroutineContext[Job]
+                val nextJob = synchronized(reconnectLock) {
+                    val owned = activeReconnectJob === myJob
+                    if (owned) {
+                        activeReconnectJob = null
+                    }
+                    if (
+                        owned &&
+                        signedIn &&
+                        !manualClose &&
+                        !connectingInSignIn.get() &&
+                        credentials != null &&
+                        socket.state.value == SocketState.Closed &&
+                        scope.isActive
+                    ) {
+                        // A drop or foreground return arrived while this loop
+                        // was unwinding and saw activeReconnectJob still active.
+                        val immediate = retryNowGen >= 0
+                        if (immediate) retryNowGen = -1
+                        launchReconnectLocked(immediateFirst = immediate)
+                    } else {
+                        null
+                    }
+                }
+                nextJob?.start()
             }
-        }
+        }.also { activeReconnectJob = it }
     }
 
     /**
@@ -2480,10 +2556,17 @@ class Connection(
             }
             attempt++
             if (!signedIn || manualClose) return
+            val attemptStartGen = socket.generation
+            synchronized(reconnectLock) {
+                if (retryNowGen <= attemptStartGen) retryNowGen = -1
+            }
             try {
                 connect(c)
+                val connectedGen = socket.openedGeneration
+                synchronized(reconnectLock) {
+                    if (retryNowGen <= connectedGen) retryNowGen = -1
+                }
                 reconnectAttempts = 0
-                retryNowRequested = false
                 _lastError.value = null
                 publishStatus()
                 log("reconnect succeeded")
@@ -2495,6 +2578,8 @@ class Connection(
                     scope.launch { refreshPluginCapabilities() }
                 }
                 return
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AuthError.BadCredentials) {
                 log("reconnect bad credentials")
                 signedIn = false
@@ -2528,18 +2613,22 @@ class Connection(
 
     /** Sleep [ms], or less when [foregrounded] asks for the retry now. */
     private suspend fun awaitRetryOrBackoff(ms: Long) {
-        if (retryNowRequested) {
-            retryNowRequested = false
-            return
+        val wake = synchronized(reconnectLock) {
+            if (retryNowGen >= 0) {
+                retryNowGen = -1
+                return
+            }
+            if (ms <= 0L) return
+            CompletableDeferred<Unit>().also { backoffWake = it }
         }
-        val wake = CompletableDeferred<Unit>()
-        backoffWake = wake
         try {
             withTimeoutOrNull(ms) { wake.await() }
         } finally {
-            if (backoffWake === wake) backoffWake = null
+            synchronized(reconnectLock) {
+                if (backoffWake === wake) backoffWake = null
+                if (wake.isCompleted) retryNowGen = -1
+            }
         }
-        if (retryNowRequested) retryNowRequested = false
     }
 
     // ------------------------------------------------------------------
