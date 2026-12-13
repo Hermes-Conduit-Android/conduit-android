@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -213,7 +214,7 @@ internal fun ArtifactRow(
                 .background(ConduitColors.overlay(0.055f), RoundedCornerShape(16.dp))
                 .border(1.dp, ConduitColors.overlay(0.08f), RoundedCornerShape(16.dp))
                 .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -249,13 +250,13 @@ internal fun ArtifactRow(
             }
             if (busy) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.padding(16.dp).size(16.dp),
                     color = ConduitColors.TextSecondary,
                     strokeWidth = 1.5.dp,
                 )
             } else {
                 Box(
-                    modifier = Modifier.size(34.dp).clickable { menuOpen = true },
+                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,10 +58,11 @@ internal fun <T> CronPickerRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clip(shape)
                 .background(ConduitColors.overlay(0.06f))
                 .border(0.5.dp, ConduitColors.overlay(0.08f), shape)
-                .clickable(enabled = enabled && options.isNotEmpty()) { open = true }
+                .clickable(enabled = enabled && options.isNotEmpty(), role = Role.Button) { open = true }
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
             Text(tr(label), color = ConduitColors.TextSecondary, fontSize = 15.sp)
@@ -84,6 +89,7 @@ internal fun <T> CronPickerRow(
             options.forEach { (value, title) ->
                 DropdownMenuItem(
                     text = { Text(title, color = ConduitColors.TextPrimary) },
+                    modifier = Modifier.semantics { this.selected = value == selected },
                     onClick = {
                         open = false
                         onSelect(value)
@@ -107,7 +113,8 @@ internal fun CronLinkRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 4.dp),
     ) {
         Text(tr(label), color = ConduitColors.TextPrimary, fontSize = 15.sp)

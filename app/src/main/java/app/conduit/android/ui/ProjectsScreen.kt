@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -58,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -1034,6 +1036,7 @@ private fun ProfileFilterChip(label: String, selected: Boolean, onClick: () -> U
     val shape = CircleShape
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .heightIn(min = 34.dp)
             .clip(shape)
             .background(
@@ -1045,7 +1048,7 @@ private fun ProfileFilterChip(label: String, selected: Boolean, onClick: () -> U
                 color = if (selected) ConduitColors.Accent.copy(alpha = 0.45f) else ConduitColors.CardStroke,
                 shape = shape,
             )
-            .clickable(role = Role.Tab, onClick = onClick)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
