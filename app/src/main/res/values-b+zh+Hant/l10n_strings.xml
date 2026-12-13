@@ -1452,6 +1452,7 @@
     <string name="l_847427f517e1" formatted="false">"你的工作失敗了。"</string>
     <string name="l_84add5b29527" formatted="false">"郵件"</string>
     <string name="l_84c29015de33" formatted="false">"使用者名稱"</string>
+    <string name="l_84c5e4d90b39" formatted="false">"正在壓縮…"</string>
     <string name="l_84dc13a407a4" formatted="false">"經典語音：按住麥克風按鈕說話，放開即傳送，停頓不會結束你的發言。放開前向外滑動即可取消。在 Hermes 說話時按下會停止回覆。Hermes 的來電仍維持免持模式。"</string>
     <string name="l_84f43b7cd795" formatted="false">"連線到 Hermes 以管理機器人。"</string>
     <string name="l_84f8f73721f7" formatted="false">"通知只說明發生了什麼，例如「回覆就緒」。"</string>

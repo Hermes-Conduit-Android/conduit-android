@@ -1503,6 +1503,7 @@
     <string name="l_847427f517e1" formatted="false">"Your job failed."</string>
     <string name="l_84add5b29527" formatted="false">"Email"</string>
     <string name="l_84c29015de33" formatted="false">"Username"</string>
+    <string name="l_84c5e4d90b39" formatted="false">"Compressing…"</string>
     <string name="l_84dc13a407a4" formatted="false">"Classic voice: hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide away before letting go to cancel. Pressing while Hermes speaks stops the reply. Calls from Hermes stay hands-free."</string>
     <string name="l_84f43b7cd795" formatted="false">"Connect to Hermes to manage bots."</string>
     <string name="l_84f8f73721f7" formatted="false">"Notifications say only what happened, like “Response ready”."</string>

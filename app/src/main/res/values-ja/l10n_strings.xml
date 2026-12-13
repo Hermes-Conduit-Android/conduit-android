@@ -1047,6 +1047,7 @@
     <string name="l_847427f517e1" formatted="false">"ジョブが失敗しました。"</string>
     <string name="l_84add5b29527" formatted="false">"メール"</string>
     <string name="l_84c29015de33" formatted="false">"ユーザ名"</string>
+    <string name="l_84c5e4d90b39" formatted="false">"圧縮中…"</string>
     <string name="l_84f43b7cd795" formatted="false">"ボットを管理するには、Hermesに接続してください。"</string>
     <string name="l_84f8f73721f7" formatted="false">"通知には「応答完了」のように、起きたことだけが表示されます。"</string>
     <string name="l_850dcde2acf3" formatted="false">"ブラウザでのプライベートURL"</string>

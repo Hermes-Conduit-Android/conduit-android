@@ -110,6 +110,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -1574,6 +1575,8 @@ fun ChatScreen(
                             controller = (LocalContext.current.applicationContext as app.conduit.android.ConduitApp).readAloud,
                         )
 
+                        if (contextMeter.compressing) CompressingNotice()
+
                         Composer(
                             text = composerText,
                             placeholder = trf("Message %s…", agentName),
@@ -2613,5 +2616,28 @@ private fun WorkstreamPlanDock(
                 }
             }
         }
+    }
+}
+
+/**
+ * Compress Now's in-flight line over the composer (iOS `compressingNotice`,
+ * ComposerBar.swift:1567-1580): a manual compression is an LLM call that can
+ * take a minute, and Hermes sends no progress, so a spinner and a label.
+ */
+@Composable
+private fun CompressingNotice() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = ConduitColors.TextSecondary,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text = tr("Compressing…"), color = ConduitColors.TextSecondary, fontSize = 13.sp)
     }
 }
