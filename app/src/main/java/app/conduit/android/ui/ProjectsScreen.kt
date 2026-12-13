@@ -639,7 +639,7 @@ internal fun ProjectTile(project: ProjectSummary, size: Dp) {
 internal fun projectColor(project: ProjectSummary): Color {
     val hex = project.colorHex?.trim().orEmpty()
     if (hex.isNotEmpty()) parseHexColor(hex)?.let { return it }
-    return if (project.isHome) ConduitColors.Accent else Color(0xFFF5A63D)
+    return if (project.isHome) ConduitColors.Accent else ConduitColors.Attention
 }
 
 private fun parseHexColor(value: String): Color? {

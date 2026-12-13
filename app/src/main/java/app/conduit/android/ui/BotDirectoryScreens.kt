@@ -401,5 +401,5 @@ private fun HoldStanding(hold: BotHold, botName: String) {
         BotHold.Standing.NoLongerHeld -> trf("%s said it no longer has this", botName) to false
         is BotHold.Standing.Moved -> (standing.to?.let { trf("%s said it moved to %s", botName, it) } ?: trf("%s said it moved", botName)) to false
     }
-    Text(text, color = if (ok) androidx.compose.ui.graphics.Color(0xFF34C759) else ConduitColors.Attention, style = MaterialTheme.typography.labelMedium)
+    Text(text, color = if (ok) ConduitColors.Success else ConduitColors.Attention, style = MaterialTheme.typography.labelMedium)
 }

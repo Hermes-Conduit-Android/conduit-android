@@ -1,6 +1,5 @@
 package app.conduit.android.ui
 
-import androidx.compose.ui.graphics.Color
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.SessionSummary
@@ -19,10 +18,9 @@ import org.junit.Test
  */
 class ConnectionStatusUiTest {
 
-    // iOS's status colours in dark mode: `.green`, `.secondary`, `.orange`, `.red`.
-    private val green = Color(0xFF34C759)
-    private val orange = Color(0xFFFF9F0A)
-    private val red = Color(0xFFFF453A)
+    private val green get() = ConduitColors.Success
+    private val orange get() = ConduitColors.Attention
+    private val red get() = ConduitColors.Destructive
 
     private fun row(pinned: Boolean = false) = SessionSummary(
         id = "20261201_102828_12a6b6",

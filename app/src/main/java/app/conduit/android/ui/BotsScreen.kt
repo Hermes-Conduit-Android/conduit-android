@@ -3264,7 +3264,7 @@ private fun BotPortraitCell(
                                 )
                                 val rippleCorner = rippleSide * cornerRatio
                                 drawRoundRect(
-                                    color = Color(0xFF34C759).copy(alpha = rippleAlpha),
+                                    color = ConduitColors.Success.copy(alpha = rippleAlpha),
                                     topLeft = rippleTopLeft,
                                     size = Size(rippleSide, rippleSide),
                                     cornerRadius = CornerRadius(rippleCorner, rippleCorner),
@@ -3319,7 +3319,7 @@ private fun BotPortraitCell(
 
             if (finishedAtMs != null && activeStatus !is BotPortraitStatus.NeedsYou) {
                 PortraitCornerBadge(
-                    background = Color(0xFF34C759),
+                    background = ConduitColors.Success,
                     size = 24.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)

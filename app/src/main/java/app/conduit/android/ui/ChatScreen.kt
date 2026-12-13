@@ -2053,9 +2053,9 @@ fun GlassCircleButton(
 
 /** The dot color representing [status] (`ConnectionStatusUiTest`). */
 internal fun connectionDotColor(status: ConnectionStatus): Color = when {
-    status.connected -> Color(0xFF34C759)                        // .green
+    status.connected -> ConduitColors.Success                    // .green
     status.hidesBriefReconnect -> ConduitColors.TextSecondary    // .secondary
-    status.recovering -> Color(0xFFFF9F0A)                       // .orange
+    status.recovering -> ConduitColors.Attention                 // .orange
     else -> ConduitColors.Destructive                            // .red
 }
 
