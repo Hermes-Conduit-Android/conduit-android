@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.data.tr
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.put
  * leniently (iOS `decodeLossy*`), so a plugin that adds or drops a field
  * never loses the board.
  */
+@Serializable
 data class KanbanTask(
     val id: String,
     val title: String,
@@ -41,6 +43,7 @@ data class KanbanColumn(val name: String, val tasks: List<KanbanTask>)
 
 data class KanbanBoard(val columns: List<KanbanColumn>)
 
+@Serializable
 data class KanbanBoardInfo(
     val slug: String,
     val name: String?,

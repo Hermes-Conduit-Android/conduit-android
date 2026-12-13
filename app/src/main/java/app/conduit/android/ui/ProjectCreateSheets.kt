@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,9 +84,9 @@ fun ProjectCreateSheet(
     onCreated: (ProjectSummary) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
-    var folderPickerOpen by remember { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var folders by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf<List<String>>(emptyList()) }
+    var folderPickerOpen by rememberSaveable { mutableStateOf(false) }
     var isCreating by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -324,12 +325,12 @@ fun ProjectFolderPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var currentPath by remember { mutableStateOf("") }
+    var currentPath by rememberSaveable { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<WorkspaceEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var asksFolderName by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
+    var asksFolderName by rememberSaveable { mutableStateOf(false) }
+    var newFolderName by rememberSaveable { mutableStateOf("") }
 
     val settled = currentPath.isNotEmpty() && currentPath != "~"
     val parent = parentWorkspacePath(currentPath)
@@ -351,7 +352,7 @@ fun ProjectFolderPickerSheet(
         }
     }
 
-    LaunchedEffect(rootPath) { open(rootPath) }
+    LaunchedEffect(rootPath) { open(currentPath.ifEmpty { rootPath }) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

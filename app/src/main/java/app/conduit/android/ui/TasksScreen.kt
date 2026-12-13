@@ -84,6 +84,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -149,9 +150,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** What the Tasks board shows: its own reads and writes, one at a time (iOS `KanbanStore`, trimmed to the board). */
-private class TasksController(private val api: KanbanApi?) {
+private class TasksController(
+    private val api: KanbanApi?,
+    boardSlugState: MutableState<String?>,
+) {
     var boards by mutableStateOf<List<KanbanBoardInfo>>(emptyList())
-    var boardSlug by mutableStateOf<String?>(null)
+    var boardSlug by boardSlugState
     var board by mutableStateOf<KanbanBoard?>(null)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -238,7 +242,8 @@ private fun kanbanLaneStyle(rawStatus: String): KanbanLaneStyle = when (rawStatu
 @Composable
 fun TasksScreen(connection: ConduitConnection) {
     val api = remember(connection) { connection.kanbanApi() }
-    val controller = remember(api) { TasksController(api) }
+    val boardSlugState = rememberSaveable { mutableStateOf<String?>(null) }
+    val controller = remember(api) { TasksController(api, boardSlugState) }
     val profile = remember(connection) { connection.savedCredentials()?.profile ?: "default" }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -246,9 +251,9 @@ fun TasksScreen(connection: ConduitConnection) {
     val layoutDirection = LocalLayoutDirection.current
 
     var activeWorkspace by rememberSaveable { mutableStateOf(TasksWorkspace.KANBAN) }
-    var openTask by remember { mutableStateOf<KanbanTask?>(null) }
-    var newTaskLane by remember { mutableStateOf<String?>(null) }
-    var boardEditor by remember { mutableStateOf<KanbanBoardEditorTarget?>(null) }
+    var openTask by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf<KanbanTask?>(null) }
+    var newTaskLane by rememberSaveable { mutableStateOf<String?>(null) }
+    var boardEditor by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf<KanbanBoardEditorTarget?>(null) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAdminMenu by remember { mutableStateOf(false) }
@@ -1384,9 +1389,9 @@ private fun TaskDetailSheet(
 ) {
     val scope = rememberCoroutineScope()
     var detail by remember(task.id) { mutableStateOf<KanbanTaskDetail?>(null) }
-    var comment by remember(task.id) { mutableStateOf("") }
+    var comment by rememberSaveable(task.id) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
-    var editOpen by remember { mutableStateOf(false) }
+    var editOpen by rememberSaveable(task.id) { mutableStateOf(false) }
     var moveOpen by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
 

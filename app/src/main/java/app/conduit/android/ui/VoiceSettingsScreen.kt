@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1212,8 +1213,9 @@ private fun SpeechServerSection(app: ConduitApp) {
     var status by remember { mutableStateOf<SpeechServerStatus?>(null) }
     var localLive by remember { mutableStateOf<LocalLiveStatus?>(null) }
     var answered by remember { mutableStateOf(false) }
-    var urlDraft by remember { mutableStateOf("") }
-    var urlTouched by remember { mutableStateOf(false) }
+    var urlDraft by rememberSaveable { mutableStateOf("") }
+    var urlTouched by rememberSaveable { mutableStateOf(false) }
+    // Intentionally excluded from saved instance state because it holds an API key.
     var keyDraft by remember { mutableStateOf("") }
     var driveTurnsDraft by remember { mutableStateOf<Boolean?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -1232,10 +1234,9 @@ private fun SpeechServerSection(app: ConduitApp) {
             null
         }
         if (loaded != null) {
-            val first = !answered
             status = loaded
             answered = true
-            if (first || !urlTouched) urlDraft = loaded.url.orEmpty()
+            if (!urlTouched) urlDraft = loaded.url.orEmpty()
         }
         localLive = try {
             app.localLiveClient.status()

@@ -74,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -253,18 +254,27 @@ fun GroupChatsScreen(
     val invitesApi = remember(pluginRequest) { pluginRequest?.let { RoomInvitesApi(it) } }
     val controller = remember(api) { RoomsController(api, invitesApi, connection.state) }
     var open by remember { mutableStateOf<GroupRoom?>(null) }
-    var consumedInitialRoomId by remember(initialRoomId) { mutableStateOf(false) }
+    var openRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var consumedInitialRoomId by rememberSaveable(initialRoomId) { mutableStateOf(false) }
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(controller) { controller.load() }
-    LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId) {
+    LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId, openRoomId) {
+        if (controller.loading) return@LaunchedEffect
+        val restoredId = openRoomId
+        if (open == null && restoredId != null) {
+            open = controller.rooms.firstOrNull { it.id == restoredId }
+            if (open != null) return@LaunchedEffect
+            if (controller.error == null) openRoomId = null
+        }
         val wanted = initialRoomId?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
-        if (consumedInitialRoomId || controller.loading) return@LaunchedEffect
+        if (consumedInitialRoomId) return@LaunchedEffect
         val matched = controller.rooms.firstOrNull { it.id == wanted }
         if (matched != null) {
             open = matched
+            openRoomId = matched.roomId
             consumedInitialRoomId = true
         }
     }
@@ -277,7 +287,7 @@ fun GroupChatsScreen(
             connection = connection,
             pluginRequest = pluginRequest,
             capabilities = controller.capabilities,
-            onBack = { open = null; scope.launch { controller.load() } },
+            onBack = { open = null; openRoomId = null; scope.launch { controller.load() } },
         )
         return
     }
@@ -376,7 +386,7 @@ fun GroupChatsScreen(
                                 }
                             }
                             items(controller.rooms, key = { it.roomId }) { itemRoom ->
-                                RoomRow(itemRoom) { open = itemRoom }
+                                RoomRow(itemRoom) { open = itemRoom; openRoomId = itemRoom.roomId }
                             }
                         }
                     }
@@ -410,6 +420,7 @@ fun GroupChatsScreen(
                 creating = false
                 scope.launch { controller.load() }
                 open = created
+                openRoomId = created.roomId
             },
         )
     }
@@ -471,9 +482,9 @@ private fun NewGroupSheet(
     onDismiss: () -> Unit,
     onCreated: (GroupRoom) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     var bots by remember { mutableStateOf<List<BotProfile>?>(null) }
-    var picked by remember { mutableStateOf<List<String>>(emptyList()) }
+    var picked by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val roomId = remember { "conduit-${UUID.randomUUID().toString().lowercase()}" }
@@ -639,11 +650,11 @@ private fun GroupRoomScreen(
         (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
     )
     var roster by remember { mutableStateOf<List<BotProfile>>(emptyList()) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable(room.roomId) { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDisband by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<String?>(null) }
+    var renaming by rememberSaveable(room.roomId) { mutableStateOf<String?>(null) }
     var staged by remember { mutableStateOf<List<Attachment>>(emptyList()) }
     var uploading by remember { mutableStateOf(false) }
     var fileProblem by remember { mutableStateOf<String?>(null) }

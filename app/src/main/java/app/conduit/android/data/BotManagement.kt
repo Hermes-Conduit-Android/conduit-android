@@ -3,6 +3,8 @@ package app.conduit.android.data
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.proto.BotProfile
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -477,6 +479,7 @@ private fun str(el: JsonElement?): String? =
     (el as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 
 /** One skill, toolset or MCP server a profile can turn on or off. */
+@Serializable
 data class BotCapability(
     val name: String,
     val label: String? = null,
@@ -488,6 +491,7 @@ data class BotCapability(
 }
 
 /** `profiles.describe`'s skills, toolsets and MCP servers (upstream `AdvancedProfileConfig`). */
+@Serializable
 data class BotCapabilities(
     val skills: List<BotCapability> = emptyList(),
     val toolsets: List<BotCapability> = emptyList(),
@@ -611,6 +615,7 @@ data class BotCapabilities(
 }
 
 /** The bot editor's form, shared by create and edit (iOS `BotEditorDraft`). */
+@Serializable
 data class BotEditorDraft(
     val name: String = "",
     val description: String = "",
@@ -620,7 +625,7 @@ data class BotEditorDraft(
     /** The starter face picked in the editor; null leaves the bot's own, or gives a new bot the first free one. */
     val face: Int? = null,
     /** A freshly chosen picture (normalized PNG). Null = unchanged. */
-    val newAvatarPng: ByteArray? = null,
+    @Transient val newAvatarPng: ByteArray? = null,
     /** The user removed the existing picture. */
     val removesAvatar: Boolean = false,
     /** The category the bot is filed under, null for none. */

@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.data.tr
+import kotlinx.serialization.Serializable
 
 /**
  * The New task / Edit task form's choices and validation, ported from iOS
@@ -8,22 +9,23 @@ import app.conduit.android.data.tr
  * `KanbanComposerValidator` (KanbanV2Support.swift). Pure logic: the sheet in
  * `ui/TaskComposerSheet.kt` only renders and collects these.
  */
+@Serializable
 sealed interface KanbanAssigneeSelection {
 
     /** Send the orchestration-resolved default assignee (never a silent null). */
-    data object InheritDefault : KanbanAssigneeSelection
+    @Serializable data object InheritDefault : KanbanAssigneeSelection
 
     /**
      * Pin one roster profile. [name] is a profile name from the Kanban
      * plugin's `/profiles` roster, never a display name.
      */
-    data class Profile(val name: String) : KanbanAssigneeSelection
+    @Serializable data class Profile(val name: String) : KanbanAssigneeSelection
 
     /**
      * Leave the task unassigned so no worker claims it: the create body omits
      * `assignee` entirely, and the reassign body carries no profile.
      */
-    data object Parked : KanbanAssigneeSelection
+    @Serializable data object Parked : KanbanAssigneeSelection
 
     /**
      * The `POST /tasks` wire value (iOS `requestValue(resolvedDefaultAssignee:)`):
