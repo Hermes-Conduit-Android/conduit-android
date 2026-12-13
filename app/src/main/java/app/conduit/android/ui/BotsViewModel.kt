@@ -28,6 +28,7 @@ import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.net.SocketState
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupRoom
@@ -413,7 +414,7 @@ class BotsViewModel(
             _state.update { it.copy(opening = null) }
             result.fold(
                 onSuccess = { stored -> onOpen(stored, bot.name) },
-                onFailure = { e -> _state.update { it.copy(error = e.message ?: "Couldn't open the chat.") } },
+                onFailure = { e -> _state.update { it.copy(error = dashboardErrorMessage(e)) } },
             )
         }
     }
@@ -636,7 +637,7 @@ class BotsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "Couldn't update the bot.") }
+                _state.update { it.copy(error = dashboardErrorMessage(e)) }
             }
             afterWrite()
         }

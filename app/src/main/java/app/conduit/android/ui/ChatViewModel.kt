@@ -887,11 +887,7 @@ class ChatViewModel(
                 _modelState.update { state ->
                     state.copy(
                         loading = false,
-                        error = if (force) {
-                            t.message?.takeIf { it.isNotBlank() } ?: tr("Couldn't load Hermes' model catalog.")
-                        } else {
-                            state.error
-                        },
+                        error = if (force) dashboardErrorMessage(t) else state.error,
                     )
                 }
             }
@@ -1004,7 +1000,7 @@ class ChatViewModel(
                 _modelState.update {
                     it.copy(
                         saving = false,
-                        error = t.message?.takeIf { m -> m.isNotBlank() } ?: tr("Could not switch the model."),
+                        error = dashboardErrorMessage(t),
                     )
                 }
             }
@@ -1178,7 +1174,7 @@ class ChatViewModel(
                     return@launch
                 }
                 if (!isSocketDown(t)) {
-                    applyImmediate { it.copy(error = t.message ?: "Couldn't steer.") }
+                    applyImmediate { it.copy(error = dashboardErrorMessage(t)) }
                 }
                 _composer.value = text                       // keep the text in the composer
                 _replyReference.value = reference
@@ -1267,7 +1263,7 @@ class ChatViewModel(
                     return@launch
                 }
                 if (!isSocketDown(t)) {
-                    applyImmediate { it.copy(error = t.message ?: "Couldn't interrupt.") }
+                    applyImmediate { it.copy(error = dashboardErrorMessage(t)) }
                 }
                 _composer.value = text
                 _replyReference.value = reference
@@ -1295,7 +1291,7 @@ class ChatViewModel(
     ) {
         if (mustHold) {
             applyImmediate {
-                it.copy(error = "Attachment failed: Gateway connection is unavailable.")
+                it.copy(error = trf("Attachment failed: %s", tr("Gateway connection is unavailable.")))
             }
             return
         }
@@ -1323,7 +1319,7 @@ class ChatViewModel(
                     s.copy(
                         messages = s.messages.filterNot { it.id == localId },
                         error = if (t is AttachmentTooLarge) t.message.orEmpty()
-                        else "Attachment failed: " + reason(t),
+                        else trf("Attachment failed: %s", reason(t)),
                         busy = wasBusy,
                     )
                 }
@@ -1534,7 +1530,7 @@ class ChatViewModel(
         if (message == "unsupported_command") {
             return trf("Hermes doesn't run /%s for Conduit chats.", name)
         }
-        return "⚠️ Command failed: " + (t.message ?: "unknown error")
+        return trf("⚠️ Command failed: %s", reason(t))
     }
 
     // --- reactions ---
@@ -1563,7 +1559,7 @@ class ChatViewModel(
                 applyImmediate {
                     val next = ChatReducer.withUserReaction(it, messageId, restored)
                     if (isSocketDown(t)) next
-                    else next.copy(error = "Your reaction wasn't saved. " + (t.message ?: ""))
+                    else next.copy(error = trf("Your reaction wasn't saved. %s", reason(t)))
                 }
             }
         }
@@ -1577,7 +1573,7 @@ class ChatViewModel(
                 connection.interrupt(target)
             } catch (t: Throwable) {
                 if (!isSocketDown(t)) {
-                    applyImmediate { it.copy(error = t.message ?: "Couldn't stop.") }
+                    applyImmediate { it.copy(error = dashboardErrorMessage(t)) }
                 }
             }
         }
@@ -1620,7 +1616,7 @@ class ChatViewModel(
                 throw t
             } catch (t: Throwable) {
                 if (!isSocketDown(t)) {
-                    applyImmediate { it.copy(error = t.message ?: tr("Couldn't retry.")) }
+                    applyImmediate { it.copy(error = dashboardErrorMessage(t)) }
                 }
             }
         }

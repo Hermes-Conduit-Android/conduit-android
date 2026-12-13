@@ -10,6 +10,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
+import app.conduit.android.net.dashboardErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -435,7 +436,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                finish(gen, Result.Failed(e.message ?: tr("Hermes didn't send back what you said. Try again.")))
+                finish(gen, Result.Failed(dashboardErrorMessage(e)))
             }
         }
     }

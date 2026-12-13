@@ -1,5 +1,6 @@
 package app.conduit.android.location
 
+import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -192,14 +193,14 @@ class LocationSyncEngine(
             SendOutcome.FAILED
         } catch (e: DashboardHttpException) {
             fail(e, config)
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             // No connection or a timeout: nothing is paused, the batch is kept.
             update { it.copy(pause = null) }
-            lastError = e.message
+            lastError = tr("Couldn't reach the host.")
             SendOutcome.FAILED
-        } catch (e: SealingScheme.Failure) {
+        } catch (_: SealingScheme.Failure) {
             update { it.copy(pause = null) }
-            lastError = e.message
+            lastError = tr("Couldn't agree a location key.")
             SendOutcome.FAILED
         }
     }

@@ -1,6 +1,5 @@
 package app.conduit.android.ui
 
-import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,8 +10,7 @@ import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
-import app.conduit.android.net.AuthError
-import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.SessionSummary
@@ -532,11 +530,7 @@ class SessionsViewModel(
     }
 
     /** What a failed mutation says: the dashboard's own words when it has them. */
-    private fun reason(t: Throwable): String = when (t) {
-        is DashboardHttpException -> t.userMessage
-        is AuthError.RateLimited -> tr("Hermes is busy right now. Wait a moment, then try again.")
-        else -> t.message ?: tr("Hermes didn't answer.")
-    }
+    private fun reason(t: Throwable): String = dashboardErrorMessage(t)
 
     /**
      * Switch profile with rapid-tap coalescing, in-flight cancellation, open-socket

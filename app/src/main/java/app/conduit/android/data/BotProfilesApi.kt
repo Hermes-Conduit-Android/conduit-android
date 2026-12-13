@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.data.BotCategories
 import app.conduit.android.proto.BotRosterParse
@@ -176,7 +177,7 @@ class BotManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return BotSaveResult.Failed(trf("Could not create the bot: %s", e.message ?: "try again"))
+            return BotSaveResult.Failed(trf("Could not create the bot: %s", dashboardErrorMessage(e)))
         }
         // The picture goes first so ui_meta only claims a photo the asset store holds.
         var photoSaved = true
@@ -322,7 +323,7 @@ class BotManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!uploaded) return BotSaveResult.Failed(trf("Could not save the bot: %s", e.message ?: "try again"))
+                if (!uploaded) return BotSaveResult.Failed(trf("Could not save the bot: %s", dashboardErrorMessage(e)))
                 // The picture already landed; only the other fields failed.
                 problems += metaNotSaved()
                 if (descriptionChanged || soulChanged) problems += tr("The description or personality was not saved.")
@@ -455,7 +456,7 @@ class BotManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return trf("Could not duplicate the bot: %s", e.message ?: "try again")
+            return trf("Could not duplicate the bot: %s", dashboardErrorMessage(e))
         }
         // A clone copies the config, not the asset store: the photo is copied
         // first, so the look only claims one the copy holds.
@@ -491,7 +492,7 @@ class BotManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            trf("Could not delete %s: %s", bot.displayLabel, e.message ?: "try again")
+            trf("Could not delete %s: %s", bot.displayLabel, dashboardErrorMessage(e))
         }
     }
 

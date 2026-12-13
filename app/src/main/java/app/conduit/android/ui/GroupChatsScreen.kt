@@ -116,6 +116,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupCapabilities
 import app.conduit.android.proto.GroupMember
@@ -603,7 +604,7 @@ private fun NewGroupSheet(
                                 throw e
                             } catch (e: Throwable) {
                                 error = if (e is IllegalArgumentException) e.message
-                                else trf("Could not create the group chat: %s", e.message ?: tr("try again."))
+                                else trf("Could not create the group chat: %s", dashboardErrorMessage(e))
                             } finally {
                                 busy = false
                             }
@@ -986,7 +987,7 @@ private fun GroupRoomScreen(
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Throwable) {
-                                        fileProblem = e.message
+                                        fileProblem = dashboardErrorMessage(e)
                                         uploading = false
                                         return@launch
                                     }
