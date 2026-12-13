@@ -394,6 +394,10 @@ class BotsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (isSocketDown(e) && connection.state.value != SocketState.Open) {
+                    _state.update { it.copy(loading = it.roster.isEmpty(), loadFailed = false, error = null) }
+                    return@launch
+                }
                 // A gateway old enough to lack profiles.list has no Bot Mode.
                 val missing = (e as? app.conduit.android.net.RpcError)?.code == -32601
                 _state.update { it.copy(loading = false, loadFailed = !missing, unsupported = missing) }
