@@ -1547,6 +1547,7 @@
     <string name="l_88952ce6d956_other" formatted="false">"Compressed %s messages."</string>
     <string name="l_889ddca9441e" formatted="false">"Your reports, your morning brief, and follow-ups on what Hermes promised to check land here."</string>
     <string name="l_88b829cb1087" formatted="false">"What isn't due within a day"</string>
+    <string name="l_88b88becfe9f" formatted="false">"⚠️ Too many command aliases."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Reports"</string>
     <string name="l_88bc529428be" formatted="false">"Waiting for your input or approval"</string>
     <string name="l_88d8294ba01a" formatted="false">"All your bots on this Hermes."</string>
@@ -1618,6 +1619,7 @@
     <string name="l_8f8dde3b2fd6" formatted="false">"Asking %s…"</string>
     <string name="l_8f937028824a" formatted="false">"Grok Live is not available on this Hermes server: %s"</string>
     <string name="l_8fde48f31aff" formatted="false">"Subscription"</string>
+    <string name="l_8fe4468cfeca" formatted="false">"⚠️ Alias target failed: %s"</string>
     <string name="l_900150668f0c" formatted="false">"Connect to Hermes before dictating with Hermes."</string>
     <string name="l_9062621a7a2a" formatted="false">"· failed"</string>
     <string name="l_908d95f78cdc_few" formatted="false">"%s working"</string>
@@ -2166,6 +2168,7 @@
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 or every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"Hermes is scanning this skill…"</string>
     <string name="l_bee54c9cc30c" formatted="false">"Something went wrong."</string>
+    <string name="l_bef53ab2f83f" formatted="false">"⚠️ Command failed: %s"</string>
     <string name="l_bf0c0034f432" formatted="false">"Blocked untrusted update URL"</string>
     <string name="l_bf29a7ca84ea" formatted="false">"You act on them at night"</string>
     <string name="l_bf4c47836eb8" formatted="false">"%s: Skip what you already know"</string>

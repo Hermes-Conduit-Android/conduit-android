@@ -1095,6 +1095,7 @@
     <string name="l_88952ce6d956_one" formatted="false">"%s mesaj sıkıştırıldı."</string>
     <string name="l_88952ce6d956_other" formatted="false">"%s mesaj sıkıştırıldı."</string>
     <string name="l_88b829cb1087" formatted="false">"Bir gün içinde süresi dolmayanlar"</string>
+    <string name="l_88b88becfe9f" formatted="false">"⚠️ Çok fazla komut takma adı var."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Raporlar"</string>
     <string name="l_88d8294ba01a" formatted="false">"Bu Hermes'teki tüm botların."</string>
     <string name="l_897ac855f273" formatted="false">"Kısa ad oluşturulduktan sonra değiştirilemez."</string>
@@ -1148,6 +1149,7 @@
     <string name="l_8f7254caa07b" formatted="false">"Kanban görevlerini bölme"</string>
     <string name="l_8f8dde3b2fd6" formatted="false">"%s adlı bota soruluyor…"</string>
     <string name="l_8f937028824a" formatted="false">"Grok Live bu Hermes sunucusunda kullanılamıyor: %s"</string>
+    <string name="l_8fe4468cfeca" formatted="false">"⚠️ Takma ad hedefi başarısız oldu: %s"</string>
     <string name="l_9062621a7a2a" formatted="false">"· başarısız"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s çalışıyor"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s çalışıyor"</string>
@@ -1548,6 +1550,7 @@
     <string name="l_bde601cd333f" formatted="false">"Hermes ile konuşmak için dokunun."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 veya every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"Hermes bu beceriyi tarıyor…"</string>
+    <string name="l_bef53ab2f83f" formatted="false">"⚠️ Komut başarısız oldu: %s"</string>
     <string name="l_bf29a7ca84ea" formatted="false">"Bunlarla gece ilgileniyorsun"</string>
     <string name="l_bf4c47836eb8" formatted="false">"%s: Zaten bildiklerinizi atla"</string>
     <string name="l_bf6eb89957f0" formatted="false">"Grok Live"</string>

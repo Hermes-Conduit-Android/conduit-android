@@ -1490,6 +1490,7 @@
     <string name="l_88952ce6d956_other" formatted="false">"已压缩 %s 条消息。"</string>
     <string name="l_889ddca9441e" formatted="false">"你的报告、晨间简报，以及 Hermes 承诺要检查事项的后续内容，都会出现在这里。"</string>
     <string name="l_88b829cb1087" formatted="false">"一天内不到期的事"</string>
+    <string name="l_88b88becfe9f" formatted="false">"⚠️ 命令别名过多。"</string>
     <string name="l_88bc3fe3dadd" formatted="false">"报告"</string>
     <string name="l_88bc529428be" formatted="false">"正在等待你的输入或批准"</string>
     <string name="l_88d8294ba01a" formatted="false">"此 Hermes 上的所有机器人。"</string>
@@ -1558,6 +1559,7 @@
     <string name="l_8f8dde3b2fd6" formatted="false">"正在询问 %s…"</string>
     <string name="l_8f937028824a" formatted="false">"此 Hermes 服务器上无法使用 Grok Live：%s"</string>
     <string name="l_8fde48f31aff" formatted="false">"订阅"</string>
+    <string name="l_8fe4468cfeca" formatted="false">"⚠️ 别名目标失败：%s"</string>
     <string name="l_900150668f0c" formatted="false">"使用 Hermes 听写前，请先连接到 Hermes。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失败"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s 项进行中"</string>
@@ -2091,6 +2093,7 @@
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 或 every monday 9am"</string>
     <string name="l_bee1d54b3fb6" formatted="false">"Hermes 正在扫描此技能…"</string>
     <string name="l_bee54c9cc30c" formatted="false">"出了点问题。"</string>
+    <string name="l_bef53ab2f83f" formatted="false">"⚠️ 命令失败：%s"</string>
     <string name="l_bf0c0034f432" formatted="false">"已拦截不受信任的更新网址"</string>
     <string name="l_bf29a7ca84ea" formatted="false">"你会在夜里处理"</string>
     <string name="l_bf4c47836eb8" formatted="false">"%s：跳过你已经知道的"</string>

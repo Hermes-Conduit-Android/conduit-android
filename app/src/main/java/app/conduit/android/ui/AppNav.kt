@@ -529,7 +529,7 @@ fun AppNav(
             val vm: ChatViewModel = viewModel(
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
                 factory = viewModelFactory {
-                    initializer { ChatViewModel.forNew(connection, cwd = cwd, profile = folderProfile) }
+                    initializer { ChatViewModel.forNew(connection, cwd = cwd, profile = folderProfile, cache = app.chatCache) }
                 },
             )
             ChatRoute(
@@ -549,7 +549,7 @@ fun AppNav(
             val vm: ChatViewModel = viewModel(
                 key = ROUTE_CHAT_NEW,
                 factory = viewModelFactory {
-                    initializer { ChatViewModel.forNew(connection) }
+                    initializer { ChatViewModel.forNew(connection, cache = app.chatCache) }
                 },
             )
             ChatRoute(

@@ -51,6 +51,8 @@ import app.conduit.android.proto.ReviewRounds
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCommand
+import app.conduit.android.proto.SlashExecResult
+import app.conduit.android.proto.SlashInvocation
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.push.ApprovalAnswerOutcome
 import app.conduit.android.push.NotificationActions
@@ -526,7 +528,7 @@ class ChatViewModel(
                             seedContext(resumed)
                             applyImmediate {
                                 val seeded = it.copy(
-                                    messages = sanitizeSilenceMarkers(resumed.messages),
+                                    messages = mergeLocalSlashNotes(it.messages, sanitizeSilenceMarkers(resumed.messages)),
                                     busy = resumed.running,
                                     streaming = false,
                                     error = null,
@@ -760,7 +762,7 @@ class ChatViewModel(
             // a submitted draft's staged files do not go with it.
             _attachments.value.forEach { AttachmentStaging.delete(it) }
             _attachments.value = emptyList()
-            runSlash(text, slash.cleaned)
+            runSlash(slash)
             return
         }
         val reference = referenceFor(text)
@@ -1189,6 +1191,9 @@ class ChatViewModel(
      * Interrupt stops the turn and sends the words as a new one.
      */
     fun submitInMode(text: String, mode: BusyInputMode) {
+        if (_attachments.value.isEmpty()) {
+            Parse.parseSlashCommand(text)?.let { return runSlash(it) }
+        }
         when (mode) {
             BusyInputMode.Steer -> steer(text)
             BusyInputMode.Queue -> queue(text)
@@ -1215,7 +1220,7 @@ class ChatViewModel(
         _composer.value = ""
         _replyReference.value = null
         refreshSuggestions("")
-        runSlash(command, slash.cleaned)
+        runSlash(slash)
     }
 
     /** iOS Interrupt (`AppState+Steering.swift:91`): stop the running turn, then send. */
@@ -1507,28 +1512,74 @@ class ChatViewModel(
         }
     }
 
-    /** Run a typed slash command and print what it answers, as a system row. */
-    private fun runSlash(text: String, cleaned: String) {
+    /** Run a slash command and apply its action (print, send, prefill, or alias; iOS `handleSlashResult`). */
+    private fun runSlash(slash: SlashInvocation) {
+        var target = currentSessionTarget() ?: return
         _composer.value = ""
         refreshSuggestions("")
-        val target = ids.live ?: ids.stored
-        val name = Parse.parseSlashCommand(text)?.name.orEmpty()
         viewModelScope.launch {
-            try {
-                val output = connection.slashExec(target, cleaned)
-                if (!output.isNullOrBlank()) {
-                    applyImmediate { ChatReducer.systemNote(it, output, "slash-" + UUID.randomUUID()) }
+            var command = slash.cleaned
+            for (depth in 0..MAX_SLASH_ALIAS_DEPTH) {
+                val result = try {
+                    connection.slashExec(target, command)
+                } catch (t: CancellationException) {
+                    throw t
+                } catch (t: Throwable) {
+                    val msg = if (depth == 0) slashFailure(slash.name, t)
+                    else trf("⚠️ Alias target failed: %s", dashboardErrorMessage(t))
+                    return@launch appendSlashNote(msg)
                 }
-            } catch (t: Throwable) {
-                applyImmediate { it.copy(error = slashFailure(name, t)) }
+                if (depth == MAX_SLASH_ALIAS_DEPTH) return@launch appendSlashNote(tr("⚠️ Too many command aliases."))
+                if (result !is SlashExecResult.Alias) {
+                    result.printedText?.takeIf { it.isNotBlank() }?.let(::appendSlashNote)
+                    when (result) {
+                        is SlashExecResult.Send -> if (result.message.isNotBlank()) sendSlashPrompt(result.message)
+                        is SlashExecResult.Prefill -> if (!result.message.isNullOrBlank()) setComposer(result.message)
+                        else -> Unit
+                    }
+                    return@launch
+                }
+                val clean = result.target.trim().trimStart('/').trim().ifEmpty { return@launch }
+                command = if (slash.argument.isBlank()) clean else "$clean ${slash.argument}"
+                target = currentSessionTarget() ?: target
+            }
+        }
+    }
+
+    private fun currentSessionTarget(): String? = ids.live ?: ids.stored.takeIf { it.isNotBlank() }
+
+    private fun appendSlashNote(text: String) =
+        applyImmediate { ChatReducer.systemNote(it, text, "slash-" + UUID.randomUUID()).copy(error = null) }
+
+    /** Submits a `slash.exec` prompt directly without re-parsing as slash or touching the composer. */
+    private suspend fun sendSlashPrompt(message: String) {
+        val outbound = BotMentions.middlewareAnnotation(message, mentionRoster, cacheProfile) ?: message
+        if (mustHold) return hold(outbound, HeldSendMode.Send, clearComposer = false)
+        val target = currentSessionTarget() ?: return
+        val wasBusy = _source.value.busy
+        applyImmediate { ChatReducer.userSent(it, outbound) }
+        val localId = _source.value.messages.last().id
+        try {
+            deliver(target, HeldSendMode.Send, outbound)
+        } catch (t: CancellationException) {
+            throw t
+        } catch (t: RpcSocketClosedException) {
+            hold(outbound, HeldSendMode.Send, possiblySent = !certainlyNotSent(t), existingId = localId, clearComposer = false)
+        } catch (t: Throwable) {
+            applyImmediate { s ->
+                s.copy(messages = s.messages.filterNot { it.id == localId }, error = failureMessage(HeldSendMode.Send, t), busy = wasBusy)
             }
         }
     }
 
     private fun slashFailure(name: String, t: Throwable): String {
-        val message = t.message.orEmpty()
-        if (message == "unsupported_command") {
-            return trf("Hermes doesn't run /%s for Conduit chats.", name)
+        val rpc = t as? RpcError
+        val data = rpc?.data as? JsonObject
+        fun field(key: String) = (data?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (rpc?.message == "unsupported_command" || field("reason") == "unsupported_command") {
+            val refusal = trf("Hermes doesn't run /%s for Conduit chats.", name)
+            val detail = field("detail")?.trim().orEmpty()
+            return if (detail.isEmpty()) refusal else "$refusal\n$detail"
         }
         return trf("⚠️ Command failed: %s", reason(t))
     }
@@ -2185,7 +2236,7 @@ class ChatViewModel(
                     seedContext(resumed)
                     applyImmediate {
                         val seeded = it.copy(
-                            messages = sanitizeSilenceMarkers(resumed.messages),
+                            messages = mergeLocalSlashNotes(it.messages, sanitizeSilenceMarkers(resumed.messages)),
                             busy = resumed.running,
                             streaming = false,
                             error = null,
@@ -2352,8 +2403,9 @@ class ChatViewModel(
                     val busy = resumed.running || stillHeld.isNotEmpty()
                     // continue an in-flight assistant message instead of a duplicate
                     val streaming = resumed.running && lastIsAssistant
-                    // REPLACE messages (no duplicates), then the held sends wait below them
-                    val messages = seededMessages + stillHeld.map { pending ->
+                    // REPLACE messages (no duplicates), keeping local slash notes (and a streaming tail last), then held sends.
+                    val messages = mergeLocalSlashNotes(_source.value.messages, seededMessages, pinTail = streaming) +
+                        stillHeld.map { pending ->
                         ChatMessage(
                             id = pending.id,
                             role = Role.User,
@@ -2521,6 +2573,32 @@ class ChatViewModel(
         /** Approval buttons → choices. */
         val APPROVAL_CHOICES = ChatReducer.APPROVAL_CHOICES
 
+        private const val MAX_SLASH_ALIAS_DEPTH = 4
+
+        /** Keeps local `slash-*` notes across transcript replacements, interleaved by timestamp. */
+        internal fun mergeLocalSlashNotes(
+            existing: List<ChatMessage>,
+            resumed: List<ChatMessage>,
+            pinTail: Boolean = false,
+        ): List<ChatMessage> {
+            if (pinTail && resumed.isNotEmpty()) return mergeLocalSlashNotes(existing, resumed.dropLast(1)) + resumed.last()
+            val shownIds = resumed.mapTo(HashSet()) { it.id }
+            val systemTexts = resumed.filter { it.role == Role.System }.mapTo(HashSet()) { it.text }
+            val notes = existing
+                .filter { it.role == Role.System && it.id.startsWith("slash-") && it.id !in shownIds && it.text !in systemTexts }
+                .sortedBy { it.timestamp ?: Double.POSITIVE_INFINITY }
+            if (notes.isEmpty()) return resumed
+            return buildList(resumed.size + notes.size) {
+                var i = 0
+                for (msg in resumed) {
+                    val ts = msg.timestamp
+                    if (ts != null) while (i < notes.size && (notes[i].timestamp ?: Double.POSITIVE_INFINITY) < ts) add(notes[i++])
+                    add(msg)
+                }
+                while (i < notes.size) add(notes[i++])
+            }
+        }
+
         /** Strips bare or trailing silence markers from assistant rows on a resumed transcript. */
         internal fun sanitizeSilenceMarkers(messages: List<ChatMessage>): List<ChatMessage> =
             messages.mapNotNull { message ->
@@ -2599,14 +2677,19 @@ class ChatViewModel(
         }
 
         /** nav "chat/new": VM factory calls `connection.createSession()`. */
-        fun forNew(connection: ConduitConnection, cwd: String? = null, profile: String? = null): ChatViewModel =
-            ChatViewModel(
+        fun forNew(connection: ConduitConnection, cwd: String? = null, profile: String? = null, cache: ChatCache? = null): ChatViewModel {
+            val credentials = connection.savedCredentials()
+            return ChatViewModel(
                 connection = connection,
                 ids = ChatIds(live = null, stored = ""),
                 initialMessages = emptyList(),
                 initialBusy = false,
                 source = ChatSource.New(cwd = cwd, profile = profile),
+                cache = cache,
+                cacheDashboard = credentials?.baseUrl,
+                cacheProfile = credentials?.profile,
             )
+        }
     }
 }
 

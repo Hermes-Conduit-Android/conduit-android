@@ -154,6 +154,17 @@ data class SlashCatalog(
 /** A typed slash command: `/title Rename` -> name "title", argument "Rename". */
 data class SlashInvocation(val name: String, val argument: String, val cleaned: String)
 
+/** Parsed action returned by `slash.exec` or `command.dispatch`. */
+sealed interface SlashExecResult {
+    data class Print(val text: String) : SlashExecResult
+    data class Send(val message: String) : SlashExecResult
+    data class Prefill(val message: String? = null, val notice: String? = null) : SlashExecResult
+    data class Alias(val target: String) : SlashExecResult
+    data object Empty : SlashExecResult
+
+    val printedText: String? get() = (this as? Print)?.text ?: (this as? Prefill)?.notice
+}
+
 /** Where an approval card is: answerable, its answer on the wire, or withdrawn by Hermes. */
 enum class ApprovalStatus { Pending, Submitting, Expired }
 
