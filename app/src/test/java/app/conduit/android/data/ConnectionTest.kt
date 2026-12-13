@@ -1988,6 +1988,29 @@ class ConnectionTest {
     }
 
     @Test
+    fun `repeated drops followed immediately by foregrounded never lose the wakeup`() = runBlocking {
+        var currentWs = FakeServer(respond = autoRespond())
+        enqueueWs(currentWs)
+        val conn = connection(delays = { 30_000 })
+        conn.signIn(tokenCreds())
+        assertEquals(SocketState.Open, conn.state.value)
+
+        val cycles = 25
+        repeat(cycles) {
+            currentWs.closeServerSocket()
+            withTimeout(5_000) { conn.state.first { it == SocketState.Closed } }
+
+            val nextWs = FakeServer(respond = autoRespond())
+            enqueueWs(nextWs)
+            conn.foregrounded()
+
+            withTimeout(5_000) { conn.state.first { it == SocketState.Open } }
+            currentWs = nextWs
+        }
+        assertEquals(1 + cycles, server.requestCount)
+    }
+
+    @Test
     fun `a foreground return starts no second reconnect loop`() = runBlocking {
         val firstWs = FakeServer(respond = autoRespond())
         enqueueWs(firstWs)
