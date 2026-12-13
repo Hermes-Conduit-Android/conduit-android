@@ -248,7 +248,7 @@ class DirectHostPushWatcher(
             if (loopJob?.isActive == true) return
             loopJob = scope.launch {
                 while (currentCoroutineContext().isActive) {
-                    pollOnce()
+                    if (!pollGuarded()) consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(MAX_BACKOFF_SHIFT)
                     delay(nextDelayMs())
                 }
             }
@@ -266,8 +266,17 @@ class DirectHostPushWatcher(
     /** Triggers an immediate one-shot check (optionally scoped to a single [profileOverride]). */
     fun checkNow(scope: CoroutineScope, profileOverride: String? = null) {
         scope.launch {
-            pollOnce(profileOverride)
+            pollGuarded(profileOverride)
         }
+    }
+
+    private suspend fun pollGuarded(profileOverride: String? = null): Boolean = try {
+        pollOnce(profileOverride)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        false
     }
 
     /** Clears backoff timers (e.g., after signing into a new dashboard or tapping Refresh). */
@@ -432,13 +441,8 @@ class DirectHostPushWatcher(
         // Parse `waiting` + `questions` once. If a `waiting` row has `kind == "reply"` and no
         // top-level `replies` array exists, dispatch it cleanly instead of dropping it.
         val coreAlerts = parseWaitingCoreAlerts(response, profile, profileName)
-        var count = 0
-        for (alert in coreAlerts) {
-            if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-            if (!claimScoped(alert.id)) continue
-            onAlert(alert)
-            count += 1
-        }
+        var count = dispatchGuarded(coreAlerts, startGeneration)
+        if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
 
         if (rawReplies != null && hostNow != null) {
             val parsedReplies = parseWaitingReplyRows(rawReplies, profile, profileName)
@@ -536,12 +540,7 @@ class DirectHostPushWatcher(
 
         // Legacy/fixture `/waiting` with `replies` but no `now`: parse once and dispatch with dedupe.
         if (rawReplies != null) {
-            for (alert in parseWaitingReplyAlerts(rawReplies, profile, profileName)) {
-                if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-                if (!claimScoped(alert.id)) continue
-                onAlert(alert)
-                count += 1
-            }
+            count += dispatchGuarded(parseWaitingReplyAlerts(rawReplies, profile, profileName), startGeneration)
         }
         return PollOutcome.Ok(count, repliesFeedActive = false)
     }
@@ -816,20 +815,14 @@ class DirectHostPushWatcher(
         val alerts = parsePulseAlerts(response)
         val unseenAlerts = alerts.filter { !hasSeenScoped(it.id) }
         val noticedCount = unseenAlerts.count { it.type == "pulse.noticed" }
-
-        var count = 0
-        for (alert in unseenAlerts) {
-            if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-            if (!claimScoped(alert.id)) continue
-            val adjusted = if (alert.type == "pulse.noticed" && noticedCount > 1 && alert.pulseCount == null) {
+        val adjustedAlerts = unseenAlerts.map { alert ->
+            if (alert.type == "pulse.noticed" && noticedCount > 1 && alert.pulseCount == null) {
                 alert.copy(pulseCount = noticedCount)
             } else {
                 alert
             }
-            onAlert(adjusted)
-            count += 1
         }
-        return PollOutcome.Ok(count)
+        return PollOutcome.Ok(dispatchGuarded(adjustedAlerts, startGeneration))
     }
 
     private suspend fun pollSimpleFeed(
@@ -842,14 +835,7 @@ class DirectHostPushWatcher(
             RequestResult.Unsupported -> return PollOutcome.Unsupported
             RequestResult.TransientError -> return PollOutcome.TransientError
         }
-        var count = 0
-        for (alert in parse(response)) {
-            if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-            if (!claimScoped(alert.id)) continue
-            onAlert(alert)
-            count += 1
-        }
-        return PollOutcome.Ok(count)
+        return PollOutcome.Ok(dispatchGuarded(parse(response), startGeneration))
     }
 
     internal suspend fun pollFeedReports(): PollOutcome {
@@ -880,14 +866,7 @@ class DirectHostPushWatcher(
             return PollOutcome.Ok(0)
         }
 
-        var count = 0
-        for (alert in alerts) {
-            if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-            if (!claimScoped(alert.id)) continue
-            onAlert(alert)
-            count += 1
-        }
-        return PollOutcome.Ok(count)
+        return PollOutcome.Ok(dispatchGuarded(alerts, startGeneration))
     }
 
     internal suspend fun pollWorkstreams(profile: String): PollOutcome {
@@ -927,7 +906,7 @@ class DirectHostPushWatcher(
                     ?.let { Math.round(it * 1000.0) }
                     ?: 0L
                 val alertId = "workstream:$profile:$ref:$status:$updatedAt"
-                if (!claimScoped(alertId)) continue
+                if (hasSeenScoped(alertId)) continue
 
                 val title = row.str("title")
                 val summary = row.str("result") ?: row.str("error") ?: row.str("summary") ?: row.str("outcome")
@@ -952,12 +931,35 @@ class DirectHostPushWatcher(
         }
 
         var count = 0
-        for (alert in toDispatch) {
-            if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(count)
-            onAlert(alert)
-            count += 1
+        try {
+            count = dispatchGuarded(toDispatch, startGeneration)
+        } finally {
+            if (count < toDispatch.size) synchronized(stateLock) {
+                if (replyCursorGeneration == startGeneration) {
+                    val activeSet = knownActiveWorkstreams.getOrPut(profile) { mutableSetOf() }
+                    toDispatch.filterNot { hasSeenScoped(it.id) }.mapNotNullTo(activeSet) { it.workRef }
+                }
+            }
         }
         return PollOutcome.Ok(count)
+    }
+
+    private fun dispatchGuarded(alerts: Iterable<DirectAlert>, startGeneration: Long): Int {
+        var count = 0
+        for (alert in alerts) {
+            if (replyCursorGeneration != startGeneration) return count
+            if (hasSeenScoped(alert.id)) continue
+            try {
+                onAlert(alert)
+                count += 1
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                break
+            }
+            claimScoped(alert.id)
+        }
+        return count
     }
 
     private fun cursorKeyFor(profile: String): String {
