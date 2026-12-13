@@ -152,6 +152,10 @@ class ProjectsViewModel(
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
+                if (isSocketDown(t) && connection.state.value != SocketState.Open) {
+                    _state.update { it.copy(loading = true, loadFailed = false, error = null) }
+                    return@launch
+                }
                 // A failed read keeps what the list showed; the page offers Try Again.
                 // With a list already on screen, its failure is the banner's to show.
                 _state.update { s ->
