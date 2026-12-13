@@ -90,12 +90,10 @@ class BotWorkDiskCache(
     private fun writeAtomically(file: File, text: String): Boolean = try {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(text, Charsets.UTF_8)
-        if (!temp.renameTo(file)) {
-            file.delete()
-            temp.renameTo(file)
-        }
-        true
+        runCatching {
+            temp.writeText(text, Charsets.UTF_8)
+            temp.renameTo(file) || run { file.delete(); temp.renameTo(file) }
+        }.getOrDefault(false).also { if (!it) temp.delete() }
     } catch (_: Throwable) {
         false
     }

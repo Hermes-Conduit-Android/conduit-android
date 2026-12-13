@@ -166,12 +166,10 @@ class BotPictureStore(
     private fun writeAtomically(file: File, bytes: ByteArray): Boolean = try {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeBytes(bytes)
-        if (!temp.renameTo(file)) {
-            file.delete()
-            temp.renameTo(file)
-        }
-        true
+        runCatching {
+            temp.writeBytes(bytes)
+            temp.renameTo(file) || run { file.delete(); temp.renameTo(file) }
+        }.getOrDefault(false).also { if (!it) temp.delete() }
     } catch (t: Throwable) {
         false
     }
