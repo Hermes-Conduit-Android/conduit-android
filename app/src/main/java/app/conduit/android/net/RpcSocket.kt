@@ -132,6 +132,9 @@ class RpcSocket(
     private val pending = ConcurrentHashMap<Int, PendingCall>()
     private val nextId = AtomicInteger(0)
 
+    /** Guards generation, state, webSocket, and openCompletion transitions. */
+    private val stateLock = Any()
+
     @Volatile private var webSocket: WebSocket? = null
 
     /** Per-open generation; stale sockets' callbacks are no-ops. */
@@ -166,11 +169,13 @@ class RpcSocket(
         if (_state.value != SocketState.Closed) close()
 
         // invalidate any callbacks from a previous socket; this open's generation:
-        val myGen = socketGeneration.incrementAndGet()
-
-        _state.value = SocketState.Connecting
         val completion = CompletableDeferred<Unit>()
-        openCompletion = completion
+        val myGen = synchronized(stateLock) {
+            val gen = socketGeneration.incrementAndGet()
+            _state.value = SocketState.Connecting
+            openCompletion = completion
+            gen
+        }
 
         val request = Request.Builder()
             .url(url)
@@ -181,10 +186,14 @@ class RpcSocket(
             // a listener per socket, bound to this open's generation
             client.newWebSocket(request, RpcListener(myGen))
         } catch (t: Throwable) {
-            socketDown(t)
+            socketDown(t, expectedGen = myGen)
             throw t
         }
-        webSocket = socket
+        synchronized(stateLock) {
+            if (socketGeneration.get() == myGen) {
+                webSocket = socket
+            }
+        }
 
         try {
             // real dispatcher: never a test/virtual-time scheduler
@@ -193,7 +202,7 @@ class RpcSocket(
                 throw IOException("socket closed before open completed")
             }
         } catch (t: Throwable) {
-            if (_state.value != SocketState.Closed) socketDown(t)
+            socketDown(t, expectedGen = myGen)
             try {
                 socket.close(1000, null)
             } catch (ignored: Throwable) {
@@ -201,7 +210,9 @@ class RpcSocket(
             }
             throw t
         } finally {
-            if (openCompletion === completion) openCompletion = null
+            synchronized(stateLock) {
+                if (openCompletion === completion) openCompletion = null
+            }
         }
     }
 
@@ -311,19 +322,20 @@ class RpcSocket(
         return scoped.takeIf { it.isNotEmpty() }
     }
 
-    private fun socketDown(cause: Throwable?) {
+    private fun socketDown(cause: Throwable?, expectedGen: Int? = null) {
+        val completion = synchronized(stateLock) {
+            if (expectedGen != null && socketGeneration.get() != expectedGen) return
+            socketGeneration.incrementAndGet()   // invalidate stale callbacks
+            _state.value = SocketState.Closed
+            webSocket = null
+            openCompletion.also { openCompletion = null }
+        }
         log("socketDown: ${cause?.let { it::class.simpleName + ": " + it.message } ?: "normal"}")
-        socketGeneration.incrementAndGet()   // invalidate stale callbacks
-        _state.value = SocketState.Closed
         stopKeepalive()
 
-        val completion = openCompletion
-        openCompletion = null
         if (completion != null && completion.isActive) {
             completion.completeExceptionally(openFailure(cause))
         }
-
-        webSocket = null
 
         if (pending.isNotEmpty()) {
             val snapshot = pending.values.map { it.deferred }
@@ -342,14 +354,14 @@ class RpcSocket(
         return RpcSocketClosedException("socket closed$suffix")
     }
 
-    private fun startKeepalive() {
+    private fun startKeepalive(gen: Int) {
         stopKeepalive()
         if (keepaliveIntervalMs <= 0L) return
         failedPings.set(0)
         keepaliveJob = scope.launch {
             while (isActive) {
                 delay(keepaliveIntervalMs)
-                if (_state.value != SocketState.Open) break
+                if (_state.value != SocketState.Open || socketGeneration.get() != gen) break
 
                 val framesBeforePing = inboundFrames.get()
                 val pingOk = try {
@@ -370,7 +382,7 @@ class RpcSocket(
                     // though the ping itself went unanswered
                     inboundFrames.get() != framesBeforePing -> failedPings.set(0)
                     failedPings.incrementAndGet() >= PING_FAILURES_BEFORE_CLOSE -> {
-                        socketDown(PingFailedException())
+                        socketDown(PingFailedException(), expectedGen = gen)
                         break
                     }
                 }
@@ -383,7 +395,7 @@ class RpcSocket(
         keepaliveJob = null
     }
 
-    private fun handleText(webSocket: WebSocket, text: String) {
+    private fun handleText(webSocket: WebSocket, text: String, gen: Int) {
         // Any frame from the host is proof the link is alive: clear a run of
         // unanswered pings so a stalled host recovers instead of dropping.
         inboundFrames.incrementAndGet()
@@ -403,7 +415,7 @@ class RpcSocket(
                 val params = obj["params"] as? JsonObject
                 if (params != null && !_events.tryEmit(params)) {
                     // never silently drop events: close so the caller reconnects + re-resumes
-                    socketDown(IOException(EVENT_OVERFLOW_MESSAGE))
+                    socketDown(IOException(EVENT_OVERFLOW_MESSAGE), expectedGen = gen)
                 }
                 return
             }
@@ -473,7 +485,18 @@ class RpcSocket(
         private fun current(): Boolean = gen == socketGeneration.get()
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            if (!current()) {
+            var accepted = false
+            var completion: CompletableDeferred<Unit>? = null
+            synchronized(stateLock) {
+                if (gen == socketGeneration.get()) {
+                    accepted = true
+                    this@RpcSocket.webSocket = webSocket
+                    lastOpenedGeneration = gen
+                    _state.value = SocketState.Open
+                    completion = openCompletion
+                }
+            }
+            if (!accepted) {
                 // stale socket finished connecting after a newer open/close: close it, don't touch state
                 try {
                     webSocket.close(1000, null)
@@ -481,17 +504,14 @@ class RpcSocket(
                 }
                 return
             }
-            this@RpcSocket.webSocket = webSocket
-            lastOpenedGeneration = gen
             log("opened")
-            _state.value = SocketState.Open
-            openCompletion?.complete(Unit)
-            startKeepalive()
+            completion?.complete(Unit)
+            startKeepalive(gen)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (!current()) return
-            handleText(webSocket, text)
+            handleText(webSocket, text, gen)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -501,22 +521,23 @@ class RpcSocket(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             if (!current()) return
+            // Tear down this generation atomically before replying with close(),
+            // so onClosed on OkHttp's writer thread sees the bumped generation
+            // and cannot race a newer socket opening right away.
+            socketDown(null, expectedGen = gen)
             try {
                 webSocket.close(1000, null)
             } catch (ignored: Throwable) {
                 // ignore
             }
-            socketDown(null)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (!current()) return
-            socketDown(null)
+            socketDown(null, expectedGen = gen)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (!current()) return
-            socketDown(t)
+            socketDown(t, expectedGen = gen)
         }
     }
 

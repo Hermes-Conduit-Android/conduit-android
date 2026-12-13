@@ -492,9 +492,10 @@ class Connection(
     fun networkChanged(available: Boolean = true) {
         log("networkChanged(available=$available): dropping socket")
         networkPathUsable = available
+        if (!manualClose) {
+            socket.close()
+        }
         publishStatus()
-        if (manualClose) return
-        socket.close()
     }
 
     /**

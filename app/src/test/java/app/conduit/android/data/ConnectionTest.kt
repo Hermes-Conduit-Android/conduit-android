@@ -1999,18 +1999,17 @@ class ConnectionTest {
         val cycles = 25
         repeat(cycles) { cycle ->
             currentWs.closeServerSocket()
-            assertNotNull(
-                "cycle $cycle timed out waiting for Closed (state=${conn.state.value})",
-                withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Closed } },
-            )
+            val closed = withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Closed } }
+            assertNotNull("cycle $cycle timed out waiting for Closed (state=${conn.state.value})", closed)
 
             val nextWs = FakeServer(respond = autoRespond())
             enqueueWs(nextWs)
             conn.foregrounded()
 
+            val opened = withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Open } }
             assertNotNull(
                 "cycle $cycle timed out waiting for Open (state=${conn.state.value}, requests=${server.requestCount})",
-                withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Open } },
+                opened,
             )
             currentWs = nextWs
         }
