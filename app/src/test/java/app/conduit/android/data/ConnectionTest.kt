@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -1996,15 +1997,21 @@ class ConnectionTest {
         assertEquals(SocketState.Open, conn.state.value)
 
         val cycles = 25
-        repeat(cycles) {
+        repeat(cycles) { cycle ->
             currentWs.closeServerSocket()
-            withTimeout(5_000) { conn.state.first { it == SocketState.Closed } }
+            assertNotNull(
+                "cycle $cycle timed out waiting for Closed (state=${conn.state.value})",
+                withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Closed } },
+            )
 
             val nextWs = FakeServer(respond = autoRespond())
             enqueueWs(nextWs)
             conn.foregrounded()
 
-            withTimeout(5_000) { conn.state.first { it == SocketState.Open } }
+            assertNotNull(
+                "cycle $cycle timed out waiting for Open (state=${conn.state.value}, requests=${server.requestCount})",
+                withTimeoutOrNull(5_000) { conn.state.first { it == SocketState.Open } },
+            )
             currentWs = nextWs
         }
         assertEquals(1 + cycles, server.requestCount)

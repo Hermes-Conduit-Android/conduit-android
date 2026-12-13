@@ -50,9 +50,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -224,12 +224,16 @@ class Connection(
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
 
+    /** The running loop's backoff wait, guarded by [reconnectLock]. */
+    private var backoffWake: CompletableDeferred<Unit>? = null
+
     /**
-     * Conflated wake signal for [awaitRetryOrBackoff]: [foregrounded] sends
-     * here so a running reconnect loop wakes at once with no check-then-publish
-     * lost-wakeup race.
+     * Highest [RpcSocket.generation] at which [foregrounded] asked for an
+     * immediate retry, or -1 when none is pending. Guarded by [reconnectLock]
+     * alongside [backoffWake] so check-then-publish cannot lose a wakeup and a
+     * finishing connect never clears a foreground return from a newer drop.
      */
-    private val retryWake = Channel<Unit>(Channel.CONFLATED)
+    private var retryNowGen: Int = -1
 
     /** Whether a path can reach the dashboard: iOS `networkPathUsable` (AppState.swift:257). */
     @Volatile private var networkPathUsable = true
@@ -367,7 +371,10 @@ class Connection(
         credentials = c
         store.save(c)
         reconnectAttempts = 0
-        retryWake.tryReceive()
+        val connectedGen = socket.openedGeneration
+        synchronized(reconnectLock) {
+            if (retryNowGen <= connectedGen) retryNowGen = -1
+        }
         ensureReconnectCollector()
         publishStatus()
         if (previousDashboard != nextDashboard) {
@@ -435,7 +442,9 @@ class Connection(
         applyCloudflareAccess(c)
         store.save(c)
         reconnectAttempts = 0
-        retryWake.tryReceive()
+        synchronized(reconnectLock) {
+            retryNowGen = -1
+        }
         ensureReconnectCollector()
         publishStatus()
         if (previousDashboard != null && previousDashboard != nextDashboard) {
@@ -454,8 +463,10 @@ class Connection(
             activeReconnectJob = null
             reconnectJob?.cancel()
             reconnectJob = null
+            backoffWake?.complete(Unit)
+            backoffWake = null
+            retryNowGen = -1
         }
-        retryWake.tryReceive()
         socket.close()
         store.clear()
         // The token goes with the sign-in; the client must not carry it.
@@ -504,11 +515,19 @@ class Connection(
         scope.launch { reportPresentedCapabilities() }
         if (socket.state.value == SocketState.Open) return
         log("foregrounded: retrying now")
-        // Signal before starting: a loop already running (even before it enters
-        // awaitRetryOrBackoff) consumes the buffered wake without sleeping out
-        // the backoff; if no loop is running, startReconnect starts one at once.
-        retryWake.trySend(Unit)
-        startReconnect(immediateFirst = true)
+        val gen = socket.generation
+        val jobToStart = synchronized(reconnectLock) {
+            if (manualClose || !signedIn || credentials == null) return
+            if (activeReconnectJob?.isActive == true) {
+                if (gen > retryNowGen) retryNowGen = gen
+                backoffWake?.complete(Unit)
+                null
+            } else {
+                retryNowGen = -1
+                launchReconnectLocked(immediateFirst = true)
+            }
+        }
+        jobToStart?.start()
     }
 
     /**
@@ -2486,7 +2505,9 @@ class Connection(
                     ) {
                         // A drop or foreground return arrived while this loop
                         // was unwinding and saw activeReconnectJob still active.
-                        launchReconnectLocked(immediateFirst = retryWake.tryReceive().isSuccess)
+                        val immediate = retryNowGen >= 0
+                        if (immediate) retryNowGen = -1
+                        launchReconnectLocked(immediateFirst = immediate)
                     } else {
                         null
                     }
@@ -2520,18 +2541,20 @@ class Connection(
                 // status stops saying "Reconnecting…" (:25-32).
                 reconnectAttempts += 1
                 publishStatus()
-            } else {
-                // Consume the wake that accompanied this immediate foreground
-                // start so a later failed attempt still backs off unless
-                // foregrounded again.
-                retryWake.tryReceive()
             }
             attempt++
             if (!signedIn || manualClose) return
+            val attemptStartGen = socket.generation
+            synchronized(reconnectLock) {
+                if (retryNowGen <= attemptStartGen) retryNowGen = -1
+            }
             try {
                 connect(c)
+                val connectedGen = socket.openedGeneration
+                synchronized(reconnectLock) {
+                    if (retryNowGen <= connectedGen) retryNowGen = -1
+                }
                 reconnectAttempts = 0
-                retryWake.tryReceive()
                 _lastError.value = null
                 publishStatus()
                 log("reconnect succeeded")
@@ -2578,9 +2601,22 @@ class Connection(
 
     /** Sleep [ms], or less when [foregrounded] asks for the retry now. */
     private suspend fun awaitRetryOrBackoff(ms: Long) {
-        if (retryWake.tryReceive().isSuccess) return
-        if (ms <= 0L) return
-        withTimeoutOrNull(ms) { retryWake.receive() }
+        val wake = synchronized(reconnectLock) {
+            if (retryNowGen >= 0) {
+                retryNowGen = -1
+                return
+            }
+            if (ms <= 0L) return
+            CompletableDeferred<Unit>().also { backoffWake = it }
+        }
+        try {
+            withTimeoutOrNull(ms) { wake.await() }
+        } finally {
+            synchronized(reconnectLock) {
+                if (backoffWake === wake) backoffWake = null
+                if (wake.isCompleted) retryNowGen = -1
+            }
+        }
     }
 
     // ------------------------------------------------------------------

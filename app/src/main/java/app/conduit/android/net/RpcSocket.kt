@@ -137,6 +137,15 @@ class RpcSocket(
     /** Per-open generation; stale sockets' callbacks are no-ops. */
     private val socketGeneration = AtomicInteger(0)
 
+    /** Generation of the most recent [SocketState.Open] transition, or -1 if never opened. */
+    @Volatile private var lastOpenedGeneration: Int = -1
+
+    /** Monotonic counter incremented on every open attempt and every close/drop. */
+    val generation: Int get() = socketGeneration.get()
+
+    /** Generation of the most recent [SocketState.Open] transition, or -1 if never opened. */
+    val openedGeneration: Int get() = lastOpenedGeneration
+
     @Volatile private var openCompletion: CompletableDeferred<Unit>? = null
 
     private var keepaliveJob: Job? = null
@@ -473,6 +482,7 @@ class RpcSocket(
                 return
             }
             this@RpcSocket.webSocket = webSocket
+            lastOpenedGeneration = gen
             log("opened")
             _state.value = SocketState.Open
             openCompletion?.complete(Unit)
