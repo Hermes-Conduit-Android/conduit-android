@@ -343,4 +343,52 @@ class RelayClientTest {
         })
     }
 
+    @Test
+    fun `UnifiedPush registerEndpoint, updateEndpoint, and token-challenges send webpush_keys`() = runBlocking {
+        val keys = WebPushCrypto.generateKeyPair().publicKeys()
+        deliveringChallenges()
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"token_proof_required"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(201).setBody(
+                """{"installation":{"id":"inst-up-1"},"credential":"inst-up-1.secret","relay_url":"https://relay.test"}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"installation":{"id":"inst-up-1"}}"""))
+
+        val created = client.registerEndpoint(
+            relayUrl = relayUrl(),
+            endpoint = "https://updates.push.services.mozilla.com/wpush/v1/abc",
+            preferences = NotificationPreferences(),
+            webPushKeys = keys,
+        )
+        assertEquals("inst-up-1", created.installationId)
+
+        val firstReg = bodyOf(server.takeRequest())
+        assertEquals(keys.p256dh, firstReg["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content)
+        assertEquals(keys.auth, firstReg["webpush_keys"]!!.jsonObject["auth"]!!.jsonPrimitive.content)
+
+        val challengeReq = bodyOf(server.takeRequest())
+        assertEquals("unifiedpush", challengeReq["platform"]!!.jsonPrimitive.content)
+        assertEquals(keys.p256dh, challengeReq["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content)
+        assertEquals(keys.auth, challengeReq["webpush_keys"]!!.jsonObject["auth"]!!.jsonPrimitive.content)
+
+        val provenReg = bodyOf(server.takeRequest())
+        assertEquals(proofNonce, provenReg["token_proof"]!!.jsonPrimitive.content)
+        assertEquals(keys.p256dh, provenReg["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content)
+
+        assertTrue(
+            client.updateEndpoint(
+                relayUrl = relayUrl(),
+                installationId = "inst-up-1",
+                credential = "inst-up-1.secret",
+                endpoint = "https://updates.push.services.mozilla.com/wpush/v1/def",
+                preferences = NotificationPreferences(),
+                webPushKeys = keys,
+            ),
+        )
+        val updateReq = bodyOf(server.takeRequest())
+        assertEquals(keys.p256dh, updateReq["webpush_keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content)
+        assertEquals(keys.auth, updateReq["webpush_keys"]!!.jsonObject["auth"]!!.jsonPrimitive.content)
+    }
+
 }

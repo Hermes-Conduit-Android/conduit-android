@@ -187,6 +187,9 @@ interface PushStore {
     /** Connector registration token used to authenticate UnifiedPush distributor broadcasts. */
     var unifiedPushToken: String?
 
+    /** Receiver P-256 + auth keypair for RFC 8291 (`aes128gcm`) UnifiedPush payloads. */
+    var unifiedPushWebPushKeys: WebPushKeyPair?
+
     /** Whether Direct Connection host polling is enabled. */
     var directEnabled: Boolean
 
@@ -258,6 +261,7 @@ class InMemoryPushStore : PushStore {
     @Volatile override var unifiedPushDistributor: String? = null
     @Volatile override var unifiedPushEndpoint: String? = null
     @Volatile override var unifiedPushToken: String? = null
+    @Volatile override var unifiedPushWebPushKeys: WebPushKeyPair? = null
     @Volatile override var directEnabled: Boolean = false
     @Volatile override var e2eRotatedAtMs: Long? = null
     @Volatile override var isMainGateway: Boolean = false
@@ -397,6 +401,16 @@ class EncryptedPushStore(context: Context) : PushStore {
             prefs.edit {
                 if (value.isNullOrBlank()) remove(KEY_UP_TOKEN) else putString(KEY_UP_TOKEN, value.trim())
             }
+        }
+
+    @get:Synchronized
+    @set:Synchronized
+    override var unifiedPushWebPushKeys: WebPushKeyPair?
+        get() = prefs.getString(KEY_UP_WEBPUSH_KEYS, null)?.let {
+            runCatching { webPushKeyPairFromJson(Json.parseToJsonElement(it) as? JsonObject) }.getOrNull()
+        }
+        set(value) = prefs.edit {
+            if (value == null) remove(KEY_UP_WEBPUSH_KEYS) else putString(KEY_UP_WEBPUSH_KEYS, webPushKeyPairToJson(value).toString())
         }
 
     override var directEnabled: Boolean
@@ -621,6 +635,7 @@ class EncryptedPushStore(context: Context) : PushStore {
         private const val KEY_UP_DISTRIBUTOR = "unified_push_distributor"
         private const val KEY_UP_ENDPOINT = "unified_push_endpoint"
         private const val KEY_UP_TOKEN = "unified_push_token"
+        private const val KEY_UP_WEBPUSH_KEYS = "unified_push_webpush_keys"
         private const val KEY_DIRECT_ENABLED = "direct_enabled"
         private const val KEY_E2E_ROTATED_AT_MS = "e2e_rotated_at_ms"
         private const val KEY_IS_MAIN_GATEWAY = "is_main_gateway"
@@ -690,6 +705,21 @@ internal fun recordFromJson(value: JsonObject?): NotificationE2E.KeyRecord? {
 }
 
 internal fun kidOf(value: JsonObject): String? = (value["kid"] as? JsonPrimitive)?.contentOrNull
+
+internal fun webPushKeyPairToJson(keys: WebPushKeyPair): JsonObject = buildJsonObject {
+    put("private_key", keys.privateKey)
+    put("p256dh", keys.p256dh)
+    put("auth", keys.auth)
+}
+
+internal fun webPushKeyPairFromJson(value: JsonObject?): WebPushKeyPair? {
+    fun field(key: String) = (value?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
+    return WebPushKeyPair(
+        privateKey = field("private_key") ?: return null,
+        p256dh = field("p256dh") ?: return null,
+        auth = field("auth") ?: return null,
+    ).takeIf(WebPushCrypto::isValidKeyPair)
+}
 
 /**
  * The sealed messages already seen, so a redelivered push shows generic text

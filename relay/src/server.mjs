@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { ApnsClient } from './apns.mjs';
 import { CRASH_REPORTS_CAPABILITY, crashReportRoutes, crashReportsFromEnv } from './crash-reports.mjs';
 import { FcmClient } from './fcm.mjs';
-import { UnifiedPushClient, isUnifiedPushEndpoint, validateUnifiedPushEndpoint } from './unifiedpush.mjs';
+import { UnifiedPushClient, isUnifiedPushEndpoint, validateUnifiedPushEndpoint, validateWebPushKeys } from './unifiedpush.mjs';
 import { SWEEP_INTERVAL_MS } from './event-ledger.mjs';
 import { limitsFromEnv } from './limits.mjs';
 import { LIVE_ACTIVITIES_CAPABILITY, LiveActivities, validateRegistration, validateReport, validateToken } from './live-activities.mjs';
@@ -422,6 +422,7 @@ async function route(request, response) {
     enforceRateLimit(`token-challenge:${client}`, 12, 60_000);
     const body = await readJson(request, 4_096);
     const deviceToken = resolveRegistrationToken(body, { required: true });
+    const webpushKeys = validateWebPushKeysInput(body.webpush_keys) ?? undefined;
     if (body.bundle_id !== config.topic) return sendJson(response, 400, { error: 'invalid_topic' });
     if (body.environment !== 'production') return sendJson(response, 400, { error: 'production_only' });
     enforceRateLimit(`token-challenge-token:${deviceToken}`, TOKEN_CHALLENGES_PER_TOKEN, TOKEN_CHALLENGE_WINDOW_MS);
@@ -429,7 +430,7 @@ async function route(request, response) {
     const nonce = tokenChallenges.issue(deviceToken);
     let result;
     try {
-      result = await apnsSend(deviceToken, tokenChallengePush(nonce, { topic: config.topic, ttlSeconds: TOKEN_CHALLENGE_TTL_S }));
+      result = await apnsSend(deviceToken, withWebPushKeys(tokenChallengePush(nonce, { topic: config.topic, ttlSeconds: TOKEN_CHALLENGE_TTL_S }), webpushKeys));
     } catch (error) {
       console.error(JSON.stringify({ level: 'error', message: 'apns token challenge send threw', error: error instanceof Error ? error.message : String(error) }));
       tokenChallenges.withdraw(deviceToken, nonce);
@@ -454,6 +455,7 @@ async function route(request, response) {
     let voipToken = validateVoipToken(body.voip_token) ?? undefined;
     let watchVoipToken = validateWatchVoipToken(body.watch_voip_token) ?? undefined;
     let locationToken = validateLocationToken(body.location_token) ?? undefined;
+    const webpushKeys = validateWebPushKeysInput(body.webpush_keys) ?? undefined;
     if (body.bundle_id !== config.topic) return sendJson(response, 400, { error: 'invalid_topic' });
     if (body.environment !== 'production') return sendJson(response, 400, { error: 'production_only' });
     store.assertInstallationRoom();
@@ -470,7 +472,7 @@ async function route(request, response) {
     watchVoipToken = unclaimedToken('watchVoipToken', watchVoipToken, undefined, sameDeviceToken) ?? undefined;
     const wantedWatchVoipToken = askedWatchVoipToken && !watchVoipToken ? askedWatchVoipToken : undefined;
     locationToken = unclaimedToken('locationToken', locationToken, undefined, sameDeviceToken) ?? undefined;
-    const created = store.createInstallation({ bundleId: body.bundle_id, deviceToken, voipToken, watchVoipToken, wantedWatchVoipToken, locationToken, environment: body.environment, preferences: body.preferences });
+    const created = store.createInstallation({ bundleId: body.bundle_id, deviceToken, voipToken, watchVoipToken, wantedWatchVoipToken, locationToken, webpushKeys, environment: body.environment, preferences: body.preferences });
     if (proven) retireOtherInstallations(deviceToken, created.installation.id);
     return sendJson(response, 201, {
       installation: created.installation,
@@ -493,11 +495,13 @@ async function route(request, response) {
     const voipToken = validateVoipToken(body.voip_token);
     const watchVoipToken = validateWatchVoipToken(body.watch_voip_token);
     const locationToken = validateLocationToken(body.location_token);
+    const webpushKeys = validateWebPushKeysInput(body.webpush_keys);
     const changesFor = (sameDeviceToken) => ({
       deviceToken,
       voipToken: unclaimedToken('voipToken', voipToken, installation.id, sameDeviceToken),
       watchVoipToken: unclaimedToken('watchVoipToken', watchVoipToken, installation.id, sameDeviceToken),
       locationToken: unclaimedToken('locationToken', locationToken, installation.id, sameDeviceToken),
+      webpushKeys,
       preferences: body.preferences,
     });
     let changes;
@@ -851,7 +855,7 @@ async function route(request, response) {
       // The token this push went to: the device can register a new one meanwhile.
       const sentToken = installation.deviceToken;
       try {
-        result = await apnsSend(sentToken, notification);
+        result = await apnsSend(sentToken, withWebPushKeys(notification, installation.webpushKeys));
       } catch (error) {
         // A THROWN transport failure (dropped connection, DNS, TLS) is the
         // same outcome as a returned rejection: no device received the
@@ -1413,7 +1417,7 @@ async function deliverEvent(response, installation, event, gateway) {
   // The token this push went to: the device can register a new one meanwhile.
   const sentToken = installation.deviceToken;
   try {
-    result = await apnsSend(sentToken, notification);
+    result = await apnsSend(sentToken, withWebPushKeys(notification, installation.webpushKeys));
   } catch (error) {
     // Same contract as the decision path: a THROWN transport failure is
     // reported upstream, never left to surface as a 500. There is no
@@ -1543,7 +1547,7 @@ async function sendPhoneBackground(response, installation, event, gateway) {
   // The token this push went to: the device can register a new one meanwhile.
   const sentToken = installation.deviceToken;
   try {
-    result = await apnsSend(sentToken, push);
+    result = await apnsSend(sentToken, withWebPushKeys(push, installation.webpushKeys));
   } catch (error) {
     console.error(JSON.stringify({ level: 'error', message: 'apns background send threw', error: error instanceof Error ? error.message : String(error) }));
     return sendJson(response, 502, { error: 'apns_unreachable' });
@@ -1993,6 +1997,15 @@ function validateUnifiedPushRegistration(value) {
     allowLoopback: process.env.RELAY_TEST_SEAMS === '1',
   });
   if (!valid) throw httpError(400, 'invalid_device_token');
+  return valid;
+}
+
+const withWebPushKeys = (push, webpushKeys) => (webpushKeys ? { ...push, webpushKeys } : push);
+
+function validateWebPushKeysInput(value) {
+  if (value == null) return value;
+  const valid = validateWebPushKeys(value);
+  if (!valid) throw httpError(400, 'invalid_webpush_keys');
   return valid;
 }
 

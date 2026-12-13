@@ -1,5 +1,6 @@
 package app.conduit.android.push
 
+import android.app.BroadcastOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -21,19 +22,26 @@ import java.util.UUID
  */
 object UnifiedPushProtocol {
     // Connector -> Distributor actions
-    const val ACTION_REGISTER = "org.unifiedpush.android.distributor.ACTION_REGISTER"
-    const val ACTION_UNREGISTER = "org.unifiedpush.android.distributor.ACTION_UNREGISTER"
+    const val ACTION_REGISTER = "org.unifiedpush.android.distributor.REGISTER"
+    const val ACTION_UNREGISTER = "org.unifiedpush.android.distributor.UNREGISTER"
+    const val ACTION_MESSAGE_ACK = "org.unifiedpush.android.distributor.MESSAGE_ACK"
 
     // Distributor -> Connector actions
-    const val ACTION_NEW_ENDPOINT = "org.unifiedpush.android.connector.ACTION_NEW_ENDPOINT"
-    const val ACTION_REGISTRATION_FAILED = "org.unifiedpush.android.connector.ACTION_REGISTRATION_FAILED"
-    const val ACTION_UNREGISTERED = "org.unifiedpush.android.connector.ACTION_UNREGISTERED"
-    const val ACTION_MESSAGE = "org.unifiedpush.android.connector.ACTION_MESSAGE"
+    const val ACTION_NEW_ENDPOINT = "org.unifiedpush.android.connector.NEW_ENDPOINT"
+    const val ACTION_REGISTRATION_FAILED = "org.unifiedpush.android.connector.REGISTRATION_FAILED"
+    const val ACTION_UNREGISTERED = "org.unifiedpush.android.connector.UNREGISTERED"
+    const val ACTION_MESSAGE = "org.unifiedpush.android.connector.MESSAGE"
+    const val ACTION_RAISE_TO_FOREGROUND = "org.unifiedpush.android.connector.RAISE_TO_FOREGROUND"
+
+    const val ACTION_DUMMY_APP = "org.unifiedpush.dummy_app"
+    const val FEATURE_BYTES_MESSAGE = "org.unifiedpush.android.distributor.feature.BYTES_MESSAGE"
 
     // Standard UnifiedPush extras
     const val EXTRA_TOKEN = "token"
     const val EXTRA_APPLICATION = "application"
     const val EXTRA_PI = "pi"
+    const val EXTRA_FEATURES = "features"
+    const val EXTRA_REASON = "reason"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_BYTES_MESSAGE = "bytesMessage"
     const val EXTRA_ENDPOINT = "endpoint"
@@ -43,13 +51,14 @@ object UnifiedPushProtocol {
     sealed interface Event {
         val token: String?
 
-        data class NewEndpoint(override val token: String?, val endpoint: String) : Event
+        data class NewEndpoint(override val token: String?, val endpoint: String, val messageId: String? = null) : Event
         data class RegistrationFailed(override val token: String?, val reason: String?) : Event
         data class Unregistered(override val token: String?) : Event
         data class Message(
             override val token: String?,
             val payload: JsonObject,
             val collapseId: String?,
+            val messageId: String? = null,
         ) : Event
     }
 
@@ -64,29 +73,33 @@ object UnifiedPushProtocol {
         messageBytes: ByteArray?,
         messageText: String?,
         id: String?,
+        reason: String? = null,
+        webPushKeys: WebPushKeyPair? = null,
     ): Event? = when (action) {
         ACTION_NEW_ENDPOINT -> {
             val valid = validateEndpoint(endpoint) ?: return null
-            Event.NewEndpoint(token = token?.takeIf { it.isNotBlank() }, endpoint = valid)
+            Event.NewEndpoint(token = token?.takeIf { it.isNotBlank() }, endpoint = valid, messageId = id?.trim()?.takeIf { it.isNotEmpty() })
         }
         ACTION_REGISTRATION_FAILED -> {
             Event.RegistrationFailed(
                 token = token?.takeIf { it.isNotBlank() },
-                reason = messageText?.trim()?.takeIf { it.isNotEmpty() },
+                reason = reason?.trim()?.takeIf { it.isNotEmpty() } ?: messageText?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
         ACTION_UNREGISTERED -> {
             Event.Unregistered(token = token?.takeIf { it.isNotBlank() })
         }
         ACTION_MESSAGE -> {
-            val (payload, envelopeCollapseId) = parseMessageEnvelope(messageBytes, messageText) ?: return null
-            val collapseId = id?.trim()?.takeIf { it.isNotEmpty() }
+            val (payload, envelopeCollapseId) = parseMessageEnvelope(messageBytes, messageText, webPushKeys) ?: return null
+            val cleanId = id?.trim()?.takeIf { it.isNotEmpty() }
+            val collapseId = cleanId
                 ?: envelopeCollapseId
                 ?: (payload["collapse_id"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             Event.Message(
                 token = token?.takeIf { it.isNotBlank() },
                 payload = payload,
                 collapseId = collapseId,
+                messageId = cleanId,
             )
         }
         else -> null
@@ -98,9 +111,9 @@ object UnifiedPushProtocol {
      * outer `collapse_id` before unwrapping `"payload"` (supporting both a
      * nested JSON object and a legacy JSON-encoded string).
      */
-    fun parseMessageEnvelope(bytes: ByteArray?, text: String?): Pair<JsonObject, String?>? {
+    fun parseMessageEnvelope(bytes: ByteArray?, text: String?, webPushKeys: WebPushKeyPair? = null): Pair<JsonObject, String?>? {
         val raw = when {
-            bytes != null && bytes.isNotEmpty() -> bytes.toString(Charsets.UTF_8)
+            bytes != null && bytes.isNotEmpty() -> (webPushKeys?.let { WebPushCrypto.decrypt(bytes, it) } ?: bytes).toString(Charsets.UTF_8)
             !text.isNullOrBlank() -> text
             else -> return null
         }.trim()
@@ -194,7 +207,9 @@ class UnifiedPushConnector(
         }
         val seen = LinkedHashMap<String, UnifiedPushDistributor>()
         for (info in resolved) {
-            val pkg = info.activityInfo?.packageName?.takeIf { it.isNotBlank() } ?: continue
+            val activityInfo = info.activityInfo ?: continue
+            val pkg = activityInfo.packageName?.takeIf { it.isNotBlank() } ?: continue
+            if (!activityInfo.exported && pkg != context.packageName) continue
             if (pkg in seen) continue
             val label = runCatching { info.loadLabel(pm).toString().trim() }
                 .getOrNull()
@@ -217,26 +232,12 @@ class UnifiedPushConnector(
         val token = store.unifiedPushToken?.takeIf { it.isNotBlank() }
             ?: UUID.randomUUID().toString().also { store.unifiedPushToken = it }
         store.unifiedPushDistributor = target
-        return try {
-            val dummyIntent = Intent(context.packageName + ".UNIFIEDPUSH_VERIFY")
-            val pi = PendingIntent.getBroadcast(
-                context,
-                0,
-                dummyIntent,
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-            val registerIntent = Intent(UnifiedPushProtocol.ACTION_REGISTER).apply {
-                setPackage(target)
-                putExtra(UnifiedPushProtocol.EXTRA_TOKEN, token)
-                putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
-                putExtra(UnifiedPushProtocol.EXTRA_MESSAGE, tr("Conduit notifications"))
-                putExtra(UnifiedPushProtocol.EXTRA_PI, pi)
-            }
-            context.sendBroadcast(registerIntent)
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "UnifiedPush REGISTER broadcast failed: ${t.javaClass.simpleName}")
-            false
+        return sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_REGISTER, target, token) {
+            val pi = PendingIntent.getBroadcast(context, 0, Intent(UnifiedPushProtocol.ACTION_DUMMY_APP), PendingIntent.FLAG_IMMUTABLE)
+            putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
+            putExtra(UnifiedPushProtocol.EXTRA_MESSAGE, tr("Conduit notifications"))
+            putExtra(UnifiedPushProtocol.EXTRA_FEATURES, arrayOf(UnifiedPushProtocol.FEATURE_BYTES_MESSAGE))
+            putExtra(UnifiedPushProtocol.EXTRA_PI, pi)
         }
     }
 
@@ -250,19 +251,46 @@ class UnifiedPushConnector(
     }
 
     private fun sendUnregister(distributorPackage: String, token: String?) {
-        try {
-            val intent = Intent(UnifiedPushProtocol.ACTION_UNREGISTER).apply {
-                setPackage(distributorPackage)
-                token?.let { putExtra(UnifiedPushProtocol.EXTRA_TOKEN, it) }
-                putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
-            }
-            context.sendBroadcast(intent)
-        } catch (t: Throwable) {
-            Log.w(TAG, "UnifiedPush UNREGISTER broadcast failed: ${t.javaClass.simpleName}")
+        sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_UNREGISTER, distributorPackage, token) {
+            putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
         }
     }
 
-    private companion object {
-        const val TAG = "ConduitUnifiedPush"
+    companion object {
+        private const val TAG = "ConduitUnifiedPush"
+
+        /** Sends `MESSAGE_ACK` (`token`, `id`) to [distributorPackage] per UnifiedPush AND_3. */
+        fun sendMessageAck(context: Context, distributorPackage: String, token: String, messageId: String): Boolean {
+            val cleanId = messageId.trim().takeIf { it.isNotEmpty() } ?: return false
+            return sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_MESSAGE_ACK, distributorPackage, token) {
+                putExtra(UnifiedPushProtocol.EXTRA_ID, cleanId)
+            }
+        }
+
+        internal fun sendDistributorBroadcast(
+            context: Context,
+            action: String,
+            distributorPackage: String,
+            token: String?,
+            configure: Intent.() -> Unit = {},
+        ): Boolean {
+            val target = distributorPackage.trim().takeIf { it.isNotEmpty() } ?: return false
+            val cleanToken = token?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            return try {
+                val intent = Intent(action)
+                    .setPackage(target)
+                    .putExtra(UnifiedPushProtocol.EXTRA_TOKEN, cleanToken)
+                    .apply(configure)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    context.sendBroadcast(intent, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
+                } else {
+                    context.sendBroadcast(intent)
+                }
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "UnifiedPush $action broadcast failed: ${t.javaClass.simpleName}")
+                false
+            }
+        }
     }
 }
