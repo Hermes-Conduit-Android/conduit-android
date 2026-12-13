@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.PowerManager
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
 import app.conduit.android.data.BotWorkDiskCache
@@ -45,6 +46,7 @@ import app.conduit.android.push.PushStore
 import app.conduit.android.push.RelayClient
 import app.conduit.android.push.SeenStore
 import app.conduit.android.push.UnifiedPushConnector
+import app.conduit.android.push.directPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
@@ -492,6 +494,16 @@ class ConduitApp : Application() {
             isSignedIn = isSignedIn,
             memory = directPollMemory,
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
+            // Issue #208: 20 s on screen or without the socket, 5 min off screen with it, stretched
+            // by battery saver / metered network (iOS PowerPolicy.swift `PollCadence.stretched`).
+            pollIntervalMs = {
+                directPollIntervalMs(
+                    foreground = hasForegroundActivity(),
+                    socketConnected = connection.status.value.connected,
+                    powerSave = (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode,
+                    metered = (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered,
+                )
+            },
             callsStatus = { profile -> app.conduit.android.data.HermesCallsApi(pushDashboard).status(profile) },
             ringProfiles = { connection.profilesForBackground() },
             readReplyCursor = { key -> pushStore.directReplyCursors[key] },
@@ -624,6 +636,18 @@ class ConduitApp : Application() {
         }
         cm.registerDefaultNetworkCallback(callback)
 
+        // Issue #208: off screen the sweep waits 5 min while the socket carries waits; when the
+        // socket drops, the sweep is the fast path again, so it runs now instead of after the wait.
+        // Only a true -> false edge wakes it, and wakes are conflated in the watcher, so a flapping
+        // socket makes at most one sweep per drop. Launched once per process.
+        appScope.launch {
+            var wasConnected = false
+            connection.status.collect { status ->
+                if (wasConnected && !status.connected) directPushWatcher.wake()
+                wasConnected = status.connected
+            }
+        }
+
         // Location and health send what the user turned on when Conduit comes to the front, and
         // a sent message takes a location fix (both do nothing until sharing is on).
         app.conduit.android.location.LocationHooks.messageSent = { locationController.onMessageSent() }
@@ -684,7 +708,10 @@ class ConduitApp : Application() {
         if (startedActivities > 0) {
             directWebSocketBridge.start(appScope)
             directPushWatcher.start(appScope)
-            if (checkNow) directPushWatcher.checkNow(appScope)
+            // Wake the loop, not a one-shot sweep: a loop asleep for a background interval
+            // would otherwise wait it out before polling at the on-screen pace (issue #208;
+            // iOS `runNeedsYouPoll` polls only while the scene is active).
+            if (checkNow) directPushWatcher.wake()
             if (pushStore.liveBackgroundEnabled) {
                 DirectNotificationService.startIfEligible(this)
             } else {
