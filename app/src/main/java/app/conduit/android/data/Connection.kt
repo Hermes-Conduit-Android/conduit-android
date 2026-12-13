@@ -518,7 +518,7 @@ class Connection(
         val gen = socket.generation
         val jobToStart = synchronized(reconnectLock) {
             if (manualClose || !signedIn || credentials == null) return
-            if (activeReconnectJob?.isActive == true) {
+            if (hasActiveReconnectLocked()) {
                 if (gen > retryNowGen) retryNowGen = gen
                 backoffWake?.complete(Unit)
                 null
@@ -2476,10 +2476,21 @@ class Connection(
         if (!signedIn || manualClose || credentials == null) return
         val jobToStart = synchronized(reconnectLock) {
             if (!signedIn || manualClose || credentials == null) return
-            if (activeReconnectJob?.isActive == true) return
+            if (hasActiveReconnectLocked()) return
             launchReconnectLocked(immediateFirst = immediateFirst)
         }
         jobToStart.start()
+    }
+
+    /**
+     * True while a reconnect job has been created (including while still in its
+     * initial [CoroutineStart.LAZY] `New` state before [Job.start] runs, where
+     * [Job.isActive] is still false) and has neither completed nor cancelled.
+     * Caller must hold [reconnectLock].
+     */
+    private fun hasActiveReconnectLocked(): Boolean {
+        val job = activeReconnectJob ?: return false
+        return !job.isCompleted && !job.isCancelled
     }
 
     /** Caller must hold [reconnectLock]; returns a LAZY job to start outside the lock. */
