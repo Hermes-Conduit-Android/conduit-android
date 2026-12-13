@@ -425,6 +425,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var compressResult: SessionCompress = SessionCompress(status = "compressed")
     var compressError: Throwable? = null
     val compressCalls = mutableListOf<String>()
+    /** Holds `compressSession` open until completed (a compression in flight). */
+    var compressGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var sessionUsageReadout: SessionUsageReadout = SessionUsageReadout.Failed
     var sessionUsageError: Throwable? = null
     val sessionUsageCalls = mutableListOf<Pair<String, String>>()
@@ -482,6 +484,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun compressSession(id: String): SessionCompress {
         compressCalls += id
+        compressGate?.await()
         compressError?.let { throw it }
         return compressResult
     }

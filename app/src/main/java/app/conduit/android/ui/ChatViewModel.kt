@@ -1883,6 +1883,14 @@ class ChatViewModel(
                 if (!result.isPending && !result.lockHeld) refreshContextMeter()
             } catch (t: CancellationException) {
                 throw t
+            } catch (t: RpcSocketClosedException) {
+                // The socket dropped with the request out: Hermes runs a manual
+                // compression to the end on its side (the mutation is shielded
+                // from the request), so this is no failure, only a lost answer.
+                // Say so where the answer would have landed.
+                val id = "compress-" + System.currentTimeMillis()
+                val words = tr("The connection dropped while compressing. Hermes keeps going on the server: reopen the chat in a minute to see the result.")
+                applyImmediate { ChatReducer.systemNote(it, "⚠️ $words", id) }
             } catch (t: Throwable) {
                 applyImmediate { it.copy(error = reason(t)) }
             } finally {

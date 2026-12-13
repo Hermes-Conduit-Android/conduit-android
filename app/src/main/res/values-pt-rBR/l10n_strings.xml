@@ -1081,6 +1081,7 @@
     <string name="l_847427f517e1" formatted="false">"Seu trabalho falhou."</string>
     <string name="l_84add5b29527" formatted="false">"E-mail"</string>
     <string name="l_84c29015de33" formatted="false">"Nome de usuário"</string>
+    <string name="l_84c5e4d90b39" formatted="false">"Comprimindo…"</string>
     <string name="l_84f43b7cd795" formatted="false">"Conecte-se ao Hermes para gerenciar bots."</string>
     <string name="l_84f8f73721f7" formatted="false">"As notificações dizem apenas o que aconteceu, como “Resposta pronta”."</string>
     <string name="l_850dcde2acf3" formatted="false">"URLs privadas no navegador"</string>

@@ -1452,6 +1452,7 @@
     <string name="l_847427f517e1" formatted="false">"你的任务失败了。"</string>
     <string name="l_84add5b29527" formatted="false">"邮件"</string>
     <string name="l_84c29015de33" formatted="false">"用户名"</string>
+    <string name="l_84c5e4d90b39" formatted="false">"正在压缩…"</string>
     <string name="l_84dc13a407a4" formatted="false">"经典语音：按住麦克风按钮说话，松开即发送，停顿不会结束你的发言。松开前向外滑动即可取消。在 Hermes 说话时按下会停止回复。Hermes 的来电仍保持免提模式。"</string>
     <string name="l_84f43b7cd795" formatted="false">"连接到 Hermes 以管理机器人。"</string>
     <string name="l_84f8f73721f7" formatted="false">"通知只说明发生了什么，例如“回复就绪”。"</string>

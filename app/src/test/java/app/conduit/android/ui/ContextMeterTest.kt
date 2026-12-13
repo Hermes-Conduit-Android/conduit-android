@@ -157,6 +157,40 @@ class ContextMeterTest {
     }
 
     @Test
+    fun `compress now says it is compressing until the answer lands`() = runTest {
+        val conn = connection()
+        conn.compressGate = kotlinx.coroutines.CompletableDeferred()
+        conn.compressResult = SessionCompress(headline = "Compressed: 40 → 12 messages")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+
+        vm.compressNow()
+        advanceUntilIdle()
+        assertTrue(vm.contextMeter.value.compressing)
+        assertFalse(vm.canCompress)
+
+        conn.compressGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.contextMeter.value.compressing)
+        assertTrue(vm.state.value.messages.any { it.text == "Compressed: 40 → 12 messages" })
+    }
+
+    @Test
+    fun `a socket drop during compress leaves a note, not an error`() = runTest {
+        val conn = connection()
+        conn.compressError = app.conduit.android.net.RpcSocketClosedException("socket closed")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+
+        vm.compressNow()
+        advanceUntilIdle()
+
+        assertFalse(vm.contextMeter.value.compressing)
+        assertEquals(null, vm.state.value.error)
+        assertTrue(vm.state.value.messages.any { it.text.orEmpty().contains("connection dropped while compressing") })
+    }
+
+    @Test
     fun `compress now is off while a turn runs`() = runTest {
         val conn = connection()
         conn.resumeRunning = true
