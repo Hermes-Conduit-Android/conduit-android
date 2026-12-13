@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -259,10 +263,11 @@ private fun ChoiceRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(ConduitColors.overlay(0.06f))
                     .border(0.5.dp, ConduitColors.overlay(0.08f), RoundedCornerShape(14.dp))
-                    .clickable { expanded = true }
+                    .clickable(role = Role.Button) { expanded = true }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
@@ -286,6 +291,7 @@ private fun ChoiceRow(
                 options.forEach { (value, text) ->
                     DropdownMenuItem(
                         text = { Text(text, color = ConduitColors.TextPrimary) },
+                        modifier = Modifier.semantics { this.selected = value == selected },
                         onClick = {
                             expanded = false
                             onSelect(value)

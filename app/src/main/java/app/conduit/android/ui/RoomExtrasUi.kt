@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -107,16 +108,15 @@ fun StagedRoomFiles(files: List<Attachment>, onRemove: (Attachment) -> Unit) {
     ) {
         files.forEach { file ->
             Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(ConduitColors.Surface).padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                Modifier.clip(RoundedCornerShape(14.dp)).background(ConduitColors.Surface).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(ConduitIcons.DocText, null, tint = ConduitColors.Accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(file.displayName, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(110.dp))
-                Icon(
-                    ConduitIcons.Xmark, tr("Remove"), tint = ConduitColors.TextSecondary,
-                    modifier = Modifier.clip(CircleShape).clickable { onRemove(file) }.padding(6.dp).size(20.dp),
-                )
+                IconButton(onClick = { onRemove(file) }) {
+                    Icon(ConduitIcons.Xmark, tr("Remove"), tint = ConduitColors.TextSecondary, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }
