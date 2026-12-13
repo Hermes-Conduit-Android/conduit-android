@@ -1,5 +1,6 @@
 package app.conduit.android.health
 
+import app.conduit.android.data.tr
 import app.conduit.android.location.HealthCrypto
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.HostKeyConflict
@@ -217,10 +218,10 @@ class HealthSyncEngine(
                 status == 400 || status == 409 || status == 413 -> pause(SyncPause.Refused(e.detail))
                 else -> failed(e.userMessage)
             }
-        } catch (e: IOException) {
-            failed(e.message ?: "Couldn't reach the host.")
-        } catch (e: SealingScheme.Failure) {
-            failed(e.message ?: "Couldn't agree a health key.")
+        } catch (_: IOException) {
+            failed(tr("Couldn't reach the host."))
+        } catch (_: SealingScheme.Failure) {
+            failed(tr("Couldn't agree a health key."))
         }
     }
 
@@ -420,8 +421,8 @@ class HealthSyncEngine(
                 // No health sync on this host any more: nothing left to delete. A profile that
                 // turned the plugin off deleted nothing.
                 if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) deleted = true else lastError = e.userMessage
-            } catch (e: IOException) {
-                lastError = e.message
+            } catch (_: IOException) {
+                lastError = tr("Couldn't reach the host.")
             }
         }
         update { HealthSyncState(deviceId = it.deviceId) }

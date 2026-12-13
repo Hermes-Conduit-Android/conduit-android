@@ -36,6 +36,7 @@ import app.conduit.android.data.ProfileFallbackModel
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.ReasoningLevel
 import app.conduit.android.data.tr
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitSpacing
@@ -108,7 +109,7 @@ fun FallbackModelsSection(connection: ConduitConnection) {
                 throw e
             } catch (e: Exception) {
                 chat = before
-                status = app.conduit.android.data.trf("Could not save fallback models: %s", e.message.orEmpty())
+                status = app.conduit.android.data.trf("Could not save fallback models: %s", dashboardErrorMessage(e))
             } finally {
                 busy = false
             }
@@ -127,7 +128,7 @@ fun FallbackModelsSection(connection: ConduitConnection) {
                 throw e
             } catch (e: Exception) {
                 delegate = before
-                status = app.conduit.android.data.trf("Could not save fallback models: %s", e.message.orEmpty())
+                status = app.conduit.android.data.trf("Could not save fallback models: %s", dashboardErrorMessage(e))
             } finally {
                 busy = false
             }

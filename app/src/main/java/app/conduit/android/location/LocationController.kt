@@ -1,6 +1,9 @@
 package app.conduit.android.location
 
 import android.content.Context
+import app.conduit.android.data.tr
+import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.push.DashboardRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -525,7 +528,7 @@ class LocationController(
                 engine.deleteRule(id)
                 _state.update { s -> s.copy(rules = s.rules.filter { it.id != id }) }
             } catch (e: IOException) {
-                _state.update { it.copy(lastError = (e as? app.conduit.android.net.DashboardHttpException)?.userMessage ?: e.message) }
+                _state.update { it.copy(lastError = if (e is DashboardHttpException) dashboardErrorMessage(e) else tr("Couldn't reach the host.")) }
             }
         }
     }
@@ -542,7 +545,7 @@ class LocationController(
                 if (c.binding != null && mayTalkToHost()) engine.wipe(c.deviceId, everything)
                 true
             } catch (e: IOException) {
-                _state.update { it.copy(lastError = (e as? app.conduit.android.net.DashboardHttpException)?.userMessage ?: e.message) }
+                _state.update { it.copy(lastError = if (e is DashboardHttpException) dashboardErrorMessage(e) else tr("Couldn't reach the host.")) }
                 false
             }
             if (ok) {

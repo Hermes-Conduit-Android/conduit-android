@@ -112,7 +112,7 @@ class LocalLiveClientTest {
             httpErrorClient.rotateKey()
             fail("Expected LocalLiveClientException for HTTP error")
         } catch (e: LocalLiveClientException) {
-            assertEquals("Could not make a new key: Forbidden by policy", e.message)
+            assertEquals("Could not make a new key: ${DashboardHttpException(403, "Forbidden by policy").userMessage}", e.message)
         }
     }
 }

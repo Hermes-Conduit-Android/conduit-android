@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.dashboardErrorMessage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -276,7 +277,7 @@ class ModelExtrasApi(private val http: DashboardHttp, private val config: Profil
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: IOException) {
-            HelperModelSaveResult.Refused(trf("Could not save the helper model: %s", e.message.orEmpty()))
+            HelperModelSaveResult.Refused(trf("Could not save the helper model: %s", dashboardErrorMessage(e)))
         }
 
     private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())

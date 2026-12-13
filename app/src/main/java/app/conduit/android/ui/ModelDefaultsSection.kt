@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.data.ProfileModelDefaults
 import app.conduit.android.data.ReasoningLevel
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -139,7 +140,7 @@ fun ModelDefaultsSection(connection: ConduitConnection) {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message?.takeIf { it.isNotBlank() } ?: "Could not save the model."
+                            error = dashboardErrorMessage(e)
                         } finally {
                             saving = false
                         }

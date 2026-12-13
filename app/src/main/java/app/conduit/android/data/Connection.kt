@@ -10,6 +10,7 @@ import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardResponseTooLargeException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.RpcSocket
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.RpcError
@@ -939,8 +940,10 @@ class Connection(
     suspend fun workspaceFolders(path: String, profile: String): WorkspaceFolders {
         val http = try {
             restClient()
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            return WorkspaceFolders(error = t.message ?: "Hermes is not reachable.")
+            return WorkspaceFolders(error = dashboardErrorMessage(t))
         }
         return try {
             val answer = http.json("GET", FS_LIST_PATH, listOf("path" to path) + profileQuery(profile))
@@ -950,10 +953,10 @@ class Connection(
             } else {
                 WorkspaceFolders(entries = ProjectsParse.workspaceListing(answer))
             }
-        } catch (e: DashboardHttpException) {
-            WorkspaceFolders(error = e.userMessage)
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            WorkspaceFolders(error = t.message ?: "Couldn't read this folder.")
+            WorkspaceFolders(error = dashboardErrorMessage(t))
         }
     }
 

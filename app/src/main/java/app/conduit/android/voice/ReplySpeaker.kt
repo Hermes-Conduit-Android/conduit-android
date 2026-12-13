@@ -9,6 +9,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
+import app.conduit.android.net.dashboardErrorMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -252,7 +253,7 @@ class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
                 throw e
             } catch (e: Exception) {
                 if (gen == generation) {
-                    if (startedSpeaking) end(gen, Outcome.Failed(e.message ?: tr("Hermes speech stream failed."))) else done(false)
+                    if (startedSpeaking) end(gen, Outcome.Failed(dashboardErrorMessage(e))) else done(false)
                 }
                 return@launch
             }

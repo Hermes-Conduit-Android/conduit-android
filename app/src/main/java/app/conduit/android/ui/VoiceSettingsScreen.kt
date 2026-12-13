@@ -85,6 +85,7 @@ import app.conduit.android.data.SpeechServerStatus
 import app.conduit.android.data.SpeechServerTestResult
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
@@ -173,7 +174,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                GeminiLiveAvailability.Unavailable(e.message)
+                GeminiLiveAvailability.Unavailable(dashboardErrorMessage(e))
             }
         }
     }
@@ -1227,7 +1228,7 @@ private fun SpeechServerSection(app: ConduitApp) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            errorMessage = e.message
+            errorMessage = dashboardErrorMessage(e)
             null
         }
         if (loaded != null) {
@@ -1241,7 +1242,7 @@ private fun SpeechServerSection(app: ConduitApp) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LocalLiveStatus.unavailable(e.message ?: tr("Local Live is not available on this Hermes server."))
+            LocalLiveStatus.unavailable(dashboardErrorMessage(e))
         }
     }
 
@@ -1300,7 +1301,7 @@ private fun SpeechServerSection(app: ConduitApp) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                rotateError = e.message
+                rotateError = dashboardErrorMessage(e)
             }
             rotating = false
             readStatus()

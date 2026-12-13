@@ -3,6 +3,7 @@ package app.conduit.android.data
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.RpcError
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.GroupCapabilities
 import app.conduit.android.proto.GroupDriverStatus
 import app.conduit.android.proto.GroupPendingApproval
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.io.IOException
 import java.util.UUID
 
 /** What an open room shows. */
@@ -230,11 +230,7 @@ class GroupRoomSession(
     private fun isGone(e: Throwable): Boolean =
         e is RpcError && e.message.contains("not found", ignoreCase = true)
 
-    private fun describe(e: Throwable): String = when (e) {
-        is RpcError -> e.message
-        is IOException -> e.message ?: "Check your connection."
-        else -> e.message ?: "Something went wrong."
-    }
+    private fun describe(e: Throwable): String = dashboardErrorMessage(e)
 
     companion object {
         const val POLL_INTERVAL_MS = 3_000L

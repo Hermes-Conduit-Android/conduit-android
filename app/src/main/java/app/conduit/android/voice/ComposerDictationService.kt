@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.dashboardErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -281,7 +282,7 @@ class ComposerDictationService(
                 throw e
             } catch (e: Exception) {
                 if (hermesGeneration != gen) return@launch
-                onFailure?.invoke(trf("Hermes couldn't transcribe that: %s", e.message ?: ""))
+                onFailure?.invoke(trf("Hermes couldn't transcribe that: %s", dashboardErrorMessage(e)))
                 finishHermes()
             }
         }

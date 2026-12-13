@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.location.SealedHostClient
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.live.GeminiLiveTokenClient
 import kotlinx.coroutines.CancellationException
@@ -147,7 +148,7 @@ class SpeechServerApi(
         }
         SpeechServerTestResult(connected = false, latencyMilliseconds = null, reason = reason, answersAlone = null)
     } catch (e: Exception) {
-        SpeechServerTestResult(connected = false, latencyMilliseconds = null, reason = e.message, answersAlone = null)
+        SpeechServerTestResult(connected = false, latencyMilliseconds = null, reason = dashboardErrorMessage(e), answersAlone = null)
     }
 
     /** The server's address; the host normalizes it (http becomes ws, a bare host gets the path). */

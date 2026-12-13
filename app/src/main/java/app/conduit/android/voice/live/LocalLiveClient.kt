@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.location.SealedHostClient
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.push.DashboardRequest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -55,8 +56,7 @@ class LocalLiveClient(
                 request.request("POST", KEY_PATH, profile(), emptyList(), JsonObject(emptyMap()))
             }
         } catch (e: DashboardHttpException) {
-            val reason = e.detail.takeIf { it.isNotBlank() } ?: e.userMessage
-            throw LocalLiveClientException(trf("Could not make a new key: %s", reason))
+            throw LocalLiveClientException(trf("Could not make a new key: %s", dashboardErrorMessage(e)))
         }
         val key = (response["api_key"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
         return key ?: throw LocalLiveClientException(tr("Your Hermes host didn't send a key."))
