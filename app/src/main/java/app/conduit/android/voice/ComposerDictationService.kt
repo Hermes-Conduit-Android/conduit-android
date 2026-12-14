@@ -221,6 +221,16 @@ class ComposerDictationService(
                     }
                 }
             },
+            // Every source opened but none carried audio: end dictation with
+            // the reason rather than spinning in "listening" (#220).
+            onDeadInput = {
+                handler.post {
+                    if (gen == hermesGeneration && !hermesStopped) {
+                        onFailure?.invoke(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings."))
+                        finishHermes()
+                    }
+                }
+            },
         )
         if (!recorder.start(onLimit = { handler.post { if (gen == hermesGeneration) stop() } })) {
             throw DictationException(tr("The microphone is not available right now."))

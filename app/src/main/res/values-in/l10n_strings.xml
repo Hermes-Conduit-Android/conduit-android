@@ -592,6 +592,7 @@
     <string name="l_48f34421916b" formatted="false">"Awal setiap giliran"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"Setelah %s notifikasi yang Anda tindak lanjuti dalam satu jam"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulse memilih untuk menyisihkannya"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"%s proses latar belakang"</string>
     <string name="l_490fd462becf" formatted="false">"Pilih satu"</string>
     <string name="l_492c90509272" formatted="false">"Persetujuan dimatikan untuk bot ini di Hermes, jadi tidak ada kartu persetujuan. Alur kerjanya diminta menunggu persetujuan Anda sendiri sebelum langkah yang tidak bisa dibatalkan."</string>
     <string name="l_4932342a1de4" formatted="false">"%s mengakhiri ruang"</string>
@@ -2054,7 +2055,6 @@
     <string name="l_fe1dadce678c" formatted="false">"Tidak Dapat Memuat Proyek"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"Batas baca file"</string>
     <string name="l_fe5671922bc7" formatted="false">"Janji"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s proses latar berjalan"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"Sisa %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Anda mengetahui port dasbor."</string>
     <string name="l_febf99538481" formatted="false">"%s menemukan"</string>

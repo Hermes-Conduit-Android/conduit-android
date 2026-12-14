@@ -826,6 +826,7 @@
     <string name="l_48f34421916b" formatted="false">"每轮开始时"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"你在一小时内处理了 %s 条通知后"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulse 选择了略过它"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"%s 个后台进程"</string>
     <string name="l_490fd462becf" formatted="false">"选一个"</string>
     <string name="l_4919b2f6992f" formatted="false">"Hermes 的声音"</string>
     <string name="l_492c90509272" formatted="false">"这个机器人在 Hermes 中关闭了审批，因此不会出现审批卡片。它的工作流会被要求在无法撤销的步骤前等待你本人的许可。"</string>
@@ -1549,8 +1550,8 @@
     <string name="l_8d2da66ae75b" formatted="false">"你的语音服务器在一次通话中自行作答，Hermes 没有得到发言机会。请在“你的语音服务器”下开启“由 Hermes 回答”。"</string>
     <string name="l_8d3bc8ba49fd" formatted="false">"提示缓存有效 · 剩余 %s（至 %s）"</string>
     <string name="l_8d45dfa82d70" formatted="false">"无法连接 Hermes 来呼叫。请检查网络连接后重试。"</string>
-    <string name="l_8d65c4e273cb_other" formatted="false">"每 %s 小时"</string>
     <string name="l_8d5a5e72e8e8" formatted="false">"该 google-services.json 缺少必要的 Firebase 设置。请重新粘贴完整文件。"</string>
+    <string name="l_8d65c4e273cb_other" formatted="false">"每 %s 小时"</string>
     <string name="l_8d6b34815ba4" formatted="false">"显示名称"</string>
     <string name="l_8d87f6060d1b" formatted="false">"推送中继器已将注册验证发送到这部手机，但尚未送达。请检查此设备的网络连接后重试。"</string>
     <string name="l_8da2959d3753" formatted="false">"连接尚未打开"</string>
@@ -2046,6 +2047,7 @@
     <string name="l_b7b01a856b23" formatted="false">"拥有"</string>
     <string name="l_b7ba994b98a0" formatted="false">"丢弃"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"无照片"</string>
+    <string name="l_b7eed2bb6734" formatted="false">"麦克风已打开，但没有发送任何音频。请重试，或在语音设置中改用其他麦克风模式。"</string>
     <string name="l_b7f766f4cdc7" formatted="false">"请使用你的 Cloudflare Access 策略允许的账号登录。"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"完成，继续"</string>
     <string name="l_b8004e353250" formatted="false">"无法加载插件：%s"</string>
@@ -2841,7 +2843,6 @@
     <string name="l_fe247ca77d53" formatted="false">"此配置文件使用 %s（%s）发声，而非 Edge。在 Hermes 更改语音供应商之前，无法选择 Edge 声音。"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"文件读取上限"</string>
     <string name="l_fe5671922bc7" formatted="false">"答应的事"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s 个后台进程正在运行"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"还剩 %s 项"</string>
     <string name="l_feb6253f94e6" formatted="false">"你知道仪表盘端口。"</string>
     <string name="l_febf99538481" formatted="false">"%s 发现"</string>

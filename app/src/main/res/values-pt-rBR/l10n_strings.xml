@@ -618,6 +618,9 @@
     <string name="l_48f634b3d72f_one" formatted="false">"Após %s notificação atendida em até uma hora"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"Após %s notificações atendidas em até uma hora"</string>
     <string name="l_48fb220703b9" formatted="false">"O Pulse decidiu deixar de fora"</string>
+    <string name="l_4908f008e96b_many" formatted="false">"%s de processos em segundo plano"</string>
+    <string name="l_4908f008e96b_one" formatted="false">"%s processo em segundo plano"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"%s processos em segundo plano"</string>
     <string name="l_490fd462becf" formatted="false">"Escolha uma"</string>
     <string name="l_492c90509272" formatted="false">"As aprovações estão desativadas para este bot no Hermes, então nenhum cartão de aprovação aparece. Os fluxos de trabalho dele são instruídos a esperar seu próprio sinal verde antes de uma etapa que não pode ser desfeita."</string>
     <string name="l_4932342a1de4" formatted="false">"%s encerrou a sala"</string>
@@ -2114,9 +2117,6 @@
     <string name="l_fe1dadce678c" formatted="false">"Não foi possível carregar os projetos"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"Limite de leitura de arquivo"</string>
     <string name="l_fe5671922bc7" formatted="false">"Promessa"</string>
-    <string name="l_fe67d2b6def0_many" formatted="false">"%s de processos em segundo plano em execução"</string>
-    <string name="l_fe67d2b6def0_one" formatted="false">"%s processo em segundo plano em execução"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s processos em segundo plano em execução"</string>
     <string name="l_feb5bead8e90_many" formatted="false">"Faltam %s"</string>
     <string name="l_feb5bead8e90_one" formatted="false">"Faltam %s"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"Faltam %s"</string>
