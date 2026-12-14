@@ -1,8 +1,10 @@
 package app.conduit.android.push
 
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -520,6 +522,58 @@ class PushService(
      * treat Direct-armed as paired alongside the host's own paired flag.
      */
     override suspend fun pair(profile: String) {
+        val registration = store.registration
+        if (registration == null) {
+            // Direct Connection (and the "notifications off yet" refusal):
+            // there is nothing host-side to pair, so one profile is all there is.
+            pairOne(profile)
+            return
+        }
+        // A relay pairing is per gateway, so every bot needs its own. Pair the
+        // profile being viewed first (its result decides whether the rest are
+        // worth trying), then the rest of the roster, keeping the failures
+        // instead of letting one bot abort the others.
+        pairOne(profile)
+        val others = profileNamesForPairing(profile)
+        val failed = mutableListOf<String>()
+        var paired = 1
+        for (other in others) {
+            try {
+                pairOne(other)
+                paired++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PushException) {
+                failed += other
+            }
+        }
+        if (failed.isNotEmpty()) {
+            throw PushException(
+                trf(
+                    "Paired %s of %s bots. Failed: %s",
+                    paired.toString(),
+                    (paired + failed.size).toString(),
+                    failed.joinToString(", "),
+                ),
+            )
+        }
+    }
+
+    /** The roster of profiles to pair besides [profile], empty when it can't be read. */
+    private suspend fun profileNamesForPairing(profile: String): List<String> = try {
+        val response = dashboardCall("GET", PROFILES_PATH, profile, emptyList(), null)
+        val array = (response["profiles"] as? JsonArray) ?: (response["_array"] as? JsonArray)
+        array.orEmpty()
+            .mapNotNull { element -> (element as? JsonObject)?.string("name") }
+            .filter { it.isNotBlank() && it != profile }
+            .distinct()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        emptyList()
+    }
+
+    private suspend fun pairOne(profile: String) {
         val registration = store.registration
         if (registration == null) {
             if (activeTransport() == ActivePushTransport.DIRECT) {
@@ -1048,6 +1102,7 @@ class PushService(
     private companion object {
         const val E2E_PATH = "/api/plugins/conduit_push/e2e"
         const val E2E_ROTATE_PATH = "/api/plugins/conduit_push/e2e/rotate"
+        const val PROFILES_PATH = "/api/kanban/profiles"
         const val PAIR_PATH = "/api/plugins/conduit_push/pair"
         const val PAIR_MAIN_PATH = "/api/plugins/conduit_push/pair/main"
         const val PAIR_REMOVE_PATH = "/api/plugins/conduit_push/pair/remove"

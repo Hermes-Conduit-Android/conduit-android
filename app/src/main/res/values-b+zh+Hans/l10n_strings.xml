@@ -553,7 +553,6 @@
     <string name="l_2fccb4697e15" formatted="false">"Docker 镜像"</string>
     <string name="l_2fe298772d26" formatted="false">"没有匹配的工具"</string>
     <string name="l_302190228652" formatted="false">"较小"</string>
-    <string name="l_3022bd43f1ac" formatted="false">"与 %s 配对"</string>
     <string name="l_3023052e77fe" formatted="false">"机器人目录"</string>
     <string name="l_304a27041d47" formatted="false">"安静时段"</string>
     <string name="l_30744b88fd55" formatted="false">"网络"</string>
@@ -1072,6 +1071,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"尽可能在工具输出中隐藏检测到的凭据。"</string>
     <string name="l_5fcebeefad3c" formatted="false">"基本"</string>
     <string name="l_5fd7559407c4" formatted="false">"由谁回答"</string>
+    <string name="l_5ff083834fb7" formatted="false">"已配对 %s 个（共 %s 个）机器人。失败：%s"</string>
     <string name="l_600584c2d5cc" formatted="false">"页面"</string>
     <string name="l_603508d5bc4f" formatted="false">"不是文本文件"</string>
     <string name="l_603d059b095c" formatted="false">"session.branch 没有返回会话"</string>
@@ -2350,6 +2350,7 @@
     <string name="l_d1f7dc891b5e" formatted="false">"时区"</string>
     <string name="l_d20777c743f6" formatted="false">"无法载入产物"</string>
     <string name="l_d2104ca30455" formatted="false">"打开对话"</string>
+    <string name="l_d215cf333c2b" formatted="false">"无法读取该文件。请选择你从 Firebase 控制台下载的 google-services.json。"</string>
     <string name="l_d219c68101f5" formatted="false">"位置"</string>
     <string name="l_d236f0599f1f" formatted="false">"帮我调试一个问题"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"语音与听写"</string>
@@ -2373,6 +2374,7 @@
     <string name="l_d370a0ebf7df" formatted="false">"请至少使用一个字母或数字。"</string>
     <string name="l_d37b0132e882" formatted="false">"例如 Skunkworks"</string>
     <string name="l_d3ba172374f9" formatted="false">"无法加载模型。"</string>
+    <string name="l_d3d1daaed9e8" formatted="false">"配对所有机器人"</string>
     <string name="l_d3f4cb898fbe" formatted="false">"重命名…"</string>
     <string name="l_d404968ea90b" formatted="false">"中"</string>
     <string name="l_d420052d31cc" formatted="false">"每隔…"</string>
@@ -2410,6 +2412,7 @@
     <string name="l_d725d001fa87" formatted="false">"应用信息、隐私与已保存的聊天"</string>
     <string name="l_d74340399e2a" formatted="false">"当前档案"</string>
     <string name="l_d770442bc5c3" formatted="false">"此机器人还没有可用的模型，因此跳过了自我介绍。请编辑机器人并选择一个模型。"</string>
+    <string name="l_d7708a3161c9" formatted="false">"导入 google-services.json 文件"</string>
     <string name="l_d77989c1e3c0" formatted="false">"为什么？"</string>
     <string name="l_d79053edb25b" formatted="false">"共享绑定的是另一个控制台或配置文件，不是你当前登录的那个，因此这里不会发送任何内容。请打开那个，或删除下方的定位数据重新开始。"</string>
     <string name="l_d7916bdbafde" formatted="false">"每%s %s"</string>

@@ -553,7 +553,6 @@
     <string name="l_2fccb4697e15" formatted="false">"Docker 映像檔"</string>
     <string name="l_2fe298772d26" formatted="false">"沒有符合的工具"</string>
     <string name="l_302190228652" formatted="false">"較小"</string>
-    <string name="l_3022bd43f1ac" formatted="false">"與 %s 配對"</string>
     <string name="l_3023052e77fe" formatted="false">"機器人目錄"</string>
     <string name="l_304a27041d47" formatted="false">"安靜時段"</string>
     <string name="l_30744b88fd55" formatted="false">"網路"</string>
@@ -1072,6 +1071,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"盡可能在工具輸出中隱藏偵測到的認證資訊。"</string>
     <string name="l_5fcebeefad3c" formatted="false">"基本資訊"</string>
     <string name="l_5fd7559407c4" formatted="false">"由誰回答"</string>
+    <string name="l_5ff083834fb7" formatted="false">"已配對 %s 個（共 %s 個）機器人。失敗：%s"</string>
     <string name="l_600584c2d5cc" formatted="false">"頁面"</string>
     <string name="l_603508d5bc4f" formatted="false">"不是文字檔案"</string>
     <string name="l_603d059b095c" formatted="false">"session.branch 沒有回傳工作階段"</string>
@@ -2350,6 +2350,7 @@
     <string name="l_d1f7dc891b5e" formatted="false">"時區"</string>
     <string name="l_d20777c743f6" formatted="false">"無法載入產物"</string>
     <string name="l_d2104ca30455" formatted="false">"打開聊天"</string>
+    <string name="l_d215cf333c2b" formatted="false">"無法讀取該檔案。請選擇你從 Firebase 主控台下載的 google-services.json。"</string>
     <string name="l_d219c68101f5" formatted="false">"位置"</string>
     <string name="l_d236f0599f1f" formatted="false">"幫我除錯一個問題"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"語音與聽寫"</string>
@@ -2373,6 +2374,7 @@
     <string name="l_d370a0ebf7df" formatted="false">"請至少使用一個字母或數字。"</string>
     <string name="l_d37b0132e882" formatted="false">"例如 Skunkworks"</string>
     <string name="l_d3ba172374f9" formatted="false">"無法載入模型。"</string>
+    <string name="l_d3d1daaed9e8" formatted="false">"配對所有機器人"</string>
     <string name="l_d3f4cb898fbe" formatted="false">"重新命名"</string>
     <string name="l_d404968ea90b" formatted="false">"中"</string>
     <string name="l_d420052d31cc" formatted="false">"每隔…"</string>
@@ -2410,6 +2412,7 @@
     <string name="l_d725d001fa87" formatted="false">"應用程式資訊、隱私與已儲存的聊天"</string>
     <string name="l_d74340399e2a" formatted="false">"目前的設定檔"</string>
     <string name="l_d770442bc5c3" formatted="false">"此機器人還沒有可用的模型，因此跳過了自我介紹。請編輯機器人並選擇一個模型。"</string>
+    <string name="l_d7708a3161c9" formatted="false">"匯入 google-services.json 檔案"</string>
     <string name="l_d77989c1e3c0" formatted="false">"為什麼？"</string>
     <string name="l_d79053edb25b" formatted="false">"分享綁定的是另一個主控台或設定檔，不是你目前登入的那個，因此這裡不會傳送任何內容。請開啟那一個，或刪除下方的定位資料重新開始。"</string>
     <string name="l_d7916bdbafde" formatted="false">"每%s %s"</string>

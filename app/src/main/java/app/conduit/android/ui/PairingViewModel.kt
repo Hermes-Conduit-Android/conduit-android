@@ -774,6 +774,29 @@ class PairingViewModel(
         }
     }
 
+    /**
+     * Fills the Firebase drafts from a google-services.json chosen in the
+     * system file picker. [text] is null when the file could not be read
+     * (too large, empty, or the provider refused the stream); nothing is
+     * stored either way — the person reviews the filled settings and saves
+     * them with [saveFirebaseConfig].
+     */
+    fun importFirebaseConfigFile(text: String?) {
+        if (text == null) {
+            _state.update {
+                it.copy(
+                    firebaseConfigFeedback = NoticeFeedback(
+                        tr("That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console."),
+                        isError = true,
+                    ),
+                )
+            }
+            return
+        }
+        _state.update { it.copy(firebaseJsonDraft = text, firebaseConfigFeedback = null) }
+        importFirebaseConfigJson()
+    }
+
     /** Stores the drafted Firebase settings on this phone, when they are complete. */
     fun saveFirebaseConfig() {
         val state = _state.value

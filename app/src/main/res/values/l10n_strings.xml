@@ -577,7 +577,6 @@
     <string name="l_2fccb4697e15" formatted="false">"Docker image"</string>
     <string name="l_2fe298772d26" formatted="false">"No matching tools"</string>
     <string name="l_302190228652" formatted="false">"Smaller"</string>
-    <string name="l_3022bd43f1ac" formatted="false">"Pair %s"</string>
     <string name="l_3023052e77fe" formatted="false">"Bot directory"</string>
     <string name="l_304a27041d47" formatted="false">"Quiet times"</string>
     <string name="l_30744b88fd55" formatted="false">"the web"</string>
@@ -1120,6 +1119,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"Hide detected credentials from tool output where possible."</string>
     <string name="l_5fcebeefad3c" formatted="false">"Basics"</string>
     <string name="l_5fd7559407c4" formatted="false">"Who answers"</string>
+    <string name="l_5ff083834fb7" formatted="false">"Paired %s of %s bots. Failed: %s"</string>
     <string name="l_600584c2d5cc" formatted="false">"Pages"</string>
     <string name="l_603508d5bc4f" formatted="false">"Not a text file"</string>
     <string name="l_603d059b095c" formatted="false">"session.branch returned no session"</string>
@@ -2431,6 +2431,7 @@
     <string name="l_d1f7dc891b5e" formatted="false">"Timezone"</string>
     <string name="l_d20777c743f6" formatted="false">"Artifacts couldn't load"</string>
     <string name="l_d2104ca30455" formatted="false">"Open chat"</string>
+    <string name="l_d215cf333c2b" formatted="false">"That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console."</string>
     <string name="l_d219c68101f5" formatted="false">"Location"</string>
     <string name="l_d236f0599f1f" formatted="false">"Help me debug an issue"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"Voice and dictation"</string>
@@ -2454,6 +2455,7 @@
     <string name="l_d370a0ebf7df" formatted="false">"Use at least one letter or number."</string>
     <string name="l_d37b0132e882" formatted="false">"e.g. Skunkworks"</string>
     <string name="l_d3ba172374f9" formatted="false">"Could not load models."</string>
+    <string name="l_d3d1daaed9e8" formatted="false">"Pair all bots"</string>
     <string name="l_d3f4cb898fbe" formatted="false">"Rename"</string>
     <string name="l_d404968ea90b" formatted="false">"Medium"</string>
     <string name="l_d420052d31cc" formatted="false">"Every…"</string>
@@ -2494,6 +2496,7 @@
     <string name="l_d725d001fa87" formatted="false">"App information, privacy &amp; saved chats"</string>
     <string name="l_d74340399e2a" formatted="false">"Active profile"</string>
     <string name="l_d770442bc5c3" formatted="false">"No model is ready for this bot yet, so it skipped its introduction. Edit the bot and pick a model."</string>
+    <string name="l_d7708a3161c9" formatted="false">"Import google-services.json file"</string>
     <string name="l_d77989c1e3c0" formatted="false">"Why?"</string>
     <string name="l_d79053edb25b" formatted="false">"Sharing is bound to another dashboard or profile than the one you're signed in to, so nothing is sent from here. Open that one, or delete the location data below to start over."</string>
     <string name="l_d7916bdbafde" formatted="false">"Every %s at %s"</string>
