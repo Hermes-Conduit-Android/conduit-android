@@ -295,6 +295,10 @@ def ph_count(s): return len(re.findall(r'%(?:\d+\$)?s', s))
 # Chinese (the maintainer's languages) until iOS has a translation to copy.
 # Every other language keeps English for these, as before.
 OVERRIDES = {
+    "Import google-services.json file": {"zh-Hant": "匯入 google-services.json 檔案", "zh-Hans": "导入 google-services.json 文件"},
+    "That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console.": {"zh-Hant": "無法讀取該檔案。請選擇你從 Firebase 主控台下載的 google-services.json。", "zh-Hans": "无法读取该文件。请选择你从 Firebase 控制台下载的 google-services.json。"},
+    "Pair all bots": {"zh-Hant": "配對所有機器人", "zh-Hans": "配对所有机器人"},
+    "Paired %s of %s bots. Failed: %s": {"zh-Hant": "已配對 %s 個（共 %s 個）機器人。失敗：%s", "zh-Hans": "已配对 %s 个（共 %s 个）机器人。失败：%s"},
     "Cron job": {"zh-Hant": "排程工作", "zh-Hans": "定时任务"},
     "Expand cron job": {"zh-Hant": "展開排程工作", "zh-Hans": "展开定时任务"},
     "Collapse cron job": {"zh-Hant": "收合排程工作", "zh-Hans": "收起定时任务"},

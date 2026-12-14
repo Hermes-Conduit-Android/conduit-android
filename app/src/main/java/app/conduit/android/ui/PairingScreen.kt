@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -62,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +90,7 @@ import app.conduit.android.data.formattingLocale
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.push.ActivePushTransport
+import app.conduit.android.push.FirebaseConfigFile
 import app.conduit.android.push.NotificationBadgeMode
 import app.conduit.android.push.NotificationDetail
 import app.conduit.android.push.NotificationPreferences
@@ -112,6 +115,9 @@ import app.conduit.android.ui.theme.SettingsSegmentedBar
 import app.conduit.android.ui.theme.SettingsStatusPill
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import app.conduit.android.ui.theme.SettingsToggleRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import java.text.DateFormat
@@ -473,7 +479,6 @@ fun PairingScreen(
                 ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
                     AdvancedRelayContent(
                         state = state,
-                        profile = profile,
                         onRelayChange = vm::setRelayDraft,
                         onRelaySave = vm::saveRelay,
                         onPair = vm::pair,
@@ -486,6 +491,7 @@ fun PairingScreen(
                         onFirebaseStorageBucketChange = vm::setFirebaseStorageBucketDraft,
                         onFirebaseJsonChange = vm::setFirebaseJsonDraft,
                         onFirebaseImport = vm::importFirebaseConfigJson,
+                        onFirebaseFileChosen = vm::importFirebaseConfigFile,
                         onFirebaseSave = vm::saveFirebaseConfig,
                         onFirebaseClear = vm::clearFirebaseConfig,
                     )
@@ -1256,7 +1262,6 @@ private fun PairedDeviceRow(device: PairedDevice) {
 @Composable
 private fun AdvancedRelayContent(
     state: PairingUiState,
-    profile: String,
     onRelayChange: (String) -> Unit,
     onRelaySave: () -> Unit,
     onPair: () -> Unit,
@@ -1269,6 +1274,7 @@ private fun AdvancedRelayContent(
     onFirebaseStorageBucketChange: (String) -> Unit,
     onFirebaseJsonChange: (String) -> Unit,
     onFirebaseImport: () -> Unit,
+    onFirebaseFileChosen: (String?) -> Unit,
     onFirebaseSave: () -> Unit,
     onFirebaseClear: () -> Unit,
 ) {
@@ -1294,6 +1300,7 @@ private fun AdvancedRelayContent(
             onStorageBucketChange = onFirebaseStorageBucketChange,
             onJsonChange = onFirebaseJsonChange,
             onImport = onFirebaseImport,
+            onFileChosen = onFirebaseFileChosen,
             onSave = onFirebaseSave,
             onClear = onFirebaseClear,
         )
@@ -1303,7 +1310,7 @@ private fun AdvancedRelayContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ConduitAccentButton(
-                label = if (state.pairing) tr("Pairing…") else trf("Pair %s", profile),
+                label = if (state.pairing) tr("Pairing…") else tr("Pair all bots"),
                 icon = Icons.Rounded.Link,
                 style = AccentButtonStyle.PRIMARY,
                 enabled = !state.pairDisabled,
@@ -1385,10 +1392,24 @@ private fun FirebaseRuntimeConfigContent(
     onStorageBucketChange: (String) -> Unit,
     onJsonChange: (String) -> Unit,
     onImport: () -> Unit,
+    onFileChosen: (String?) -> Unit,
     onSave: () -> Unit,
     onClear: () -> Unit,
 ) {
     var showApiKey by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chooseFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { FirebaseConfigFile.read(it) }
+                }.getOrNull()
+            }
+            onFileChosen(text)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = tr("Your own Firebase settings"),
@@ -1401,6 +1422,18 @@ private fun FirebaseRuntimeConfigContent(
             } else {
                 tr("Firebase is not configured on this phone. Add your own Firebase settings below — only this phone gets them.")
             },
+        )
+        ConduitAccentButton(
+            label = tr("Import google-services.json file"),
+            icon = Icons.Rounded.FolderOpen,
+            style = AccentButtonStyle.PRIMARY,
+            enabled = !state.working,
+            onClick = {
+                chooseFile.launch(
+                    arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
         )
         FirebaseConfigField(
             label = tr("Paste google-services.json"),
