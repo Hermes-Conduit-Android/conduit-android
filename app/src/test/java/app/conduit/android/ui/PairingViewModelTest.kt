@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import app.conduit.android.data.PulseQuietReason
 import app.conduit.android.push.ActivePushTransport
 import app.conduit.android.push.E2EStatusSnapshot
+import app.conduit.android.push.FirebaseRuntimeConfig
 import app.conduit.android.push.NotificationDetail
 import app.conduit.android.push.PairedDevice
 import app.conduit.android.push.PairedGatewayInfo
@@ -445,6 +446,133 @@ class PairingViewModelTest {
         assertNull(vm2.state.value.pulseError)
     }
 
+    // --- Per-device runtime Firebase settings ---
+
+    @Test
+    fun `firebase settings save trimmed, flip availability, then clear`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.hasStoredFirebaseConfig)
+        assertFalse(vm.state.value.fcmAvailable)
+
+        vm.setFirebaseApiKeyDraft("  fake-api-key-for-tests ")
+        vm.setFirebaseProjectIdDraft("fake-project-12345")
+        vm.setFirebaseGcmSenderIdDraft("123456789012")
+        vm.setFirebaseApplicationIdDraft("1:123456789012:android:fakeapp0123456789")
+        vm.setFirebaseStorageBucketDraft(" fake-project-12345.appspot.com ")
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+
+        val saved = FirebaseRuntimeConfig(
+            apiKey = "fake-api-key-for-tests",
+            projectId = "fake-project-12345",
+            gcmSenderId = "123456789012",
+            applicationId = "1:123456789012:android:fakeapp0123456789",
+            storageBucket = "fake-project-12345.appspot.com",
+        )
+        assertEquals(saved, fake.storedFirebaseConfig)
+        assertTrue(vm.state.value.hasStoredFirebaseConfig)
+        assertTrue(vm.state.value.fcmAvailable)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isPositive == true)
+        assertFalse(vm.state.value.firebaseConfigFeedback?.isError == true)
+
+        vm.clearFirebaseConfig()
+        advanceUntilIdle()
+
+        assertNull(fake.storedFirebaseConfig)
+        assertFalse(vm.state.value.hasStoredFirebaseConfig)
+        assertFalse(vm.state.value.fcmAvailable)
+        assertEquals("", vm.state.value.firebaseApiKeyDraft)
+        assertEquals("", vm.state.value.firebaseProjectIdDraft)
+        assertEquals("", vm.state.value.firebaseGcmSenderIdDraft)
+        assertEquals("", vm.state.value.firebaseApplicationIdDraft)
+        assertEquals("", vm.state.value.firebaseStorageBucketDraft)
+    }
+
+    @Test
+    fun `an incomplete firebase config saves nothing`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseApiKeyDraft("fake-api-key-for-tests")
+        vm.setFirebaseProjectIdDraft("fake-project-12345")
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+        assertFalse(vm.state.value.hasStoredFirebaseConfig)
+        assertFalse(vm.state.value.fcmAvailable)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+    }
+
+    @Test
+    fun `pasting google-services json fills the drafts and stores nothing until save`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseJsonDraft(
+            """
+            {
+              "project_info": {
+                "project_number": "123456789012",
+                "project_id": "fake-project-12345",
+                "storage_bucket": "fake-project-12345.appspot.com"
+              },
+              "client": [
+                {
+                  "client_info": {
+                    "mobilesdk_app_id": "1:123456789012:android:fakeapp0123456789",
+                    "android_client_info": { "package_name": "app.conduit.android" }
+                  },
+                  "api_key": [ { "current_key": "fake-api-key-for-tests" } ]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        vm.importFirebaseConfigJson()
+        advanceUntilIdle()
+
+        assertEquals("fake-api-key-for-tests", vm.state.value.firebaseApiKeyDraft)
+        assertEquals("fake-project-12345", vm.state.value.firebaseProjectIdDraft)
+        assertEquals("123456789012", vm.state.value.firebaseGcmSenderIdDraft)
+        assertEquals("1:123456789012:android:fakeapp0123456789", vm.state.value.firebaseApplicationIdDraft)
+        assertEquals("fake-project-12345.appspot.com", vm.state.value.firebaseStorageBucketDraft)
+        assertEquals("", vm.state.value.firebaseJsonDraft)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isPositive == true)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+
+        assertNotNull(fake.storedFirebaseConfig)
+        assertTrue(vm.state.value.hasStoredFirebaseConfig)
+        assertTrue(vm.state.value.fcmAvailable)
+    }
+
+    @Test
+    fun `a malformed pasted json fills nothing and stores nothing`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseApiKeyDraft("keep-this-draft")
+        vm.setFirebaseJsonDraft("{ not a google-services file")
+        vm.importFirebaseConfigJson()
+        advanceUntilIdle()
+
+        assertEquals("keep-this-draft", vm.state.value.firebaseApiKeyDraft)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+    }
+
     /** A [PushPairingClient] whose answers the test sets, and which records what it was asked. */
     private class FakeClient(var status: PairingStatus = PairingStatus(ProfilePairing.Unpaired)) : PushPairingClient {
 
@@ -470,6 +598,8 @@ class PairingViewModelTest {
         override val pairedGateways: StateFlow<List<PairedGatewayInfo>> = gateways
 
         var firebaseAvailable = false
+        var storedFirebaseConfig: FirebaseRuntimeConfig? = null
+        val firebaseSaves = mutableListOf<FirebaseRuntimeConfig?>()
         var distributorsList: List<UnifiedPushDistributor> = emptyList()
         var selectDistributorResult = true
         var localTestResult = true
@@ -507,6 +637,17 @@ class PairingViewModelTest {
         override fun activeTransport(): ActivePushTransport = recomputeActive()
 
         override fun isFirebaseAvailable(): Boolean = firebaseAvailable
+
+        override fun firebaseRuntimeConfig(): FirebaseRuntimeConfig? = storedFirebaseConfig
+
+        override fun setFirebaseRuntimeConfig(config: FirebaseRuntimeConfig?): Boolean {
+            firebaseSaves += config
+            if (config != null && !config.isValid()) return false
+            storedFirebaseConfig = config?.normalized()
+            firebaseAvailable = storedFirebaseConfig != null
+            recomputeActive()
+            return true
+        }
 
         override fun availableUnifiedPushDistributors(): List<UnifiedPushDistributor> = distributorsList
 

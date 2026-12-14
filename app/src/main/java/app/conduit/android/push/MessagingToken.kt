@@ -2,7 +2,6 @@ package app.conduit.android.push
 
 import android.content.Context
 import app.conduit.android.data.tr
-import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -26,11 +25,20 @@ interface MessagingToken {
 /**
  * [MessagingToken] over Firebase Cloud Messaging.
  *
- * A build without `google-services.json` has no default [FirebaseApp], so
- * asking for a token throws a clear [PushException] instead of crashing: the
- * app still compiles and runs, notifications just can't be turned on.
+ * A build without `google-services.json` has no baked-in default Firebase
+ * app, so asking for a token throws a clear [PushException] instead of
+ * crashing: the app still compiles and runs, notifications just can't be
+ * turned on. When this phone stores its own runtime Firebase configuration
+ * (see [FirebaseRuntimeConfig]), that config initializes the default app
+ * instead — and clearing it makes this token unavailable again in the
+ * same breath, even though the app this process initialized is still
+ * there: [messaging] is gated on the stored config, not on an app merely
+ * existing.
  */
-class FirebaseMessagingToken(private val context: Context) : MessagingToken {
+class FirebaseMessagingToken(
+    private val context: Context,
+    private val runtimeConfigProvider: () -> FirebaseRuntimeConfig? = { null },
+) : MessagingToken {
 
     override fun isAvailable(): Boolean = messaging() != null
 
@@ -55,13 +63,28 @@ class FirebaseMessagingToken(private val context: Context) : MessagingToken {
         }
     }
 
-    /** The default Firebase app's messaging client, or null when this build has none. */
-    private fun messaging(): FirebaseMessaging? = try {
-        if (FirebaseApp.getApps(context).isEmpty()) null else FirebaseMessaging.getInstance()
-    } catch (t: Throwable) {
-        // No default app, a manifest missing the service, or Play services too
-        // old: all say the same thing to the person turning this on.
-        null
+    /**
+     * The default Firebase app's messaging client, or null when neither a
+     * baked-in default app nor a stored runtime config makes Firebase
+     * available on this phone.
+     */
+    private fun messaging(): FirebaseMessaging? {
+        val storedConfig = try {
+            runtimeConfigProvider()
+        } catch (t: Throwable) {
+            null
+        }
+        if (!FirebaseRuntime.isAvailable(context, storedConfig)) return null
+        // The runtime config initializes the *default* app, so the
+        // no-arg instance is this phone's messaging client.
+        FirebaseRuntime.ensureInitialized(context, storedConfig) ?: return null
+        return try {
+            FirebaseMessaging.getInstance()
+        } catch (t: Throwable) {
+            // No default app, a manifest missing the service, or Play services too
+            // old: all say the same thing to the person turning this on.
+            null
+        }
     }
 
     private companion object {

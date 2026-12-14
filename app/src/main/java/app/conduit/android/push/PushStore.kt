@@ -237,6 +237,13 @@ interface PushStore {
      */
     var liveBackgroundEnabled: Boolean
 
+    /**
+     * This phone's own runtime Firebase configuration (Settings >
+     * Notifications > Advanced), or null when none is stored. Encrypted
+     * like every other value here: its API key is only ever stored sealed.
+     */
+    var firebaseRuntimeConfig: FirebaseRuntimeConfig?
+
     fun keyRecords(): List<NotificationE2E.KeyRecord>
 
     fun saveKey(record: NotificationE2E.KeyRecord)
@@ -275,6 +282,7 @@ class InMemoryPushStore : PushStore {
     @Volatile override var notificationPreferences: NotificationPreferences = NotificationPreferences()
     @Volatile override var badgeMode: NotificationBadgeMode = NotificationBadgeMode.Chats
     @Volatile override var liveBackgroundEnabled: Boolean = true
+    @Volatile override var firebaseRuntimeConfig: FirebaseRuntimeConfig? = null
 
     private val keys = ConcurrentHashMap<String, NotificationE2E.KeyRecord>()
     private val dashboards = ConcurrentHashMap<String, String>()
@@ -540,6 +548,24 @@ class EncryptedPushStore(context: Context) : PushStore {
             prefs.edit { putBoolean(KEY_LIVE_BACKGROUND_ENABLED, value) }
         }
 
+    @get:Synchronized
+    @set:Synchronized
+    override var firebaseRuntimeConfig: FirebaseRuntimeConfig?
+        get() = prefs.getString(KEY_FIREBASE_RUNTIME_CONFIG, null)?.let { stored ->
+            try {
+                firebaseRuntimeConfigFromJson(Json.parseToJsonElement(stored) as? JsonObject)
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+        }
+        set(value) {
+            val clean = value?.normalized()?.takeIf { it.isValid() }
+            prefs.edit {
+                if (clean == null) remove(KEY_FIREBASE_RUNTIME_CONFIG)
+                else putString(KEY_FIREBASE_RUNTIME_CONFIG, firebaseRuntimeConfigToJson(clean).toString())
+            }
+        }
+
     private fun <T> readJsonMap(key: String, parse: (JsonPrimitive) -> T?): Map<String, T> {
         val stored = prefs.getString(key, null) ?: return emptyMap()
         return try {
@@ -649,6 +675,7 @@ class EncryptedPushStore(context: Context) : PushStore {
         private const val KEY_NOTIFICATION_PREFS = "notification_preferences"
         private const val KEY_BADGE_MODE = "notification_badge_mode"
         private const val KEY_LIVE_BACKGROUND_ENABLED = "live_background_enabled"
+        private const val KEY_FIREBASE_RUNTIME_CONFIG = "firebase_runtime_config"
         private const val MAX_DIRECT_REPLY_CURSORS = 128
     }
 }

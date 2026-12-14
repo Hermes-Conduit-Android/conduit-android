@@ -47,6 +47,7 @@
     <string name="l_03342dbb856b" formatted="false">"Balanced"</string>
     <string name="l_03539eab9c8c" formatted="false">"A saved place"</string>
     <string name="l_03947fc11a96" formatted="false">"Runs: %s"</string>
+    <string name="l_03b11aa84ff0" formatted="false">"Fill settings from pasted JSON"</string>
     <string name="l_03b162c4a6c8" formatted="false">"No Folder Yet"</string>
     <string name="l_03b6be9d6c59" formatted="false">"%s lines"</string>
     <string name="l_03c64a9786f7" formatted="false">"%s characters"</string>
@@ -122,6 +123,7 @@
     <string name="l_099c2a49b1f5" formatted="false">"%s MB"</string>
     <string name="l_09bcfa7a300d" formatted="false">"A quick tunnel's address changes when it restarts, and anyone who finds it can try to sign in — keep your dashboard password strong. A named tunnel on your own domain (optionally behind Cloudflare Access) is steadier. Conduit itself never exposes your machine; the tunnel runs on the Hermes machine."</string>
     <string name="l_09c1caa32452" formatted="false">"Use Anyway"</string>
+    <string name="l_09c9c7e5ed0f" formatted="false">"Firebase sender ID"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Share"</string>
     <string name="l_09e871c98fef" formatted="false">"Images"</string>
     <string name="l_09edfd2b9d28" formatted="false">"Script only"</string>
@@ -259,6 +261,7 @@
     <string name="l_15a56219ef61" formatted="false">"Waiting for your UnifiedPush distributor to assign an endpoint. Direct Connection covers alerts meanwhile."</string>
     <string name="l_15bd4acbf0ba" formatted="false">"Call about approvals and questions"</string>
     <string name="l_15d88eb6fc32" formatted="false">"No schedule"</string>
+    <string name="l_15dbfd8ee387" formatted="false">"Clear Firebase settings"</string>
     <string name="l_1612e7f23da4" formatted="false">"This dashboard's saved sign-in and cookies will be deleted from this device, and location, health and phone sharing with it stops. Its notifications stop coming to this device. Other dashboards are not affected."</string>
     <string name="l_16213f85d7a6" formatted="false">"App updates"</string>
     <string name="l_1627510b242f" formatted="false">"Branch"</string>
@@ -446,6 +449,7 @@
     <string name="l_25bec0124d82" formatted="false">"Search skills, tools, connectors, plugins"</string>
     <string name="l_25f0116d437d" formatted="false">"Ask Hermes to set up the dashboard"</string>
     <string name="l_260ff8ae7182" formatted="false">"Move down"</string>
+    <string name="l_261e49e1e04e" formatted="false">"Firebase project ID"</string>
     <string name="l_2621c6fd51a5" formatted="false">"Archive"</string>
     <string name="l_2622120142eb" formatted="false">"Hermes deletes the plugin from the host. It stays loaded until the gateway restarts."</string>
     <string name="l_2634ab26a16c" formatted="false">"Tap the screen to click. What you type in this bar lands as you typed it, whatever your keyboard's layout."</string>
@@ -486,6 +490,7 @@
     <string name="l_29239a6e1041_other" formatted="false">"Every %s minutes"</string>
     <string name="l_2941c5ce61f1" formatted="false">"See all"</string>
     <string name="l_294813958c81" formatted="false">"Loudness by kind"</string>
+    <string name="l_29538b53771f" formatted="false">"Hide API key"</string>
     <string name="l_2981a383917f" formatted="false">"Personality"</string>
     <string name="l_29894c7a3a69" formatted="false">"Nothing rang: %s turned off this kind of notification."</string>
     <string name="l_29a10ae9cad4" formatted="false">"Hermes ran into a problem on the server. Check the Hermes logs, then try again."</string>
@@ -498,6 +503,7 @@
     <string name="l_2a3b928d0bf3" formatted="false">"Calls per day: %s"</string>
     <string name="l_2a4045814d86" formatted="false">"Couldn't update the main gateway."</string>
     <string name="l_2a40f7081f73" formatted="false">"The push relay must use HTTPS (or this phone's own loopback address)."</string>
+    <string name="l_2a4ccd8c774d" formatted="false">"Firebase is available on this phone."</string>
     <string name="l_2a4d562b1d9a" formatted="false">"Tabs"</string>
     <string name="l_2a5201a196c7" formatted="false">"You act on them in the middle of the day"</string>
     <string name="l_2a8ae5e82908" formatted="false">"Move Later"</string>
@@ -740,6 +746,7 @@
     <string name="l_3ea6913eff14" formatted="false">"Answered on another device"</string>
     <string name="l_3ef142b8603a" formatted="false">"What's worth a call"</string>
     <string name="l_3f238746bf36" formatted="false">"Just me"</string>
+    <string name="l_3f31496606b7" formatted="false">"Firebase settings cleared from this phone."</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse brought this up: %s\n\nHelp me take care of it before then."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Workstream Model"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Each run sees what the last one reported, so it can avoid repeats."</string>
@@ -753,6 +760,7 @@
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Keep them"</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes needs your response before it can continue."</string>
+    <string name="l_4091db007453" formatted="false">"Your own Firebase settings"</string>
     <string name="l_40ab5f0b0879" formatted="false">"Nothing rang: the relay no longer knows this profile's devices. Pair this profile again in Settings &gt; Notifications."</string>
     <string name="l_40bef7570dd2" formatted="false">"Leave blank"</string>
     <string name="l_40cd315bd470" formatted="false">"Something else…"</string>
@@ -1089,6 +1097,7 @@
     <string name="l_5dfc1b7eb16e" formatted="false">"Couldn't register with that UnifiedPush distributor."</string>
     <string name="l_5e080b23571b" formatted="false">"%s needs your response before it can continue."</string>
     <string name="l_5e22a13a8ecb" formatted="false">"Turn off and delete"</string>
+    <string name="l_5e404b1d46f2" formatted="false">"That google-services.json has no Android app matching this app. Download the google-services.json for Conduit and paste it again."</string>
     <string name="l_5e5bbf1923ff" formatted="false">"Sign-in was not completed. You can return to Conduit."</string>
     <string name="l_5eb007611152" formatted="false">"Could not duplicate the bot: %s"</string>
     <string name="l_5edc9ea7d3f7" formatted="false">"Someone invited you to %s"</string>
@@ -1588,6 +1597,7 @@
     <string name="l_8cbd51eb607a" formatted="false">"Health Connect has no mobility, symptom or hearing data, and sends no detailed readings, so those groups from the iPhone app aren't here."</string>
     <string name="l_8cd9373697bb" formatted="false">"Symptoms"</string>
     <string name="l_8d029cd15e79" formatted="false">"Pulse brought this up: %s\n\nLet's look into it."</string>
+    <string name="l_8d24e5afd2e9" formatted="false">"Show API key"</string>
     <string name="l_8d27882331d1" formatted="false">"Installing…"</string>
     <string name="l_8d28c19b50b8" formatted="false">"%s needs your OK."</string>
     <string name="l_8d2da66ae75b" formatted="false">"Your speech server answered a call by itself, so Hermes never got a turn. Turn on Hermes answers under Your speech server."</string>
@@ -1597,6 +1607,7 @@
     <string name="l_8d65c4e273cb_many" formatted="false">"Every %s hours"</string>
     <string name="l_8d65c4e273cb_one" formatted="false">"Every %s hour"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"Every %s hours"</string>
+    <string name="l_8d5a5e72e8e8" formatted="false">"That google-services.json is missing required Firebase settings. Paste the complete file again."</string>
     <string name="l_8d6b34815ba4" formatted="false">"Display Name"</string>
     <string name="l_8d87f6060d1b" formatted="false">"The push relay sent a registration proof to this phone, but it didn't arrive. Check this device's network connection, then try again."</string>
     <string name="l_8da2959d3753" formatted="false">"socket is not open"</string>
@@ -1667,6 +1678,7 @@
     <string name="l_94a099e85026" formatted="false">"Show tool calls and expandable details in conversations."</string>
     <string name="l_94a6ec6bb35b" formatted="false">"Other data"</string>
     <string name="l_94ac9a58b609" formatted="false">"Rename…"</string>
+    <string name="l_95403628d5a5" formatted="false">"Firebase API key"</string>
     <string name="l_954a37b644eb" formatted="false">"Expand %s"</string>
     <string name="l_956bfe263fad" formatted="false">"The model Hermes answers you with in a voice conversation. Reasoning is off by default so replies start sooner; typed messages keep the chat's model. Hermes Desktop uses this setting too."</string>
     <string name="l_95758764088b" formatted="false">"Show token"</string>
@@ -1792,6 +1804,7 @@
     <string name="l_9e4e4dbac2bb" formatted="false">"Retry sending: %s"</string>
     <string name="l_9e65ef47d7c7" formatted="false">"The push relay no longer knows this phone. Turn notifications off and on again."</string>
     <string name="l_9e7dc4117128" formatted="false">"Recommended for remote access"</string>
+    <string name="l_9e8ac62fdb2a" formatted="false">"Firebase storage bucket (optional)"</string>
     <string name="l_9eb224e91347" formatted="false">"Briefings, quiet hours &amp; pulse memory"</string>
     <string name="l_9ed67beadf30" formatted="false">"%s of %s tokens"</string>
     <string name="l_9ef4f4419822" formatted="false">"What this bot is for"</string>
@@ -1915,6 +1928,7 @@
     <string name="l_a7f8e7cc0d43" formatted="false">"just now"</string>
     <string name="l_a7f9620cca32" formatted="false">"On this device"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
+    <string name="l_a858d047d571" formatted="false">"Paste google-services.json"</string>
     <string name="l_a866f54b11dc" formatted="false">"Your speech server didn't ask Hermes for a reply. Check that it's running and that its model address and key match Settings &gt; Voice &gt; Local Live."</string>
     <string name="l_a86a38b80743_few" formatted="false">"%s more files"</string>
     <string name="l_a86a38b80743_many" formatted="false">"%s more files"</string>
@@ -1945,6 +1959,7 @@
     <string name="l_aad068b57785" formatted="false">"Accounts and access"</string>
     <string name="l_aae59f9dbbc0" formatted="false">"Fitness"</string>
     <string name="l_aafb854cab98" formatted="false">"The screen is off"</string>
+    <string name="l_ab0b12d2d02c" formatted="false">"Paste your Firebase project's google-services.json here, then fill the settings below and save."</string>
     <string name="l_ab0bec19ea80" formatted="false">"Resuming…"</string>
     <string name="l_ab22b8aef18e" formatted="false">"Check first"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
@@ -2087,6 +2102,8 @@
     <string name="l_b6ab930408a8" formatted="false">"Nothing yet. Rate Pulse's cards and what it learns shows up here."</string>
     <string name="l_b6bd42e4e730" formatted="false">"In progress"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Most lines Hermes reads from a file at once."</string>
+    <string name="l_b707f8311c16" formatted="false">"That google-services.json isn't valid JSON. Paste the file contents again."</string>
+    <string name="l_b70a846ec7ed" formatted="false">"Firebase is not configured on this phone. Add your own Firebase settings below — only this phone gets them."</string>
     <string name="l_b7132a7ae678" formatted="false">"Type on the screen"</string>
     <string name="l_b7372871c73a" formatted="false">"Choose how Conduit appears across this device."</string>
     <string name="l_b74c7f2dabb6" formatted="false">"Delete scheduled job?"</string>
@@ -2130,6 +2147,7 @@
     <string name="l_b9b9df485b8c" formatted="false">"Saved dashboards"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Working directory, approvals, and privacy"</string>
     <string name="l_b9db1d79e357" formatted="false">"This sets the Hermes speaking voice for the default profile. Other bots keep their own."</string>
+    <string name="l_b9ea461e6c64" formatted="false">"These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. They are only needed when this build has no Firebase configuration of its own."</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animate the call orb"</string>
     <string name="l_ba164282ffe9" formatted="false">"Could not reach your speech server."</string>
     <string name="l_ba20f294bc39" formatted="false">"React to this response"</string>
@@ -2160,6 +2178,7 @@
     <string name="l_bce06414177f" formatted="false">"Search"</string>
     <string name="l_bcfc8dba0808" formatted="false">"This doesn’t change what workstreams may do: their approvals stay as set under Safety."</string>
     <string name="l_bd1e385473c0" formatted="false">"Create Bot"</string>
+    <string name="l_bd49ab683004" formatted="false">"Filled Firebase settings from google-services.json. Check them below, then tap Save Firebase settings."</string>
     <string name="l_bd7e5281a806" formatted="false">"Point the camera at the code Hermes shows. For an address shown as text, tap it."</string>
     <string name="l_bd8f963acb59" formatted="false">"Save Fallback Models"</string>
     <string name="l_bd9471e442fa" formatted="false">"Install waits for Hermes' security scan."</string>
@@ -2257,6 +2276,7 @@
     <string name="l_c5aa340f7ece" formatted="false">"Rounded"</string>
     <string name="l_c5c7566a5268" formatted="false">"Deletes what the host kept from this phone and turns sharing off."</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Sent to %s"</string>
+    <string name="l_c612f4043559" formatted="false">"Firebase app ID"</string>
     <string name="l_c614ba7c453c" formatted="false">"Auto"</string>
     <string name="l_c660895c8e21" formatted="false">"Recent messages left intact by compression."</string>
     <string name="l_c66b2adcc5fc" formatted="false">"Signing in…"</string>
@@ -2311,6 +2331,7 @@
     <string name="l_c9cd066b6d5e" formatted="false">"GitHub returned HTTP %s"</string>
     <string name="l_c9d88a87a5bb" formatted="false">"Detailed"</string>
     <string name="l_c9e76ccad2f9" formatted="false">"Couldn't save the file. Try again."</string>
+    <string name="l_c9f83d72a70e" formatted="false">"Couldn't clear the Firebase settings from this phone."</string>
     <string name="l_ca04227ac3bf" formatted="false">"What a helper model read while the work ran."</string>
     <string name="l_ca07079c8bbb" formatted="false">"Copy Command"</string>
     <string name="l_ca09c54bff74" formatted="false">"Capabilities"</string>
@@ -2581,6 +2602,7 @@
     <string name="l_e017b13f7cf4" formatted="false">"close code %s"</string>
     <string name="l_e01fa717bacc" formatted="false">"Offline"</string>
     <string name="l_e04b3b7089b5" formatted="false">"Could not load scheduled-job runs: %s"</string>
+    <string name="l_e06243a648fc" formatted="false">"Enter the Firebase API key, project ID, sender ID, and app ID, then save."</string>
     <string name="l_e0656033011e" formatted="false">"Release channel"</string>
     <string name="l_e06a33d6a57b" formatted="false">"Jump to bottom"</string>
     <string name="l_e09212c7d3ea" formatted="false">"Skills"</string>
@@ -2821,6 +2843,7 @@
     <string name="l_f749ca612cb2" formatted="false">"Female · Mainland China"</string>
     <string name="l_f7810b2678d7" formatted="false">"Not relevant"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse reminded me: %s\n\nLet's take care of it now."</string>
+    <string name="l_f7d9e1abb23c" formatted="false">"Firebase settings saved on this phone."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"Read chats, track promises, and surface cards on the Pulse screen."</string>
     <string name="l_f8405a8bd0aa" formatted="false">"Check chats now"</string>
@@ -2880,6 +2903,7 @@
     <string name="l_fc4a695f02a8" formatted="false">"App"</string>
     <string name="l_fc6182fe3069" formatted="false">"Kanban task details"</string>
     <string name="l_fc7dfe33d88e" formatted="false">"Enabled · %s"</string>
+    <string name="l_fc86bcf4153f" formatted="false">"Save Firebase settings"</string>
     <string name="l_fc9368f5f880" formatted="false">"Hermes forgets this connector's settings for this profile."</string>
     <string name="l_fcb7965e0aed" formatted="false">"Location is off for Conduit on this phone."</string>
     <string name="l_fce06e20e5f7" formatted="false">"Comments"</string>

@@ -40,6 +40,7 @@ import app.conduit.android.push.DirectWebSocketBridge
 import app.conduit.android.push.EncryptedPushStore
 import app.conduit.android.push.FileSeenStore
 import app.conduit.android.push.FirebaseMessagingToken
+import app.conduit.android.push.FirebaseRuntime
 import app.conduit.android.push.NotificationAvatarCache
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushPairingClient
@@ -395,6 +396,15 @@ class ConduitApp : Application() {
         // registration, transport preferences, and pairing keys live in their own
         // encrypted store, and every dashboard call goes over the signed-in connection.
         pushStore = EncryptedPushStore(this)
+        // This phone's own runtime Firebase config, when one is stored,
+        // becomes the default Firebase app now — before any push can
+        // wake this process — so FCM delivery works with the app killed.
+        // No stored config means no initialization attempt at all: a
+        // build without Firebase behaves exactly as it did.
+        val storedFirebaseConfig = pushStore.firebaseRuntimeConfig
+        if (storedFirebaseConfig != null) {
+            FirebaseRuntime.ensureInitialized(this, storedFirebaseConfig)
+        }
         pushSeen = FileSeenStore(File(filesDir, "e2e-seen.json"))
         notificationAvatarCache = NotificationAvatarCache(this)
         val currentDashboardScope = {
@@ -566,7 +576,7 @@ class ConduitApp : Application() {
         pushService = PushService(
             store = pushStore,
             relay = RelayClient(httpClient),
-            tokens = FirebaseMessagingToken(this),
+            tokens = FirebaseMessagingToken(this) { pushStore.firebaseRuntimeConfig },
             dashboard = pushDashboard,
             deviceName = android.os.Build.MODEL.orEmpty(),
             baseUrl = { connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl },

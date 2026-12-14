@@ -133,6 +133,28 @@ class PushService(
 
     override fun isFirebaseAvailable(): Boolean = tokens.isAvailable()
 
+    override fun firebaseRuntimeConfig(): FirebaseRuntimeConfig? = store.firebaseRuntimeConfig
+
+    override fun setFirebaseRuntimeConfig(config: FirebaseRuntimeConfig?): Boolean {
+        if (config == null) {
+            store.firebaseRuntimeConfig = null
+            // Availability follows the stored config at once (see
+            // FirebaseMessagingToken): clearing flips FCM back off in the
+            // UI even though this process initialized a Firebase app from
+            // the config while it was stored.
+            refreshResolvedState()
+            return true
+        }
+        val clean = config.normalized()
+        if (!clean.isValid()) return false
+        store.firebaseRuntimeConfig = clean
+        // Resolving the transport asks the token whether Firebase is
+        // available, which initializes the stored config's app (or finds
+        // the baked-in one), so FCM can become the active transport here.
+        refreshResolvedState()
+        return true
+    }
+
     /** Whether [DirectHostPushWatcher] and [DirectPushJobService] should actively poll the host. */
     fun shouldRunDirectWatcher(): Boolean = store.directEnabled
 

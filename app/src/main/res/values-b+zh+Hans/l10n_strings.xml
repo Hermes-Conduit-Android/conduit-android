@@ -47,6 +47,7 @@
     <string name="l_03342dbb856b" formatted="false">"适中"</string>
     <string name="l_03539eab9c8c" formatted="false">"一个已保存的地点"</string>
     <string name="l_03947fc11a96" formatted="false">"运行：%s"</string>
+    <string name="l_03b11aa84ff0" formatted="false">"从粘贴的 JSON 填写设置"</string>
     <string name="l_03b162c4a6c8" formatted="false">"尚无文件夹"</string>
     <string name="l_03b6be9d6c59" formatted="false">"%s 行"</string>
     <string name="l_03c64a9786f7" formatted="false">"%s 个字符"</string>
@@ -116,6 +117,7 @@
     <string name="l_099c2a49b1f5" formatted="false">"%s MB"</string>
     <string name="l_09bcfa7a300d" formatted="false">"快速隧道的地址在重启后会改变，而且任何人找到它都能尝试登录，请保持控制台密码足够强。自有域名的命名隧道（可再加上 Cloudflare Access）更稳定。Conduit 本身不会对外公开你的电脑；隧道是在 Hermes 电脑上运行的。"</string>
     <string name="l_09c1caa32452" formatted="false">"仍然使用"</string>
+    <string name="l_09c9c7e5ed0f" formatted="false">"Firebase 发送方 ID"</string>
     <string name="l_09ca55ca52d2" formatted="false">"共享"</string>
     <string name="l_09e871c98fef" formatted="false">"图像"</string>
     <string name="l_09edfd2b9d28" formatted="false">"仅脚本"</string>
@@ -250,6 +252,7 @@
     <string name="l_15a56219ef61" formatted="false">"正在等待 UnifiedPush 分发器分配端点。在此期间，直接连接会处理提醒。"</string>
     <string name="l_15bd4acbf0ba" formatted="false">"需要批准或回答时来电"</string>
     <string name="l_15d88eb6fc32" formatted="false">"未排程"</string>
+    <string name="l_15dbfd8ee387" formatted="false">"清除 Firebase 设置"</string>
     <string name="l_1612e7f23da4" formatted="false">"此仪表板已保存的登录信息和 Cookie 将从此设备删除，与它共享的位置、健康数据和电话信息也会停止。它的通知也不会再发送到此设备。其他仪表板不受影响。"</string>
     <string name="l_16213f85d7a6" formatted="false">"应用更新"</string>
     <string name="l_1627510b242f" formatted="false">"分支"</string>
@@ -425,6 +428,7 @@
     <string name="l_25bec0124d82" formatted="false">"搜索技能、工具、连接器、插件"</string>
     <string name="l_25f0116d437d" formatted="false">"让 Hermes 设置仪表盘"</string>
     <string name="l_260ff8ae7182" formatted="false">"下移"</string>
+    <string name="l_261e49e1e04e" formatted="false">"Firebase 项目 ID"</string>
     <string name="l_2621c6fd51a5" formatted="false">"归档"</string>
     <string name="l_2622120142eb" formatted="false">"Hermes 会从主机删除这个插件。它仍会加载，直到网关重启。"</string>
     <string name="l_2634ab26a16c" formatted="false">"轻点屏幕即可点击。无论你的键盘布局如何，你在此栏输入的内容都会原样发送。"</string>
@@ -462,6 +466,7 @@
     <string name="l_29239a6e1041_other" formatted="false">"每 %s 分钟"</string>
     <string name="l_2941c5ce61f1" formatted="false">"查看全部"</string>
     <string name="l_294813958c81" formatted="false">"按类别的音量"</string>
+    <string name="l_29538b53771f" formatted="false">"隐藏 API 密钥"</string>
     <string name="l_2981a383917f" formatted="false">"性格"</string>
     <string name="l_29894c7a3a69" formatted="false">"没有响铃：%s 关闭了这类通知。"</string>
     <string name="l_29a10ae9cad4" formatted="false">"Hermes 服务器出现问题。请查看 Hermes 日志后重试。"</string>
@@ -474,6 +479,7 @@
     <string name="l_2a3b928d0bf3" formatted="false">"每天来电次数：%s"</string>
     <string name="l_2a4045814d86" formatted="false">"无法更新主要网关。"</string>
     <string name="l_2a40f7081f73" formatted="false">"推送中继器必须使用 HTTPS（或这部手机本身的回环地址）。"</string>
+    <string name="l_2a4ccd8c774d" formatted="false">"Firebase 已在此部手机上可用。"</string>
     <string name="l_2a4d562b1d9a" formatted="false">"标签页"</string>
     <string name="l_2a5201a196c7" formatted="false">"你会在午间处理"</string>
     <string name="l_2a8ae5e82908" formatted="false">"后移"</string>
@@ -710,6 +716,7 @@
     <string name="l_3ea6913eff14" formatted="false">"已在其他设备回答"</string>
     <string name="l_3ef142b8603a" formatted="false">"什么事值得来电"</string>
     <string name="l_3f238746bf36" formatted="false">"只有我"</string>
+    <string name="l_3f31496606b7" formatted="false">"Firebase 设置已从这部手机清除。"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse 提到了这件事：%s\n\n帮我在截止前处理好。"</string>
     <string name="l_3f790c8b31ec" formatted="false">"工作流模型"</string>
     <string name="l_3fb7ded8925e" formatted="false">"每次运行都能看到上次报告的内容，从而避免重复。"</string>
@@ -723,6 +730,7 @@
     <string name="l_402a93d1164b" formatted="false">"圆角方形"</string>
     <string name="l_40343dab3a33" formatted="false">"保留"</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes 需要你的回复才能继续。"</string>
+    <string name="l_4091db007453" formatted="false">"你的 Firebase 设置"</string>
     <string name="l_40ab5f0b0879" formatted="false">"没有响铃：中继已不再认识此配置文件的设备。请在“设置”&gt;“通知”中重新配对此配置文件。"</string>
     <string name="l_40bef7570dd2" formatted="false">"留空"</string>
     <string name="l_40cd315bd470" formatted="false">"其他…"</string>
@@ -1044,6 +1052,7 @@
     <string name="l_5dfc1b7eb16e" formatted="false">"无法向该 UnifiedPush 分发器注册。"</string>
     <string name="l_5e080b23571b" formatted="false">"%s 需要你的回复才能继续。"</string>
     <string name="l_5e22a13a8ecb" formatted="false">"关闭并删除"</string>
+    <string name="l_5e404b1d46f2" formatted="false">"该 google-services.json 没有与此应用匹配的 Android 应用。请下载 Conduit 的 google-services.json 后再粘贴。"</string>
     <string name="l_5e5bbf1923ff" formatted="false">"登录未完成。你可以返回 Conduit。"</string>
     <string name="l_5eb007611152" formatted="false">"无法复制机器人：%s"</string>
     <string name="l_5edc9ea7d3f7" formatted="false">"有人邀请你加入 %s"</string>
@@ -1531,12 +1540,14 @@
     <string name="l_8cbd51eb607a" formatted="false">"Health Connect 没有行动、症状或听力数据，也不会发送详细读数，因此 iPhone 应用中的那些分组在这里没有。"</string>
     <string name="l_8cd9373697bb" formatted="false">"症状"</string>
     <string name="l_8d029cd15e79" formatted="false">"Pulse 提到了这件事：%s\n\n我们来看看。"</string>
+    <string name="l_8d24e5afd2e9" formatted="false">"显示 API 密钥"</string>
     <string name="l_8d27882331d1" formatted="false">"正在安装…"</string>
     <string name="l_8d28c19b50b8" formatted="false">"%s 需要你的批准。"</string>
     <string name="l_8d2da66ae75b" formatted="false">"你的语音服务器在一次通话中自行作答，Hermes 没有得到发言机会。请在“你的语音服务器”下开启“由 Hermes 回答”。"</string>
     <string name="l_8d3bc8ba49fd" formatted="false">"提示缓存有效 · 剩余 %s（至 %s）"</string>
     <string name="l_8d45dfa82d70" formatted="false">"无法连接 Hermes 来呼叫。请检查网络连接后重试。"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"每 %s 小时"</string>
+    <string name="l_8d5a5e72e8e8" formatted="false">"该 google-services.json 缺少必要的 Firebase 设置。请重新粘贴完整文件。"</string>
     <string name="l_8d6b34815ba4" formatted="false">"显示名称"</string>
     <string name="l_8d87f6060d1b" formatted="false">"推送中继器已将注册验证发送到这部手机，但尚未送达。请检查此设备的网络连接后重试。"</string>
     <string name="l_8da2959d3753" formatted="false">"连接尚未打开"</string>
@@ -1604,6 +1615,7 @@
     <string name="l_94a099e85026" formatted="false">"在对话中显示工具调用及可展开的详情。"</string>
     <string name="l_94a6ec6bb35b" formatted="false">"其他数据"</string>
     <string name="l_94ac9a58b609" formatted="false">"重命名…"</string>
+    <string name="l_95403628d5a5" formatted="false">"Firebase API 密钥"</string>
     <string name="l_954a37b644eb" formatted="false">"展开 %s"</string>
     <string name="l_956bfe263fad" formatted="false">"Hermes 在语音对话中回复你时使用的模型。推理默认关闭，以便更快开始回复；输入的消息仍使用聊天的模型。Hermes Desktop 也使用此设置。"</string>
     <string name="l_95758764088b" formatted="false">"显示令牌"</string>
@@ -1726,6 +1738,7 @@
     <string name="l_9e4e4dbac2bb" formatted="false">"重新发送：%s"</string>
     <string name="l_9e65ef47d7c7" formatted="false">"推送中继器已不再识别这部手机。请先关闭通知，再重新开启。"</string>
     <string name="l_9e7dc4117128" formatted="false">"推荐用于远程访问"</string>
+    <string name="l_9e8ac62fdb2a" formatted="false">"Firebase 存储桶（可选）"</string>
     <string name="l_9eb224e91347" formatted="false">"晨间简报、安静时段与 Pulse 记忆"</string>
     <string name="l_9ed67beadf30" formatted="false">"%s / %s 个 token"</string>
     <string name="l_9ef4f4419822" formatted="false">"这个机器人的用途"</string>
@@ -1849,6 +1862,7 @@
     <string name="l_a7f8e7cc0d43" formatted="false">"刚刚"</string>
     <string name="l_a7f9620cca32" formatted="false">"本机"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"提示词"</string>
+    <string name="l_a858d047d571" formatted="false">"粘贴 google-services.json"</string>
     <string name="l_a866f54b11dc" formatted="false">"你的语音服务器没有向 Hermes 请求回复。请确认它正在运行，且模型地址和密钥与「设置」&gt;「语音」&gt;「Local Live」一致。"</string>
     <string name="l_a86a38b80743_other" formatted="false">"另外 %s 个文件"</string>
     <string name="l_a897a5dcca03" formatted="false">"你的机器人没有一个能加入这个聊天室。"</string>
@@ -1876,6 +1890,7 @@
     <string name="l_aad068b57785" formatted="false">"账户和访问权限"</string>
     <string name="l_aae59f9dbbc0" formatted="false">"健身"</string>
     <string name="l_aafb854cab98" formatted="false">"屏幕已关闭"</string>
+    <string name="l_ab0b12d2d02c" formatted="false">"在此粘贴你的 Firebase 项目的 google-services.json，再填写下方设置并保存。"</string>
     <string name="l_ab0bec19ea80" formatted="false">"正在恢复…"</string>
     <string name="l_ab22b8aef18e" formatted="false">"先检查"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"插件"</string>
@@ -2012,6 +2027,8 @@
     <string name="l_b6ab930408a8" formatted="false">"暂无内容。为 Pulse 的卡片评分后，它学到的内容会显示在这里。"</string>
     <string name="l_b6bd42e4e730" formatted="false">"进行中"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Hermes 一次从文件读取的最大行数。"</string>
+    <string name="l_b707f8311c16" formatted="false">"该 google-services.json 不是有效的 JSON。请重新粘贴文件内容。"</string>
+    <string name="l_b70a846ec7ed" formatted="false">"此部手机尚未配置 Firebase。在下方添加你自己的 Firebase 设置——只有这部手机会得到它们。"</string>
     <string name="l_b7132a7ae678" formatted="false">"在屏幕上输入"</string>
     <string name="l_b7372871c73a" formatted="false">"选择 Conduit 在此设备上的外观。"</string>
     <string name="l_b74c7f2dabb6" formatted="false">"删除定时任务？"</string>
@@ -2055,6 +2072,7 @@
     <string name="l_b9b9df485b8c" formatted="false">"已保存的控制台"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"工作目录、审批与隐私"</string>
     <string name="l_b9db1d79e357" formatted="false">"此设置会将 Hermes 说话声音设为默认配置文件的声音。其他机器人维持各自的设置。"</string>
+    <string name="l_b9ea461e6c64" formatted="false">"这些 Firebase 值只会留在这部手机上，存放在与配对设置相同的加密存储中。只有在此构建没有自己的 Firebase 设置时才需要它们。"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"通话光球动画"</string>
     <string name="l_ba164282ffe9" formatted="false">"无法连接到你的语音服务器。"</string>
     <string name="l_ba20f294bc39" formatted="false">"回应这条回复"</string>
@@ -2085,6 +2103,7 @@
     <string name="l_bce06414177f" formatted="false">"搜索"</string>
     <string name="l_bcfc8dba0808" formatted="false">"这不会改变工作流可以做的事：它们的审批仍按“安全”中的设置。"</string>
     <string name="l_bd1e385473c0" formatted="false">"创建机器人"</string>
+    <string name="l_bd49ab683004" formatted="false">"已从 google-services.json 填写 Firebase 设置。请查看下方内容，然后点“保存 Firebase 设置”。"</string>
     <string name="l_bd7e5281a806" formatted="false">"将相机对准 Hermes 显示的代码。若显示的是文字地址，请点它。"</string>
     <string name="l_bd8f963acb59" formatted="false">"保存备用模型"</string>
     <string name="l_bd9471e442fa" formatted="false">"安装需等待 Hermes 的安全扫描。"</string>
@@ -2182,6 +2201,7 @@
     <string name="l_c5aa340f7ece" formatted="false">"圆体"</string>
     <string name="l_c5c7566a5268" formatted="false">"删除主机为这部手机保存的内容并关闭共享。"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"已发送到 %s"</string>
+    <string name="l_c612f4043559" formatted="false">"Firebase 应用 ID"</string>
     <string name="l_c614ba7c453c" formatted="false">"自动"</string>
     <string name="l_c660895c8e21" formatted="false">"压缩时保持原样的近期消息。"</string>
     <string name="l_c66b2adcc5fc" formatted="false">"正在登录…"</string>
@@ -2236,6 +2256,7 @@
     <string name="l_c9cd066b6d5e" formatted="false">"GitHub 返回 HTTP %s"</string>
     <string name="l_c9d88a87a5bb" formatted="false">"详细"</string>
     <string name="l_c9e76ccad2f9" formatted="false">"无法存储文件。请再试一次。"</string>
+    <string name="l_c9f83d72a70e" formatted="false">"无法清除此部手机上的 Firebase 设置。"</string>
     <string name="l_ca04227ac3bf" formatted="false">"工作进行期间辅助模型读到的内容。"</string>
     <string name="l_ca07079c8bbb" formatted="false">"复制命令"</string>
     <string name="l_ca09c54bff74" formatted="false">"功能"</string>
@@ -2497,6 +2518,7 @@
     <string name="l_e017b13f7cf4" formatted="false">"关闭代码 %s"</string>
     <string name="l_e01fa717bacc" formatted="false">"离线"</string>
     <string name="l_e04b3b7089b5" formatted="false">"无法加载定时任务运行记录：%s"</string>
+    <string name="l_e06243a648fc" formatted="false">"请输入 Firebase API 密钥、项目 ID、发送方 ID 与应用 ID，然后保存。"</string>
     <string name="l_e0656033011e" formatted="false">"发布渠道"</string>
     <string name="l_e06a33d6a57b" formatted="false">"跳到最下方"</string>
     <string name="l_e09212c7d3ea" formatted="false">"技能"</string>
@@ -2734,6 +2756,7 @@
     <string name="l_f749ca612cb2" formatted="false">"女性 · 中国大陆"</string>
     <string name="l_f7810b2678d7" formatted="false">"不相关"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse 提醒我：%s\n\n现在就处理吧。"</string>
+    <string name="l_f7d9e1abb23c" formatted="false">"Firebase 设置已保存到这部手机。"</string>
     <string name="l_f7f1997c6cd1" formatted="false">"会话"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"读取聊天、跟踪承诺，并在 Pulse 界面显示卡片。"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即检查聊天"</string>
@@ -2790,6 +2813,7 @@
     <string name="l_fc4a695f02a8" formatted="false">"App"</string>
     <string name="l_fc6182fe3069" formatted="false">"Kanban 任务详情"</string>
     <string name="l_fc7dfe33d88e" formatted="false">"已启用 · %s"</string>
+    <string name="l_fc86bcf4153f" formatted="false">"保存 Firebase 设置"</string>
     <string name="l_fc9368f5f880" formatted="false">"Hermes 会忘记这个连接器在此配置文件中的设置。"</string>
     <string name="l_fcb7965e0aed" formatted="false">"这部手机上 Conduit 的定位已关闭。"</string>
     <string name="l_fce06e20e5f7" formatted="false">"评论"</string>
