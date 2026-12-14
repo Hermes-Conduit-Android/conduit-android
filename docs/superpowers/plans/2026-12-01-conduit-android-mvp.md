@@ -1,5 +1,7 @@
 # Conduit for Android — Plan 1: Foundation and chat core
 
+> **Historical snapshot:** Archived Plan 1 implementation plan (2026-12-01), kept as a record of what was built. References below (such as SDK 35, `~/conduit-android`, `/tmp/hc`, and Hermes `0.23.5`) reflect the repo at that time. For current setup and architecture, see `docs/ARCHITECTURE.md`, `CONTRIBUTING.md`, and `docs/DEVELOPMENT.md`.
+
 > Plan 1 of 9. Full scope and order: `docs/superpowers/ROADMAP.md`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

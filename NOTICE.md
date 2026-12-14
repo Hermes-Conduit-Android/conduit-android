@@ -63,7 +63,34 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ## Libraries
 
-Conduit also uses open-source libraries (AndroidX and Jetpack Compose, OkHttp,
-Coil, Tink, Firebase Cloud Messaging, the Kotlin and kotlinx libraries,
-multiplatform-markdown-renderer), most of them under the Apache License 2.0.
-Their licenses are available from each project's repository.
+Conduit for Android ships the following direct runtime dependencies (versions
+from `gradle/libs.versions.toml`; Compose and Firebase versions are governed
+by their BOMs):
+
+- **AndroidX / Jetpack Compose** — Compose BOM 2026.06.01, Material3,
+  Material Icons Extended, Compose UI, UI tooling preview; Activity Compose
+  1.10.1, Navigation Compose 2.9.8, Lifecycle ViewModel Compose and
+  Lifecycle Runtime Compose 2.10.0, Security Crypto 1.1.0, Biometric 1.1.0,
+  Health Connect (`androidx.health.connect:connect-client`) 1.1.0, WebKit
+  1.12.1, Browser (Custom Tabs) 1.8.0, and CameraX 1.4.2 (`camera-core`,
+  `camera-camera2`, `camera-lifecycle`, `camera-view`).
+- **Kotlin and kotlinx** — Kotlin 2.4.21, kotlinx-coroutines-android 1.11.0,
+  kotlinx-serialization-json 1.13.0.
+- **OkHttp** 4.12.0, **Coil** 3.3.0 (`coil-compose`, `coil-network-okhttp`),
+  **Tink** 1.8.0 (`tink-android`), **multiplatform-markdown-renderer-m3**
+  0.39.0 (mikepenz), and **Guava** 32.1.2-android.
+- **Google SDKs** — Firebase BOM 35.2.0 and Firebase Cloud Messaging,
+  Google Play Services Location 21.3.0 (`play-services-location`), and
+  ML Kit barcode scanning 17.3.0 (`com.google.mlkit:barcode-scanning`).
+
+Most of these libraries are under the Apache License 2.0; Google's Firebase,
+Play services and ML Kit SDKs are under Google's terms for those SDKs. Their
+license texts are available from each project's repository.
+
+Test-only dependencies (not shipped in the app): JUnit 4.13.2, org.json
+20250517, kotlinx-coroutines-test 1.11.0, MockWebServer (OkHttp 4.12.0), and
+Robolectric 4.16.1.
+
+Bundled web assets (KaTeX, Mermaid and the noVNC Bot Screen viewer) ship under
+`app/src/main/assets/`; see [app/src/main/assets/THIRD_PARTY.md](app/src/main/assets/THIRD_PARTY.md)
+for their versions, sources and licenses.

@@ -15,7 +15,7 @@ Older notes were removed as stale. They described unbuilt cloud-sandbox copies a
 
 ## Backlog restored 2026-12-13 — verify before picking up
 
-Restored 2026-12-13 from the pre-rewrite TODO (`git show HEAD:docs/superpowers/TODO.md` before the rewrite). Only still-missing "Not ported" detail and phone-check risks were restored. Lines now built (for example Local Live, Cloudflare Access, browser/OAuth sign-in, device-only Chat settings, Branch/Retry/Pin) and pure history (branch names, uncompiled flags, test counts) were not restored. Verify each item in code before picking it up; this section is a backlog source, not a verified gap list. Verified gaps live in [PORT-AUDIT](../PORT-AUDIT.md).
+Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/superpowers/TODO.md`, the commit before the rewrite). Only still-missing "Not ported" detail and phone-check risks were restored. Lines now built (for example Local Live, Cloudflare Access, browser/OAuth sign-in, device-only Chat settings, Branch/Retry/Pin) and pure history (branch names, uncompiled flags, test counts) were not restored. Verify each item in code before picking it up; this section is a backlog source, not a verified gap list. Verified gaps live in [PORT-AUDIT](../PORT-AUDIT.md).
 
 ### Voice (Plan 4)
 
@@ -48,7 +48,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show HEAD:docs/superpowers/T
 
 ### Skills, tools, models and plugins
 
-- **Skill detail pages and bulk switches.** Skill/toolset detail pages and bulk Turn All On/Off are not ported.
+- **Installed-skill detail pages and bulk switches.** Installed-skill/toolset detail pages and bulk Turn All On/Off are not ported (hub skill detail is built; see [FEATURES](../FEATURES.md)).
 - **Connector editor, OAuth and Add Server.** Connector editor page (JSON/form), in-app OAuth sign-in, Add Server by hand, and saved keys are not ported. See also the verified connector entry in [PORT-AUDIT](../PORT-AUDIT.md).
 - **Plugin settings and catalog detail.** Plugin settings pages, the catalog detail page with screenshots, and plugin sign-in commands are not ported. Restarting the gateway from the app is also outstanding.
 - **Hosted apps.** `HostedAppsViews` equivalent is not ported.

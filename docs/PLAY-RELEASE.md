@@ -12,6 +12,17 @@ trust Play Console.
 > `targetSdk` 36 in `app/build.gradle.kts`. Still build on your PC before a
 > release (`./gradlew :app:assembleDebug`, then `:app:bundleRelease`).
 
+> **Pre-publish blockers (clear before the first upload):**
+> 1. `docs/PRIVACY.md` still has the `[YOUR CONTACT EMAIL]` placeholder
+>    and is marked as a draft: put in a real contact address and finish the
+>    legal review its header calls for.
+> 2. `docs/play/DECLARATIONS.md` still has `[FILL]` placeholders (reviewer
+>    dashboard credentials, consent screenshots, demo videos): fill every
+>    one before submitting.
+> 3. `docs/play/assets/screenshots/03-setup-access.png` is byte-identical
+>    to `02-setup-dashboard.png`: recapture the real setup-access screen
+>    before uploading to Play Console.
+
 ---
 
 ## 0. Decisions to make before anything is uploaded
@@ -33,7 +44,7 @@ appears in: the relay's `bundle_id` check (`RelayClient.BUNDLE_ID`), the relay's
 
 | Option | Id | Notes |
 | --- | --- | --- |
-| A (recommended) | `io.github.twbluenaxela.conduit` | Reverse-domain of a namespace you actually own (your GitHub account), the usual convention for projects with no own domain. Cannot collide with the iOS creator's bundle id or anyone else's. |
+| A | `io.github.twbluenaxela.conduit` | Reverse-domain of a namespace you actually own (your GitHub account), the usual convention for projects with no own domain. Cannot collide with the iOS creator's bundle id or anyone else's. |
 | B | `app.conduit.android` (keep) | Zero code change, but `conduit.app` is a domain nobody here owns; someone else could claim the namespace and it reads as an official id. Works, but weaker. |
 | C | your own domain, reversed (e.g. `com.yourname.conduit`) | Best if you buy a domain, which you also need for a nicer privacy policy URL. |
 
@@ -163,7 +174,7 @@ declarations. Then complete everything under Dashboard -> "Set up your app":
 | Content rating | IARC questionnaire. Chat client for the user's own AI server, no built-in violence/sex/etc. Answer user-generated/AI-generated content honestly (AI replies are produced by the user's own server). |
 | Target audience | 18+ (or 13+); not for children |
 | Data safety | See section 5 |
-| Government / financial / health apps | No |
+| Government / financial / health apps | Yes (Health Connect, see §5.1; no government or financial features) |
 | News app, COVID, etc. | No |
 | **Full-screen intent** | The manifest declares `USE_FULL_SCREEN_INTENT` for incoming calls from Hermes. Play only grants it automatically to calling and alarm apps; a "chat app with calls" may be refused. Calls now ring through a self-managed `ConnectionService` (the calling-app shape, which strengthens the declaration), but the Android 14+ grant flow is still unverified on a device. On the App content page declare the call feature honestly with a demo video, or remove the permission for v1 (calls then show as a normal heads-up notification). Decide before submitting; it is a one-line change in `AndroidManifest.xml`. |
 | **App self-updater (`REQUEST_INSTALL_PACKAGES`)** | **Strip before first Play upload** (including Closed Testing). Pre-Play GitHub builds use `REQUEST_INSTALL_PACKAGES` and `app.conduit.android.update` to download and install signed GitHub Releases. Google Play forbids self-updating APKs and restricts `REQUEST_INSTALL_PACKAGES`; split into `github` vs `play` Gradle flavors so the Play bundle omits both. **Not yet implemented:** `app/build.gradle.kts` has no `productFlavors` today (single flavor, manifest declares `REQUEST_INSTALL_PACKAGES`), so the flavor split must be added before the first Play upload. |
@@ -252,7 +263,7 @@ locks are ignored). Also keep Android Gradle Plugin new enough for API 36
 | App updates | The in-app update checker (`app/src/main/java/app/conduit/android/update/`) sends HTTPS requests to GitHub (`api.github.com` for the release lookup, `github.com` and `*.githubusercontent.com` hosts for the APK download, for `twbluenaxela/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata such as IP address and app version. Disclosed in `docs/PRIVACY.md` under "App updates (GitHub Releases)"; note the Play build will need to strip this updater before upload (section 3; not yet implemented). |
 | Way to request data deletion | In-app "Delete Saved Chats", sign out removes credentials; uninstall removes everything. Provide the privacy-policy URL as the deletion info. |
 | Credentials | Stored on-device in Android Keystore-encrypted storage |
-| Permissions | microphone (dictation, voice), notifications |
+| Permissions | Internet/network state; microphone (dictation, voice); notifications; location including background (`ACCESS_COARSE`/`FINE`/`BACKGROUND_LOCATION`, §5.1); Health Connect read-only (23 `READ_*` permissions, per-group opt-in, §5.1); camera (QR sign-in on-device; composer uses the system camera app); foreground service (`FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_REMOTE_MESSAGING`) for Direct Connection; `RECEIVE_BOOT_COMPLETED` (restores Direct Connection after reboot/update); self-managed calls (`MANAGE_OWN_CALLS`) + full-screen intent (`USE_FULL_SCREEN_INTENT`, §3); `REQUEST_INSTALL_PACKAGES` on GitHub builds only (strip for Play, §3) |
 
 ### 5.1 Location and health: Play's sensitive-permission rules (read before the first upload)
 
@@ -314,6 +325,10 @@ Data safety, content rating, reviewer access) lives in
 1. (Decisions) section 0 mostly done: id decided (`app.conduit.android`),
    creator takeover permission granted, artwork is original. Still open
    there: the store title pick and the credit-name string (section 6).
+   Also clear the three pre-publish blockers listed at the top of this
+   file (contact email + `PRIVACY.md` review, `DECLARATIONS.md`
+   `[FILL]` items, duplicated screenshot `03-setup-access.png`) before
+   the first upload.
 2. Build and fix `:app:bundleRelease` on your PC; test on your phone.
 3. Create the developer account (1), pay, verify identity.
 4. Create the app (3), finish all "Set up your app" items.

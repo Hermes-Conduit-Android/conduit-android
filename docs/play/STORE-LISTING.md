@@ -23,9 +23,10 @@ What you can do
 • Switch between bots and conversations, with saved lists that open instantly
 • Approve or reject agent actions from the app
 • Dictate messages and have replies read aloud (uses your phone's speech services or your server)
-• Browse projects, memory, skills, tools and models configured on your server
+• Browse projects on your server, and pick your default model in Settings > Models & providers
+• Turn skills and toolsets on or off, and browse connectors and plugins, in Settings > Skills & tools
 • Pair quickly by scanning a QR code
-• Use 14 languages, including English, 繁體中文, 简体中文, Japanese, Korean, German, French, Spanish and more
+• 14 languages including English, 繁體中文, 简体中文, Japanese, Korean, German, French and Spanish (coverage is partial: strings without a translation fall back to English)
 • Light and dark themes with accent colours
 
 Your data stays between your phone and your server. The developer runs no server, and the app has no ads and no analytics. See the privacy policy for details.
@@ -40,6 +41,18 @@ Source code: https://github.com/twbluenaxela/conduit-android
 
 ## Release notes (first release)
 First public release. Chat, approvals, voice, projects and settings.
+
+## Screenshots and assets
+
+- App icon `icon-512.png` (512x512) and feature graphic
+  `feature-1024x500.png` (1024x500) are in `docs/play/assets/`; upload
+  2-8 phone screenshots from `docs/play/assets/screenshots/`.
+- **Blocker:** `03-setup-access.png` is currently byte-identical to
+  `02-setup-dashboard.png` (same 252,565-byte file). Recapture the real
+  setup-access screen into `03-setup-access.png` before uploading to
+  Play Console; do not upload the duplicate.
+- Do not use the creator's mascot or crew artwork in any store asset
+  (see `docs/PLAY-RELEASE.md` section 0.3).
 
 ## Reviewer notes (App access box)
 Conduit needs a Hermes server. Test dashboard: [URL], user: [USER], password: [PASSWORD].

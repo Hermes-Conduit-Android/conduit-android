@@ -1,6 +1,6 @@
 # Conduit for Android — Roadmap
 
-Native Kotlin port of Hermes Conduit (iOS source: github.com/kaishi00/hermes-conduit; reference clone `/tmp/hc`).
+Native Kotlin port of Hermes Conduit (iOS source: github.com/kaishi00/hermes-conduit; reference clone: `<hermes-conduit checkout>`, a local checkout of the upstream iOS repo).
 Scope (user, 2026-12-01): the whole phone app. Only cuts: Apple Watch / Wear OS and CarPlay / Android Auto.
 
 Each plan is written in full when its turn comes, against the real interfaces the earlier plans produced.

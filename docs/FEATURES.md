@@ -1,0 +1,547 @@
+# Conduit for Android — features
+
+This guide describes what Conduit for Android does today, screen by screen, for
+people who run or use a Hermes dashboard. Settings paths are written the way
+the app writes them (for example **Settings > App > Updates**). Where a
+capability exists on iOS but is not built yet on Android, the text says so
+inline instead of leaving you to discover it. For the machinery under the
+screens, see [Architecture](ARCHITECTURE.md); for the dated gap list against
+the iOS app, see [Port audit](PORT-AUDIT.md).
+
+Conduit holds no account and runs no cloud of its own. It connects to the
+Hermes dashboard you run, and chats, files, and history stay on that machine.
+
+## Sign-in, auth, and multiple dashboards
+
+### How Conduit decides how to sign in
+
+When you enter a dashboard address, Conduit probes `GET /api/status` and
+reads `GET /api/auth/providers` (along with `auth_flows` and `auth_providers`
+on `/api/status`). Every screen shares the same result, so a dashboard is
+never treated as password-based in one place and browser-based in another.
+There are seven outcomes:
+
+1. **Password.** A provider advertises `"supports_password": true` and no
+   interactive provider is in play. You sign in with username and password;
+   Conduit logs in for session cookies, then mints a single-use WebSocket
+   ticket (`POST /api/auth/ws-ticket`) for the chat socket. No password is
+   sent beyond login.
+2. **Password or browser.** Both a password provider and a native
+   (non-password) provider exist. The password form is offered, with a
+   browser sign-in choice beside it. If exactly one native provider exists,
+   Conduit pins it; otherwise Hermes shows its own provider choice.
+3. **Native browser sign-in (PKCE).** No password provider, but Hermes
+   advertises the `native_pkce` flow. Conduit opens your system browser with
+   a PKCE S256 challenge. Hermes only accepts a loopback redirect
+   (`http://127.0.0.1:<port>/callback`), so the returned code arrives on a
+   one-off loopback listener and is exchanged at
+   `POST /auth/native/token`. You get Hermes' brokered bearer tokens:
+   `Authorization: Bearer` on REST calls and to mint WebSocket tickets,
+   refreshed at `/auth/native/refresh` shortly before expiry. A rotated
+   refresh token is saved on this device before it is used anywhere else,
+   because the old one is retired server-side.
+4. **Legacy browser (not usable yet).** The dashboard names an interactive
+   provider but does not advertise `native_pkce` (this includes the older
+   pre-password provider shape, where providers carry no `supports_password`
+   key at all). Conduit has no embedded-browser sign-in for Hermes providers
+   yet, so it says so plainly ("older Hermes that Conduit cannot open in a
+   browser yet. Update Hermes, then try again") instead of silently routing
+   you to a form that cannot work.
+5. **Deployment token only.** No providers are registered (the providers
+   route answers 503, or the list is empty) and `/api/status` lists
+   `session-token` in `auth_providers`. You paste the deployment token; it
+   rides as the `X-Hermes-Session-Token` header and as `?token=` on the
+   WebSocket, with no login call. The same token mode is used when you paste
+   a token on the sign-in screen directly.
+6. **Interactive edge sign-in (Cloudflare Access).** Discovery was answered
+   by a redirect to a sign-in service: nothing past the edge is visible yet.
+   Two ways through, both bound to that dashboard's exact origin and stored
+   only on this device:
+   - A Zero Trust **service token**: paste the Client ID and secret on the
+     sign-in screen (or later under **Settings > Connection**). They ride as
+     Cloudflare Access headers on every request to that origin, and never
+     to any other dashboard.
+   - An **interactive Access session**: Conduit opens the dashboard's own
+     sign-in page in an embedded browser, harvests only the
+     `CF_Authorization` cookie(s) the finished login set for the dashboard
+     host, and re-runs discovery past the edge. Cookie values are never
+     shown or logged.
+7. **No sign-in method.** The address answers like Hermes but names nothing
+   Conduit can use. You get an error, never a silent downgrade to another
+   sign-in form.
+
+One shortcut sits in front of all seven: if `GET /api/status` says
+`auth_required` is false (loopback dashboards), Conduit connects at once and
+scrapes the session token fresh from `GET /`
+(`window.__HERMES_SESSION_TOKEN__`) on each connect. Nothing token-shaped is
+stored for loopback sign-ins. Over a public `http://` address, Conduit warns
+before anything connects (including the initial probe) until you confirm the
+unencrypted connection.
+
+### Saved Dashboards
+
+Every dashboard you sign in to is kept in **Settings > Saved Dashboards**
+(also reachable from the chats list). Each entry keeps its own address,
+sign-in, cookies, Cloudflare credentials, and profile on this device,
+encrypted at rest. The list shows a letter badge for each dashboard: the
+first letter of its display name (a name you typed with Rename, or the host
+name), colored by list position from a six-color palette with generated
+hues beyond that. Tapping a dashboard switches to it; long-press renames it;
+**Add Dashboard** (the + button) signs in to another one.
+
+- **Sign Out** keeps the entry (address, username, and Cloudflare Client ID
+  stay) while clearing the password, token, OAuth refresh token, Access
+  secret, and Access cookie, so you can sign in again later.
+- **Remove** deletes the entry from the list entirely.
+- The merged multi-dashboard view (one combined feed across dashboards) is
+  **not built yet**. The badges above exist; there is no combined screen.
+
+### App Lock (biometric unlock)
+
+Each saved sign-in can require biometrics (**Settings**, per dashboard).
+When set, a cold launch stops at the lock screen until you authenticate
+with biometrics or your device credential. One unlock per launch covers
+every saved dashboard and holds while the app keeps running, even after a
+long spell in the background; the next cold launch asks again. The lock
+screen also offers Sign Out, which ends the saved sign-in it was guarding.
+
+## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
+
+Conduit registers the `conduit://` scheme. Every link below is held until
+you are signed in, then acted on; malformed links are ignored rather than
+half-applied. Scheme and host matching is case-insensitive for the
+`bot`, `session`, `widget`, and `new` links.
+
+### Deep links
+
+- **`conduit://connect?url=…&username=…&password=…&token=…`** — the pairing
+  link Hermes (or your desktop) hands you. `url` is required (and
+  normalized); `username`, `password`, and `token` are optional. Values are
+  URL-decoded, first occurrence wins. The link prefills the sign-in screen;
+  it does not sign you in by itself. Because a connect link can carry a
+  password or token, treat it like a credential: only open one you asked
+  for.
+- **`conduit://bot/<profile>`** — opens that bot's canonical Bot Chat. The
+  profile is a plain token (`A–Z`, `a–z`, `0–9`, `_ . : -`, up to 128
+  characters, no inner `/`).
+- **`conduit://session/<id>?profile=<name>&dashboard=<id>`** — opens the
+  stored chat `<id>`, optionally in `<name>`'s profile store and on saved
+  dashboard `<id>`. The id (and each value) follows the same plain-token
+  rule; the first non-empty `profile` (likewise `dashboard`) wins, unknown
+  query keys are ignored, and a `%`-encoded id such as the plugin's
+  `quote(id, safe='')` form is decoded before matching. The same links
+  appear inside chats (for example a Bot Chat's `[Open W46](…)` workstream
+  links), and tapping one opens the chat the same way.
+- **`conduit://widget/v1/<action>`** — the launcher link grammar. Actions
+  are `open`, `resume`, `newChat`, and `talk`. Optional query parameters:
+  `dashboard` (a lowercase UUID) together with `profile` (both or neither)
+  names the workspace, and `resume` additionally requires `kind`
+  (`dashboard` or `bot`), `scope`, `session`, and `unverified`
+  (`true`/`false`), plus `bot` for bot-kind references. Duplicated or
+  unknown parameters invalidate the link. The widget and shortcuts (below)
+  only ever emit the unscoped `open`, `newChat`, and `talk` forms, on
+  whichever dashboard is in use.
+- **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
+  action; no query parameters are read.
+
+### Share sheet
+
+Sharing text, links, pictures, or files **to Conduit** from any app
+(`ACTION_SEND` / `ACTION_SEND_MULTIPLE` for `text/*`, `image/*`,
+`video/*`, `application/*`) copies the files into Conduit right away (since
+the sender's read permission ends with the share) and places the result in a
+new chat's composer as a draft. Nothing is sent until you tap Send.
+One share can carry at most 10 files; shared text is cut at 100,000
+characters (and 400,000 UTF-8 bytes), and a shared subject not already in
+the text is placed on a line above it. Files over the size limit or
+unreadable are skipped, and the reasons are shown once in the chat.
+Picking an existing chat to share into is not built yet, so every share
+lands in a new chat.
+
+### App shortcuts and home-screen widget
+
+Long-pressing the Conduit icon offers **New Chat** and **Talk** (published
+at startup, with labels in the app language). The home-screen widget has
+three buttons (**Open Conduit**, **New Chat**, and **Talk**) that open the
+`conduit://widget/v1/…` links above. Current limits: the widget shows no
+workspace or profile labels, no resume-last-chat title, and no chats list;
+there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS Siri-style
+shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about the screen)
+are not ported yet; they need Assistant App Actions.
+
+### QR pairing scanner
+
+The sign-in screen's scan button opens the camera sheet (**Scan Code**).
+It reads QR codes only (CameraX with on-device ML Kit decoding; images
+never leave the device) and accepts either a `conduit://connect` link or a
+plain dashboard address, acting the moment a usable code is seen. A code
+Conduit cannot sign in to keeps the camera looking and says "That code
+isn't a dashboard address." If the camera permission is denied, or the
+device cannot scan, the sheet says to type or paste the address instead.
+
+## Chat, workstreams, and rich rendering
+
+### Needs You
+
+Chats and workstreams that wait on you are gathered from the host's waiting
+list (`GET /api/plugins/conduit_push/waiting`): approvals that need a
+decision, questions a bot asked (including questions asked past their turn,
+while the bot already went ahead), and workstreams waiting on their own
+(cut off before finishing, or needing you on the bot's screen). Counts badge
+the Bots and Chats surfaces. Opening an approval or ordinary question
+scrolls to its inline card in the chat; questions already acted on and
+self-waiting workstreams are handled by their workstream bar or Work panel
+instead.
+
+### Composer: mentions and slash commands
+
+Typing `@` at the start of a draft (or after whitespace) suggests bots by
+tag or name; picking one inserts `@tag` followed by a space. The same rule
+drives both the chat composer and the group-room composer. A draft that
+starts with `/` (leading whitespace aside) suggests Hermes slash commands
+as you type the command name, then completes the first argument word (for
+example `/fast ul`). Full slash-command handling (steer and queue,
+approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
+and the context meter) is covered in the [README](../README.md) feature list
+and the [wire-protocol notes](protocol/plan2.md).
+
+### Tasks: Kanban boards and scheduled jobs
+
+The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
+
+- **Kanban boards.** Boards show as lanes (including review and done) with
+  quick-move between lanes, subtask progress, and meta pills. **New task /
+  Edit task** (the composer sheet) lets you pick an assignee (the resolved
+  default, one pinned roster profile, or **Parked**, which leaves the task
+  unassigned by omitting the field on create), a workspace kind (**Scratch**,
+  **Worktree**, or **Directory**, with a path override where applicable),
+  and a priority (Normal, High, Urgent, Critical). Board settings and
+  creating a new board live in the board editor sheet.
+- **Scheduled Jobs (Cron).** Jobs can be created, edited, run on demand,
+  paused, and deleted. **From a blueprint** starts from one of Hermes'
+  ready-made automations (`GET /api/cron/blueprints`): each blueprint
+  carries a default schedule in Hermes' own words and a short form whose
+  blanks are times (`HH:MM`), choices, free text, or weekday sets; blank
+  optional fields stay unset. The editor's **Advanced** card folds away
+  script, run mode, change monitor, skills, and continuity settings, so
+  the everyday form stays short; its summary line stays visible because
+  what can hold a job back matters. **Pins** are kept on this phone only
+  (Hermes has no pin for a job): pinned jobs sort first, in the order you
+  pinned them, and a deleted job's pin goes with it.
+
+### Groups and rooms
+
+Hosted group rooms are listed, created, opened, stopped, and disbanded
+from Bots Home and from chat links (gateway `groups.*` calls). A room has a
+lead bot that routes turns (shown with a crown in the status strip),
+turn limits that pause the discussion until you continue it, and room
+settings for purpose, notes, and routing. Room files are uploaded through
+the host's notifier plugin and inserted above your message as an `@file:`
+line: up to 50 MB per file, or 16 MB in a linked room whose agents belong
+to other people's hosts. Receiving and answering room invites is built
+(an invites section and a join card). Still **not built**: creating and
+managing Links with friends' Conduits, sending or drafting invites from
+Android, per-room pictures, reading room pictures back, and Hermes' own
+native room-attachment route (the plugin route is used for every upload).
+
+### Workspace files (read-only)
+
+The Folder/workspace browser reads one root at a time through the host
+plugin's tree (`/api/plugins/conduit_push/workspace/…`), falling back to
+Hermes' own `/api/fs/list` names-only listing on older hosts. **Recent**
+shows what changed lately. Opening a text file draws Markdown as Markdown
+and any other text with line numbers; pictures open in the picture
+viewer; a file the host calls binary says so. Opened files are cached on
+this device: a reopen is validated against the listing, Refresh re-reads
+anyway, and when the host cannot be reached the last copy shows silently
+(only a file with no cached copy reports the failure). The screen is
+**read-only** in this port: there is no create, rename, move, upload,
+delete, or search.
+
+### Artifacts
+
+The Artifacts browser lists what a chat or a profile produced (host plugin
+route `/api/plugins/conduit_push/artifacts`, 60 rows per page, with kind
+filter and text search). Opening an artifact reads its bytes from the host
+through Hermes' file route (`/api/fs/read-data-url`, bounded by the
+gateway's 16 MB read). **Saved artifacts** (on-device pins that keep a copy
+of each file) and **Live Pages** are **not ported**.
+
+### BotWork: workstreams beside the Bot Chat
+
+A bot's Bot Chat can coordinate its own workstreams instead of doing
+everything itself. The per-bot Work policy offers **Off** (Bot Chat does
+everything), **Only Coordinates**, **Quick Things Here**, and **Everything
+Here** (older hosts know the first three). The Work panel lists
+workstreams and coordination traffic between bots (`ask_out` / `ask_in`),
+with direct actions (send, stop, continue, check, approve, deny).
+`[Open W46](conduit://session/…)` links in a Bot Chat reply render
+as work cards under the reply rather than plain links in the text.
+
+On wide screens the Bot Chat's Work panel can show a live workstream
+beside the conversation: its streaming transcript (newest 60 rows, silence
+markers filtered), a compact composer with Stop, and a "Waiting on you"
+banner when the workstream needs you. **Open Chat** promotes the same
+workstream to the full chat column. Backing out of a workstream chat
+reopens its Bot Chat with the Work panel expanded (the request stays
+fresh for 15 seconds). Separately, **Edit Bot > Work > Watch Model**
+(route `bot-work-watch-model/{profile}`) picks the `conduit_work_watch`
+helper model the bot uses to watch workstreams (this is a settings picker,
+separate from the beside-pane).
+
+### Bot Screen
+
+Each bot on a Linux host has a headless desktop its `computer_use` and
+headed browser act on (on other hosts Hermes reports no screen support and
+Conduit hides the feature). **Bot Screen** (route `bot-screen/{profile}`) lets
+you watch it through the bundled noVNC viewer, take it over for a sign-in,
+2FA, or CAPTCHA (`display.*` lease: the bot holds it, or you do), and hand
+it back. Backgrounding the app hands a takeover back and closes the
+stream. **Not built yet**: in-app install with its sudo password, the
+sandbox image switch, a "who is using it" indicator, pinch zoom, and
+full screen. The viewer page is the iOS-shipped noVNC page, unchanged;
+Android supplies the bridge name it already expects.
+
+### Skills & tools, Skill Hub, Connectors, Plugins
+
+**Settings > Skills & tools** has four tabs. What each tab supports today:
+
+- **Skills.** Installed skills with category filter, most/least-used sort,
+  and enable switches (changes apply to new sessions), with Learned / Hub /
+  Locked badges. Installed skills have no detail page; rows only toggle.
+- **Skill Hub** (from **Browse Skill Hub** on the Skills tab). Featured
+  skills plus search across every source Hermes has, or a single source.
+  Hub skills have a detail page with Hermes' security scan, trust/source
+  pills, the skill's `SKILL.md`, and **Install** (disabled until the scan
+  lands, and refused when the scan blocks). Installed hub skills can be
+  checked for updates and updated from the Skills tab.
+- **Tools.** Toolsets with enable switches and configured state. There is
+  **no toolset detail page**.
+- **Connectors.** The profile's MCP servers (connected state tested on
+  open: on with tool count, off, checking, needs sign-in, failed) and the
+  catalog's Available servers with **Install** (required environment
+  fields collected first). A plugin's own server is shown but never
+  editable here. **Not built**: a server's own page and editor, in-app
+  OAuth sign-in (an OAuth connector tells you to finish signing in from
+  the Hermes dashboard), Add Server by hand, and saved keys.
+- **Plugins.** Installed agent plugins (switch, Update, Remove) and the
+  curated catalog with Install. Hermes installs plugins for the host's
+  default profile, so other profiles read the list but cannot change it.
+  **Not built**: plugin settings pages, the catalog detail page with
+  screenshots, sign-in commands, and restarting the gateway from here.
+
+### Rendering: Markdown, math, diagrams, and HTML previews
+
+Replies render natively in Compose: Markdown blocks (headings, lists,
+tables, blockquotes, task lists, syntax-highlighted code) via the
+`ui/render/` parsers, plus rich cards (media, diffs, reviews, places,
+status) dispatched by type. Two kinds of content render in a sandboxed
+WebView instead, using only bundled assets:
+
+- **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
+  `\[…\]`; Mermaid 12.4.0 draws diagrams. Both run in the shared
+  `WebRender` host: JavaScript on only for these bundled renderers, network
+  loads blocked, no file or content access, no DOM storage, no popups,
+  windows, or zoom, third-party cookies off. Bundled assets load through
+  `WebViewAssetLoader`; a tapped `http(s)` link opens in your browser and
+  every other navigation is blocked.
+- **`::preview` HTML pages.** When Hermes writes an HTML file and asks for
+  it inline (`::preview{file="…"}`, charts and small dashboards), Conduit
+  reads it through the authenticated dashboard and runs the file's own
+  scripts (charts need them) under tight limits: files over 4 MB, or
+  anything that is not HTML, unreadable, or never measures itself, fall
+  back to an ordinary file card. Inline height is capped. A
+  content-security policy shipped with the page forbids sending data off
+  with fetch, XHR, sockets, beacons, or forms, and forbids frames,
+  workers, and plug-ins; a policy in the file itself can only add limits.
+  No storage survives the page, and the page cannot navigate (tapped links
+  open in the browser). The only bridge back to the app reports height
+  (`ConduitBridge.reportHeight`).
+
+One deliberate limit applies to every rendered page: **`window.hermes.send`
+is not delivered.** Pages written for the Hermes desktop app find a stub
+that resolves `{ok: false, error: 'undelivered'}`, so buttons that try to
+message Hermes do not throw, and nothing you tap in a preview or diagram
+sends a chat message. Widgets that need to talk to Hermes have to do so in
+chat rather than inside the page.
+
+## Voice and calls
+
+### Voice modes
+
+**Settings > Voice** offers five conversation modes (the voice sheet in a
+chat uses the same choice):
+
+- **Classic.** Hold-to-talk through Hermes: hold the microphone button
+  while you speak and let go to send (pauses never end your turn), slide
+  away before letting go to cancel, and press while Hermes is speaking to
+  stop the reply. Works with any Hermes server; speech-to-text and voice
+  come from your Hermes setup.
+- **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
+  that hand work to Hermes. All three run over one Gemini-shaped live
+  session with a per-provider adapter, using short-lived tokens your
+  Hermes host mints so provider keys never reach the phone (Gemini needs
+  `GEMINI_API_KEY` / `GOOGLE_API_KEY` on the host; the plugin does not yet
+  mint Live tokens from a Google AI Ultra OAuth sign-in. Qwen uses
+  `DASHSCOPE_API_KEY` host-side. Grok runs through the host's own xAI
+  sign-in). A live call carries two tools: `ask_thread` (send the
+  request to the chat the call is attached to; Hermes works in the
+  background and its reply arrives later on the call) and
+  `end_conversation` (say goodbye, then close).
+- **Local Live (Hermes-turns only).** Your own speech-to-speech server
+  (for example a Hugging Face space), relayed by the Hermes host. Every
+  utterance becomes a chat turn for Hermes, which writes every reply it
+  speaks, with no provider token or provider wire of its own. Local
+  Live's agent mode (Live > Local on iOS) is **not ported**.
+
+The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
+rest, cool blue while listening, connecting, or thinking, and fast bright
+gold while speaking, honoring reduced-motion settings.
+
+### Dictation and live transcription
+
+The composer's dictate button fills the draft without sending anything.
+Two engines: the phone's speech recognizer (partial results stream into
+the draft; one utterance auto-stops cleanly when you pause) or Hermes
+speech-to-text (16 kHz WAV uploaded to `/api/audio/transcribe`, with
+silence-based auto-stop; on failure the phone recognizer takes over). In
+voice turns, Hermes **live transcription** (`/api/audio/transcribe-stream`)
+is built: partial text streams while you speak and a final lands at the
+end of the utterance. If the host answers that it has no live STT, that
+profile stops trying until the app restarts and uploads are used instead;
+a mere transport blip only sends that one utterance to the upload.
+
+### Calls from Hermes (incoming only)
+
+Hermes can ring your phone like a real call. Conduit registers one
+self-managed Telecom `PhoneAccount` labelled **Hermes**; an incoming call
+rings as a Telecom connection, so the phone's own call UI, Bluetooth, car
+integration, and call log treat it as a call. Answering opens the call's
+chat and starts its voice conversation; closing the voice screen ends the
+call, and declining or missing is reported to the host so the chat's next
+turn hears about it. Conduit is **incoming-only**: it never places
+outgoing Telecom calls.
+
+Because the account is self-managed, the app draws the ringing UI itself:
+a high-priority call notification with a full-screen intent. Where the
+phone refuses a self-managed call (permission denied, registration
+refused, another call already up), that same notification rings the call
+instead, though answering there only opens the chat. Ring rules: a call whose
+push is more than 90 seconds old lands as "Missed call from Hermes" at
+once; unanswered calls count as missed after 45 seconds; a call that
+arrives mid-call does not ring; with ringing off you get the ordinary
+"Hermes wants to talk" notification. Do Not Disturb follows the
+notification channel.
+
+**Settings > Calls from Hermes** holds: a **test call** (the host rings
+the paired device at once), the host-synced call rules and limits for the
+profile (saved to the host shortly after each change), a **ringtone for
+all bots** plus a **per-bot ringtone** (system picker; a bot can fall back
+to the shared tone), an **auto-answer delay**, **start on speaker**, and
+shortcuts to Android's own call-delivery settings.
+
+### Not yet ported (voice and calls)
+
+- **`speak-stream`.** Hermes' streaming speech socket is not ported: a
+  reply is spoken only once it has been made whole. (Live transcription
+  above is a different socket and is built.)
+- **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
+  dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
+  decision on Android.
+- **Outgoing calls.** Conduit never places calls; the Settings test call
+  is a ring the host sends you, not a call you place.
+- **Mid-call photos.** The still-photo input during a call is not ported.
+- **Live-call tools beyond the two above.** Jobs (`start_job`,
+  `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions
+  by voice, find/open/read chat, memory recall, and a Hermes web-search
+  tool during the call are all unported.
+
+## Sealed phone data: location and Health Connect
+
+Both location and health are opt-in, off until you turn them on, and sealed
+end to end **to your own host**. The phone and the Hermes profile agree a
+key with X25519 (HKDF-SHA256 derives the sealing key; every batch is
+ChaCha20-Poly1305 under Tink, with associated data binding it to the key
+id, this device, and the batch). Location and health use separate keys and
+labels, so either can be on, off, or wiped without the other. Batches go
+directly to the bound dashboard profile over the signed-in connection
+(never through the push relay), and the agreed key is kept encrypted on the
+phone. If the host loses or replaces the phone's key, the old data no
+longer opens and sync restarts cleanly; Settings names the reason sync is
+paused (sign-in required, plugin missing/off, host refused).
+
+### Location (**Settings > Location**)
+
+You choose the precision Hermes hears: **Places only** (which saved place
+you are at, no coordinates), **Area** (neighbourhood and city, a position
+to about 1 km, distances to saved places), or **Precise** (the position as
+measured, with accuracy, plus distances). **Saved places** (up to 20;
+Home, Work, Gym, School, or Other) carry a private badge and a geofence
+radius you set with a slider. Host **retention** is yours to set: Latest
+only, 24 hours, 7 days, 30 days, or 1 year. On Android a position is sent
+when you open Conduit or send a message; background saved-place arrival
+noticing is not built, but with location allowed "all the time" (asked
+only when Precise background sharing is on), Walking past can notice shops
+near you.
+
+**Pulse "Walking past."** Pulse cards can ask the phone to watch for a
+kind of shop. The host sends only search words, an intent (opportunity,
+errand, or arrival), and a walking circle and a driving circle (50 m to
+5 km, at most six watches) inside the sealed reply to a location batch.
+The phone searches Maps around itself, keeps the nearest few shops (saved
+places first; shops get at most ten of Android's hundred geofences), and
+watches them with circles sized for how the phone is moving. The host
+hears only the shop's name, when you came near it, and the fix taken then.
+The shop's coordinates stay on the phone and are never sent. Being inside a
+shop's circle when its watch starts does not count as walking past it.
+
+### Health Connect (**Settings > Health**)
+
+Health data is read-only from Health Connect, per category group, only
+after you turn sharing on and allow each group in Health Connect. Groups:
+Activity, Heart, Sleep, Workouts, Body, Vitals, Fitness, Mobility, Cycle,
+Symptoms, Hearing, Nutrition, and Other. Android supplies what Health
+Connect holds (steps, walking/running distance, active energy, flights
+climbed, heart rate and resting heart rate, HRV, oxygen saturation,
+respiratory rate, blood pressure, body temperature, basal body
+temperature, weight, body fat, height, lean body mass, VO₂ max, blood
+glucose, and nutrition totals for energy, water, protein, carbohydrates,
+fat, and caffeine). Totals and heart-rate statistics are aggregated by
+Health Connect itself, and other readings are bucketed on the phone.
+HealthKit-only material (stand hours, hearing and mobility scores, logged
+record events) has no Android source and is left out; Settings says which
+groups Android can actually send. **History** depth is 30 days (default),
+90 days, 1 year, or All; the first sync backfills back to that start, then
+sends recent windows and events (sleep stages, workouts) incrementally.
+
+Sync runs when Conduit opens (and on demand from Settings), at most once
+every 15 minutes unless forced. There is no background worker, so health
+data does not move while the app stays closed. Data goes only to the
+dashboard and profile you bound it to when you turned sharing on; if
+another dashboard is signed in, nothing is sent. Turning sharing off can
+delete this phone's data on the host first.
+
+## In-App Updates
+
+**Settings > App > Updates** checks [GitHub Releases](https://github.com/twbluenaxela/conduit-android/releases)
+for `twbluenaxela/conduit-android` and can download and install the signed APK
+for you (Android asks once for install permission; the system installer
+still confirms). Two channels: **Stable** follows the latest non-draft,
+non-prerelease release; **Pre-release** follows the highest SemVer among
+recent releases, so a newer stable is never hidden behind an older
+prerelease.
+
+- Checks run automatically when the app opens, at most once every 6
+  hours, and manually via **Check for Updates**. Conditional requests
+  cache the release's ETag (a `304` means nothing changed; the last seen
+  release is kept so the badge and banner survive restarts).
+- Downloads come only from allowlisted GitHub HTTPS hosts over a clean
+  connection (no dashboard auth, no Cloudflare interceptors), and the APK's
+  SHA-256 is verified before it is handed to the installer. You can also
+  verify any manual download yourself against `checksums-sha256.txt` on the
+  release page (see [signed releases](RELEASE-GITHUB.md)).
+- **Wi-Fi-only** (on by default) defers automatic downloads, including on
+  metered Wi-Fi, until unmetered Wi-Fi. **Data Saver** forces automatic
+  updates off entirely while it is enabled, whatever the toggle says; the
+  toggle otherwise defaults to on. When the policy defers, the update
+  still shows as available, with the reason named.

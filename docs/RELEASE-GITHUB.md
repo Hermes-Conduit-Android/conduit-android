@@ -54,6 +54,21 @@ no longer need a README film-link bump or a manual film upload for README
 purposes. Attaching `docs/media/conduit-launch.mp4` (the in-repo file) as
 a release asset may still be done per-release for direct download.
 
+## Verifying downloads
+
+Every GitHub release attaches `checksums-sha256.txt` with the SHA-256
+hashes of the `.apk` and `.aab`. Verify a download before installing it
+or uploading the `.aab` to Play:
+
+```sh
+sha256sum -c checksums-sha256.txt
+# macOS: shasum -a 256 -c checksums-sha256.txt
+```
+
+Run this in the folder holding the downloaded files and
+`checksums-sha256.txt`; every line must report `OK`. If a check fails,
+delete the file and download it again.
+
 ## Local signed build (same key)
 
 Drop `conduit-upload.jks` in the repo root, write `keystore.properties`

@@ -1,8 +1,10 @@
 # Conduit Protocol — Plan 2 (Chat complete)
 
+> **Live-capture protocol reference.** Recorded during Plan 2 from a live Hermes dashboard, with fixtures in `app/src/test/resources/fixtures/plan2/`. Use this as a wire-format reference; see `docs/DEVELOPMENT.md` for current setup.
+
 Recorded against Hermes dashboard `http://127.0.0.1:9119` (ticket auth via `HERMES_USER`/`HERMES_PASS`).  
 Fixtures: `app/src/test/resources/fixtures/plan2/`.  
-Research source: `/tmp/hc` (hermes-conduit iOS), read-only. Every claim cites `file:line`.
+Research source: `<hermes-conduit checkout>` (a local checkout of the upstream hermes-conduit iOS repo), read-only. Every claim cites `file:line`.
 
 ## Table of contents
 

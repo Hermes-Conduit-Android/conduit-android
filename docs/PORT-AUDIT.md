@@ -1,6 +1,6 @@
 # Port audit: Android vs iOS Conduit (2026-12-13, v0.2.10 `024dcb4`)
 
-This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show HEAD:docs/PORT-AUDIT.md` before this rewrite).
+This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/PORT-AUDIT.md`, the commit before this rewrite).
 
 ## Corrected since 2026-12-09: now built (removed from the gap list)
 

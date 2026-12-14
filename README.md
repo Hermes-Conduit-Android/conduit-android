@@ -40,7 +40,10 @@ cloud and no account.
   pasted `conduit://connect` link.
 - Location and Health Connect are opt-in and sealed to your own
   server.
-- Available in 14 languages, including a full Traditional Chinese UI.
+- 14 locales ship with the app. Chinese (Simplified and Traditional) is
+  nearly complete; other languages fall back to English for strings that
+  have no translation yet (see
+  [localization status](docs/superpowers/L10N-untranslated.md)).
 
 ## Screenshots
 
@@ -77,16 +80,24 @@ cloud and no account.
   Artifacts browser, and project/workspace file browsing.
 - **Your phone, with permission** — opt-in Location (including Walking past
   shop watches) and Health Connect sync, sealed to your own server.
-- **14 languages**, offline chat cache, and push notifications via FCM
-  through a paired relay, UnifiedPush through a distributor, or Direct
-  Connection to your Hermes host (end-to-end encrypted when pairing
-  encryption is set up; otherwise plaintext).
+- **14 locales** (Chinese nearly complete; other languages fall back to
+  English where untranslated, see
+  [localization status](docs/superpowers/L10N-untranslated.md)), offline
+  chat cache, and push notifications via FCM through a paired relay,
+  UnifiedPush through a distributor, or Direct Connection to your Hermes
+  host (end-to-end encrypted when pairing encryption is set up; otherwise
+  plaintext).
 
 ## Install
 
 Download the signed APK or AAB from
 [Releases](https://github.com/twbluenaxela/conduit-android/releases) and
 install it on **Android 8.0+**. There is no Play Store release yet.
+
+Before you install a download, verify it against `checksums-sha256.txt`
+on the release page (see [signed releases](docs/RELEASE-GITHUB.md)). Once
+installed, Conduit can also update itself from GitHub Releases under
+**Settings > App > Updates** (see [Features](docs/FEATURES.md#in-app-updates)).
 
 ## Connect to your Hermes
 
@@ -125,7 +136,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### Testing & pull requests
 
-Run the same automated checks CI runs before opening a PR:
+Run the same check groups CI runs before opening a PR: repo/l10n/manifest
+checks, relay tests, and Android unit tests + lint + debug build. CI invokes
+Gradle in separate steps with higher heap flags, so a resource failure can
+differ by machine (see [Development](docs/DEVELOPMENT.md)):
 
 ```sh
 ./tools/check.sh            # repo/l10n/manifest checks + relay tests + Android unit tests, lint & debug build
@@ -137,6 +151,20 @@ Pull requests run path-filtered GitHub Actions checks (docs-only, `relay/`-only,
 Signed release builds (GitHub Releases now, Play later) are documented in
 [docs/RELEASE-GITHUB.md](docs/RELEASE-GITHUB.md) and
 [docs/PLAY-RELEASE.md](docs/PLAY-RELEASE.md).
+
+## Documentation
+
+- [Features](docs/FEATURES.md) — user & operator guide: sign-in, deep
+  links, chat, voice, calls, phone data, updates.
+- [Architecture](docs/ARCHITECTURE.md) — package map and transport notes.
+- [Development](docs/DEVELOPMENT.md) — build, checks, and tooling details.
+- [Contributing](CONTRIBUTING.md) — prerequisites, checks, and PR flow.
+- [Push relay](relay/README.md) — optional FCM relay runbook.
+- [GitHub releases](docs/RELEASE-GITHUB.md) — signed builds and publishing.
+- [Play release](docs/PLAY-RELEASE.md) — Play publishing checklist.
+- [Privacy](docs/PRIVACY.md) — what Conduit sends, and where.
+- [Port audit](docs/PORT-AUDIT.md) — dated Android-vs-iOS gap list with
+  code evidence.
 
 ## Project status
 

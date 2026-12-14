@@ -4,134 +4,288 @@ Conduit is a native Kotlin Android client (single-module app in `app/`, package 
 holds the phone app, the Node push relay in `relay/`, and tools in `tools/`. The Hermes dashboard and its `conduit_push` plugin run on the
 host and are **not** in this repo; the app reaches them over the dashboard connection below. Paths are repo-relative.
 
+See [`docs/FEATURES.md`](FEATURES.md) for user-facing features, [`docs/DEVELOPMENT.md`](DEVELOPMENT.md) for
+build and tooling, and [`relay/README.md`](../relay/README.md) for the push relay runbook.
+
 ## Package map
 
 | Package | Responsibility | Key files / classes |
 |---|---|---|
-| app entry | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
-| `data` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `DashboardRegistry.kt` |
-| `proto` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt` |
-| `net` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt` |
-| `push` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt` |
-| `voice` | Classic voice loop, dictation, read-aloud, wake phrase | `VoiceMode.kt`, `VoiceConversation.kt` |
-| `voice/live` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `calls` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt` |
-| `location` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt` |
-| `health` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt` |
-| `launch` | Shortcuts, widget, share sheet, deep links | `AppShortcuts.kt`, `LauncherWidget.kt`, `ShareIntentReader.kt` |
-| `update` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt` |
-| `ui` | Compose screens, ViewModels, navigation | `AppNav.kt`, `ChatScreen.kt`, `ChatViewModel.kt` |
-| `ui/cards` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
-| `ui/render` | Markdown parsing (parser/splitter Java-only; inline/highlighter use Compose types) | `MarkdownDocumentParser.kt`, `CodeHighlighter.kt` |
-| `ui/theme` | Colors, surfaces, appearance settings | `ConduitColors.kt`, `Appearance.kt` (`AppearanceSettings`) |
-| `ui/work` | Bot-work beside pane inside chat | `BotWorkPanel.kt`, `BotWorkBesidePane.kt` |
-| `relay/` | Node push relay (FCM fork) | `relay/src/server.mjs`, `relay/src/fcm.mjs` |
-| `tools/` | CI-parity checks, fixtures, pairing helper | `tools/check.sh`, `tools/capture-fixtures.mjs` |
+| app entry (`app.conduit.android`) | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
+| `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
+| `proto/` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt`, `Cards*` (`BoardCards.kt`, `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) |
+| `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt` |
+| `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
+| `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
+| `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
+| `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
+| `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
+| `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
+| `launch/` | Shortcuts, widget, share sheet, deep links | `AppShortcuts.kt`, `LauncherWidget.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
+| `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
+| `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
+| `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
+| `ui/render/` | Markdown parsing (parser/splitter Java-only; inline/highlighter use Compose types) | `MarkdownDocumentParser.kt`, `MarkdownSplitter.kt`, `InlineMarkdownParser.kt`, `CodeHighlighter.kt` |
+| `ui/theme/` | Colors, surfaces, appearance settings | `ConduitColors.kt`, `Appearance.kt` (`AppearanceSettings`) |
+| `ui/work/` | BotWork beside pane inside chat | `BotWorkPanel.kt`, `BotWorkBesidePane.kt`, `BotWorkQuestionCards.kt` |
+| `relay/` | Node push relay (FCM fork; 16 ESM modules) | `relay/src/server.mjs` + 15 modules (see "Relay modules" below) |
+| `tools/` | CI-parity checks, fixtures, pairing helper | `tools/check.sh`, `tools/capture-fixtures.mjs`, `tools/conduit-pair` |
+
+## App entry and lifecycle
+
+- **App entry** (`ConduitApp.kt`, `MainActivity.kt`, both in `app.conduit.android`). `ConduitApp` (`Application`) is the process wiring
+  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes launcher shortcuts
+  (`AppShortcuts.publish`) and refreshes the launcher widget. It builds **one shared OkHttp client** for both REST and WebSockets
+  (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
+  `CloudflareAccessInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
+  (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
+  `ui/ConduitConnection.kt`'s `ConnectionAdapter`), the encrypted stores (`EncryptedCredentialStore` behind `CredentialStore`,
+  `DashboardRegistry` over `EncryptedRegistryStorage`, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
+  state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`), `BotPictureStore`,
+  `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
+  `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
+  `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
+  (`LocationController`, `HealthController`), and the updater (`AppUpdateController`).
+- **`MainActivity`** (`singleTop` in `AndroidManifest.xml`) is the single-activity Compose host. It calls `enableEdgeToEdge()`, then
+  `setContent { ConduitTheme { … } }`: while `AppLock.locked` is set it shows the biometric **`LockScreen`** (`ui/LockScreen.kt`,
+  prompt via `ui/BiometricAuth.kt`; unlock resumes the saved sign-in, sign-out clears it), otherwise it hosts **`AppNav`**
+  (`ui/AppNav.kt`) plus `UpdateInstallPermissionDialog`. Intents go through `handleIntent` (on create and `onNewIntent`): deep
+  links (`conduit://connect…` via `ui/ConnectLink.kt`, `conduit://widget/v1/…`, `conduit://new`, `conduit://session/<id>?profile=…`,
+  `conduit://bot/<profile>`, with parsers and buses in `launch/`), share-sheet intents (`launch/ShareIntentReader.kt` copies the files into a
+  composer draft at once while the sender's read permission lasts), push-notification taps (`PushTapBus`, including answered-call extras
+  that open the chat's voice), and answered-call notification dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
+  `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `chat/new`,
+  `chat/{stored}?profile={profile}`, `project-chat?cwd={cwd}&profile={profile}`, `workspace?path={path}&profile={profile}`,
+  `artifacts?sessions={sessions}&folder={folder}&profile={profile}`, `bot-editor/{profile}`,
+  `bot-work-settings/{profile}?name={name}`, `bot-work-watch-model/{profile}`, `bot-screen/{profile}`, `groups?room={room}`.
+  Cold start lands on `sessions` when a sign-in is saved, else `signin`.
 
 ## Packages
 
-- **App entry** (`ConduitApp.kt`, `MainActivity.kt`). `ConduitApp` (`Application`) owns the one shared OkHttp client (25 s WS pings, no read
-  timeout, Cloudflare Access interceptor), the one `Connection`, encrypted credential/registry stores, push, voice backends, location/health
-  controllers, and the updater. `MainActivity` hosts Compose (`AppNav`), gates on the biometric lock screen, and routes intents (deep links,
-  share sheet, notification taps, answered calls).
-- **`data`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
-  profiles, sessions, prompts, approvals); `ChatReducer` is the pure chat state machine; `CredentialStore`/`DashboardRegistry` keep
-  encrypted saved sign-ins for multiple dashboards. Feature APIs/stores sit beside it, e.g. `BotWorkStore`, `HermesVoiceApi`
-  (`VoiceBackend`), `SpeechServerApi`, `HermesCallsApi`, `KanbanApi`, `CronApi`, `PulseApi`, `GroupsApi`, `ChatCache`.
-- **`proto`**. Wire-to-model parsers: `Parse` turns dashboard JSON into session/message/bot/project models, `StreamEvent` is the parsed
-  gateway event stream, and `Cards` (with `InfoCards.kt`, `BoardCards.kt`, `DiffCards.kt`, `MediaCards.kt`, `ReviewCards.kt`,
-  `ComposedCards.kt`) normalizes `conduit_show` rich cards before drawing. Note that `Parse.kt` imports `data.*` helpers (`tr`/`trf`,
-  `AttachmentText`, `SessionAuthority`, `SplitPrompt`), so parsing depends on `data` localization/helpers rather than standing alone.
-- **`net`**. Transport and sign-in: `DashboardHttp` (dashboard REST), `RpcSocket` (JSON-RPC 2.0 over WebSocket), `DashboardAuth`
-  (`AuthMode`, provider discovery, ws-tickets), `DashboardSignIn` (which sign-in a dashboard offers), `NativeOAuth` (native PKCE loopback),
-  `CloudflareAccess`/`CloudflareEdge` (Access service token, interactive edge cookie).
-- **`push`**. Pairing, transport resolution, notification drawing, E2E envelopes (`NotificationE2E`, `conduit_e2e`). All transports
-  converge on `PushNotifier.handle`; entry points are `ConduitMessagingService` (FCM), `UnifiedPushReceiver` (UnifiedPush), and
-  `DirectHostPushWatcher` (Direct). See "Push transports" below and `relay/README.md` for the relay side.
-- **`voice`** + **`voice/live`**. Classic turn-based loop, dictation, read-aloud, wake phrase; `VoiceMode` names Classic, Gemini Live,
-  Qwen Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider wire adapters in
-  `voice/live/*Protocol.kt` (`DirectLiveProvider` covers those three); Local Live has its own session and is not a `DirectLiveProvider`.
-  See "Voice providers" below.
-- **`calls`**. Hermes calls as real Android calls: `ConduitCallManager` registers a self-managed `PhoneAccount` named "Hermes",
-  `ConduitConnectionService` is the Telecom `ConnectionService`, `IncomingCalls` draws the full-screen ringing notification (and rings as a
-  notification when Telecom refuses), `CallPlan` is the pure ring/missed/busy/notify rule.
-- **`location`**. Phone-to-Hermes location sharing: `LocationController`/`LocationSyncEngine` own settings and sync, `LocationFixProvider`
-  reads fixes, `GeofenceSpotMonitor` watches saved spots, and `LocationCrypto` (`SealingScheme`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305)
-  with `SealedHostClient` seals every batch to the bound dashboard/profile (`SharingStorage`).
-- **`health`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records, `HealthSyncEngine`
-  batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at app open (15-minute floor);
-  the file notes there is no background worker yet.
-- **`launch`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk), `LauncherWidget` (`AppWidgetProvider`), `ShareIntentReader`
-  (share-sheet files copied into a composer draft), deep-link parsers/buses (`ConduitBotLink`, `ConduitSessionLink`, `WidgetLaunchLink`).
-- **`update`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks, cached APK downloads, Data Saver/Wi-Fi-only
-  constraints; `GitHubReleaseClient` fetches over HTTPS-only hosts, honors ETags, verifies SHA-256 before `ApkInstaller` runs.
-- **`ui`**. Compose UI: `AppNav` (navigation host), screens (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`,
-  `TasksScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`, `SignInViewModel`, …), `MarkdownContent`, `LockScreen`.
-- **`ui/cards`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when` is
-  the source of truth for kinds): board, callout, composed, contact, diff, info, map/place/places, media, review, status, and the rest.
-- **`ui/render`**. Markdown parsing for native Compose rendering: `MarkdownDocumentParser` (blocks) and `MarkdownSplitter` are Java-only
-  (`java.util.Locale`), while `InlineMarkdownParser` and `CodeHighlighter` import `androidx.compose.ui.*` types (`Color`,
-  `AnnotatedString`, `SpanStyle`). Only the parser/splitter are free of Compose types.
-- **`ui/theme`**. Visual tokens/appearance: `ConduitColors` (dark default, light values), `AppearanceSettings` (persisted theme/accent,
-  loaded in `ConduitApp.onCreate` immediately after `AppLanguageController.init`, which runs first), surfaces/chrome/backdrop/badge/motion
-  helpers. `ConduitTheme` itself lives in `ui/`.
-- **`ui/work`**. Bot-work beside pane inside chat: `BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, question cards
-  (`BotWorkQuestionCards.kt`), backed by `data/BotWorkStore` and its on-disk cache.
-- **`relay/`** (Node ≥ 22, ESM). Node push relay forked from the upstream APNs notifier and retargeted to Android FCM; see
-  `relay/README.md` for registration, pairing, and endpoints. Code: `relay/src/server.mjs`, `fcm.mjs`, `unifiedpush.mjs`, `apns.mjs`
-  (retained upstream); tests are `node --test` in `relay/test/`.
-- **`tools/`**. `tools/check.sh` runs the CI gates (see `./tools/check.sh --help` for subsets); `tools/ci/check_repo.py` and `tools/l10n/`
-  hold the Python checks; `tools/capture-fixtures.mjs` records redacted dashboard traffic (see its header; `--plan2` writes
-  `fixtures/plan2/`). **Warning:** `tools/conduit-pair` defaults to a personal tailnet URL and a personal username, so `--url`/`--user`
-  are effectively mandatory.
+- **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
+  profiles, sessions, prompts, approvals); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `CredentialStore`/`DashboardRegistry` keep encrypted
+  saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
+  can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
+  (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
+  + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), read-only Workspace files (`WorkspaceFiles`,
+  `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
+  Connectors (`Connectors.kt`), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
+  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
+  `GET /api/plugins/conduit_push/waiting`), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
+- **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
+  `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
+  `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
+  (`RichCard`) before drawing. Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
+  `AttachmentText`, `SessionAuthority`, `SplitPrompt`), so parsing depends on `data` localization/helpers.
+- **`net/`**. Transport and sign-in: `DashboardHttp` (`net/DashboardHttp.kt`, dashboard REST + signed sockets), `RpcSocket`
+  (`net/RpcSocket.kt`, JSON-RPC 2.0 over WebSocket), `DashboardAuth` (`net/DashboardAuth.kt`: `AuthMode`, provider discovery,
+  ws-tickets), `DashboardSignIn` (`net/DashboardSignIn.kt`: `DashboardSignInDecision`), `NativeOAuth` (`net/NativeOAuth.kt`: native
+  PKCE loopback, `NativeOAuthFlow`), `CloudflareAccess`/`CloudflareEdge` (`net/CloudflareAccess.kt`, `net/CloudflareEdge.kt`:
+  Access service token, interactive edge cookie).
+- **`push/`**. Pairing, transport resolution, notification drawing, E2E envelopes (`NotificationE2E`, sealed `conduit_e2e`). All
+  transports converge on `PushNotifier.handle` (`push/PushNotifier.kt`); entry points are `ConduitMessagingService` (FCM),
+  `UnifiedPushReceiver`/`UnifiedPushRaiseService`/`UnifiedPushConnector` (UnifiedPush), and the Direct pieces
+  (`DirectHostPushWatcher`, `DirectNotificationService`, `DirectPushJobService`, `DirectBootReceiver`). See "Push transports" below
+  and [`relay/README.md`](../relay/README.md) for the relay side.
+- **`voice/`** + **`voice/live/`**. Classic turn-based loop, dictation, read-aloud, wake phrase; `VoiceMode` (`voice/VoiceMode.kt`)
+  names Classic, Gemini Live, Qwen Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider
+  wire adapters in `voice/live/*Protocol.kt` (`DirectLiveProvider` covers those three); Local Live has its own session and is not a
+  `DirectLiveProvider`. See "Voice providers" below.
+- **`calls/`**. Hermes calls as real Android calls, incoming only: `ConduitCallManager` registers a self-managed `PhoneAccount` named
+  "Hermes", `ConduitConnectionService` is the Telecom `ConnectionService` (its `onCreateOutgoingConnection` returns `null`),
+  `IncomingCalls` draws the full-screen ringing notification (and rings as a notification when Telecom refuses), `CallPlan` is the
+  pure ring/missed/busy/notify rule. See "Voice providers and calls" below.
+- **`location/`**. Phone-to-Hermes location sharing: `LocationController`/`LocationSyncEngine` own settings and sync,
+  `LocationFixProvider` reads fixes, `GeofenceSpotMonitor` watches saved spots (`PulseSpotWatcher` drives Pulse "Walking past"), and
+  `LocationCrypto` (`SealingScheme`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305) with `SealedHostClient` seals every batch to the bound
+  dashboard/profile (`SharingStorage`).
+- **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
+  `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
+  app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
+- **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk), `LauncherWidget` (`AppWidgetProvider` over
+  `RemoteViews`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link parsers/buses
+  (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
+  `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
+- **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
+  downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
+  host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
+- **`ui/`**. Compose UI: `AppNav` (navigation host, routes above), screens (`ChatScreen`, `BotsScreen`, `ProjectsScreen`,
+  `SessionsScreen`, `PulseScreen`, `TasksScreen`, `WorkspaceScreen`, `ArtifactsScreen`, settings, sign-in, pairing), ViewModels
+  (`ChatViewModel`, `BotsViewModel`, `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme`
+  lives **directly in `ui/`** at `ui/ConduitTheme.kt`, not in `ui/theme/`).
+- **`ui/cards/`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when`
+  in `RichCardView` is the source of truth for kinds): board, callout, composed, contact, diff, info, map/place/places, media, review,
+  status, and the rest.
+- **`ui/render/`**. Markdown parsing for native Compose rendering: `MarkdownDocumentParser` (blocks) and `MarkdownSplitter` are
+  Java-only (`java.util.Locale`, no Compose types), while `InlineMarkdownParser` and `CodeHighlighter` import
+  `androidx.compose.ui.*` types (`Color`, `AnnotatedString`, `SpanStyle`). Only the parser/splitter are free of Compose types;
+  `MarkdownContent.kt` (in `ui/`) assembles the blocks and hands math/diagram segments to the bundled WebView renderers.
+- **`ui/theme/`**. Visual tokens/appearance: `ConduitColors` (dark default, light values), `AppearanceSettings` (persisted
+  theme/accent, loaded in `ConduitApp.onCreate` immediately after `AppLanguageController.init`, which runs first),
+  surfaces/chrome/backdrop/badge/motion helpers. `ConduitTheme` itself lives in `ui/` (above).
+- **`ui/work/`**. Bot-work beside pane inside chat: `BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, question cards
+  (`BotWorkQuestionCards.kt`), backed by `data/BotWorkStore` and its on-disk cache (`data/BotWorkDiskCache.kt`,
+  `filesDir/bot-work-cache`).
+- **`relay/`** (Node ≥ 22, ESM). Node push relay forked from the upstream APNs notifier and retargeted to Android FCM/UnifiedPush;
+  see [`relay/README.md`](../relay/README.md) for registration, pairing, env, and runbooks, and "Relay modules" below for the full
+  `relay/src/` inventory. Tests are `node --test` in `relay/test/`.
+- **`tools/`**. `tools/check.sh` runs the CI gates (see `./tools/check.sh --help` for subsets); `tools/ci/check_repo.py` and
+  `tools/l10n/` hold the Python checks; `tools/capture-fixtures.mjs` records redacted dashboard traffic (see its header; `--plan2`
+  writes `fixtures/plan2/`). **Warning:** `tools/conduit-pair` defaults to a personal tailnet URL and a personal username, so
+  `--url`/`--user` are effectively mandatory.
 
-## How the app talks to the Hermes dashboard
+## Dashboard transport, auth, and wire parsing
 
-One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; saved sign-ins in `data/DashboardRegistry.kt`). Chat runs
-over WebSocket JSON-RPC 2.0 (`net/RpcSocket.kt` to `/api/ws?token=…` or `?ticket=…`): client requests `{jsonrpc,id,method,params}`, `event`
-notifications (first frame `gateway.ready`, where the app advertises `client.capabilities {server_requests:true}`), and server requests with
-string ids (approvals, clarify) answered back on the same socket. Everything else is REST via `net/DashboardHttp.kt` — core `/api/...`
-routes and the host plugin's `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (profile-parameter shape
-adapts to plugin capabilities the host advertises) — plus signed audio sockets via `Connection.openAudioSocket` for Hermes speech and
-live-voice relays.
+One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; saved sign-ins in `data/DashboardRegistry.kt`).
 
-Sign-in is decided once from `GET /api/auth/providers` (`net/DashboardSignIn.kt` → `DashboardSignInDecision`, seven cases: Password,
-PasswordOrBrowser, Browser, LegacyBrowser, SessionTokenOnly, InteractiveRequired, NoSignInMethod — recognizable Hermes naming no usable
-sign-in method, surfaced as an auth error). `AuthMode` (`net/DashboardAuth.kt`) carries it: `Token` (pre-issued, header
-`X-Hermes-Session-Token`, ws `?token=`; loopback uses `mode = null` and scrapes `__HERMES_SESSION_TOKEN__` from `GET /` fresh per connect),
-`Password` (`POST /auth/password-login` cookies → `POST /api/auth/ws-ticket`), or `Bearer` (native PKCE via `net/NativeOAuth.kt`, `POST
-/auth/native/token`, refreshed at `/auth/native/refresh`, bearer mints the ws-ticket). Behind Cloudflare Access,
-`CloudflareAccessInterceptor` (wired in `ConduitApp`) adds the per-origin service token and/or harvested `CF_Authorization` cookie to REST
-and the socket upgrade alike. Credentials stay encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **Chat over WebSocket JSON-RPC 2.0** (`net/RpcSocket.kt`): the socket URL is `/api/ws?token=…` or `?ticket=…` (built in
+  `net/DashboardAuth.kt`). Client requests are `{jsonrpc,id,method,params}`, and `event` notifications arrive on the same socket
+  (the first frame is `gateway.ready`, where the app advertises `client.capabilities {server_requests:true}` and reads back authority
+  facts such as `session_authority`). **Server requests** (non-`event` method + string id, used for approvals and clarify) go to
+  `serverRequestHandler` and are answered on the same socket (`Connection.onServerRequest` → `Parse.approval`/`Parse.clarify`, answered
+  via `approval.respond`/`clarify.respond`/`clarify.lock` per the host's authority shape).
+- **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
+  `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
+  capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
+  for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream` path handling, Grok/Local Live
+  plugin sockets).
+- **Sign-in** is decided once from `GET /api/auth/providers` (`net/DashboardAuth.kt` discovery + `net/DashboardSignIn.kt` →
+  `DashboardSignInDecision`, seven cases: `Password`, `PasswordOrBrowser`, `Browser`, `LegacyBrowser`, `SessionTokenOnly`,
+  `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
+  `AuthMode` (`net/DashboardAuth.kt`) carries it: `Token` (pre-issued, header `X-Hermes-Session-Token`, ws `?token=`; loopback uses
+  `mode = null` and scrapes `__HERMES_SESSION_TOKEN__` from `GET /` fresh per connect), `Password` (`POST /auth/password-login`
+  cookies → `POST /api/auth/ws-ticket`), or `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
+  `POST /auth/native/token`, refreshed at `/auth/native/refresh`; the bearer then mints the ws-ticket). Behind Cloudflare Access,
+  `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
+  and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
+  encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **Wire parsing** lives in `proto/` as above: `Parse.kt` (sessions, messages, approvals, clarify, usage), `StreamEvent.kt` (the
+  gateway event stream fed to `ChatReducer`), and `Cards*` (rich-card normalization). Because `Parse.kt` imports `data.*`, these
+  parsers are coupled to `data` localization/helpers, not standalone.
 
 ## Push transports
 
-`push/PushTransport.kt` (`PushTransportResolver`): under Automatic the app picks FCM only when Firebase is available **and** a relay URL is
-configured, else UnifiedPush when a distributor is selected, else Direct; explicit preferences override. All three converge on
-`PushNotifier.handle`, where sealed payloads (`conduit_e2e`, `push/NotificationE2E.kt`) are opened — the transport in between sees routing
-fields only.
+`push/PushTransport.kt` (`PushTransportResolver`): explicit preferences (`AUTO`/`DIRECT`/`UNIFIED_PUSH`/`FCM`) override; under
+**Automatic** the app picks **FCM only when Firebase is available AND a relay URL is configured**, else **UnifiedPush when a
+distributor has been chosen**, else **Direct** (so notifications work on day one with no relay URL and no Firebase config). All three
+converge on `PushNotifier.handle` (`push/PushNotifier.kt`), where sealed payloads (`conduit_e2e`, `push/NotificationE2E.kt`) are opened.
+The transport in between sees routing fields only.
 
-- **FCM relay**: Hermes → `relay/` (`relay/src/server.mjs`, `relay/src/fcm.mjs`) → `ConduitMessagingService` → `PushNotifier`;
-  registration via `push/RelayClient.kt` / `push/TokenProof.kt`. See `relay/README.md`.
+- **FCM relay**: Hermes → `relay/` (`relay/src/server.mjs`, `relay/src/fcm.mjs`) → `ConduitMessagingService`
+  (`push/ConduitMessagingService.kt`, a `FirebaseMessagingService`) → `PushNotifier`; registration via `push/RelayClient.kt` /
+  `push/TokenProof.kt`. See [`relay/README.md`](../relay/README.md).
 - **UnifiedPush**: on-device distributor (ntfy, NextPush, Sunup); the relay POSTs to its endpoint (`relay/src/unifiedpush.mjs`) and
-  `push/UnifiedPushReceiver.kt` feeds `PushNotifier`.
-- **Direct Connection**: no relay or Google services; `DirectHostPushWatcher` polls the signed-in dashboard's plugin feeds (foreground
-  loop, `DirectNotificationService`, `DirectPushJobService`).
+  `push/UnifiedPushReceiver.kt` (with `UnifiedPushRaiseService`, the exported AND_3 service letting distributors bind during Doze,
+  and `UnifiedPushConnector` managing the selected
+  distributor/endpoint) feeds `PushNotifier`.
+- **Direct Connection**: no relay or Google services; `DirectHostPushWatcher` (`push/DirectHostPushWatcher.kt`) polls the signed-in
+  dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
+  sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
 
-## Voice providers
+## Voice providers and calls
 
-`voice/VoiceMode.kt` offers Classic plus four live modes; credentials for hosted live providers are minted by the Hermes host plugin and
-never held on the phone (`ConduitApp`). Wire files: Classic (`voice/VoiceConversation.kt` over `data/HermesVoiceApi.kt`), Gemini Live
-(`voice/live/GeminiLiveProtocol.kt`), Qwen Live (`voice/live/QwenLiveProtocol.kt`), Grok Live (`voice/live/GrokLiveProtocol.kt`, via host
-relay), Local Live (`voice/live/LocalLiveProtocol.kt`, via host relay). Not ported: streaming `speak-stream` TTS, Local Live agent mode,
-and GPT-Live (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and `docs/superpowers/TODO.md`).
+`voice/VoiceMode.kt` has Classic plus four live modes: Gemini Live, Qwen Live, Grok Live, and Local Live (Hermes-turns only; Local
+Live's agent mode is not ported). Credentials for hosted live providers are minted by the Hermes host plugin and never held on the
+phone (`ConduitApp`).
+
+- **Classic**: `voice/VoiceConversation.kt` over `data/HermesVoiceApi.kt` (`VoiceBackend`). Live transcription is built:
+  `voice/HermesLiveTranscription.kt` streams to `/api/audio/transcribe-stream` (`PATH`, via `VoiceBackend.openLiveTranscription` /
+  `Connection.openAudioSocket`). **Not ported:** streaming `speak-stream` TTS over that socket (replies are spoken from whole
+  recordings) and **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
+  [`docs/superpowers/TODO.md`](superpowers/TODO.md)).
+- **Gemini Live** (`voice/live/GeminiLiveProtocol.kt`), **Qwen Live** (`voice/live/QwenLiveProtocol.kt`), **Grok Live**
+  (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in
+  `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
+  `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
+  (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+- **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
+  (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
+
+**Calls** (`calls/`): Hermes calls arrive as Android Telecom calls. `ConduitCallManager` registers one self-managed `PhoneAccount`
+labelled **"Hermes"** (`CAPABILITY_SELF_MANAGED`). `ConduitConnectionService` (a Telecom `ConnectionService`) creates the incoming
+connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). Answering opens the call's voice conversation in
+the app. If Telecom refuses the connection (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls`
+falls back to its full-screen ringing notification (and rings as a plain notification when even that is refused). `CallPlan`
+(`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
+
+## Rendering, BotWork, and sealed phone data
+
+- **Rich cards**: `ui/cards/CardFrame.kt` dispatches every `proto.RichCard` through one exhaustive `when` in `RichCardView`, which
+  is the source of truth for card kinds (board, callout, composed, contact, diff, info, map/place/places, media, review, status, …).
+  Adding a kind means a `RichCard` subtype in `proto/Cards*`, a branch here, and a view in `ui/cards/`.
+- **Markdown / math / diagrams**: `ui/render/` parses blocks (`MarkdownDocumentParser`, `MarkdownSplitter`, Java-only) and inline
+  spans (`InlineMarkdownParser`, `CodeHighlighter`, Compose types); `ui/MarkdownContent.kt` renders them, loading bundled KaTeX
+  (`app/src/main/assets/katex/`) for math and Mermaid (`app/src/main/assets/mermaid/`) for diagrams through the sandboxed
+  `ui/WebRender.kt` host. Versions and licenses for all bundled assets are in
+  [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md).
+- **`::preview` sandboxing**: Hermes' `::preview{file="…"}` HTML pages render in `ui/HTMLPreviewBlock.kt` (with document assembly in
+  `data/HtmlPreviewDocument.kt`) inside the same locked-down WebView. JavaScript runs (charts need it), but file/content access,
+  DOM storage, multiple windows, zoom, and network subresource loads are off, third-party cookies are refused, and all navigation is
+  blocked except http(s) taps opened via `ACTION_VIEW`. The only JS bridge exposed is the height-only `ConduitBridge`
+  (`reportHeight`). In-page, `window.hermes.send` exists only so widget buttons do not throw; it resolves `{ok:false,…undelivered}`.
+  Conduit takes no prompt from the page and delivers nothing back.
+- **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by
+  `ui/BotScreenView.kt`'s `BotScreenWebView`, which defines the `conduitScreen` message handler the page calls
+  (`window.webkit.messageHandlers.screen.postMessage`) in front of it, so the file stays as-is. See
+  [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md).
+- **BotWork beside pane**: `ui/work/` (`BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, `BotWorkQuestionCards`) shows a
+  bot's workstreams beside its chat, backed by `data/BotWorkStore` (reactive store), `data/BotWorkDiskCache` (raw plugin JSON cached
+  under `filesDir/bot-work-cache`, dashboard-scoped), and the `bot-work-settings` / `bot-work-watch-model` routes.
+- **Sealed phone data (`location/`, `health/`)**: both packages share one host-sealed channel. `location/LocationCrypto.kt`
+  (`SealingScheme`/`LocationCrypto`, and `HealthCrypto` in the same file for health) agrees an X25519 key with the bound host,
+  derives the session key with HKDF-SHA256, and seals each batch with ChaCha20-Poly1305; `SealedHostClient` in
+  `location/SealedHostClient.kt` is the shared sender bound to one dashboard/profile. Location adds spots and geofences
+  (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
+  (`HealthConnectSource`, `HealthSampleBuckets`) on the same sealing. Nothing sealed is sent anywhere but the bound host.
+- **`launch/` and `update/`**: `launch/` handles shortcuts, widget, share sheet, and deep links (`conduit://connect…`,
+  `conduit://widget/v1/…`, `conduit://new`, `conduit://session/…`, `conduit://bot/…`); `update/` handles GitHub Releases self-update
+  with an HTTPS-host allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy, and SHA-256 verification
+  before install.
+
+## Relay modules (`relay/src/`)
+
+The relay is a standalone Node ≥ 22 ESM service (no Gradle module, no npm runtime dependencies). Full env, runbook, and pairing docs
+are in [`relay/README.md`](../relay/README.md). All 16 modules in `relay/src/`:
+
+| Module | Role |
+|---|---|
+| `server.mjs` | HTTP entry point and routing: boot gating (`PUBLIC_URL`/`DATA_PATH`/`APNS_TOPIC` required), `/`, `/healthz`, `GET /v1/meta` (version + capabilities), token challenges, installations/gateways/pairings, `POST /v1/events`, decisions (`/v1/decisions/{id}(/respond)`), rings, maps token, crash reports, watch routes; picks FCM or UnifiedPush delivery. |
+| `fcm.mjs` | FCM HTTP v1 client: data-only messages (`message.data` carries the sealed payload; the app decrypts and draws), OAuth token caching, 10 s send bound, 4 KB payload cap. Selected by `FCM_SERVICE_ACCOUNT_PATH`. |
+| `unifiedpush.mjs` | UnifiedPush delivery to distributor endpoints (ntfy, NextPush, Sunup): endpoint SSRF validation (cloud-metadata hosts always blocked; private/LAN only with `UNIFIEDPUSH_ALLOW_PRIVATE=1`) and Web Push sealing. Enabled by `UNIFIEDPUSH_ENABLED=1`. |
+| `apns.mjs` | Retained upstream APNs HTTP/2 client (kept session, ping/idle-close, 10 s send bound). Only used when Apple credentials are configured instead of FCM/UnifiedPush; the Android app never receives APNs pushes. |
+| `store.mjs` | Persistence: installations, gateways, pairings, pending/retained decisions at `DATA_PATH` (versioned JSON, atomic writes/exclusive temp files); decision/card sanitizing and notification preferences. |
+| `limits.mjs` | Capacity backstops: `DEFAULT_STORE_LIMITS` plus every `RELAY_*` env override (installations, events/minute, calls/installation/day, …) parsed and named at boot. |
+| `token-proof.mjs` | Device-token possession proof: one-time nonce challenges pushed to the registering token (`RELAY_TOKEN_PROOF=required|optional`); in-memory only. |
+| `event-ledger.mjs` | In-memory 24 h dedupe of accepted event IDs (`EventLedger`); restart loses at most one duplicate, bounds forget old IDs instead of rejecting events. |
+| `rings.mjs` | Call-ring rendezvous for iOS/Watch parity: ring sessions, settle/control routes and short waits so devices answering the same call stop each other's ringing. Nothing persisted. |
+| `live-activities.mjs` | iOS Lock Screen Live Activity registration/progress forwarding (`POST /v1/live-activity` → `liveactivity` push with coarse phase/counts only). Retained for upstream parity; Android does not originate Live Activities. Nothing persisted. |
+| `maps-tokens.mjs` | Apple Maps brokering: trades the relay's Maps key (signed JWT) for a short-lived Maps Server API token at `POST /v1/maps/token`; paired hosts then call Maps themselves, so the relay never sees a lookup. |
+| `crash-reports.mjs` | Token-gated crash/freeze report intake (`/v1/crash-reports`, per-address + global budgets, size cap, file storage with age/count retention). Takes nothing and advertises no capability unless `CRASH_REPORTS_TOKEN` (≥32 chars) is configured. |
+| `watch-audio.mjs` | Watch-call audio bridge: minimal RFC 6455 WebSocket rendezvous copying sealed binary frames between host and Watch (`/v1/watch-audio/{grant}/host|watch`); the relay cannot read them. Retained for Watch/iOS parity. |
+| `watch-tools.mjs` | Watch "wrist-down" tool grants: sealed tool calls posted by the Watch, long-polled and answered by the host plugin (`watch-tools-v1`); in-memory only. Retained for Watch/iOS parity. |
+| `storage-status.mjs` | Operator CLI (`npm run storage:status`): prints installation total/active/inactive vs. capacity from the data file (argv path or `DATA_PATH`). |
+| `storage-prune-inactive.mjs` | Operator CLI (`npm run storage:prune-inactive`): prunes inactive installations past 30-day retention from the data file (argv path or `DATA_PATH`). |
+
+Relay tests are `node --test` in `relay/test/` (`npm test` in `relay/`; no network or Firebase needed).
 
 ## Wire-protocol documentation
 
-`docs/protocol/plan2.md` is the only wire-protocol document in this repo: Plan 2 chat (attachments, reactions, slash commands, steer/queue,
-`session.mutate`/`session.title`, clarify, context breakdown, compression, usage events, projects, read state, card arrival, `::preview`,
-diff/review cards, picture URLs), recorded against a live dashboard with fixtures in `app/src/test/resources/fixtures/plan2/`. Plans 3–9
-have **no** `planN.md` protocol doc; their wire formats live only in code — `proto/`, `push/NotificationE2E.kt`, relay pairing/token-proof
-in `push/` + `relay/src/*.mjs`, voice wires in `voice/live/*Protocol.kt`, sealed location/health in `location/LocationCrypto.kt` — and in
-`docs/superpowers/ROADMAP.md` / `docs/superpowers/TODO.md` notes. `tools/capture-fixtures.mjs` is the capture path for documenting them as
-Plan 2 was.
+[`docs/protocol/plan2.md`](protocol/plan2.md) is the only wire-protocol document in this repo: Plan 2 chat (attachments, reactions,
+slash commands, steer/queue, `session.mutate`/`session.title`, clarify, context breakdown, compression, usage events, projects, read
+state, card arrival, `::preview`, diff/review cards, picture URLs), recorded against a live dashboard with fixtures in
+`app/src/test/resources/fixtures/plan2/`. Plans 3–9 have **no** `planN.md` protocol doc; their wire formats live in code
+(`proto/`, `push/NotificationE2E.kt`, relay pairing/token-proof in `push/` + `relay/src/*.mjs`, voice wires in
+`voice/live/*Protocol.kt`, sealed location/health in `location/LocationCrypto.kt`) and in
+[`docs/superpowers/ROADMAP.md`](superpowers/ROADMAP.md) / [`docs/superpowers/TODO.md`](superpowers/TODO.md) notes.
+`tools/capture-fixtures.mjs` is the capture path for documenting them as Plan 2 was.
+
+## Related documents
+
+- [`docs/protocol/plan2.md`](protocol/plan2.md) — Plan 2 wire protocol (above).
+- [`docs/FEATURES.md`](FEATURES.md) — user-facing feature list.
+- [`docs/DEVELOPMENT.md`](DEVELOPMENT.md) — build/setup/development guide.
+- [`relay/README.md`](../relay/README.md) — relay env, runbooks (PC + Docker), pairing, tests.
+- [`docs/PORT-AUDIT.md`](PORT-AUDIT.md) — dated Android-vs-iOS parity audit with `file:line` evidence.
+- [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md) — bundled KaTeX/Mermaid/noVNC versions and licenses.
+

@@ -1,5 +1,7 @@
 # Conduit for Android — Plan 2: Chat complete
 
+> **Historical snapshot:** Archived Plan 2 implementation plan (2026-12-01), kept as a record of what was built. References below and in Plan 1 (such as SDK 35, `~/conduit-android`, `/tmp/hc`, and Hermes `0.23.5`) reflect the repo at that time. For current setup and architecture, see `docs/ARCHITECTURE.md`, `CONTRIBUTING.md`, and `docs/DEVELOPMENT.md`.
+
 > Plan 2 of 9 (`docs/superpowers/ROADMAP.md`). REQUIRED SUB-SKILL for agentic workers: superpowers:subagent-driven-development. Steps use `- [ ]`.
 
 **Goal:** Everything the iOS README's "Chat" section lists, on top of Plan 1's sign-in / list / chat.
