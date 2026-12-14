@@ -266,7 +266,7 @@ class DashboardHttpTest {
         assertEquals("/home/redna/clips/demo clip.mp4", recorded.requestUrl?.queryParameter("path"))
         assertEquals("default", recorded.requestUrl?.queryParameter("profile"))
         assertEquals("tok", recorded.getHeader(DashboardHttp.HEADER_SESSION_TOKEN))
-        dest.delete()
+        assertTrue(dest.delete())
     }
 
     @Test
@@ -303,6 +303,6 @@ class DashboardHttpTest {
 
         assertTrue(!ok)
         assertEquals(0L, dest.length())
-        dest.delete()
+        assertTrue(dest.delete())
     }
 }
