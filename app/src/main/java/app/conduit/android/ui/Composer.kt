@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -69,6 +70,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -683,19 +685,49 @@ private fun rememberAttachmentPickers(
         }
     }
 
+    // Samsung's camera — and Android 17's launch checks — deny a capture
+    // intent to a caller that doesn't hold CAMERA itself, and the permission
+    // is only ever asked for by the code scanner, so a fresh install can sit
+    // ungranted and the launch then throws a SecurityException instead of
+    // opening the camera. Catch the denial, ask, and retry on grant; devices
+    // where the launch simply works are never prompted.
+    var cameraPermissionRetry by remember { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            cameraPermissionRetry = true
+        } else {
+            onAttachmentFailed("Camera access is off — allow Camera for Conduit in system settings to take photos.")
+        }
+    }
+
+    fun launchCameraCapture() {
+        val file = AttachmentStaging.cameraFile(context)
+        cameraOutput = file
+        val uri = AttachmentStaging.contentUri(context, file)
+        AttachmentStaging.grantCameraWrite(context, uri)
+        try {
+            camera.launch(uri)
+        } catch (_: SecurityException) {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(cameraPermissionRetry) {
+        if (cameraPermissionRetry) {
+            cameraPermissionRetry = false
+            launchCameraCapture()
+        }
+    }
+
     return AttachmentPickers(
         pickPhotos = {
             photoPicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
         },
-        takePhoto = {
-            val file = AttachmentStaging.cameraFile(context)
-            cameraOutput = file
-            val uri = AttachmentStaging.contentUri(context, file)
-            AttachmentStaging.grantCameraWrite(context, uri)
-            camera.launch(uri)
-        },
+        takePhoto = { launchCameraCapture() },
         pickDocument = { documentPicker.launch(arrayOf("*/*")) },
     )
 }
