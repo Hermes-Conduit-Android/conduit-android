@@ -60,6 +60,8 @@ tooling notes, [`relay/README.md`](relay/README.md) for the relay,
 [`NOTICE.md`](NOTICE.md) for licence and credit notes. Update any other
 doc your change makes stale.
 
+Note: Changes to the README or NOTICE documents should only occur with permission from the maintainer.
+
 ## Repo essentials
 
 - Layout: `app/` holds the Android app, `relay/` holds the optional push
