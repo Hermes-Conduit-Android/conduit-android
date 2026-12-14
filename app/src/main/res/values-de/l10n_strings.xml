@@ -125,6 +125,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"Nichts passt zu „%s“."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Kein freier Name für die Kopie von %s."</string>
     <string name="l_0e5ae727ba97" formatted="false">"Titel der Unterhaltung"</string>
+    <string name="l_0e806ddf6580" formatted="false">"Deine Reaktion wurde nicht gespeichert. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Image für das Terminal-Backend Docker."</string>
     <string name="l_0ec0533bc512" formatted="false">"Eingabe erforderlich"</string>
     <string name="l_0f0973483d91" formatted="false">"Stumm"</string>
@@ -407,6 +408,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Verwende Tailscale, wenn du Hermes von unterwegs sicher erreichen möchtest."</string>
     <string name="l_2fccb4697e15" formatted="false">"Docker-Image"</string>
     <string name="l_2fe298772d26" formatted="false">"Keine passenden Tools"</string>
+    <string name="l_302190228652" formatted="false">"Kleiner"</string>
     <string name="l_3023052e77fe" formatted="false">"Bot-Verzeichnis"</string>
     <string name="l_304a27041d47" formatted="false">"Ruhezeiten"</string>
     <string name="l_30744b88fd55" formatted="false">"das Web"</string>
@@ -896,6 +898,7 @@
     <string name="l_6eef6648406c" formatted="false">"Keine"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"Die Persönlichkeit dieses Bots konnte nicht geladen werden."</string>
     <string name="l_6f2a543f2fa5" formatted="false">"Keine Skills installiert."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"Bewegter Hintergrund"</string>
     <string name="l_6f5024443635" formatted="false">"· hat geantwortet"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"Dem Browser erlauben, Adressen im privaten Netzwerk zu öffnen."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: Keine Mitteilungen mittags"</string>
@@ -1006,6 +1009,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"Anbieter"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Tool-Karten"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s ist aktuell."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"Am größten"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Höchstzahl an Tool-Schritten, bevor Hermes einen Lauf stoppt. 0 bedeutet kein Limit."</string>
     <string name="l_7d4278a87590" formatted="false">"30 Tage"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Blau"</string>
@@ -1065,6 +1069,7 @@
     <string name="l_84add5b29527" formatted="false">"E-Mail"</string>
     <string name="l_84c29015de33" formatted="false">"Benutzername"</string>
     <string name="l_84c5e4d90b39" formatted="false">"Wird komprimiert …"</string>
+    <string name="l_84ed58754c87" formatted="false">"Größer"</string>
     <string name="l_84f43b7cd795" formatted="false">"Verbinde dich mit Hermes, um Bots zu verwalten."</string>
     <string name="l_84f8f73721f7" formatted="false">"Mitteilungen sagen nur, was passiert ist, etwa „Antwort bereit“."</string>
     <string name="l_850dcde2acf3" formatted="false">"Private URLs im Browser"</string>
@@ -1602,6 +1607,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"Dein Sprachserver"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes hat ein ungültiges Gemini-Live-Token zurückgegeben."</string>
     <string name="l_c503af54cc9e" formatted="false">"dein iPhone"</string>
+    <string name="l_c513b8692285" formatted="false">"Am kleinsten"</string>
     <string name="l_c518fb067439" formatted="false">"Zuhören"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermes nach deinen Verbindungsdaten fragen"</string>
     <string name="l_c5847eed288a" formatted="false">"Ungültiger Board-Slug – verwende 1–64 Kleinbuchstaben oder Ziffern mit Binde- oder Unterstrichen."</string>
@@ -1732,6 +1738,7 @@
     <string name="l_d404968ea90b" formatted="false">"Mittel"</string>
     <string name="l_d420052d31cc" formatted="false">"Alle …"</string>
     <string name="l_d4388fdf20a0" formatted="false">"Sehr hoch"</string>
+    <string name="l_d45278933421" formatted="false">"Anhang fehlgeschlagen: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"Hermes ruft an, wenn er auf dein OK oder eine Antwort gewartet hat oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten."</string>
     <string name="l_d4b39a0c637c" formatted="false">"Vorlesen der Antwort beenden"</string>
     <string name="l_d4c2792a7245" formatted="false">"Ausgeblendet"</string>

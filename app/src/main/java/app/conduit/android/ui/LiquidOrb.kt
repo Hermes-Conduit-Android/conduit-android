@@ -548,7 +548,7 @@ fun LiquidOrb(
     }
 }
 
-private fun readThermalStatus(powerManager: PowerManager?): Int =
+internal fun readThermalStatus(powerManager: PowerManager?): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
         readThermalStatusApi29(powerManager)
     } else {
@@ -559,7 +559,7 @@ private fun readThermalStatus(powerManager: PowerManager?): Int =
 private fun readThermalStatusApi29(powerManager: PowerManager): Int =
     runCatching { powerManager.currentThermalStatus }.getOrDefault(LiquidOrbFramePolicy.THERMAL_NONE)
 
-private fun registerThermalListener(
+internal fun registerThermalListener(
     powerManager: PowerManager?,
     onChange: (Int) -> Unit,
 ): () -> Unit =

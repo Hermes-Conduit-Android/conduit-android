@@ -2156,7 +2156,6 @@ private fun ChatModelPickerSheet(
                 title = tr("Model"),
                 subtitle = activeShort,
                 onDismiss = onDismiss,
-                dismissLabel = tr("Done"),
             )
 
             // Search or enter a custom model ID

@@ -12,6 +12,7 @@ import app.conduit.android.ui.markColor
 import app.conduit.android.ui.projectColor
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,8 @@ class AppearanceTest {
     fun reset() {
         AppearanceSettings.apply(ThemePreference.DARK, AccentChoice.AMBER)
         AppearanceSettings.systemDark = true
+        AppearanceSettings.highContrast = false
+        BackdropIdleTracker.resetForTests()
     }
 
     @Test
@@ -100,6 +103,73 @@ class AppearanceTest {
         AppearanceSettings.apply(ThemePreference.LIGHT, AccentChoice.AMBER)
         assertEquals(Color.Black.copy(alpha = 0.05f), ConduitColors.overlay(0.05f))
         assertEquals(Color(0xFFD70015), ConduitColors.Destructive)
+    }
+
+    @Test
+    fun `increased contrast raises tertiary text to secondary in both modes`() {
+        assertEquals(Color(0xFF48484A), ConduitColors.TextTertiary)
+        AppearanceSettings.highContrast = true
+        assertEquals(ConduitColors.TextSecondary, ConduitColors.TextTertiary)
+        assertEquals(Color(0xFF8E8E93), ConduitColors.TextTertiary)
+
+        AppearanceSettings.apply(ThemePreference.LIGHT, AccentChoice.AMBER)
+        assertEquals(Color(0xFF6C6C70), ConduitColors.TextTertiary)
+        AppearanceSettings.highContrast = false
+        assertEquals(Color(0xFFC7C7CC), ConduitColors.TextTertiary)
+    }
+
+    @Test
+    fun `isHighContrast reads medium ui contrast and the secure setting`() {
+        assertFalse(isHighContrast(0.0f, 0))
+        assertFalse(isHighContrast(0.49f, 0))
+        assertTrue(isHighContrast(0.5f, 0))
+        assertTrue(isHighContrast(1.0f, 0))
+        assertFalse(isHighContrast(null, 0))
+        assertTrue(isHighContrast(null, 1))
+        assertTrue(isHighContrast(0.0f, 1))
+    }
+
+    @Test
+    fun `moving background defaults on, as today's backdrop does`() {
+        AppearanceSettings.apply(ThemePreference.DARK, AccentChoice.AMBER)
+        assertTrue(AppearanceSettings.backdropDrift)
+        AppearanceSettings.apply(ThemePreference.DARK, AccentChoice.AMBER, backdropDrift = false)
+        assertEquals(false, AppearanceSettings.backdropDrift)
+    }
+
+    @Test
+    fun `backdrop drifts only when every gate allows it`() {
+        fun shouldAnimate(
+            drifts: Boolean = true,
+            userEnabled: Boolean = true,
+            reduceMotion: Boolean = false,
+            powerSave: Boolean = false,
+            thermalThrottled: Boolean = false,
+            idle: Boolean = false,
+        ) = backdropShouldAnimate(drifts, userEnabled, reduceMotion, powerSave, thermalThrottled, idle)
+
+        assertTrue(shouldAnimate())
+        assertFalse(shouldAnimate(drifts = false))
+        assertFalse(shouldAnimate(userEnabled = false))
+        assertFalse(shouldAnimate(reduceMotion = true))
+        assertFalse(shouldAnimate(powerSave = true))
+        assertFalse(shouldAnimate(thermalThrottled = true))
+        assertFalse(shouldAnimate(idle = true))
+    }
+
+    @Test
+    fun `idle tracker turns idle after two minutes and wakes on interaction`() {
+        assertFalse(BackdropIdleTracker.isIdleAt(10_000_000L))
+        BackdropIdleTracker.noteInteraction(1_000L)
+        assertFalse(BackdropIdleTracker.isIdleState.value)
+        assertFalse(BackdropIdleTracker.isIdleAt(1_000L + BackdropIdleTracker.IDLE_TIMEOUT_MS - 1))
+        assertTrue(BackdropIdleTracker.isIdleAt(1_000L + BackdropIdleTracker.IDLE_TIMEOUT_MS))
+
+        BackdropIdleTracker.markIdle()
+        assertTrue(BackdropIdleTracker.isIdleState.value)
+        BackdropIdleTracker.noteInteraction(5_000_000L)
+        assertFalse(BackdropIdleTracker.isIdleState.value)
+        assertFalse(BackdropIdleTracker.isIdleAt(5_000_000L))
     }
 
     @Test

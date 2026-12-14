@@ -122,7 +122,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `androidx.compose.ui.*` types (`Color`, `AnnotatedString`, `SpanStyle`). Only the parser/splitter are free of Compose types;
   `MarkdownContent.kt` (in `ui/`) assembles the blocks and hands math/diagram segments to the bundled WebView renderers.
 - **`ui/theme/`**. Visual tokens/appearance: `ConduitColors` (dark default, light values), `AppearanceSettings` (persisted
-  theme/accent, loaded in `ConduitApp.onCreate` immediately after `AppLanguageController.init`, which runs first),
+  theme/accent/moving-background, loaded in `ConduitApp.onCreate` immediately after `AppLanguageController.init`, which runs first;
+  `ConduitTheme` also keeps its system increased-contrast state current),
   surfaces/chrome/backdrop/badge/motion helpers. `ConduitTheme` itself lives in `ui/` (above).
 - **`ui/work/`**. Bot-work beside pane inside chat: `BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, question cards
   (`BotWorkQuestionCards.kt`), backed by `data/BotWorkStore` and its on-disk cache (`data/BotWorkDiskCache.kt`,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
@@ -468,9 +469,10 @@ fun ConduitAccentButton(
 }
 
 /**
- * Calm centered empty state card (`28.dp` glass surface with faint accent wash, `56.dp` tinted
- * icon disc, title, supporting copy, and optional CTA) shared across Chats, Bots, Tasks, Pulse,
- * Settings, and Workspace.
+ * Calm frameless centered empty state (`56.dp` tinted icon disc, title, supporting copy, and
+ * optional CTA) sitting directly on the backdrop or sheet surface, matching iOS
+ * `ContentUnavailableView` anatomy. Shared across Chats, Bots, Tasks, Pulse, Settings, and
+ * Workspace.
  */
 @Composable
 fun ConduitEmptyState(
@@ -483,60 +485,52 @@ fun ConduitEmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 24.dp),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-        ConduitGlassSurface(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = ConduitRadius.TabBar,
-            tint = ConduitColors.Accent.copy(alpha = 0.06f),
+        Column(
+            modifier = Modifier
+                .widthIn(max = 360.dp)
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(ConduitColors.Accent.copy(alpha = 0.14f))
+                    .border(1.dp, ConduitColors.Accent.copy(alpha = 0.28f), CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(ConduitColors.Accent.copy(alpha = 0.14f))
-                        .border(1.dp, ConduitColors.Accent.copy(alpha = 0.28f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = ConduitColors.Accent,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ConduitColors.TextPrimary,
-                    textAlign = TextAlign.Center,
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = ConduitColors.Accent,
+                    modifier = Modifier.size(28.dp),
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ConduitColors.TextSecondary,
-                    textAlign = TextAlign.Center,
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = ConduitColors.TextPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = ConduitColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Spacer(Modifier.height(18.dp))
+                ConduitAccentButton(
+                    label = actionLabel,
+                    icon = actionIcon,
+                    onClick = onAction,
+                    style = AccentButtonStyle.PRIMARY,
                 )
-                if (!actionLabel.isNullOrBlank() && onAction != null) {
-                    Spacer(Modifier.height(18.dp))
-                    ConduitAccentButton(
-                        label = actionLabel,
-                        icon = actionIcon,
-                        onClick = onAction,
-                        style = AccentButtonStyle.PRIMARY,
-                    )
-                }
             }
         }
     }
@@ -780,7 +774,7 @@ fun SettingsToggleRow(
             .defaultMinSize(minHeight = 54.dp)
             .alpha(if (enabled) 1f else 0.48f)
             .clickable(enabled = enabled, role = Role.Switch) {
-                Haptics.tap(view)
+                Haptics.selection(view)
                 onCheckedChange(!checked)
             }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -821,7 +815,7 @@ fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = {
-                Haptics.tap(view)
+                Haptics.selection(view)
                 onCheckedChange(it)
             },
             enabled = enabled,
@@ -902,7 +896,7 @@ fun <T> SettingsSegmentedBar(
                         )
                         .clickable(role = Role.Tab) {
                             if (!isSelected) {
-                                Haptics.tap(view)
+                                Haptics.selection(view)
                                 onSelect(option)
                             }
                         }
@@ -977,54 +971,86 @@ fun SettingsNoticeBanner(
     }
 }
 
-/** Standardized modal sheet header with accessible heading, optional subtitle, and actions. */
+/**
+ * Standardized modal sheet header matching iOS `ConduitSheetHeader`: a centered `titleMedium`
+ * title (up to two lines) and optional centered subtitle, clear of a trailing `44.dp`
+ * frosted-glass close button (labelled `Close <title>`, as on iOS), over a `0.5.dp` hairline.
+ */
 @Composable
 fun ConduitSheetHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onDismiss: (() -> Unit)? = null,
-    dismissLabel: String = tr("Done"),
-    trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ConduitColors.TextPrimary,
-                    modifier = Modifier.semantics { heading() },
+    ClampedFontScale(maxFontScale = 1.35f) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 10.dp)
+                    .heightIn(min = 44.dp),
+            ) {
+                SheetHeaderText(
+                    title = title,
+                    subtitle = subtitle,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = if (onDismiss != null) 52.dp else 0.dp),
                 )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ConduitColors.TextSecondary,
+                if (onDismiss != null) {
+                    SheetCloseButton(
+                        title = title,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                trailingContent?.invoke(this)
-                if (onDismiss != null) {
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = dismissLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ConduitColors.Accent,
-                        )
-                    }
-                }
-            }
+            HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
         }
-        HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+    }
+}
+
+@Composable
+private fun SheetHeaderText(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = ConduitColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ConduitColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetCloseButton(title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    ConduitGlassControl(
+        modifier = modifier
+            .size(44.dp)
+            .semantics { contentDescription = trf("Close %s", title) },
+        cornerRadius = ConduitRadius.GlassSurface,
+        onClick = onDismiss,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = null,
+            tint = ConduitColors.TextPrimary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

@@ -19,16 +19,26 @@ import app.conduit.android.proto.ChatMessage
  * reads.
  */
 enum class ChatTextSize(val label: String, val scale: Float) {
-    Small("Small", 0.9f),
+    Smallest("Smallest", 0.85f),
+    Smaller("Smaller", 0.925f),
     Default("Default", 1.0f),
-    Large("Large", 1.15f),
-    ExtraLarge("Extra large", 1.3f),
+    Larger("Larger", 1.125f),
+    Largest("Largest", 1.25f),
     ;
 
     companion object {
-        /** A saved choice; anything unknown falls back to [Default]. */
+        /**
+         * A saved choice; anything unknown falls back to [Default]. The
+         * pre-five-step names (`Small`, `Large`, `ExtraLarge`) map to the
+         * nearest new step, so an existing install keeps its place.
+         */
         fun fromStored(value: String?): ChatTextSize =
-            entries.firstOrNull { it.name == value } ?: Default
+            entries.firstOrNull { it.name == value } ?: when (value) {
+                "Small" -> Smaller
+                "Large" -> Larger
+                "ExtraLarge" -> Largest
+                else -> Default
+            }
     }
 }
 

@@ -1,5 +1,6 @@
 package app.conduit.android.ui.theme
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,9 @@ class FoundationThemeTest {
         )) {
             val tween = spec as TweenSpec<Float>
             assertEquals(ConduitMotion.REDUCED_SETTLE_DURATION_MS, tween.durationMillis)
-            assertEquals(150, tween.durationMillis)
+            assertEquals(ConduitMotion.SETTLE_DURATION_MS, tween.durationMillis)
+            assertEquals(220, tween.durationMillis)
+            assertEquals(LinearOutSlowInEasing, tween.easing)
         }
     }
 

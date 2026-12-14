@@ -4,8 +4,8 @@ import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
@@ -45,11 +45,11 @@ import kotlinx.coroutines.launch
 /**
  * Shared iOS-matched spring & timing curves for Hermes Conduit.
  *
- * Every spring collapses cleanly to a 150 ms ease-out tween when Reduce Motion is active.
+ * Every spring collapses cleanly to a 220 ms ease-out tween when Reduce Motion is active.
  */
 object ConduitMotion {
     const val SETTLE_DURATION_MS: Int = 220
-    const val REDUCED_SETTLE_DURATION_MS: Int = 150
+    const val REDUCED_SETTLE_DURATION_MS: Int = SETTLE_DURATION_MS
     const val PROFILE_FADE_OUT_MS: Int = 170
     const val PRESS_SCALE: Float = 0.95f
     const val REDUCED_PRESS_ALPHA: Float = 0.70f
@@ -65,7 +65,7 @@ object ConduitMotion {
 
     fun <T> settleSpec(reduceMotion: Boolean = false): TweenSpec<T> = tween(
         durationMillis = if (reduceMotion) REDUCED_SETTLE_DURATION_MS else SETTLE_DURATION_MS,
-        easing = FastOutSlowInEasing,
+        easing = LinearOutSlowInEasing,
     )
 
     fun <T> profileFadeOutSpec(reduceMotion: Boolean = false): TweenSpec<T> = tween(

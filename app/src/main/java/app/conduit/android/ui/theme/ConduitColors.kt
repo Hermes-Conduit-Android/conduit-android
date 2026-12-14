@@ -71,7 +71,9 @@ object ConduitColors {
     // Text
     val TextPrimary: Color get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF000000)
     val TextSecondary: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
-    val TextTertiary: Color get() = if (dark) Color(0xFF48484A) else Color(0xFFC7C7CC)
+    val TextTertiary: Color
+        get() = if (AppearanceSettings.highContrast) TextSecondary
+        else if (dark) Color(0xFF48484A) else Color(0xFFC7C7CC)
 
     // User bubble gradient stops: the light-mode accent, in dark mode too
     // (Theme.swift bubbleColor; the shade is *0.8).

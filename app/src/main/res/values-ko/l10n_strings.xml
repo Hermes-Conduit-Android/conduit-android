@@ -123,6 +123,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"“%s”와(과) 일치하는 항목이 없습니다."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"%s 사본에 사용할 이름이 없습니다."</string>
     <string name="l_0e5ae727ba97" formatted="false">"대화 제목"</string>
+    <string name="l_0e806ddf6580" formatted="false">"반응을 저장하지 못했어요. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"터미널 백엔드가 Docker일 때 사용하는 이미지입니다."</string>
     <string name="l_0ec0533bc512" formatted="false">"입력 필요"</string>
     <string name="l_0f0973483d91" formatted="false">"음소거"</string>
@@ -399,6 +400,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"집 밖에서도 Hermes에 안전하게 접속하려면 Tailscale을 사용하세요."</string>
     <string name="l_2fccb4697e15" formatted="false">"Docker 이미지"</string>
     <string name="l_2fe298772d26" formatted="false">"일치하는 도구가 없습니다"</string>
+    <string name="l_302190228652" formatted="false">"작게"</string>
     <string name="l_3023052e77fe" formatted="false">"봇 디렉터리"</string>
     <string name="l_304a27041d47" formatted="false">"조용한 시간"</string>
     <string name="l_30744b88fd55" formatted="false">"웹"</string>
@@ -880,6 +882,7 @@
     <string name="l_6eef6648406c" formatted="false">"없음"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"이 봇의 성격을 불러올 수 없어요."</string>
     <string name="l_6f2a543f2fa5" formatted="false">"설치된 스킬이 없습니다."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"움직이는 배경"</string>
     <string name="l_6f5024443635" formatted="false">"· 답변함"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"브라우저가 사설 네트워크 주소를 열 수 있게 합니다."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: 한낮에는 알림 없음"</string>
@@ -989,6 +992,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"제공자"</string>
     <string name="l_7cf38e1377e8" formatted="false">"도구 카드"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s은(는) 최신 상태입니다."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"가장 크게"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Hermes가 실행을 멈추기 전 도구 호출 턴의 최대 수입니다. 0은 제한 없음입니다."</string>
     <string name="l_7d4278a87590" formatted="false">"30일"</string>
     <string name="l_7d44bc449c2a" formatted="false">"파란색"</string>
@@ -1048,6 +1052,7 @@
     <string name="l_84add5b29527" formatted="false">"이메일"</string>
     <string name="l_84c29015de33" formatted="false">"사용자 이름"</string>
     <string name="l_84c5e4d90b39" formatted="false">"압축 중…"</string>
+    <string name="l_84ed58754c87" formatted="false">"크게"</string>
     <string name="l_84f43b7cd795" formatted="false">"봇을 관리하려면 Hermes에 연결하세요."</string>
     <string name="l_84f8f73721f7" formatted="false">"알림에는 '응답 준비됨'처럼 일어난 일만 표시됩니다."</string>
     <string name="l_850dcde2acf3" formatted="false">"브라우저 사설 URL"</string>
@@ -1577,6 +1582,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"내 음성 서버"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes가 유효하지 않은 Gemini Live 토큰을 반환했어요."</string>
     <string name="l_c503af54cc9e" formatted="false">"iPhone"</string>
+    <string name="l_c513b8692285" formatted="false">"가장 작게"</string>
     <string name="l_c518fb067439" formatted="false">"듣기"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermes에게 연결 정보 묻기"</string>
     <string name="l_c5847eed288a" formatted="false">"잘못된 보드 슬러그 — 소문자, 숫자, 하이픈/밑줄로 1~64자를 사용하세요."</string>
@@ -1706,6 +1712,7 @@
     <string name="l_d404968ea90b" formatted="false">"보통"</string>
     <string name="l_d420052d31cc" formatted="false">"간격"</string>
     <string name="l_d4388fdf20a0" formatted="false">"매우 높음"</string>
+    <string name="l_d45278933421" formatted="false">"첨부 실패: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"승인이나 답변을 기다렸거나 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요."</string>
     <string name="l_d4b39a0c637c" formatted="false">"응답 읽기 중지"</string>
     <string name="l_d4c2792a7245" formatted="false">"가려짐"</string>

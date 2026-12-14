@@ -515,7 +515,6 @@ private fun NewGroupSheet(
                 title = tr("New Group Chat"),
                 subtitle = tr("Pick 2 to 6 bots for a group chat."),
                 onDismiss = onDismiss,
-                dismissLabel = tr("Cancel"),
             )
             Column(
                 modifier = Modifier

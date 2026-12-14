@@ -38,7 +38,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Appearance**
 
-- **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has only Accent color, Theme, Avatar shape, a Chats preview switch, and App language (`:99`, `:124`, `:145`, `:166`, `:181`). There are no settings for Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, window background, or moving background.
+- **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has only Accent color, Theme, Avatar shape, a Chats preview switch, a Moving background switch, and App language (`:99`, `:124`, `:145`, `:166`, `:181`, `:196`). There are no settings for Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, or window background.
 
 **Phone features**
 

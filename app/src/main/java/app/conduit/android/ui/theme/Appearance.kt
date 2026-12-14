@@ -126,12 +126,20 @@ object AppearanceSettings {
         private set
     /** What the device is set to, for the System theme; ConduitTheme keeps it current. */
     var systemDark by mutableStateOf(true)
+    /** Whether the system asks for increased contrast; ConduitTheme keeps it current. */
+    var highContrast by mutableStateOf(false)
     /**
      * Settings > Appearance > Show chat preview in session list (issue
      * #150): each chat row's second line. On by default, so installs that
      * predate the pick keep today's rows.
      */
     var showChatPreview by mutableStateOf(true)
+        private set
+    /**
+     * Settings > Appearance > Moving background: whether the backdrop glows
+     * drift. On by default, so installs that predate the pick keep drifting.
+     */
+    var backdropDrift by mutableStateOf(true)
         private set
 
     val isDark: Boolean
@@ -142,10 +150,16 @@ object AppearanceSettings {
         }
 
     /** Sets both picks without storing them (tests, and [load]). */
-    internal fun apply(theme: ThemePreference, accentChoice: Accent, chatPreview: Boolean = true) {
+    internal fun apply(
+        theme: ThemePreference,
+        accentChoice: Accent,
+        chatPreview: Boolean = true,
+        backdropDrift: Boolean = true,
+    ) {
         preference = theme
         accent = accentChoice
         showChatPreview = chatPreview
+        this.backdropDrift = backdropDrift
         (accentChoice as? CustomAccentColorPick)?.let { lastCustom = it.custom }
     }
 
@@ -163,6 +177,8 @@ object AppearanceSettings {
             chatPreview = chatPreviewFromStored(
                 if (prefs.contains(KEY_CHAT_PREVIEW)) prefs.getBoolean(KEY_CHAT_PREVIEW, true) else null,
             ),
+            // Absent (an install from before the pick existed) reads as on.
+            backdropDrift = prefs.getBoolean(KEY_BACKDROP_DRIFT, true),
         )
         CustomAccentColor.fromHex(prefs.getString(KEY_LAST_CUSTOM, null))?.let { lastCustom = it }
         faceStyle = BotFaceStyle.fromKey(prefs.getString(KEY_FACE, null))
@@ -193,10 +209,24 @@ object AppearanceSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CHAT_PREVIEW, value).apply()
     }
 
+    fun setBackdropDrift(context: Context, value: Boolean) {
+        backdropDrift = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_BACKDROP_DRIFT, value).apply()
+    }
+
     private const val PREFS = "conduit.appearance"
     private const val KEY_THEME = "theme"
     private const val KEY_ACCENT = "accentChoice"
     private const val KEY_LAST_CUSTOM = "accentLastCustomColor"
     private const val KEY_FACE = "botFaceStyle"
     private const val KEY_CHAT_PREVIEW = "showChatPreview"
+    private const val KEY_BACKDROP_DRIFT = "backdropDrift"
 }
+
+/**
+ * Whether the system asks for increased contrast: Android 14+ color
+ * contrast at or above the medium level, or the accessibility
+ * high-contrast-text setting. [uiModeContrast] is null below API 34.
+ */
+internal fun isHighContrast(uiModeContrast: Float?, highTextContrastSetting: Int): Boolean =
+    (uiModeContrast != null && uiModeContrast >= 0.5f) || highTextContrastSetting == 1

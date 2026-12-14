@@ -32,15 +32,31 @@ class ChatDeviceSettingsTest {
 
     @Test
     fun `each text size keeps its scale`() {
-        assertEquals(0.9f, ChatTextSize.Small.scale, 0f)
+        assertEquals(0.85f, ChatTextSize.Smallest.scale, 0f)
+        assertEquals(0.925f, ChatTextSize.Smaller.scale, 0f)
         assertEquals(1.0f, ChatTextSize.Default.scale, 0f)
-        assertEquals(1.15f, ChatTextSize.Large.scale, 0f)
-        assertEquals(1.3f, ChatTextSize.ExtraLarge.scale, 0f)
+        assertEquals(1.125f, ChatTextSize.Larger.scale, 0f)
+        assertEquals(1.25f, ChatTextSize.Largest.scale, 0f)
+    }
+
+    @Test
+    fun `current saved text size names read back as themselves`() {
+        assertEquals(ChatTextSize.Smallest, ChatTextSize.fromStored("Smallest"))
+        assertEquals(ChatTextSize.Smaller, ChatTextSize.fromStored("Smaller"))
+        assertEquals(ChatTextSize.Default, ChatTextSize.fromStored("Default"))
+        assertEquals(ChatTextSize.Larger, ChatTextSize.fromStored("Larger"))
+        assertEquals(ChatTextSize.Largest, ChatTextSize.fromStored("Largest"))
+    }
+
+    @Test
+    fun `legacy saved text sizes map to the nearest new step`() {
+        assertEquals(ChatTextSize.Smaller, ChatTextSize.fromStored("Small"))
+        assertEquals(ChatTextSize.Larger, ChatTextSize.fromStored("Large"))
+        assertEquals(ChatTextSize.Largest, ChatTextSize.fromStored("ExtraLarge"))
     }
 
     @Test
     fun `an unknown saved text size falls back to the default`() {
-        assertEquals(ChatTextSize.Large, ChatTextSize.fromStored("Large"))
         assertEquals(ChatTextSize.Default, ChatTextSize.fromStored(null))
         assertEquals(ChatTextSize.Default, ChatTextSize.fromStored("Huge"))
         assertEquals(ChatTextSize.Default, ChatTextSize.fromStored(""))
@@ -252,7 +268,7 @@ class ChatDeviceSettingsTest {
     @Test
     fun `saved preferences are decoded together`() {
         val values = ChatDeviceSettingsValues.read(
-            textSize = "ExtraLarge",
+            textSize = "Largest",
             fontStyle = "Serif",
             returnKeySends = true,
             autocorrect = false,
@@ -263,7 +279,7 @@ class ChatDeviceSettingsTest {
             cronReports = false,
             haptics = false,
         )
-        assertEquals(ChatTextSize.ExtraLarge, values.textSize)
+        assertEquals(ChatTextSize.Largest, values.textSize)
         assertEquals(ChatFontStyle.Serif, values.fontStyle)
         assertTrue(values.returnKeySends)
         assertFalse(values.autocorrect)

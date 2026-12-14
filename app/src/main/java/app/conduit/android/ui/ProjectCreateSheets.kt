@@ -124,7 +124,6 @@ fun ProjectCreateSheet(
             ConduitSheetHeader(
                 title = tr("New Project"),
                 onDismiss = { if (!isCreating) onDismiss() },
-                dismissLabel = tr("Cancel"),
             )
             Column(
                 modifier = Modifier
@@ -364,7 +363,6 @@ fun ProjectFolderPickerSheet(
                 title = tr("Choose Folder"),
                 subtitle = currentPath.takeIf { it.isNotBlank() },
                 onDismiss = onDismiss,
-                dismissLabel = tr("Cancel"),
             )
             Column(
                 modifier = Modifier
