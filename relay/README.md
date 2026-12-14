@@ -318,7 +318,9 @@ APNs delivery, and iOS crash-report intake.
 `relay/src/` has 16 ES modules. `server.mjs` is the HTTP server and route
 table; `fcm.mjs`, `unifiedpush.mjs` and `apns.mjs` are the three delivery
 transports behind one send dispatch; `token-proof.mjs` holds the in-memory
-registration challenges; `limits.mjs` holds every `RELAY_*` bound above;
+registration challenges (sent at FCM `HIGH` priority despite their APNs
+`priority: 5`, so Doze cannot defer them past the phone's proof timeout);
+`limits.mjs` holds every `RELAY_*` bound above;
 `rings.mjs`, `live-activities.mjs`, `watch-tools.mjs`, `watch-audio.mjs`,
 `maps-tokens.mjs` and `crash-reports.mjs` implement the inherited surface.
 There are no npm dependencies.

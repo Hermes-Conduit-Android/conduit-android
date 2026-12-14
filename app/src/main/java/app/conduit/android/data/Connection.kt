@@ -736,12 +736,21 @@ class Connection(
 
     /**
      * Profile list that works even while backgrounded without an open WebSocket:
-     * tries `profiles.list` over WS first, then falls back to HTTP `GET /api/kanban/profiles`.
+     * tries `profiles.list` over WS first, then HTTP `GET /api/profiles`, then
+     * the Kanban plugin's `GET /api/plugins/kanban/profiles`.
      */
     suspend fun profilesForBackground(): List<String> {
         try {
             val ws = profiles()
             if (ws.isNotEmpty()) return ws
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+        try {
+            val response = restClient().json("GET", "/api/profiles")
+            val names = Parse.profiles((response["_array"] as? JsonArray) ?: response)
+            if (names.isNotEmpty()) return names.distinct()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

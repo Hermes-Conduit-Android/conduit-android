@@ -184,6 +184,19 @@ The transport in between sees routing fields only.
   dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
 
+Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
+`PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
+needs, so the UI never claims FCM while Direct is still armed with no relay registration (or the reverse). Clearing a runtime
+Firebase config deletes the relay registration and the FCM token *before* the stored config is dropped, then reconciles.
+`FirebaseRuntime.ensureInitialized` replaces a runtime-initialized default app when the stored config changes (a baked-in
+default is never replaced), and `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
+`PushService.reconcileFcmToken()` when the app first comes to the foreground, so a token rotation whose background relay update
+failed is re-sent instead of stranding the relay on the old token; token-proof challenge pushes go out at FCM `HIGH` priority
+(see `relay/src/fcm.mjs`) so Doze cannot defer them past the client's 30-second wait. "Pair all bots" reads the bot roster from
+`Connection.profilesForBackground()` (`profiles.list`, then `GET /api/profiles`, then Kanban's
+`/api/plugins/kanban/profiles`) with the same HTTP routes as a fallback in `PushService`, and surfaces roster-read failures
+instead of silently pairing only the viewed bot.
+
 ## Voice providers and calls
 
 `voice/VoiceMode.kt` has Classic plus four live modes: Gemini Live, Qwen Live, Grok Live, and Local Live (Hermes-turns only; Local

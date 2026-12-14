@@ -1,6 +1,8 @@
 import { createPrivateKey, createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import { TOKEN_CHALLENGE_KEY } from './token-proof.mjs';
+
 // Production origin; the constructor override exists for tests.
 const DEFAULT_FCM_ORIGIN = 'https://fcm.googleapis.com';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
@@ -47,7 +49,10 @@ export class FcmClient {
     // Routing the app reads before it can decrypt the payload.
     if (notification.pushType) data.push_type = notification.pushType;
     if (notification.collapseId) data.collapse_id = notification.collapseId;
-    const background = notification.priority === 5;
+    const isTokenChallenge = notification.payload != null && Object.hasOwn(notification.payload, TOKEN_CHALLENGE_KEY);
+    // A token-proof challenge is APNs-background (priority 5) but must not
+    // wait in Doze like one: the phone blocks on its nonce (30 s).
+    const background = notification.priority === 5 && !isTokenChallenge;
     const android = {
       priority: background ? 'NORMAL' : 'HIGH',
       ...(notification.expiration !== undefined ? { ttl: ttlFor(notification.expiration) } : {}),

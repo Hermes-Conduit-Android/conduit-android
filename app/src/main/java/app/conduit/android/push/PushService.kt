@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardUrl
+import app.conduit.android.proto.Parse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +64,8 @@ class PushService(
     private val onDirectStateChanged: (Boolean) -> Unit = {},
     /** Invoked by [sendLocalTestNotification] to post a real local Android notification. */
     private val onSendLocalTestNotification: () -> Boolean = { false },
+    /** The signed-in profile roster when the connection can list it itself; null reads it over the dashboard. */
+    private val listProfiles: (suspend () -> List<String>)? = null,
 ) : PushPairingClient {
 
     private val _relayUrl = MutableStateFlow(store.relayUrl)
@@ -151,9 +154,26 @@ class PushService(
         if (!clean.isValid()) return false
         store.firebaseRuntimeConfig = clean
         // Resolving the transport asks the token whether Firebase is
-        // available, which initializes the stored config's app (or finds
-        // the baked-in one), so FCM can become the active transport here.
+        // available from the stored config (initializing nothing), so
+        // FCM can become the active transport here.
         refreshResolvedState()
+        return true
+    }
+
+    override suspend fun clearFirebaseRuntimeConfig(): Boolean {
+        val wasArmed = store.registration != null || store.directEnabled
+        try {
+            // Retire the registration and forget the token while the
+            // Firebase app from the stored config still exists: once the
+            // config is cleared, the token can no longer be deleted.
+            store.registration?.takeUnless { it.isUnifiedPush }?.let { retireRegistration(it) }
+        } finally {
+            // Even when retiring is cancelled mid-flight, the stored
+            // config still goes: registration and config must never split.
+            store.firebaseRuntimeConfig = null
+            refreshResolvedState()
+        }
+        if (wasArmed) reconcileTransport()
         return true
     }
 
@@ -273,6 +293,9 @@ class PushService(
     private fun isUnifiedPushToken(token: String): Boolean =
         token.startsWith("https://", ignoreCase = true) || token.startsWith("http://", ignoreCase = true)
 
+    private val RelayRegistration.isUnifiedPush: Boolean
+        get() = deviceToken?.let(::isUnifiedPushToken) == true
+
     private fun ensureNotificationsEnabledFlag() {
         val current = store.notificationPreferences
         if (!current.enabled) {
@@ -321,13 +344,73 @@ class PushService(
         }
     }
 
+    /**
+     * Brings the armed transport in line with the resolved one after a
+     * synchronous setter flipped the resolution: registers with FCM,
+     * arms Direct, or joins UnifiedPush, retiring whatever the flip
+     * stranded. A no-op while nothing is armed yet.
+     */
+    override suspend fun reconcileActiveTransport() {
+        // Armed means a registration exists or Direct is on. The plain
+        // enabled preference cannot gate this: it defaults to true, so a
+        // never-enabled phone would arm itself here.
+        if (store.registration == null && !store.directEnabled) return
+        reconcileTransport()
+    }
+
+    private suspend fun reconcileTransport() {
+        val configured = store.relayUrl.trim().trimEnd('/')
+        val registration = store.registration
+        when (resolveTransport()) {
+            ActivePushTransport.FCM -> when {
+                tokens.isAvailable() && configured.isNotEmpty() -> when {
+                    registration == null || registration.relayUrl != configured || registration.isUnifiedPush ->
+                        enableFcmRelay()
+                    store.directEnabled -> {
+                        disarmDirectIfActive()
+                        refreshResolvedState()
+                    }
+                }
+
+                else -> {
+                    // FCM is resolved but cannot be used: retire a stranded
+                    // registration (any of them when no relay is configured)
+                    // and stop claiming Direct delivery under the FCM label.
+                    if (registration != null && (configured.isEmpty() || !registration.isUnifiedPush)) {
+                        retireRegistration(registration)
+                    }
+                    disarmDirectIfActive()
+                    refreshResolvedState()
+                }
+            }
+
+            ActivePushTransport.DIRECT -> {
+                if (configured.isEmpty() && registration != null) {
+                    // With no relay configured, the old registration is
+                    // stale. One kept under DIRECT while a relay is still
+                    // set stays for tokenRefreshed, as before.
+                    retireRegistration(registration)
+                }
+                if (!store.directEnabled) {
+                    ensureNotificationsEnabledFlag()
+                    store.directEnabled = true
+                    _directEnabled.value = true
+                    onDirectStateChanged(true)
+                }
+                refreshResolvedState()
+            }
+
+            ActivePushTransport.UNIFIED_PUSH -> enableUnifiedPush()
+        }
+    }
+
     private suspend fun enableFcmRelay() {
         val configured = store.relayUrl.trim().trimEnd('/')
         if (configured.isEmpty()) throw PushException(tr("Set the push relay's address first."))
         val token = tokens.token()
         val existing = store.registration
         val syncedPrefs = store.notificationPreferences.withDetail(store.notificationDetail).copy(enabled = true)
-        if (existing != null && existing.relayUrl == configured) {
+        if (existing != null && existing.relayUrl == configured && !existing.isUnifiedPush) {
             update(existing.copy(preferences = syncedPrefs), token)
             disarmDirectIfActive()
             refreshResolvedState()
@@ -421,6 +504,26 @@ class PushService(
             deviceToken = endpoint,
             preferences = registration.preferences,
         )
+    }
+
+    /** Forgets [registration] locally, then removes it at the relay and, when asked, forgets the FCM token. */
+    private suspend fun retireRegistration(
+        registration: RelayRegistration,
+        deleteToken: Boolean = !registration.isUnifiedPush,
+    ) {
+        store.registration = null
+        try {
+            relay.delete(registration.relayUrl, registration.installationId, registration.credential)
+        } catch (_: PushException) {
+            // The registration is gone locally either way; see disable().
+        }
+        if (deleteToken) {
+            try {
+                tokens.delete()
+            } catch (_: PushException) {
+                // Same.
+            }
+        }
     }
 
     private fun disarmDirectIfActive() {
@@ -539,7 +642,7 @@ class PushService(
         var paired = 1
         for (other in others) {
             try {
-                pairOne(other)
+                pairOne(other, updateSnapshot = false)
                 paired++
             } catch (e: CancellationException) {
                 throw e
@@ -559,21 +662,44 @@ class PushService(
         }
     }
 
-    /** The roster of profiles to pair besides [profile], empty when it can't be read. */
-    private suspend fun profileNamesForPairing(profile: String): List<String> = try {
-        val response = dashboardCall("GET", PROFILES_PATH, profile, emptyList(), null)
-        val array = (response["profiles"] as? JsonArray) ?: (response["_array"] as? JsonArray)
-        array.orEmpty()
-            .mapNotNull { element -> (element as? JsonObject)?.string("name") }
-            .filter { it.isNotBlank() && it != profile }
-            .distinct()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        emptyList()
+    /**
+     * Profiles to pair besides [profile]: the connected roster
+     * ([listProfiles]) first, then `GET /api/profiles`, then Kanban's,
+     * degrading on 404/405/501 (older single-profile host) and throwing on
+     * any other failure — [pair] already paired [profile], so a silent
+     * empty roster would pass off one bot paired as every bot paired.
+     * A provider answer naming only [profile] is trusted (single-profile
+     * host); only an empty or failed read falls through to HTTP.
+     */
+    private suspend fun profileNamesForPairing(profile: String): List<String> {
+        val listed = try {
+            listProfiles?.invoke().orEmpty().filter { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val names = listed.ifEmpty {
+            listOf(PROFILES_PATH, KANBAN_PROFILES_PATH).firstNotNullOfOrNull { path ->
+                try {
+                    val res = dashboardCall("GET", path, profile, emptyList(), null)
+                    Parse.profiles((res["_array"] as? JsonArray) ?: res)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val http = generateSequence(e) { it.cause }
+                        .filterIsInstance<DashboardHttpException>().firstOrNull()
+                    if (http?.status in UNSUPPORTED_HTTP_STATUSES) null
+                    else throw PushException(
+                        trf("Paired %s, but couldn't load the other bots.", profile), e,
+                    )
+                }
+            }.orEmpty()
+        }
+        return names.filter { it.isNotBlank() && it != profile }.distinct()
     }
 
-    private suspend fun pairOne(profile: String) {
+    private suspend fun pairOne(profile: String, updateSnapshot: Boolean = true) {
         val registration = store.registration
         if (registration == null) {
             if (activeTransport() == ActivePushTransport.DIRECT) {
@@ -612,14 +738,16 @@ class PushService(
         }
         val gatewayId = response.string("gateway_id")
             ?: throw PushException(tr("The plugin didn't say which pairing it made."))
-        if (response["main"] is JsonPrimitive) {
+        if (updateSnapshot && response["main"] is JsonPrimitive) {
             store.isMainGateway = response.boolean("main")
         }
         // The pairing is made; the key it seals with comes next, from the
         // pairing's own answer so it can't be another device's.
         val latestStatus = readStatus(profile, registration)
         provisionKeyIfNeeded(profile, registration, latestStatus, gatewayId)
-        updateGatewaySnapshot(latestStatus, devices(latestStatus), registration.installationId)
+        if (updateSnapshot) {
+            updateGatewaySnapshot(latestStatus, devices(latestStatus), registration.installationId)
+        }
         _e2eStatusState.value = buildE2EStatus(isRotating = false)
         onPaired()
     }
@@ -875,6 +1003,18 @@ class PushService(
     }
 
     /**
+     * Retries a token change whose relay update failed (see
+     * [ConduitMessagingService.onNewToken]): when this phone's current token
+     * no longer matches the registration, [tokenRefreshed] sends it again.
+     */
+    suspend fun reconcileFcmToken() {
+        val registration = store.registration ?: return
+        if (registration.deviceToken?.let(::isUnifiedPushToken) == true) return
+        if (!tokens.isAvailable()) return
+        tokenRefreshed(tokens.token())
+    }
+
+    /**
      * The relay id of the dashboard signed in now (the same normalized-URL
      * mapping [pair] stamps a pairing with), or null when signed out. A push
      * naming another dashboard is not this phone's to answer from its
@@ -1102,7 +1242,8 @@ class PushService(
     private companion object {
         const val E2E_PATH = "/api/plugins/conduit_push/e2e"
         const val E2E_ROTATE_PATH = "/api/plugins/conduit_push/e2e/rotate"
-        const val PROFILES_PATH = "/api/kanban/profiles"
+        const val PROFILES_PATH = "/api/profiles"
+        const val KANBAN_PROFILES_PATH = "/api/plugins/kanban/profiles"
         const val PAIR_PATH = "/api/plugins/conduit_push/pair"
         const val PAIR_MAIN_PATH = "/api/plugins/conduit_push/pair/main"
         const val PAIR_REMOVE_PATH = "/api/plugins/conduit_push/pair/remove"

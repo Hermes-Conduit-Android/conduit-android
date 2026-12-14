@@ -2,10 +2,10 @@ package app.conduit.android.push
 
 import android.content.Context
 import app.conduit.android.data.tr
+import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * The push token the messaging library assigns this install (iOS
@@ -40,24 +40,29 @@ class FirebaseMessagingToken(
     private val runtimeConfigProvider: () -> FirebaseRuntimeConfig? = { null },
 ) : MessagingToken {
 
-    override fun isAvailable(): Boolean = messaging() != null
+    override fun isAvailable(): Boolean = FirebaseRuntime.isAvailable(
+        context,
+        runCatching { runtimeConfigProvider() }.getOrNull(),
+    )
 
     override suspend fun token(): String {
         val messaging = messaging() ?: throw PushException(tr(NO_FIREBASE_MESSAGE))
         return suspendCancellableCoroutine { continuation ->
             messaging.token.addOnCompleteListener { task ->
-                val token = task.result
-                if (task.isSuccessful && !token.isNullOrEmpty()) {
-                    continuation.resume(token)
-                } else {
-                    continuation.resumeWithException(PushException(tr(TOKEN_FAILED_MESSAGE), task.exception))
-                }
+                continuation.resumeWith(resolveTokenTask(task.isSuccessful, task.exception) { task.result })
             }
         }
     }
 
     override suspend fun delete() {
-        val messaging = messaging() ?: return
+        // Fall back to an app this process already initialized when the
+        // stored config is gone: clearing the config must not strand the
+        // token undeleted in the same process.
+        val messaging = messaging()
+            ?: runCatching {
+                if (FirebaseApp.getApps(context).isEmpty()) null else FirebaseMessaging.getInstance()
+            }.getOrNull()
+            ?: return
         suspendCancellableCoroutine { continuation ->
             messaging.deleteToken().addOnCompleteListener { continuation.resume(Unit) }
         }
@@ -87,10 +92,23 @@ class FirebaseMessagingToken(
         }
     }
 
-    private companion object {
-        const val NO_FIREBASE_MESSAGE =
+    internal companion object {
+        private const val NO_FIREBASE_MESSAGE =
             "Notifications need Firebase in this build, and it doesn't have a google-services.json. Install a build that does."
-        const val TOKEN_FAILED_MESSAGE =
+        private const val TOKEN_FAILED_MESSAGE =
             "Conduit couldn't get this phone's notification token. Check Google Play services and this device's network connection, then try again."
+
+        // Failed or cancelled Tasks throw on getResult(); read only after success.
+        fun resolveTokenTask(
+            isSuccessful: Boolean,
+            exception: Throwable?,
+            readResult: () -> String?,
+        ): Result<String> {
+            fun fail(cause: Throwable? = null) =
+                Result.failure<String>(PushException(tr(TOKEN_FAILED_MESSAGE), cause))
+            if (!isSuccessful || exception != null) return fail(exception)
+            val token = try { readResult() } catch (e: Exception) { return fail(e) }
+            return if (!token.isNullOrBlank()) Result.success(token) else fail()
+        }
     }
 }

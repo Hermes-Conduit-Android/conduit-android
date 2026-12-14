@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -173,6 +174,21 @@ fun PairingScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
 
+    var advancedExpanded by rememberSaveable(profile) {
+        mutableStateOf(
+            state.transportPreference == PushTransportPreference.FCM ||
+                state.relayUrl.isNotBlank() ||
+                state.relayDraft.isNotBlank() ||
+                state.relayDraftInvalid ||
+                state.hasStoredFirebaseConfig,
+        )
+    }
+    LaunchedEffect(state.transportPreference, state.relayDraftInvalid) {
+        if (state.transportPreference == PushTransportPreference.FCM || state.relayDraftInvalid) {
+            advancedExpanded = true
+        }
+    }
+
     // POST_NOTIFICATIONS is asked for (API 33+) before notifications turn on or a test push posts.
     var pendingPermissionAction by remember { mutableStateOf<NotificationPermissionAction?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -185,6 +201,23 @@ fun PairingScreen(
                 NotificationPermissionAction.ENABLE, null -> vm.enable()
                 NotificationPermissionAction.TEST -> vm.sendTestNotification()
             }
+        }
+    }
+
+    // The file picker stays registered at this level so a result delivered
+    // after recreation still lands; a launcher nested in the advanced
+    // section would be gone while that section is collapsed or off-screen.
+    val firebaseFileScope = rememberCoroutineScope()
+    val chooseFirebaseFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        advancedExpanded = true
+        if (uri == null) return@rememberLauncherForActivityResult
+        firebaseFileScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { FirebaseConfigFile.read(it) }
+                }.getOrNull()
+            }
+            vm.importFirebaseConfigFile(text)
         }
     }
     val needsNotificationPermission = {
@@ -211,20 +244,6 @@ fun PairingScreen(
     }
 
     var confirmRemoveGateway by remember { mutableStateOf<PairedGatewayInfo?>(null) }
-    var advancedExpanded by remember {
-        mutableStateOf(
-            state.transportPreference == PushTransportPreference.FCM ||
-                state.relayUrl.isNotBlank() ||
-                state.relayDraft.isNotBlank() ||
-                state.relayDraftInvalid ||
-                state.hasStoredFirebaseConfig,
-        )
-    }
-    LaunchedEffect(state.transportPreference, state.relayDraftInvalid) {
-        if (state.transportPreference == PushTransportPreference.FCM || state.relayDraftInvalid) {
-            advancedExpanded = true
-        }
-    }
 
     val topSubtitle = when {
         state.working -> tr("Updating…")
@@ -491,7 +510,11 @@ fun PairingScreen(
                         onFirebaseStorageBucketChange = vm::setFirebaseStorageBucketDraft,
                         onFirebaseJsonChange = vm::setFirebaseJsonDraft,
                         onFirebaseImport = vm::importFirebaseConfigJson,
-                        onFirebaseFileChosen = vm::importFirebaseConfigFile,
+                        onChooseFirebaseFile = {
+                            chooseFirebaseFile.launch(
+                                arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"),
+                            )
+                        },
                         onFirebaseSave = vm::saveFirebaseConfig,
                         onFirebaseClear = vm::clearFirebaseConfig,
                     )
@@ -1274,7 +1297,7 @@ private fun AdvancedRelayContent(
     onFirebaseStorageBucketChange: (String) -> Unit,
     onFirebaseJsonChange: (String) -> Unit,
     onFirebaseImport: () -> Unit,
-    onFirebaseFileChosen: (String?) -> Unit,
+    onChooseFirebaseFile: () -> Unit,
     onFirebaseSave: () -> Unit,
     onFirebaseClear: () -> Unit,
 ) {
@@ -1300,7 +1323,7 @@ private fun AdvancedRelayContent(
             onStorageBucketChange = onFirebaseStorageBucketChange,
             onJsonChange = onFirebaseJsonChange,
             onImport = onFirebaseImport,
-            onFileChosen = onFirebaseFileChosen,
+            onChooseFirebaseFile = onChooseFirebaseFile,
             onSave = onFirebaseSave,
             onClear = onFirebaseClear,
         )
@@ -1392,24 +1415,11 @@ private fun FirebaseRuntimeConfigContent(
     onStorageBucketChange: (String) -> Unit,
     onJsonChange: (String) -> Unit,
     onImport: () -> Unit,
-    onFileChosen: (String?) -> Unit,
+    onChooseFirebaseFile: () -> Unit,
     onSave: () -> Unit,
     onClear: () -> Unit,
 ) {
     var showApiKey by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val chooseFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { FirebaseConfigFile.read(it) }
-                }.getOrNull()
-            }
-            onFileChosen(text)
-        }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = tr("Your own Firebase settings"),
@@ -1428,11 +1438,7 @@ private fun FirebaseRuntimeConfigContent(
             icon = Icons.Rounded.FolderOpen,
             style = AccentButtonStyle.PRIMARY,
             enabled = !state.working,
-            onClick = {
-                chooseFile.launch(
-                    arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"),
-                )
-            },
+            onClick = onChooseFirebaseFile,
             modifier = Modifier.fillMaxWidth(),
         )
         FirebaseConfigField(
