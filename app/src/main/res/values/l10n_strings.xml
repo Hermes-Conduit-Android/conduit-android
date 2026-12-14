@@ -901,6 +901,7 @@
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
     <string name="l_4bf18e376494" formatted="false">"SENDING ANSWER"</string>
     <string name="l_4c078126d382" formatted="false">"No matching plugins"</string>
+    <string name="l_4c0bed5508f3" formatted="false">"Couldn't play this video."</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse brought this up: %s\n\nTell me more."</string>
     <string name="l_4c21f75bc670" formatted="false">"Could not create the bot: %s"</string>
     <string name="l_4c2b30662e98" formatted="false">"The size and face of chat text on this phone. Every message and reply follows it."</string>
@@ -940,6 +941,7 @@
     <string name="l_4ec332b0f17e" formatted="false">"Search models or enter ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"Try a test call"</string>
     <string name="l_4eca6976dd1b" formatted="false">"Expand cron job"</string>
+    <string name="l_4ef474a5d3fc" formatted="false">"Play video"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"Started %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse brought this up: %s\n\nFind out what's wrong and fix it."</string>
     <string name="l_4f207a935b7c" formatted="false">"Start timer"</string>

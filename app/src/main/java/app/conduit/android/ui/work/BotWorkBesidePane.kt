@@ -173,6 +173,9 @@ fun BotWorkBesidePane(
     imageLoader: ImageLoader? = null,
     resolvePicture: (String) -> String? = { it },
     onOpenPicture: (String) -> Unit = {},
+    readPreview: (suspend (String) -> String?)? = null,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     onOpenFailure: ((String) -> Unit)? = null,
 ) {
     val workState by workStore.state.collectAsStateWithLifecycle()
@@ -366,6 +369,9 @@ fun BotWorkBesidePane(
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
                         onOpenPicture = onOpenPicture,
+                        readPreview = readPreview,
+                        videoClient = videoClient,
+                        readVideoBytes = readVideoBytes,
                         agentName = agentName,
                         agentBot = agentBot,
                         agentProfileName = profile,

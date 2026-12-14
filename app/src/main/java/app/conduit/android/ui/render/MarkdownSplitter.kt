@@ -84,6 +84,16 @@ private fun splitMarkdownImpl(input: String): List<MarkdownSegment> {
             continue
         }
 
+        // Hermes' MEDIA:<path> video tag on its own line. A MEDIA picture tag
+        // was already rewritten to a Markdown picture before splitting, so
+        // only a video reaches here; anything else in this shape stays text.
+        parseMediaVideo(line.trim())?.let { path ->
+            flushText()
+            out.add(VideoSegment(path))
+            i++
+            continue
+        }
+
         // ::preview directive
         val preview = parsePreview(line.trim())
         if (preview != null) {
@@ -239,6 +249,20 @@ private fun isMatchingFenceClose(line: String, open: FenceOpen): Boolean {
     while (len < t.length && t[len] == open.char) len++
     if (len < open.length) return false
     return t.substring(len).isBlank()
+}
+
+/** Hermes' explicit file tag on its own line: `MEDIA:<path>`. Kept in step with `ReplyPictures.MEDIA_TAG`. */
+private val MEDIA_TAG_LINE = Regex("""^MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
+
+/** Mirrors `AttachmentTypePolicy.videoExtension`; duplicated so this splitter stays dependency-free. */
+private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "3gp")
+
+/** The path a `MEDIA:` video tag names, or null when the line isn't one (or names something else). */
+private fun parseMediaVideo(trimmedLine: String): String? {
+    val path = MEDIA_TAG_LINE.find(trimmedLine)?.groupValues?.getOrNull(1) ?: return null
+    val ext = path.substringBefore('?').substringBefore('#')
+        .substringAfterLast('.', "").lowercase(Locale.US)
+    return path.takeIf { ext in VIDEO_EXTENSIONS }
 }
 
 private val PREVIEW_LINE_REGEX = Regex("""^::preview\{(.*)\}\s*$""")

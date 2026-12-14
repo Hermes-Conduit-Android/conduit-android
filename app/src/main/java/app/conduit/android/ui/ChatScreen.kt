@@ -1421,6 +1421,8 @@ fun ChatScreen(
                                                 imageLoader = pictureLoader,
                                                 resolvePicture = viewModel::pictureUrl,
                                                 onOpenPicture = openViewer,
+                                                videoClient = pictureClient,
+                                                readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                                 liveRows = liveRows,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,
@@ -1675,6 +1677,9 @@ fun ChatScreen(
                                     imageLoader = pictureLoader,
                                     resolvePicture = viewModel::pictureUrl,
                                     onOpenPicture = openViewer,
+                                    readPreview = readPreview,
+                                    videoClient = pictureClient,
+                                    readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                     onOpenFailure = { msg ->
                                         botWorkStore.setRefusal(msg, profileName, beside.ref)
                                     },

@@ -89,6 +89,58 @@ class MarkdownSplitterTest {
     }
 
     @Test
+    fun mediaVideoTagBecomesVideoSegment() {
+        val segs = splitMarkdown("Watch this:\n\nMEDIA:/home/redna/clips/demo.mp4\n\nDone.")
+        val videos = segs.filterIsInstance<VideoSegment>()
+        assertEquals(1, videos.size)
+        assertEquals("/home/redna/clips/demo.mp4", videos[0].path)
+        assertEquals("video", videos[0].kind)
+    }
+
+    @Test
+    fun mediaVideoTagAcceptsLinkAndAngleBrackets() {
+        val segs = splitMarkdown("MEDIA:<https://example.com/clips/demo.webm>")
+        val videos = segs.filterIsInstance<VideoSegment>()
+        assertEquals(listOf("https://example.com/clips/demo.webm"), videos.map { it.path })
+    }
+
+    @Test
+    fun mediaVideoTagWithQueryOrFragmentStillBecomesVideoSegment() {
+        // Signed/expiring links carry ?sig=…; the extension check must look
+        // past the query while the path itself stays byte-for-byte.
+        val signed = splitMarkdown("MEDIA:https://example.com/clips/demo.mp4?sig=abc123")
+        assertEquals(
+            listOf("https://example.com/clips/demo.mp4?sig=abc123"),
+            signed.filterIsInstance<VideoSegment>().map { it.path },
+        )
+        val frag = splitMarkdown("MEDIA:https://example.com/clips/demo.webm#t=3")
+        assertEquals(1, frag.filterIsInstance<VideoSegment>().size)
+    }
+
+    @Test
+    fun mediaTagNamingSomethingElseStaysText() {
+        // Pictures are rewritten before splitting; documents and audio keep
+        // their tag line rather than becoming a video.
+        for (input in listOf("MEDIA:/home/redna/report.pdf", "MEDIA:/home/redna/voice.mp3")) {
+            val segs = splitMarkdown(input)
+            assertTrue("must stay text: $input", segs.none { it is VideoSegment })
+        }
+    }
+
+    @Test
+    fun mediaVideoTagInsideCodeFenceStaysCode() {
+        val segs = splitMarkdown("```\nMEDIA:/home/redna/clips/demo.mp4\n```")
+        assertTrue(segs.none { it is VideoSegment })
+    }
+
+    @Test
+    fun mediaVideoWordInProseStaysText() {
+        // The tag only counts on its own line, the way Hermes writes it.
+        val segs = splitMarkdown("Send it with MEDIA:/home/redna/clips/demo.mp4 please")
+        assertTrue(segs.none { it is VideoSegment })
+    }
+
+    @Test
     fun inlineProseHtmlTagsNeverBecomeHtmlWebView() {
         val input = """
             <u>Underlined heading</u>
