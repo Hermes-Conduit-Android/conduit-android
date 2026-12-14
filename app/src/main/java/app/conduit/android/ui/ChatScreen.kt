@@ -837,6 +837,7 @@ fun ChatScreen(
 
     val streamingId = if (state.streaming) state.messages.lastOrNull()?.id else null
     val showWorkingTail = state.busy && (state.messages.lastOrNull()?.role != Role.Assistant || streamingId == null)
+    val turnStartedAtMillis = remember(state.messages) { ChatReducer.turnStartMillis(state.messages) }
 
     val density = LocalDensity.current
     val nearBottomTolerance = remember(density) { with(density) { 40.dp.toPx() } }
@@ -1438,6 +1439,7 @@ fun ChatScreen(
                                                 botWorkStore = if (workstreamsEnabled) botWorkStore else null,
                                                 botWorkProfile = profileName,
                                                 listDashboardId = activeDashboardId,
+                                                turnStartedAtMillis = turnStartedAtMillis,
                                                 onOpenWorkstreamLink = { link ->
                                                     val targetProfile = link.profile ?: profileName
                                                     openWorkstreamBySession(link.sessionId, targetProfile)
@@ -1457,6 +1459,7 @@ fun ChatScreen(
                                             agentBot = chatBot,
                                             agentProfileName = profileName,
                                             botPictures = botPictures,
+                                            turnStartedAtMillis = turnStartedAtMillis,
                                         )
                                     }
                                 }

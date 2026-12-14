@@ -285,6 +285,7 @@ fun BotWorkBesidePane(
     }
     val streamingId = if (chatState.streaming) chatState.messages.lastOrNull()?.id else null
     val showWorkingTail = chatState.busy && (chatState.messages.lastOrNull()?.role != Role.Assistant || streamingId == null)
+    val turnStartedAtMillis = remember(chatState.messages) { ChatReducer.turnStartMillis(chatState.messages) }
 
     LaunchedEffect(visibleMessages.size, visibleMessages.lastOrNull()?.text?.length, showWorkingTail) {
         val total = visibleMessages.size + if (showWorkingTail) 1 else 0
@@ -367,6 +368,7 @@ fun BotWorkBesidePane(
                         message = msg,
                         canReact = false,
                         isComplete = msg.id != streamingId,
+                        turnStartedAtMillis = turnStartedAtMillis,
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
                         onOpenPicture = onOpenPicture,
@@ -389,6 +391,7 @@ fun BotWorkBesidePane(
                         agentBot = agentBot,
                         agentProfileName = profile,
                         botPictures = botPictures,
+                        turnStartedAtMillis = turnStartedAtMillis,
                     )
                 }
             }
