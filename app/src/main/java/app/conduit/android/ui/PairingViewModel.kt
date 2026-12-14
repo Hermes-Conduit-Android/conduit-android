@@ -7,6 +7,9 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.push.ActivePushTransport
 import app.conduit.android.push.E2EStatusSnapshot
+import app.conduit.android.push.FirebaseRuntimeConfig
+import app.conduit.android.push.FirebaseRuntimeConfigParseResult
+import app.conduit.android.push.FirebaseRuntimeConfigParser
 import app.conduit.android.push.NotificationBadgeMode
 import app.conduit.android.push.NotificationDetail
 import app.conduit.android.push.NotificationPreferences
@@ -66,6 +69,18 @@ data class PairingUiState(
     /** What the field holds: a draft until saved. */
     val relayDraft: String = "",
     val relayDraftInvalid: Boolean = false,
+    /** This phone's own Firebase settings: drafts until saved (Advanced section). */
+    val firebaseApiKeyDraft: String = "",
+    val firebaseProjectIdDraft: String = "",
+    val firebaseGcmSenderIdDraft: String = "",
+    val firebaseApplicationIdDraft: String = "",
+    val firebaseStorageBucketDraft: String = "",
+    /** The pasted google-services.json, held only until it fills the drafts above. */
+    val firebaseJsonDraft: String = "",
+    /** Whether a Firebase configuration is stored on this phone (not merely drafted). */
+    val hasStoredFirebaseConfig: Boolean = false,
+    /** Outcome of the last Firebase settings import, save, or clear. */
+    val firebaseConfigFeedback: NoticeFeedback? = null,
     /** iOS `pairing`: a Pair tap is in flight. */
     val pairing: Boolean = false,
     /** The profile the last Pair tap was for: what it did shows for that profile only. */
@@ -138,7 +153,15 @@ class PairingViewModel(
     private val client: PushPairingClient,
     private val profile: String,
     private val pulseQuietClient: PulseQuietClient? = null,
+    /**
+     * The package a pasted google-services.json must be for. The screen
+     * passes its context's package name; the default is this app's
+     * applicationId (`app/build.gradle.kts`), for Android-free tests.
+     */
+    private val applicationId: String = "app.conduit.android",
 ) : ViewModel() {
+
+    private val storedFirebaseConfig = client.firebaseRuntimeConfig()?.normalized()
 
     private val _state = MutableStateFlow(
         PairingUiState(
@@ -146,6 +169,12 @@ class PairingViewModel(
             detail = client.detail.value,
             relayUrl = client.relayUrl.value,
             relayDraft = client.relayUrl.value,
+            firebaseApiKeyDraft = storedFirebaseConfig?.apiKey.orEmpty(),
+            firebaseProjectIdDraft = storedFirebaseConfig?.projectId.orEmpty(),
+            firebaseGcmSenderIdDraft = storedFirebaseConfig?.gcmSenderId.orEmpty(),
+            firebaseApplicationIdDraft = storedFirebaseConfig?.applicationId.orEmpty(),
+            firebaseStorageBucketDraft = storedFirebaseConfig?.storageBucket.orEmpty(),
+            hasStoredFirebaseConfig = storedFirebaseConfig != null,
             transportPreference = client.transportPreference.value,
             activeTransport = client.activeTransport(),
             fcmAvailable = client.isFirebaseAvailable(),
@@ -681,6 +710,134 @@ class PairingViewModel(
         _state.update { it.copy(relayDraft = value, relayDraftInvalid = false) }
         client.setRelayUrl(value)
         _state.update { it.copy(activeTransport = client.activeTransport()) }
+    }
+
+    fun setFirebaseApiKeyDraft(text: String) {
+        _state.update { it.copy(firebaseApiKeyDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    fun setFirebaseProjectIdDraft(text: String) {
+        _state.update { it.copy(firebaseProjectIdDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    fun setFirebaseGcmSenderIdDraft(text: String) {
+        _state.update { it.copy(firebaseGcmSenderIdDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    fun setFirebaseApplicationIdDraft(text: String) {
+        _state.update { it.copy(firebaseApplicationIdDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    fun setFirebaseStorageBucketDraft(text: String) {
+        _state.update { it.copy(firebaseStorageBucketDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    fun setFirebaseJsonDraft(text: String) {
+        _state.update { it.copy(firebaseJsonDraft = text, firebaseConfigFeedback = null) }
+    }
+
+    /**
+     * Fills the Firebase drafts from the pasted google-services.json.
+     * Nothing is stored here: the person reviews the filled settings and
+     * saves them with [saveFirebaseConfig].
+     */
+    fun importFirebaseConfigJson() {
+        when (val result = FirebaseRuntimeConfigParser.parse(_state.value.firebaseJsonDraft, applicationId)) {
+            is FirebaseRuntimeConfigParseResult.Success -> {
+                val config = result.config
+                _state.update {
+                    it.copy(
+                        firebaseApiKeyDraft = config.apiKey,
+                        firebaseProjectIdDraft = config.projectId,
+                        firebaseGcmSenderIdDraft = config.gcmSenderId,
+                        firebaseApplicationIdDraft = config.applicationId,
+                        firebaseStorageBucketDraft = config.storageBucket.orEmpty(),
+                        firebaseJsonDraft = "",
+                        firebaseConfigFeedback = NoticeFeedback(
+                            message = tr("Filled Firebase settings from google-services.json. Check them below, then tap Save Firebase settings."),
+                            isPositive = true,
+                        ),
+                    )
+                }
+            }
+            is FirebaseRuntimeConfigParseResult.Failure -> {
+                val message = when (result.reason) {
+                    FirebaseRuntimeConfigParseResult.FailureReason.MALFORMED_JSON ->
+                        tr("That google-services.json isn't valid JSON. Paste the file contents again.")
+                    FirebaseRuntimeConfigParseResult.FailureReason.NO_MATCHING_CLIENT ->
+                        tr("That google-services.json has no Android app matching this app. Download the google-services.json for Conduit and paste it again.")
+                    FirebaseRuntimeConfigParseResult.FailureReason.MISSING_FIELD ->
+                        tr("That google-services.json is missing required Firebase settings. Paste the complete file again.")
+                }
+                _state.update { it.copy(firebaseConfigFeedback = NoticeFeedback(message, isError = true)) }
+            }
+        }
+    }
+
+    /** Stores the drafted Firebase settings on this phone, when they are complete. */
+    fun saveFirebaseConfig() {
+        val state = _state.value
+        val config = FirebaseRuntimeConfig(
+            apiKey = state.firebaseApiKeyDraft,
+            projectId = state.firebaseProjectIdDraft,
+            gcmSenderId = state.firebaseGcmSenderIdDraft,
+            applicationId = state.firebaseApplicationIdDraft,
+            storageBucket = state.firebaseStorageBucketDraft,
+        ).normalized()
+        if (!config.isValid() || !client.setFirebaseRuntimeConfig(config)) {
+            _state.update {
+                it.copy(
+                    firebaseConfigFeedback = NoticeFeedback(
+                        message = tr("Enter the Firebase API key, project ID, sender ID, and app ID, then save."),
+                        isError = true,
+                    ),
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                firebaseApiKeyDraft = config.apiKey,
+                firebaseProjectIdDraft = config.projectId,
+                firebaseGcmSenderIdDraft = config.gcmSenderId,
+                firebaseApplicationIdDraft = config.applicationId,
+                firebaseStorageBucketDraft = config.storageBucket.orEmpty(),
+                hasStoredFirebaseConfig = true,
+                fcmAvailable = client.isFirebaseAvailable(),
+                activeTransport = client.activeTransport(),
+                firebaseConfigFeedback = NoticeFeedback(
+                    message = tr("Firebase settings saved on this phone."),
+                    isPositive = true,
+                ),
+            )
+        }
+    }
+
+    /** Clears this phone's stored Firebase settings and every draft. */
+    fun clearFirebaseConfig() {
+        client.setFirebaseRuntimeConfig(null)
+        val cleared = client.firebaseRuntimeConfig() == null
+        _state.update {
+            it.copy(
+                firebaseApiKeyDraft = if (cleared) "" else it.firebaseApiKeyDraft,
+                firebaseProjectIdDraft = if (cleared) "" else it.firebaseProjectIdDraft,
+                firebaseGcmSenderIdDraft = if (cleared) "" else it.firebaseGcmSenderIdDraft,
+                firebaseApplicationIdDraft = if (cleared) "" else it.firebaseApplicationIdDraft,
+                firebaseStorageBucketDraft = if (cleared) "" else it.firebaseStorageBucketDraft,
+                firebaseJsonDraft = if (cleared) "" else it.firebaseJsonDraft,
+                hasStoredFirebaseConfig = !cleared,
+                fcmAvailable = client.isFirebaseAvailable(),
+                activeTransport = client.activeTransport(),
+                firebaseConfigFeedback = if (cleared) {
+                    NoticeFeedback(message = tr("Firebase settings cleared from this phone."))
+                } else {
+                    NoticeFeedback(
+                        message = tr("Couldn't clear the Firebase settings from this phone."),
+                        isError = true,
+                    )
+                },
+            )
+        }
     }
 }
 
