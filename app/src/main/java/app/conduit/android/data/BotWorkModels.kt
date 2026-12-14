@@ -1122,7 +1122,7 @@ object BotWorkLook {
 
     /** Formats a count of running background processes for a workstream card. */
     fun backgroundProcessesLabel(count: Int): String =
-        trf("%s background processes running", abs(count))
+        trf("%s background processes", abs(count))
 }
 
 internal val EMPTY_JSON_OBJECT: JsonObject = JsonObject(emptyMap())

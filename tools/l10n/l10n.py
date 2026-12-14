@@ -295,6 +295,10 @@ def ph_count(s): return len(re.findall(r'%(?:\d+\$)?s', s))
 # Chinese (the maintainer's languages) until iOS has a translation to copy.
 # Every other language keeps English for these, as before.
 OVERRIDES = {
+    "Cron job": {"zh-Hant": "排程工作", "zh-Hans": "定时任务"},
+    "Expand cron job": {"zh-Hant": "展開排程工作", "zh-Hans": "展开定时任务"},
+    "Collapse cron job": {"zh-Hant": "收合排程工作", "zh-Hans": "收起定时任务"},
+    "The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings.": {"zh-Hant": "麥克風已開啟，但沒有送出任何音訊。請再試一次，或在語音設定中改用其他麥克風模式。", "zh-Hans": "麦克风已打开，但没有发送任何音频。请重试，或在语音设置中改用其他麦克风模式。"},
     "New job": {"zh-Hant": "新增排程", "zh-Hans": "新建排程"},
     "Rings like a phone call when Hermes calls you.": {"zh-Hant": "Hermes 呼叫你時，會像一般電話一樣響起。", "zh-Hans": "Hermes 呼叫你时，会像一般电话一样响起。"},
     "Calls from Hermes you didn't answer.": {"zh-Hant": "你未接聽的 Hermes 來電。", "zh-Hans": "你未接听的 Hermes 来电。"},

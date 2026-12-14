@@ -592,6 +592,7 @@
     <string name="l_48f34421916b" formatted="false">"各ターンの開始時"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"1時間以内に対応した通知%s件から"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulseが除外を選びました"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"バックグラウンドプロセス %s 件"</string>
     <string name="l_490fd462becf" formatted="false">"1つ選択"</string>
     <string name="l_492c90509272" formatted="false">"Hermesでこのボットの承認はオフなので、承認カードは表示されません。ワークストリームには、取り消せないステップの前にあなた自身の了承を待つよう指示します。"</string>
     <string name="l_4932342a1de4" formatted="false">"%sがグループを終了しました"</string>
@@ -2054,7 +2055,6 @@
     <string name="l_fe1dadce678c" formatted="false">"プロジェクトを読み込めません"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"ファイル読み込みの上限"</string>
     <string name="l_fe5671922bc7" formatted="false">"約束"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s 件のバックグラウンドプロセスを実行中"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"残り%s件"</string>
     <string name="l_feb6253f94e6" formatted="false">"ダッシュボードのポート番号がわかっています。"</string>
     <string name="l_febf99538481" formatted="false">"%s が見つけたこと"</string>

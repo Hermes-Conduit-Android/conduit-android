@@ -83,6 +83,9 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `ui/ConnectionSetupAssistant.kt`
 - Tailscale
 
+### `ui/Haptics.kt`
+- InlinedApi
+
 ### `ui/PulseLookViews.kt`
 - EEEE, MMMM d, yyyy
 - EEE, MMM d

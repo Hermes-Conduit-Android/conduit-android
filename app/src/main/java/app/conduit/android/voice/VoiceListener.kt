@@ -411,6 +411,11 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 }
             },
             onChunk = { chunk -> feed.push(chunk) },
+            // Every source opened but none carried audio: say so instead of
+            // leaving the screen on "Listening" with a flat level (#220).
+            onDeadInput = {
+                handler.post { finish(gen, Result.Failed(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings."))) }
+            },
         )
         recorder = rec
         if (!rec.start(onLimit = { handler.post { endHermes(gen, hermes) } })) {

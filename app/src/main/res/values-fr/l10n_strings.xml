@@ -618,6 +618,9 @@
     <string name="l_48f634b3d72f_one" formatted="false">"Après %s notification traitée dans l'heure"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"Après %s notifications traitées dans l'heure"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulse a choisi de l'écarter"</string>
+    <string name="l_4908f008e96b_many" formatted="false">"%s de processus en arrière-plan"</string>
+    <string name="l_4908f008e96b_one" formatted="false">"%s processus en arrière-plan"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"%s processus en arrière-plan"</string>
     <string name="l_490fd462becf" formatted="false">"Choisissez-en une"</string>
     <string name="l_492c90509272" formatted="false">"Les approbations sont désactivées pour ce bot dans Hermes, donc aucune carte d’approbation n’apparaît. Ses flux de travail ont pour consigne d’attendre votre propre accord avant une étape irréversible."</string>
     <string name="l_4932342a1de4" formatted="false">"%s a fermé le salon"</string>
@@ -2114,9 +2117,6 @@
     <string name="l_fe1dadce678c" formatted="false">"Impossible de charger les projets"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"Limite de lecture de fichier"</string>
     <string name="l_fe5671922bc7" formatted="false">"Promesse"</string>
-    <string name="l_fe67d2b6def0_many" formatted="false">"%s de processus en arrière-plan en cours"</string>
-    <string name="l_fe67d2b6def0_one" formatted="false">"%s processus en arrière-plan en cours"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s processus en arrière-plan en cours"</string>
     <string name="l_feb5bead8e90_many" formatted="false">"Encore %s"</string>
     <string name="l_feb5bead8e90_one" formatted="false">"Encore %s"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"Encore %s"</string>

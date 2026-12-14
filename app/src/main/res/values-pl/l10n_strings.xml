@@ -631,6 +631,10 @@
     <string name="l_48f634b3d72f_one" formatted="false">"Po %s powiadomieniu obsłużonym w ciągu godziny"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"Po %s powiadomieniach obsłużonych w ciągu godziny"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulse postanowił to pominąć"</string>
+    <string name="l_4908f008e96b_few" formatted="false">"%s procesy w tle"</string>
+    <string name="l_4908f008e96b_many" formatted="false">"%s procesów w tle"</string>
+    <string name="l_4908f008e96b_one" formatted="false">"%s proces w tle"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"%s procesu w tle"</string>
     <string name="l_490fd462becf" formatted="false">"Wybierz jedną"</string>
     <string name="l_492c90509272" formatted="false">"Zatwierdzenia są wyłączone dla tego bota w Hermesie, więc nie pojawi się karta zatwierdzenia. Jego wątki pracy mają czekać na Twoją własną zgodę przed krokiem, którego nie da się cofnąć."</string>
     <string name="l_4932342a1de4" formatted="false">"%s zakończył(a) pokój"</string>
@@ -2144,10 +2148,6 @@
     <string name="l_fe1dadce678c" formatted="false">"Nie można wczytać projektów"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"Limit odczytu pliku"</string>
     <string name="l_fe5671922bc7" formatted="false">"Obietnica"</string>
-    <string name="l_fe67d2b6def0_few" formatted="false">"%s procesy w tle działają"</string>
-    <string name="l_fe67d2b6def0_many" formatted="false">"%s procesów w tle działa"</string>
-    <string name="l_fe67d2b6def0_one" formatted="false">"%s proces w tle działa"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"%s procesu w tle działa"</string>
     <string name="l_feb5bead8e90_few" formatted="false">"Zostało: %s"</string>
     <string name="l_feb5bead8e90_many" formatted="false">"Zostało: %s"</string>
     <string name="l_feb5bead8e90_one" formatted="false">"Zostało: %s"</string>

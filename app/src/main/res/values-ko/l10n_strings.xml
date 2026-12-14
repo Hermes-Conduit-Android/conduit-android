@@ -592,6 +592,7 @@
     <string name="l_48f34421916b" formatted="false">"각 턴의 시작"</string>
     <string name="l_48f634b3d72f_other" formatted="false">"1시간 안에 처리한 알림 %s건 이후"</string>
     <string name="l_48fb220703b9" formatted="false">"Pulse가 제외하기로 했습니다"</string>
+    <string name="l_4908f008e96b_other" formatted="false">"백그라운드 프로세스 %s개"</string>
     <string name="l_490fd462becf" formatted="false">"하나 선택"</string>
     <string name="l_492c90509272" formatted="false">"Hermes에서 이 봇의 승인이 꺼져 있어서 승인 카드가 오지 않아요. 작업 스트림은 되돌릴 수 없는 단계 전에 사용자의 직접적인 동의를 기다리도록 안내받아요."</string>
     <string name="l_4932342a1de4" formatted="false">"%s이(가) 방을 종료했어요"</string>
@@ -2054,7 +2055,6 @@
     <string name="l_fe1dadce678c" formatted="false">"프로젝트를 불러올 수 없음"</string>
     <string name="l_fe4f9e8a7a57" formatted="false">"파일 읽기 한도"</string>
     <string name="l_fe5671922bc7" formatted="false">"약속"</string>
-    <string name="l_fe67d2b6def0_other" formatted="false">"백그라운드 프로세스 %s개 실행 중"</string>
     <string name="l_feb5bead8e90_other" formatted="false">"%s개 남음"</string>
     <string name="l_feb6253f94e6" formatted="false">"대시보드 포트를 알고 있어요."</string>
     <string name="l_febf99538481" formatted="false">"%s이(가) 알아낸 것"</string>
