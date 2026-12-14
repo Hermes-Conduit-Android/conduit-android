@@ -412,7 +412,6 @@ fun BotWorkWhySheet(
             ConduitSheetHeader(
                 title = item.headline,
                 onDismiss = onDismiss,
-                dismissLabel = tr("Done"),
             )
 
             Column(

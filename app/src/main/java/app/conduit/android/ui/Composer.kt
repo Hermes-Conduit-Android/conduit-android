@@ -1311,7 +1311,6 @@ private fun FullScreenComposerDialog(
                     title = tr("Message"),
                     subtitle = trf("%s characters", text.length),
                     onDismiss = onDismiss,
-                    dismissLabel = tr("Done"),
                 )
                 OutlinedTextField(
                     value = syncedEditorValue,

@@ -123,6 +123,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"Tidak ada yang cocok dengan “%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Tidak ada nama yang tersedia untuk salinan %s."</string>
     <string name="l_0e5ae727ba97" formatted="false">"Judul percakapan"</string>
+    <string name="l_0e806ddf6580" formatted="false">"Reaksi Anda tidak disimpan. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Image yang dipakai saat backend terminal adalah Docker."</string>
     <string name="l_0ec0533bc512" formatted="false">"Perlu input"</string>
     <string name="l_0f0973483d91" formatted="false">"Bisukan"</string>
@@ -399,6 +400,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Gunakan Tailscale jika Anda ingin menjangkau Hermes dengan aman saat berada di luar rumah."</string>
     <string name="l_2fccb4697e15" formatted="false">"Image Docker"</string>
     <string name="l_2fe298772d26" formatted="false">"Tidak ada alat yang cocok"</string>
+    <string name="l_302190228652" formatted="false">"Lebih Kecil"</string>
     <string name="l_3023052e77fe" formatted="false">"Direktori bot"</string>
     <string name="l_304a27041d47" formatted="false">"Waktu tenang"</string>
     <string name="l_30744b88fd55" formatted="false">"web"</string>
@@ -880,6 +882,7 @@
     <string name="l_6eef6648406c" formatted="false">"Tidak Ada"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"Tidak dapat memuat kepribadian bot ini."</string>
     <string name="l_6f2a543f2fa5" formatted="false">"Belum ada skill yang terpasang."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"Latar bergerak"</string>
     <string name="l_6f5024443635" formatted="false">"· membalas"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"Izinkan browser membuka alamat jaringan pribadi."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: Tanpa notifikasi di siang hari"</string>
@@ -989,6 +992,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"Penyedia"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Kartu alat"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s sudah versi terbaru."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"Terbesar"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Jumlah giliran pemanggilan alat terbanyak sebelum Hermes menghentikan proses. 0 berarti tanpa batas."</string>
     <string name="l_7d4278a87590" formatted="false">"30 hari"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Biru"</string>
@@ -1048,6 +1052,7 @@
     <string name="l_84add5b29527" formatted="false">"Email"</string>
     <string name="l_84c29015de33" formatted="false">"Nama pengguna"</string>
     <string name="l_84c5e4d90b39" formatted="false">"Memadatkan…"</string>
+    <string name="l_84ed58754c87" formatted="false">"Lebih Besar"</string>
     <string name="l_84f43b7cd795" formatted="false">"Hubungkan ke Hermes untuk mengelola bot."</string>
     <string name="l_84f8f73721f7" formatted="false">"Pemberitahuan hanya menyebut apa yang terjadi, seperti “Respons siap”."</string>
     <string name="l_850dcde2acf3" formatted="false">"URL pribadi di browser"</string>
@@ -1577,6 +1582,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"Server suara Anda"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes mengembalikan token Gemini Live yang tidak valid."</string>
     <string name="l_c503af54cc9e" formatted="false">"ponsel Anda"</string>
+    <string name="l_c513b8692285" formatted="false">"Terkecil"</string>
     <string name="l_c518fb067439" formatted="false">"Dengarkan"</string>
     <string name="l_c570dadef53d" formatted="false">"Tanyakan detail koneksi Anda ke Hermes"</string>
     <string name="l_c5847eed288a" formatted="false">"Slug papan tidak valid — gunakan 1-64 huruf kecil atau angka dengan tanda hubung/garis bawah."</string>
@@ -1706,6 +1712,7 @@
     <string name="l_d404968ea90b" formatted="false">"Sedang"</string>
     <string name="l_d420052d31cc" formatted="false">"Setiap…"</string>
     <string name="l_d4388fdf20a0" formatted="false">"Sangat Tinggi"</string>
+    <string name="l_d45278933421" formatted="false">"Lampiran gagal: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"Hermes menelepon saat sudah menunggu persetujuan atau jawaban Anda, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara."</string>
     <string name="l_d4b39a0c637c" formatted="false">"Hentikan pembacaan respons"</string>
     <string name="l_d4c2792a7245" formatted="false">"Disembunyikan"</string>

@@ -1,5 +1,12 @@
 package app.conduit.android.ui
 
+import android.app.UiModeManager
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -9,6 +16,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
@@ -18,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.isHighContrast
 
 /**
  * Material 3 theme. The theme (Dark, Light or System) and accent come from
@@ -31,6 +40,7 @@ fun ConduitTheme(
 ) {
     val system = isSystemInDarkTheme()
     LaunchedEffect(system) { AppearanceSettings.systemDark = system }
+    ObserveHighContrast()
     // Read here so the scheme follows the pick; the colors read the same state.
     val darkTheme = when (AppearanceSettings.preference) {
         app.conduit.android.ui.theme.ThemePreference.DARK -> true
@@ -155,3 +165,54 @@ val ConduitCodeTextStyle: TextStyle = TextStyle(
 
 /** Applies OpenType tabular numerals (`tnum`) for timers, timestamps, counts, and metrics. */
 fun TextStyle.tabularNumbers(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+/**
+ * Keeps [AppearanceSettings.highContrast] current from the system color
+ * contrast (API 34+) and the high-contrast-text setting (API 26+), so
+ * tertiary text can rise to secondary. All reads are best-effort.
+ */
+@Composable
+private fun ObserveHighContrast() {
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val uiMode = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        fun refresh() {
+            val contrast = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { uiMode?.contrast }.getOrNull()
+            } else {
+                null
+            }
+            val secure = runCatching {
+                Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0)
+            }.getOrDefault(0)
+            AppearanceSettings.highContrast = isHighContrast(contrast, secure)
+        }
+        refresh()
+        var unregisterContrast: () -> Unit = {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && uiMode != null) {
+            val listener = UiModeManager.ContrastChangeListener { refresh() }
+            val added = runCatching {
+                uiMode.addContrastChangeListener(context.mainExecutor, listener)
+            }.isSuccess
+            unregisterContrast = {
+                if (added) runCatching { uiMode.removeContrastChangeListener(listener) }
+            }
+        }
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refresh()
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor("high_text_contrast_enabled"),
+                false,
+                observer,
+            )
+        }
+        onDispose {
+            unregisterContrast()
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+}

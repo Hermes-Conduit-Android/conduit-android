@@ -72,7 +72,6 @@
     <string name="l_04e4cb1a9207" formatted="false">"%s has a question for you."</string>
     <string name="l_04fcd2bfb790" formatted="false">"On request"</string>
     <string name="l_05063a2e3270" formatted="false">"Refresh distributors"</string>
-    <string name="l_05128f46d8c8" formatted="false">"Extra large"</string>
     <string name="l_0522ccab5e68" formatted="false">"When this is on, other Hermes profiles on %s that are paired with this phone can read your location and ask for a fresh one. Place rules stay with %s."</string>
     <string name="l_054ef65d763c" formatted="false">"Next run %s"</string>
     <string name="l_0556f9fadd7e" formatted="false">"Open Chat"</string>
@@ -181,6 +180,7 @@
     <string name="l_0e1d7d68e2e4" formatted="false">"No free name for the copy of %s."</string>
     <string name="l_0e25be38a5f9" formatted="false">"App version"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Conversation title"</string>
+    <string name="l_0e806ddf6580" formatted="false">"Your reaction wasn't saved. %s"</string>
     <string name="l_0e8731308d72" formatted="false">"Your fingerprint, face or screen lock unlocks the saved sign-in when Conduit opens."</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Image used when the terminal backend is Docker."</string>
     <string name="l_0ec0533bc512" formatted="false">"Input needed"</string>
@@ -576,6 +576,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Use Tailscale when you want to reach Hermes securely while away from home."</string>
     <string name="l_2fccb4697e15" formatted="false">"Docker image"</string>
     <string name="l_2fe298772d26" formatted="false">"No matching tools"</string>
+    <string name="l_302190228652" formatted="false">"Smaller"</string>
     <string name="l_3022bd43f1ac" formatted="false">"Pair %s"</string>
     <string name="l_3023052e77fe" formatted="false">"Bot directory"</string>
     <string name="l_304a27041d47" formatted="false">"Quiet times"</string>
@@ -1221,7 +1222,6 @@
     <string name="l_6aea490895c1" formatted="false">"Mark as Not Done"</string>
     <string name="l_6b068961c86c" formatted="false">"Ask Hermes to check the dashboard"</string>
     <string name="l_6b130f231ddd" formatted="false">"Needs you on the screen · %s"</string>
-    <string name="l_6b18d72c45e9" formatted="false">"Could not switch the model."</string>
     <string name="l_6b21fb791ac0" formatted="false">"About"</string>
     <string name="l_6b61daa149b1" formatted="false">"New tasks use scratch workspaces."</string>
     <string name="l_6b9e9732a4be" formatted="false">"Downloaded APK failed SHA-256 integrity verification"</string>
@@ -1277,6 +1277,7 @@
     <string name="l_6f0c96ae5c68" formatted="false">"Could not load this bot's personality."</string>
     <string name="l_6f1764887c1b" formatted="false">"Wait for unmetered Wi-Fi before downloading updates automatically"</string>
     <string name="l_6f2a543f2fa5" formatted="false">"No skills installed."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"Moving background"</string>
     <string name="l_6f5024443635" formatted="false">"· replied"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"Let the browser open private-network addresses."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: No notifications in the middle of the day"</string>
@@ -1437,6 +1438,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"Provider"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Tool cards"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s is up to date."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"Largest"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Most tool-calling turns before Hermes stops a run. 0 means no limit."</string>
     <string name="l_7d4278a87590" formatted="false">"30 days"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Blue"</string>
@@ -1514,6 +1516,7 @@
     <string name="l_84c29015de33" formatted="false">"Username"</string>
     <string name="l_84c5e4d90b39" formatted="false">"Compressing…"</string>
     <string name="l_84dc13a407a4" formatted="false">"Classic voice: hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide away before letting go to cancel. Pressing while Hermes speaks stops the reply. Calls from Hermes stay hands-free."</string>
+    <string name="l_84ed58754c87" formatted="false">"Larger"</string>
     <string name="l_84f43b7cd795" formatted="false">"Connect to Hermes to manage bots."</string>
     <string name="l_84f8f73721f7" formatted="false">"Notifications say only what happened, like “Response ready”."</string>
     <string name="l_850dcde2acf3" formatted="false">"Browser private URLs"</string>
@@ -1771,7 +1774,6 @@
     <string name="l_9c05737ed419" formatted="false">"Dictation or a call is using the microphone. Read Aloud will work once it ends."</string>
     <string name="l_9c293ad46574" formatted="false">"Unpair"</string>
     <string name="l_9c2a37b4cbb1" formatted="false">"In %s"</string>
-    <string name="l_9c3fc2eb944d" formatted="false">"try again."</string>
     <string name="l_9c4625a18ac3" formatted="false">"Delete Saved Chats"</string>
     <string name="l_9c66e4835aa1" formatted="false">"The room's members changed."</string>
     <string name="l_9c6a916b9871" formatted="false">"Sent review"</string>
@@ -2266,6 +2268,7 @@
     <string name="l_c4f8d16b02c5" formatted="false">"Tap New to bring bots together in a group chat."</string>
     <string name="l_c503af54cc9e" formatted="false">"your phone"</string>
     <string name="l_c504c5ed265b" formatted="false">"Update package ID does not match Conduit."</string>
+    <string name="l_c513b8692285" formatted="false">"Smallest"</string>
     <string name="l_c518fb067439" formatted="false">"Listen"</string>
     <string name="l_c551e6cf17a5" formatted="false">"Allow once"</string>
     <string name="l_c56931a88e1c" formatted="false">"Pre-release build from GitHub"</string>
@@ -2285,7 +2288,6 @@
     <string name="l_c6a1a680f671" formatted="false">"Pairing…"</string>
     <string name="l_c6b084f600ab" formatted="false">"No tools yet"</string>
     <string name="l_c6ce5de260bc" formatted="false">"Copy Prompt"</string>
-    <string name="l_c6edfe7fba8f" formatted="false">"Couldn't retry."</string>
     <string name="l_c6f71d85aeaa" formatted="false">"Lead"</string>
     <string name="l_c70aae04fcaa" formatted="false">"the Bot Chat"</string>
     <string name="l_c7200c1d446c" formatted="false">"The dashboard answered unexpectedly. Try again."</string>
@@ -2452,6 +2454,7 @@
     <string name="l_d420052d31cc" formatted="false">"Every…"</string>
     <string name="l_d42713493ca8" formatted="false">"Destination"</string>
     <string name="l_d4388fdf20a0" formatted="false">"Extra High"</string>
+    <string name="l_d45278933421" formatted="false">"Attachment failed: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"Hermes calls when it has waited for your OK or an answer, or when a request fails. In a live call you can answer out loud."</string>
     <string name="l_d49817dab217" formatted="false">"Watch for a few kinds of shop near you while sharing precise location in the background. Turning this off deletes the shops your gateway kept."</string>
     <string name="l_d4b39a0c637c" formatted="false">"Stop reading response"</string>

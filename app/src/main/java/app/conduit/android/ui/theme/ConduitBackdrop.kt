@@ -1,6 +1,9 @@
 package app.conduit.android.ui.theme
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
@@ -14,20 +17,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.conduit.android.ui.LiquidOrbFramePolicy
+import app.conduit.android.ui.readThermalStatus
+import app.conduit.android.ui.registerThermalListener
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.cos
 
 private const val DRIFT_CYCLE_MS = 26_000L
@@ -41,7 +57,8 @@ private const val GLOW_TRANSITION_MS = 600
  *
  * Pass [drifts] = true only for main surfaces (chat, sessions, sign-in); sheets
  * and pushed screens keep the still composition. Drift pauses automatically when
- * animations are disabled or Power Save mode is active.
+ * animations are disabled, Power Save or thermal throttling is active, the user
+ * turns off Moving background, or nothing has interacted for two minutes.
  *
  * Pass [glowTint] to tint the upper glow (e.g. a bot's extracted avatar hue);
  * defaults to [ConduitColors.Accent] and cross-fades over 600 ms when motion is allowed.
@@ -118,6 +135,58 @@ internal fun backdropDriftProgress(elapsedMs: Long): Float {
     return ((1.0 - cos(radians)) / 2.0).toFloat()
 }
 
+/** Whether the backdrop glows may drift now (iOS `ConduitBackdropMotionPolicy.shouldAnimate`). */
+internal fun backdropShouldAnimate(
+    drifts: Boolean,
+    userEnabled: Boolean,
+    reduceMotion: Boolean,
+    powerSave: Boolean,
+    thermalThrottled: Boolean,
+    idle: Boolean,
+): Boolean = drifts && userEnabled && !reduceMotion && !powerSave && !thermalThrottled && !idle
+
+/**
+ * When the user last interacted, for the drift's two-minute idle pause.
+ * [noteInteraction] only touches a volatile timestamp on every touch; the
+ * idle [StateFlow] flips on the edge to or from idle, so touches never
+ * recompose. Until the first interaction is noted, the backdrop is not idle.
+ */
+object BackdropIdleTracker {
+    const val IDLE_TIMEOUT_MS: Long = 120_000L
+
+    @Volatile
+    private var lastInteractionUptimeMs: Long = -1L
+
+    private val _isIdle = MutableStateFlow(false)
+
+    /** True once two minutes pass without an interaction, until the next one. */
+    val isIdleState: StateFlow<Boolean> = _isIdle.asStateFlow()
+
+    fun noteInteraction() {
+        noteInteraction(SystemClock.uptimeMillis())
+    }
+
+    internal fun noteInteraction(nowMs: Long) {
+        lastInteractionUptimeMs = nowMs
+        if (_isIdle.value) _isIdle.value = false
+    }
+
+    internal fun markIdle() {
+        if (!_isIdle.value) _isIdle.value = true
+    }
+
+    internal fun isIdleAt(nowMs: Long): Boolean {
+        val last = lastInteractionUptimeMs
+        return last >= 0L && nowMs - last >= IDLE_TIMEOUT_MS
+    }
+
+    /** Restores the never-interacted state (tests only). */
+    internal fun resetForTests() {
+        lastInteractionUptimeMs = -1L
+        _isIdle.value = false
+    }
+}
+
 @Composable
 private fun rememberBackdropDrift(drifts: Boolean): State<Float> {
     val drift = remember { mutableFloatStateOf(0f) }
@@ -127,10 +196,60 @@ private fun rememberBackdropDrift(drifts: Boolean): State<Float> {
     }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(drifts, lifecycle) {
-        var elapsedMs = 0L
+    val reduceMotion = rememberReduceMotion()
+    val powerManager = remember(context) {
+        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+    var isPowerSave by remember(powerManager) {
+        mutableStateOf(powerManager?.isPowerSaveMode == true)
+    }
+    var thermalThrottled by remember(powerManager) {
+        mutableStateOf(isThermalThrottled(powerManager))
+    }
+    DisposableEffect(context, powerManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                isPowerSave = powerManager?.isPowerSaveMode == true
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        val unregisterThermal = registerThermalListener(powerManager) { status ->
+            thermalThrottled = status >= LiquidOrbFramePolicy.THERMAL_SEVERE
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+            unregisterThermal()
+        }
+    }
+    val idle by BackdropIdleTracker.isIdleState.collectAsState()
+    val shouldAnimate = backdropShouldAnimate(
+        drifts = drifts,
+        userEnabled = AppearanceSettings.backdropDrift,
+        reduceMotion = reduceMotion,
+        powerSave = isPowerSave,
+        thermalThrottled = thermalThrottled,
+        idle = idle,
+    )
+    // Kept across pauses (and the effect restarts they cause) so resuming
+    // continues from the frozen phase; no tick loop runs while paused.
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(shouldAnimate, lifecycle) {
+        if (!shouldAnimate) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (!isBackdropMotionAllowed(context)) return@repeatOnLifecycle
+            // Idle time that passed while another pause held the drift (power
+            // save, thermal) never flipped the tracker; flip it now so the
+            // next touch wakes the drift through the idle state alone.
+            if (BackdropIdleTracker.isIdleAt(SystemClock.uptimeMillis())) {
+                BackdropIdleTracker.markIdle()
+                return@repeatOnLifecycle
+            }
             var lastTick = SystemClock.uptimeMillis()
             while (true) {
                 delay(DRIFT_FRAME_MS)
@@ -138,6 +257,10 @@ private fun rememberBackdropDrift(drifts: Boolean): State<Float> {
                 elapsedMs += (now - lastTick).coerceAtLeast(0L)
                 lastTick = now
                 drift.floatValue = backdropDriftProgress(elapsedMs)
+                if (BackdropIdleTracker.isIdleAt(now)) {
+                    BackdropIdleTracker.markIdle()
+                    break
+                }
             }
         }
     }
@@ -149,6 +272,9 @@ private fun isBackdropMotionAllowed(context: Context): Boolean {
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     return power?.isPowerSaveMode != true
 }
+
+private fun isThermalThrottled(powerManager: PowerManager?): Boolean =
+    readThermalStatus(powerManager) >= LiquidOrbFramePolicy.THERMAL_SEVERE
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlow(
     color: Color,

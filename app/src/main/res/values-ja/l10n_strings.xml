@@ -123,6 +123,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"「%s」に一致するものはありません。"</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"%s のコピーに使える名前がありません。"</string>
     <string name="l_0e5ae727ba97" formatted="false">"チャットのタイトル"</string>
+    <string name="l_0e806ddf6580" formatted="false">"リアクションを保存できませんでした。%s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"ターミナルのバックエンドが Docker のときに使うイメージです。"</string>
     <string name="l_0ec0533bc512" formatted="false">"入力が必要"</string>
     <string name="l_0f0973483d91" formatted="false">"消音"</string>
@@ -399,6 +400,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"外出先からHermesに安全にアクセスしたい場合は、Tailscaleを使用してください。"</string>
     <string name="l_2fccb4697e15" formatted="false">"Docker イメージ"</string>
     <string name="l_2fe298772d26" formatted="false">"一致するツールはありません"</string>
+    <string name="l_302190228652" formatted="false">"小"</string>
     <string name="l_3023052e77fe" formatted="false">"ボットディレクトリ"</string>
     <string name="l_304a27041d47" formatted="false">"静かにする期間"</string>
     <string name="l_30744b88fd55" formatted="false">"ウェブ"</string>
@@ -880,6 +882,7 @@
     <string name="l_6eef6648406c" formatted="false">"なし"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"このボットのパーソナリティを読み込めませんでした。"</string>
     <string name="l_6f2a543f2fa5" formatted="false">"スキルがインストールされていません。"</string>
+    <string name="l_6f3562ec4dac" formatted="false">"動く背景"</string>
     <string name="l_6f5024443635" formatted="false">"· 返信済み"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"ブラウザがプライベートネットワークのアドレスを開けるようにします。"</string>
     <string name="l_6f612862b6a7" formatted="false">"%s：昼間は通知しない"</string>
@@ -989,6 +992,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"プロバイダ"</string>
     <string name="l_7cf38e1377e8" formatted="false">"ツールカード"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s は最新です。"</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"最大"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Hermes が実行を止めるまでのツール呼び出しの最大ターン数です。0 は無制限です。"</string>
     <string name="l_7d4278a87590" formatted="false">"30日"</string>
     <string name="l_7d44bc449c2a" formatted="false">"ブルー"</string>
@@ -1048,6 +1052,7 @@
     <string name="l_84add5b29527" formatted="false">"メール"</string>
     <string name="l_84c29015de33" formatted="false">"ユーザ名"</string>
     <string name="l_84c5e4d90b39" formatted="false">"圧縮中…"</string>
+    <string name="l_84ed58754c87" formatted="false">"大"</string>
     <string name="l_84f43b7cd795" formatted="false">"ボットを管理するには、Hermesに接続してください。"</string>
     <string name="l_84f8f73721f7" formatted="false">"通知には「応答完了」のように、起きたことだけが表示されます。"</string>
     <string name="l_850dcde2acf3" formatted="false">"ブラウザでのプライベートURL"</string>
@@ -1577,6 +1582,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"自分の音声サーバー"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermesから無効なGemini Liveトークンが返されました。"</string>
     <string name="l_c503af54cc9e" formatted="false">"iPhone"</string>
+    <string name="l_c513b8692285" formatted="false">"最小"</string>
     <string name="l_c518fb067439" formatted="false">"聞き取り"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermesに接続情報を聞く"</string>
     <string name="l_c5847eed288a" formatted="false">"ボードのスラッグが無効です。小文字の英字、数字、ハイフン、アンダースコアを使って1〜64文字で入力してください。"</string>
@@ -1706,6 +1712,7 @@
     <string name="l_d404968ea90b" formatted="false">"中"</string>
     <string name="l_d420052d31cc" formatted="false">"間隔"</string>
     <string name="l_d4388fdf20a0" formatted="false">"非常に高い"</string>
+    <string name="l_d45278933421" formatted="false">"添付に失敗しました：%s"</string>
     <string name="l_d462fc446e4d" formatted="false">"承認や回答を待っても返事がないとき、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。"</string>
     <string name="l_d4b39a0c637c" formatted="false">"応答の読み上げを停止"</string>
     <string name="l_d4c2792a7245" formatted="false">"非表示"</string>

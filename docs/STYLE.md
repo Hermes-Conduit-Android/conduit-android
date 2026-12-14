@@ -79,8 +79,10 @@ relative to `app/src/main/java/app/conduit/android/`.
   (`Color.primary`, `.secondary`, `.systemBackground`). Android pins the
   hex values above in `ConduitColors`.
 - Tertiary text is for timestamps, hints, and counts only. On iOS it
-  rises to secondary under Increase Contrast (`ConduitTertiaryStyle`).
-  Never set body text in tertiary.
+  rises to secondary under Increase Contrast (`ConduitTertiaryStyle`);
+  on Android `ConduitColors.TextTertiary` rises to `TextSecondary`
+  under system increased contrast the same way. Never set body text
+  in tertiary.
 - Android dynamic (wallpaper) color is **off**, always. Colors come from
   `ConduitColors`, which reads `AppearanceSettings`.
 
@@ -146,10 +148,12 @@ then a bottom shade (dark mode) or a 5% accent wash (light mode).
 - Drift is a 26 s out-and-back cycle at 10 fps. Only main surfaces opt
   in with `drifts: true` (chat, session list, sign-in). Sheets and
   pushed screens hold the still composition.
-- Drift pauses under Reduce Motion, Low Power / Power Save, and off
-  screen. iOS also pauses when idle too long or thermally throttled,
-  and offers a "Moving background" off switch. Android has no such
-  switch yet (see divergences).
+- Drift pauses under Reduce Motion, Low Power / Power Save, thermal
+  throttling, and off screen, and after two minutes without
+  interaction until the next touch or resume. Both platforms offer a
+  "Moving background" off switch in Settings > Appearance. Pausing
+  keeps the frozen phase, so resuming continues the cycle where it
+  stopped.
 - iOS additionally supports a user-picked window background (picture,
   solid, or gradient) in place of the glow. Android draws the glow only.
 - Never put a live blur or a second backdrop behind scrolling content.
@@ -173,8 +177,9 @@ Do not add a brand font without changing both apps and this file.
   labels 13/18, 12/16, 11/14.
 - Pinned chrome caps glyph growth so fixed controls never clip: iOS
   caps fixed glyphs at `xxLarge` and list rows at `accessibility3`;
-  Android clamps `fontScale` to 1.35 on top bars, tab bars, and badges
-  (`ClampedFontScale`, badges at 1.0). Transcript prose is never capped.
+  Android clamps `fontScale` to 1.35 on top bars, tab bars, sheet
+  headers, and badges (`ClampedFontScale`, badges at 1.0). Transcript
+  prose is never capped.
 - Numerals that tick, count, or align in columns use tabular figures
   (`monospacedDigit` on iOS, `tnum` via `tabularNumbers()` on Android):
   timers, timestamps, counts, metrics.
@@ -193,8 +198,8 @@ platforms, and only there.
   Code stays monospaced in every typeface.
 - Android (`MarkdownContent.kt`, `ChatDeviceSettings`): chat body
   17sp/23sp; headings h1 22/28 bold, h2 20/26 bold, h3 18/24 semibold,
-  h4+ 17/22 semibold; code 13sp/18sp monospace. Sizes: small 0.9,
-  default 1.0, large 1.15, extra-large 1.3. Typefaces: System, Serif,
+  h4+ 17/22 semibold; code 13sp/18sp monospace. Sizes: 0.85 / 0.925 /
+  1.0 / 1.125 / 1.25. Typefaces: System, Serif,
   Monospace, Rounded (medium-weight sans approximation).
 - Android compact ramp (settings-surface markdown): body 14/20,
   h1 18/24, h2 16/21, h3 15/20, tighter block spacing. Use it only
@@ -391,24 +396,25 @@ are listed; iOS equivalents sit in the same roles.
   (`ConduitCountBadge`; needs-you badges are Attention fill with black
   numerals). Live dot: 9dp, 1dp dark rim, calm 900 ms pulse that
   stops under Reduce Motion.
-- **Empty states.** Android's `ConduitEmptyState`: centered glass card
-  (28 radius, faint accent wash), 56 tinted icon disc with 1dp tinted
-  rim and 28 icon, title, secondary description, optional accent CTA.
-  iOS uses system `ContentUnavailableView` and custom variants. Follow
-  the same anatomy on both: one icon, one message, one action — no
-  illustration sprawl.
+- **Empty states.** Frameless on both platforms: iOS system
+  `ContentUnavailableView` (and custom variants), Android
+  `ConduitEmptyState` — a centered column (max width 360) directly on
+  the backdrop or sheet surface, with a 56 tinted icon disc (1dp tinted
+  rim, 28 icon), title, secondary description, and optional accent CTA.
+  Follow the same anatomy on both: one icon, one message, one action —
+  no illustration sprawl, and no glass card frame.
 - **Banners.** Attention / destructive / success tinted glass surface
   (18 radius, tint 10% fill, 35% rim) with an 18 icon and small primary
   text (`SettingsNoticeBanner`). The icon carries the tone; color
   never stands alone.
-- **Sheets, dialogs, menus.** Sheet headers differ by platform (see
-  divergences): iOS centers a headline over a bar background with a
-  44 glass close circle (`ConduitSheetHeader`); Android left-aligns a
-  titleLarge title with subtitle, an accent "Done" text button, and a
-  hairline divider. Menus are frosted glass, 18 radius, 1dp specular
-  rim, high-opacity fill, no Material tonal wash
-  (`ConduitDropdownMenu`). Destructive menu items are destructive red;
-  disabled items sit at 38%.
+- **Sheets, dialogs, menus.** Sheet headers share one anatomy
+  (`ConduitSheetHeader` on both platforms): a centered headline title
+  (Android `titleMedium`, iOS `.headline`; up to two lines) and optional
+  centered subtitle, kept clear of a trailing 44 frosted-glass close
+  button (18 radius, `Close <title>` label), over a hairline divider.
+  Menus are frosted glass, 18 radius, 1dp specular rim, high-opacity
+  fill, no Material tonal wash (`ConduitDropdownMenu`). Destructive menu
+  items are destructive red; disabled items sit at 38%.
 - **Avatars.** Bot faces and group icons follow the user's shape pick:
   squircle (corner = 28.57% of the side, the default) or circle
   (`BotFaceStyle` both platforms). People's own pictures stay round.
@@ -506,8 +512,8 @@ One vocabulary, same numbers on phone and desktop:
   Motion there is no scale; the control dims to 70% opacity instead.
 - Reduce Motion collapses every spring to the settle fade (iOS
   `ConduitMotion.ease/overshoot(reduceMotion:)`; Android
-  `rememberReduceMotion()` from `ANIMATOR_DURATION_SCALE`, settle
-  150 ms when reduced). Infinite pulses (live dot, resume-call glow,
+  `rememberReduceMotion()` from `ANIMATOR_DURATION_SCALE`, the same
+  220 ms ease-out settle). Infinite pulses (live dot, resume-call glow,
   backdrop drift, orb) stop or still under Reduce Motion, leaving a
   still state that still says what is happening.
 - Animate transform and opacity, not layout properties, so busy
@@ -517,9 +523,11 @@ One vocabulary, same numbers on phone and desktop:
   (on by default on both): selection ticks for segmented/picker/tab
   changes, light taps for sends and row actions, success/error for
   completed mutations. iOS has soft/light/medium/rigid and Core
-  Haptics response patterns (`Haptics`); Android maps only tap
-  (`VIRTUAL_KEY`) and long-press (`LONG_PRESS`) (`ui/Haptics.kt`).
-  Do not add haptics to passive scrolling or every tap.
+  Haptics response patterns (`Haptics`); Android maps selection
+  (`CLOCK_TICK`), tap (`VIRTUAL_KEY`), long-press (`LONG_PRESS`), and
+  confirm/reject (API 30+, with tap and long-press fallbacks)
+  (`ui/Haptics.kt`), with no custom response waveforms. Do not add
+  haptics to passive scrolling or every tap.
 
 ## Accessibility and performance guardrails
 
@@ -556,24 +564,20 @@ in the same change.
 | Area | iOS | Android |
 | --- | --- | --- |
 | Tabs | 8 tabs (+ Inbox, Live Pages); "Sessions" | 6 tabs; "Chats", `Forum` icon |
-| Chat text sizes | 5 steps × Dynamic Type | 4 steps × `fontScale` |
 | Chat typefaces | SF standard/rounded/serif/mono | System/Serif/Mono + sans-medium "Rounded" |
-| Backdrop drift switch | User toggle + idle/thermal pauses | No toggle; power-save + lifecycle pauses |
 | Window background | Picture/solid/gradient picks | Glow only |
 | Glass | System Liquid Glass, material fallback | Translucent fill + specular rim (no blur) |
-| Reduced settle | easeOut 220 ms | tween 150 ms |
-| Haptics | Full impact/notification/Core Haptics set | Tap + long-press only |
+| Haptics | Full impact/notification/Core Haptics set | Selection, tap, long-press, confirm, reject (no custom response waveforms) |
 | Thinking orbs | Vendored `ThinkingOrbs` | None (liquid orb only) |
-| Increase Contrast | Tertiary rises to secondary | No adaptation |
 | Destructive color | System red | `ConduitColors.Destructive` token |
 | Spacing tokens | Literals per file | `ConduitSpacing` / `ConduitRadius` objects |
-| Sheet header | Centered title + glass close circle | Left title + accent "Done" text button |
-| Empty states | System `ContentUnavailableView` + custom variants | `ConduitEmptyState` glass card |
 
 Platform adaptations that are **not** divergences: SF Symbols vs
 Material Rounded glyphs, Dynamic Type vs `sp`, Metal vs AGSL/Canvas
-orb rendering, iOS system sheets vs Android 28-radius sheets, and
-iOS's legacy/Watch/CarPlay surfaces having no Android counterpart.
+orb rendering, iOS system sheets vs Android 28-radius sheets, system
+`ContentUnavailableView` vs the Android `ConduitEmptyState`
+composable, and iOS's legacy/Watch/CarPlay surfaces having no Android
+counterpart.
 
 ## Contributor and agent checklist
 

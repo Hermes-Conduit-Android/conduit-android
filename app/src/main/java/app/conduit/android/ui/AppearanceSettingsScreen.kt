@@ -176,7 +176,22 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
             }
         }
 
-        // 5. App language
+        // 5. Moving background
+        item(key = "moving-background") {
+            ConduitSectionHeader(title = tr("Moving background"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsToggleRow(
+                        title = tr("Moving background"),
+                        subtitle = tr("The soft glows behind your chats drift slowly. Turn this off to keep them still. Reduce Motion and Battery Saver keep them still too."),
+                        checked = AppearanceSettings.backdropDrift,
+                        onCheckedChange = { AppearanceSettings.setBackdropDrift(context, it) },
+                    )
+                }
+            }
+        }
+
+        // 6. App language
         item(key = "app-language") {
             ConduitSectionHeader(title = tr("App language"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -362,7 +377,7 @@ private fun AccentSwatches(selected: Accent, onSelect: (Accent) -> Unit) {
                                 shape = CircleShape,
                             )
                             .clickable(role = Role.RadioButton) {
-                                Haptics.tap(view)
+                                Haptics.selection(view)
                                 sliders = false
                                 onSelect(preset)
                             }
@@ -423,7 +438,7 @@ private fun AccentSwatches(selected: Accent, onSelect: (Accent) -> Unit) {
                             shape = CircleShape,
                         )
                         .clickable(role = Role.RadioButton) {
-                            Haptics.tap(view)
+                            Haptics.selection(view)
                             sliders = !sliders || !isCustom
                             if (!isCustom) onSelect(customPick)
                         }

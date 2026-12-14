@@ -1181,7 +1181,7 @@ private fun ConduitCodeBlock(
                     .clickable(role = Role.Button) {
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
                         clipboard?.setPrimaryClip(ClipData.newPlainText(language.orEmpty(), code))
-                        Haptics.tap(view)
+                        Haptics.success(view)
                         copyPulse++
                     }
                     .padding(horizontal = 7.dp, vertical = 3.dp),

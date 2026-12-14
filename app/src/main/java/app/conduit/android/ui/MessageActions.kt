@@ -304,7 +304,7 @@ fun MessageActionsRow(
                 icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                 tint = if (copied) ConduitColors.Success else ConduitColors.TextTertiary,
                 onClick = {
-                    Haptics.tap(view)
+                    Haptics.success(view)
                     onCopy()
                     copyPulse++
                 },
@@ -365,7 +365,7 @@ fun MessageActionsRow(
             icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
             tint = if (copied) ConduitColors.Success else ConduitColors.TextTertiary,
             onClick = {
-                Haptics.tap(view)
+                Haptics.success(view)
                 onCopy()
                 copyPulse++
             },

@@ -129,6 +129,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"Ничего не найдено по запросу «%s»."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Нет свободного имени для копии %s."</string>
     <string name="l_0e5ae727ba97" formatted="false">"Название чата"</string>
+    <string name="l_0e806ddf6580" formatted="false">"Реакция не сохранена. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Образ для бэкенда терминала Docker."</string>
     <string name="l_0ec0533bc512" formatted="false">"Нужен ввод"</string>
     <string name="l_0f0973483d91" formatted="false">"Выкл. звук"</string>
@@ -423,6 +424,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Используйте Tailscale, если хотите безопасно подключаться к Hermes вне дома."</string>
     <string name="l_2fccb4697e15" formatted="false">"Образ Docker"</string>
     <string name="l_2fe298772d26" formatted="false">"Нет подходящих инструментов"</string>
+    <string name="l_302190228652" formatted="false">"Мельче"</string>
     <string name="l_3023052e77fe" formatted="false">"Справочник ботов"</string>
     <string name="l_304a27041d47" formatted="false">"Тихое время"</string>
     <string name="l_30744b88fd55" formatted="false">"интернет"</string>
@@ -928,6 +930,7 @@
     <string name="l_6eef6648406c" formatted="false">"Нет"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"Не удалось загрузить личность этого бота."</string>
     <string name="l_6f2a543f2fa5" formatted="false">"Навыки не установлены."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"Движущийся фон"</string>
     <string name="l_6f5024443635" formatted="false">"· ответил"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"Разрешить браузеру открывать адреса частной сети."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: Без уведомлений днём"</string>
@@ -1040,6 +1043,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"Провайдер"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Карточки инструментов"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s обновлён до последней версии."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"Самый крупный"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Максимум ходов с вызовом инструментов, после которых Hermes останавливает работу. 0 — без ограничений."</string>
     <string name="l_7d4278a87590" formatted="false">"30 дней"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Синий"</string>
@@ -1099,6 +1103,7 @@
     <string name="l_84add5b29527" formatted="false">"Почта"</string>
     <string name="l_84c29015de33" formatted="false">"Имя пользователя"</string>
     <string name="l_84c5e4d90b39" formatted="false">"Сжатие…"</string>
+    <string name="l_84ed58754c87" formatted="false">"Крупнее"</string>
     <string name="l_84f43b7cd795" formatted="false">"Подключитесь к Hermes, чтобы управлять ботами."</string>
     <string name="l_84f8f73721f7" formatted="false">"Уведомления сообщают только о том, что произошло, например «Ответ готов»."</string>
     <string name="l_850dcde2acf3" formatted="false">"Частные URL в браузере"</string>
@@ -1652,6 +1657,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"Ваш речевой сервер"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes вернул недействительный токен Gemini Live."</string>
     <string name="l_c503af54cc9e" formatted="false">"ваш телефон"</string>
+    <string name="l_c513b8692285" formatted="false">"Самый мелкий"</string>
     <string name="l_c518fb067439" formatted="false">"Слушать"</string>
     <string name="l_c570dadef53d" formatted="false">"Узнайте у Hermes данные для подключения"</string>
     <string name="l_c5847eed288a" formatted="false">"Недопустимый слаг доски — используйте от 1 до 64 строчных букв или цифр, дефисов и подчёркиваний."</string>
@@ -1784,6 +1790,7 @@
     <string name="l_d404968ea90b" formatted="false">"Средний"</string>
     <string name="l_d420052d31cc" formatted="false">"Каждые…"</string>
     <string name="l_d4388fdf20a0" formatted="false">"Очень высокий"</string>
+    <string name="l_d45278933421" formatted="false">"Не удалось прикрепить: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"Hermes звонит, если ждёт вашего одобрения или ответа, или если запрос не удался. В Live-звонке можно ответить вслух."</string>
     <string name="l_d4b39a0c637c" formatted="false">"Остановить чтение ответа"</string>
     <string name="l_d4c2792a7245" formatted="false">"Скрыто"</string>

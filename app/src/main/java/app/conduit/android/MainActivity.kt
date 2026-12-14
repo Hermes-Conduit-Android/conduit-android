@@ -29,6 +29,7 @@ import app.conduit.android.ui.AppNav
 import app.conduit.android.ui.ConduitTheme
 import app.conduit.android.ui.ConnectLink
 import app.conduit.android.ui.ConnectLinkBus
+import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -107,6 +108,12 @@ class MainActivity : FragmentActivity() {
     /** Set by a real stop: only a return from the background arms the quiet window. */
     private var enteredBackground = false
 
+    /** Any touch or key restarts the backdrop drift's idle pause. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        BackdropIdleTracker.noteInteraction()
+    }
+
     /**
      * Back on screen: a socket that dropped while away is retried at once
      * instead of at the end of the reconnect backoff (iOS
@@ -117,6 +124,7 @@ class MainActivity : FragmentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        BackdropIdleTracker.noteInteraction()
         val app = application as ConduitApp
         val connection = app.connection
         if (enteredBackground) {

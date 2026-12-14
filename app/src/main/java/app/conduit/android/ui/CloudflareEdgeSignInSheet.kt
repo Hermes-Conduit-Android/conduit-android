@@ -97,7 +97,6 @@ fun CloudflareEdgeSignInSheet(
                 title = tr("Cloudflare Access sign-in"),
                 subtitle = tr("Sign in with the account your Cloudflare Access policy allows."),
                 onDismiss = onCancel,
-                dismissLabel = tr("Cancel"),
             )
             if (progress in 1..99) {
                 LinearProgressIndicator(

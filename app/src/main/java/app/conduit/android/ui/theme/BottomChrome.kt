@@ -296,7 +296,7 @@ fun V2CapsuleTabBar(
                                         selected = isSelected,
                                         role = Role.Tab,
                                         onClick = {
-                                            Haptics.tap(view)
+                                            Haptics.selection(view)
                                             onSelect(tab)
                                         },
                                     )

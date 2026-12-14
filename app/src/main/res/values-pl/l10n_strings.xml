@@ -129,6 +129,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"Nic nie pasuje do „%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Brak wolnej nazwy dla kopii %s."</string>
     <string name="l_0e5ae727ba97" formatted="false">"Tytuł rozmowy"</string>
+    <string name="l_0e806ddf6580" formatted="false">"Twoja reakcja nie została zapisana. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Obraz używany, gdy backendem terminala jest Docker."</string>
     <string name="l_0ec0533bc512" formatted="false">"Wymagana odpowiedź"</string>
     <string name="l_0f0973483d91" formatted="false">"Wycisz"</string>
@@ -423,6 +424,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Wybierz Tailscale, jeśli chcesz bezpiecznie łączyć się z Hermesem poza domem."</string>
     <string name="l_2fccb4697e15" formatted="false">"Obraz Docker"</string>
     <string name="l_2fe298772d26" formatted="false">"Brak pasujących narzędzi"</string>
+    <string name="l_302190228652" formatted="false">"Mniejszy"</string>
     <string name="l_3023052e77fe" formatted="false">"Katalog botów"</string>
     <string name="l_304a27041d47" formatted="false">"Czas ciszy"</string>
     <string name="l_30744b88fd55" formatted="false">"internet"</string>
@@ -928,6 +930,7 @@
     <string name="l_6eef6648406c" formatted="false">"Brak"</string>
     <string name="l_6f0c96ae5c68" formatted="false">"Nie udało się wczytać osobowości tego bota."</string>
     <string name="l_6f2a543f2fa5" formatted="false">"Brak zainstalowanych umiejętności."</string>
+    <string name="l_6f3562ec4dac" formatted="false">"Ruchome tło"</string>
     <string name="l_6f5024443635" formatted="false">"· odpowiedział"</string>
     <string name="l_6f5b9f2aa57d" formatted="false">"Pozwól przeglądarce otwierać adresy z sieci prywatnej."</string>
     <string name="l_6f612862b6a7" formatted="false">"%s: Bez powiadomień w środku dnia"</string>
@@ -1040,6 +1043,7 @@
     <string name="l_7ceee3f3615a" formatted="false">"Dostawca"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Karty narzędzi"</string>
     <string name="l_7cf4b99bf498" formatted="false">"%s jest aktualny."</string>
+    <string name="l_7cf7e8e599e8" formatted="false">"Największy"</string>
     <string name="l_7d0483eb76dc" formatted="false">"Maksymalna liczba tur z narzędziami, zanim Hermes zatrzyma działanie. 0 oznacza brak limitu."</string>
     <string name="l_7d4278a87590" formatted="false">"30 dni"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Niebieski"</string>
@@ -1099,6 +1103,7 @@
     <string name="l_84add5b29527" formatted="false">"E-mail"</string>
     <string name="l_84c29015de33" formatted="false">"Nazwa użytkownika"</string>
     <string name="l_84c5e4d90b39" formatted="false">"Kompresowanie…"</string>
+    <string name="l_84ed58754c87" formatted="false">"Większy"</string>
     <string name="l_84f43b7cd795" formatted="false">"Połącz się z Hermesem, aby zarządzać botami."</string>
     <string name="l_84f8f73721f7" formatted="false">"Powiadomienia mówią tylko, co się stało, np. „Odpowiedź gotowa”."</string>
     <string name="l_850dcde2acf3" formatted="false">"Prywatne adresy URL w przeglądarce"</string>
@@ -1652,6 +1657,7 @@
     <string name="l_c4ae720bc8ab" formatted="false">"Twój serwer mowy"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes zwrócił nieprawidłowy token Gemini Live."</string>
     <string name="l_c503af54cc9e" formatted="false">"Twój telefon"</string>
+    <string name="l_c513b8692285" formatted="false">"Najmniejszy"</string>
     <string name="l_c518fb067439" formatted="false">"Słuchaj"</string>
     <string name="l_c570dadef53d" formatted="false">"Zapytaj Hermesa o dane połączenia"</string>
     <string name="l_c5847eed288a" formatted="false">"Nieprawidłowy identyfikator tablicy — użyj od 1 do 64 małych liter lub cyfr z łącznikami/podkreśleniami."</string>
@@ -1784,6 +1790,7 @@
     <string name="l_d404968ea90b" formatted="false">"Średni"</string>
     <string name="l_d420052d31cc" formatted="false">"Co…"</string>
     <string name="l_d4388fdf20a0" formatted="false">"Bardzo wysoki"</string>
+    <string name="l_d45278933421" formatted="false">"Nie udało się załączyć: %s"</string>
     <string name="l_d462fc446e4d" formatted="false">"Hermes dzwoni, gdy czeka na Twoją zgodę lub odpowiedź albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos."</string>
     <string name="l_d4b39a0c637c" formatted="false">"Zatrzymaj czytanie odpowiedzi"</string>
     <string name="l_d4c2792a7245" formatted="false">"Ukryte"</string>
