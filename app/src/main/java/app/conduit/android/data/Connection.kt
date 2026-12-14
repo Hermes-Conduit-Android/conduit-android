@@ -851,6 +851,16 @@ class Connection(
      * authority tries `session.compress` first; a shape refusal goes on to
      * the mutation, and only a gateway that has neither falls back to the
      * typed command through `slash.exec`.
+     *
+     * The mutation goes out on a short-lived socket of its own
+     * ([onSideSocket]): the authority runs a connection's requests one at a
+     * time and holds the turn for the whole summarization, which on the main
+     * socket parked every resume, list and keepalive behind it until they
+     * timed out. The authority authorizes the mutation by the caller's login,
+     * not by the socket that resumed the chat. `session.compress` and the
+     * `slash.exec` fallback stay on the main socket: on the older gateways
+     * that answer them a live session id belongs to the connection that
+     * resumed it.
      */
     suspend fun compressSession(id: String): SessionCompress {
         val target = liveIdFor(id)
@@ -865,13 +875,20 @@ class Connection(
             }
         }
         val result = try {
-            authorityMutation(
-                target,
-                "compress",
-                JsonObject(emptyMap()),
-                fencesGeneration = true,
-                timeoutMs = SESSION_COMPRESS_TIMEOUT_MS,
-            )
+            // On a socket of its own: the gateway runs one connection's
+            // requests one at a time, and the mutation holds its turn for the
+            // whole summarization, so on the shared socket every resume, list
+            // and send behind it would time out at 30 s.
+            onSideSocket { via ->
+                authorityMutation(
+                    target,
+                    "compress",
+                    JsonObject(emptyMap()),
+                    fencesGeneration = true,
+                    timeoutMs = SESSION_COMPRESS_TIMEOUT_MS,
+                    via = via,
+                )
+            }
         } catch (e: RpcError) {
             if (speaksSessionAuthority || !SessionAuthority.refusesShape(e)) throw e
             // Neither verb: an older gateway that still runs the typed command.
@@ -1631,6 +1648,7 @@ class Connection(
         fencesGeneration: Boolean = false,
         profile: String? = null,
         timeoutMs: Long? = null,
+        via: RpcSocket = socket,
     ): JsonElement {
         fun params(): JsonObject = buildJsonObject {
             put("session_id", sessionId)
@@ -1643,8 +1661,8 @@ class Connection(
             if (!named.isNullOrEmpty()) put("profile", named)
         }
         suspend fun send(): JsonElement =
-            if (timeoutMs != null) socket.call(METHOD_SESSION_MUTATE, params(), timeoutMs = timeoutMs)
-            else socket.call(METHOD_SESSION_MUTATE, params())
+            if (timeoutMs != null) via.call(METHOD_SESSION_MUTATE, params(), timeoutMs = timeoutMs)
+            else via.call(METHOD_SESSION_MUTATE, params())
         val result = try {
             send()
         } catch (e: RpcError) {
@@ -2483,6 +2501,67 @@ class Connection(
     // reconnect (CHANGE C)
     // ------------------------------------------------------------------
 
+    /** [c]'s dashboard auth; a rotated native grant is saved before it is spent again. */
+    private fun dashboardAuth(c: Credentials): DashboardAuth {
+        val auth = DashboardAuth(c.baseUrl, http)
+        // ...and becomes the credentials the next reconnect starts from.
+        auth.onTokensRotated = { rotated ->
+            val updated = c.copy(mode = rotated)
+            credentials = updated
+            store.save(updated)
+            rest = null
+            configApi = null
+        }
+        return auth
+    }
+
+    /**
+     * Runs [block] on a short-lived socket of its own, opened like the main
+     * one (its own ticket, the same profile scoping) and closed when [block]
+     * ends. For a request whose handler holds the gateway's per-connection
+     * lane for minutes (a compression): the main socket stays free for
+     * resumes, lists and sends meanwhile. When no side socket can be opened
+     * the main one carries the request, as before.
+     */
+    private suspend fun <T> onSideSocket(block: suspend (RpcSocket) -> T): T {
+        val side = openSideSocket() ?: return block(socket)
+        try {
+            return block(side)
+        } finally {
+            side.close()
+        }
+    }
+
+    private suspend fun openSideSocket(): RpcSocket? {
+        val c = credentials ?: return null
+        if (socket.state.value != SocketState.Open) return null
+        val side = RpcSocket(http, scope, log = { log("side: $it") })
+        side.profile = socket.profile
+        side.sessionProfileLookup = { sessionId -> sessionProfiles[sessionId] }
+        return try {
+            val opened = withTimeoutOrNull(SIDE_SOCKET_OPEN_TIMEOUT_MS) {
+                val auth = dashboardAuth(c)
+                val mode: AuthMode = c.mode ?: AuthMode.Token(auth.loopbackToken() ?: throw AuthError.NotHermes)
+                side.open(auth.socketUrl(mode))
+                true
+            }
+            if (opened == true) {
+                side
+            } else {
+                log("side socket: open timed out, using the main socket")
+                side.close()
+                null
+            }
+        } catch (e: CancellationException) {
+            side.close()
+            throw e
+        } catch (t: Throwable) {
+            log("side socket: open failed (${t::class.simpleName}), using the main socket")
+            side.close()
+            null
+        }
+    }
+
     /**
      * Same connect as sign-in: fresh DashboardAuth, fresh loopback scrape /
      * login + ws-ticket, fresh `socket.open`. [Credentials.profile] applied.
@@ -2491,16 +2570,7 @@ class Connection(
         // Every connect (sign-in, resume, each reconnect) sends the token of
         // the credentials it actually uses.
         applyCloudflareAccess(c)
-        val auth = DashboardAuth(c.baseUrl, http)
-        // A rotated native grant is saved before it is spent again, and
-        // becomes the credentials the next reconnect starts from.
-        auth.onTokensRotated = { rotated ->
-            val updated = c.copy(mode = rotated)
-            credentials = updated
-            store.save(updated)
-            rest = null
-            configApi = null
-        }
+        val auth = dashboardAuth(c)
         // Interactive Access cookie expired (#124): discovery is answered by
         // the edge again despite the stored cookie, so the cookie is stale.
         // Clear it and fail as an expired session: the reconnect loop stops
@@ -2878,6 +2948,9 @@ class Connection(
 
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
+
+        /** How long a side socket may take to open before the main one carries the request. */
+        private const val SIDE_SOCKET_OPEN_TIMEOUT_MS = 15_000L
 
         /** One chat's usage on the notifier plugin (iOS `SessionUsage.path`). */
         private const val SESSION_USAGE_PATH = "/api/plugins/conduit_push/sessions/usage"
