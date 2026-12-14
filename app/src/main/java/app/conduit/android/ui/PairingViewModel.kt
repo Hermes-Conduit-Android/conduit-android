@@ -370,6 +370,7 @@ class PairingViewModel(
     /** Switches preferred push transport (`AUTO` / `DIRECT` / `UNIFIED_PUSH` / `FCM`). */
     fun setTransportPreference(preference: PushTransportPreference) {
         if (_state.value.working) return
+        val wasRegistered = _state.value.isRegistered
         client.setTransportPreference(preference)
         _state.update {
             it.copy(
@@ -380,6 +381,9 @@ class PairingViewModel(
                 notificationsError = null,
                 distributorError = null,
             )
+        }
+        if (wasRegistered) {
+            switchNotifications { client.reconcileActiveTransport() }
         }
     }
 
@@ -653,18 +657,25 @@ class PairingViewModel(
         if (_state.value.pairDisabled) return
         _state.update { it.copy(pairing = true, pairTapProfile = profile, pairingError = null) }
         viewModelScope.launch {
-            try {
+            val error = try {
                 client.pair(profile)
-                _state.update {
-                    it.copy(
-                        pairing = false,
-                        e2eStatus = client.e2eStatus(),
-                        activeTransport = client.activeTransport(),
-                    )
-                }
-                loadStatus()
+                null
             } catch (e: PushException) {
-                _state.update { it.copy(pairing = false, pairingError = e.message) }
+                e.message
+            }
+            _state.update {
+                it.copy(
+                    pairing = false,
+                    pairingError = error ?: it.pairingError,
+                    e2eStatus = client.e2eStatus(),
+                    activeTransport = client.activeTransport(),
+                )
+            }
+            // Read the client directly, not the mirrored state: a Direct
+            // pairing arms registration inside pair(), and the collector
+            // mirroring it into _state may not have run yet.
+            if (client.isRegistered.value) {
+                loadStatus()
             }
         }
     }
@@ -708,8 +719,12 @@ class PairingViewModel(
             return
         }
         _state.update { it.copy(relayDraft = value, relayDraftInvalid = false) }
+        val wasRegistered = _state.value.isRegistered
         client.setRelayUrl(value)
         _state.update { it.copy(activeTransport = client.activeTransport()) }
+        if (wasRegistered) {
+            switchNotifications { client.reconcileActiveTransport() }
+        }
     }
 
     fun setFirebaseApiKeyDraft(text: String) {
@@ -742,7 +757,11 @@ class PairingViewModel(
      * saves them with [saveFirebaseConfig].
      */
     fun importFirebaseConfigJson() {
-        when (val result = FirebaseRuntimeConfigParser.parse(_state.value.firebaseJsonDraft, applicationId)) {
+        applyFirebaseConfigJson(_state.value.firebaseJsonDraft)
+    }
+
+    private fun applyFirebaseConfigJson(raw: String) {
+        when (val result = FirebaseRuntimeConfigParser.parse(raw, applicationId)) {
             is FirebaseRuntimeConfigParseResult.Success -> {
                 val config = result.config
                 _state.update {
@@ -769,7 +788,12 @@ class PairingViewModel(
                     FirebaseRuntimeConfigParseResult.FailureReason.MISSING_FIELD ->
                         tr("That google-services.json is missing required Firebase settings. Paste the complete file again.")
                 }
-                _state.update { it.copy(firebaseConfigFeedback = NoticeFeedback(message, isError = true)) }
+                _state.update {
+                    it.copy(
+                        firebaseJsonDraft = "",
+                        firebaseConfigFeedback = NoticeFeedback(message, isError = true),
+                    )
+                }
             }
         }
     }
@@ -785,6 +809,7 @@ class PairingViewModel(
         if (text == null) {
             _state.update {
                 it.copy(
+                    firebaseJsonDraft = "",
                     firebaseConfigFeedback = NoticeFeedback(
                         tr("That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console."),
                         isError = true,
@@ -793,13 +818,14 @@ class PairingViewModel(
             }
             return
         }
-        _state.update { it.copy(firebaseJsonDraft = text, firebaseConfigFeedback = null) }
-        importFirebaseConfigJson()
+        applyFirebaseConfigJson(text)
     }
 
     /** Stores the drafted Firebase settings on this phone, when they are complete. */
     fun saveFirebaseConfig() {
+        if (_state.value.working) return
         val state = _state.value
+        val wasRegistered = state.isRegistered
         val config = FirebaseRuntimeConfig(
             apiKey = state.firebaseApiKeyDraft,
             projectId = state.firebaseProjectIdDraft,
@@ -834,32 +860,50 @@ class PairingViewModel(
                 ),
             )
         }
+        if (wasRegistered) {
+            switchNotifications { client.reconcileActiveTransport() }
+        }
     }
 
     /** Clears this phone's stored Firebase settings and every draft. */
     fun clearFirebaseConfig() {
-        client.setFirebaseRuntimeConfig(null)
-        val cleared = client.firebaseRuntimeConfig() == null
-        _state.update {
-            it.copy(
-                firebaseApiKeyDraft = if (cleared) "" else it.firebaseApiKeyDraft,
-                firebaseProjectIdDraft = if (cleared) "" else it.firebaseProjectIdDraft,
-                firebaseGcmSenderIdDraft = if (cleared) "" else it.firebaseGcmSenderIdDraft,
-                firebaseApplicationIdDraft = if (cleared) "" else it.firebaseApplicationIdDraft,
-                firebaseStorageBucketDraft = if (cleared) "" else it.firebaseStorageBucketDraft,
-                firebaseJsonDraft = if (cleared) "" else it.firebaseJsonDraft,
-                hasStoredFirebaseConfig = !cleared,
-                fcmAvailable = client.isFirebaseAvailable(),
-                activeTransport = client.activeTransport(),
-                firebaseConfigFeedback = if (cleared) {
-                    NoticeFeedback(message = tr("Firebase settings cleared from this phone."))
-                } else {
-                    NoticeFeedback(
-                        message = tr("Couldn't clear the Firebase settings from this phone."),
-                        isError = true,
-                    )
-                },
-            )
+        if (_state.value.working) return
+        _state.update { it.copy(working = true) }
+        viewModelScope.launch {
+            var clearError: String? = null
+            try {
+                client.clearFirebaseRuntimeConfig()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // Anything else must still clear `working` below instead
+                // of wedging every later save behind the guard.
+                clearError = t.message
+            }
+            val cleared = client.firebaseRuntimeConfig() == null
+            _state.update {
+                it.copy(
+                    working = false,
+                    notificationsError = clearError,
+                    firebaseApiKeyDraft = if (cleared) "" else it.firebaseApiKeyDraft,
+                    firebaseProjectIdDraft = if (cleared) "" else it.firebaseProjectIdDraft,
+                    firebaseGcmSenderIdDraft = if (cleared) "" else it.firebaseGcmSenderIdDraft,
+                    firebaseApplicationIdDraft = if (cleared) "" else it.firebaseApplicationIdDraft,
+                    firebaseStorageBucketDraft = if (cleared) "" else it.firebaseStorageBucketDraft,
+                    firebaseJsonDraft = if (cleared) "" else it.firebaseJsonDraft,
+                    hasStoredFirebaseConfig = !cleared,
+                    fcmAvailable = client.isFirebaseAvailable(),
+                    activeTransport = client.activeTransport(),
+                    firebaseConfigFeedback = if (cleared) {
+                        NoticeFeedback(message = tr("Firebase settings cleared from this phone."))
+                    } else {
+                        NoticeFeedback(
+                            message = tr("Couldn't clear the Firebase settings from this phone."),
+                            isError = true,
+                        )
+                    },
+                )
+            }
         }
     }
 }

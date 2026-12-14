@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 
 import { FcmClient } from '../src/fcm.mjs';
+import { TOKEN_CHALLENGE_KEY, tokenChallengePush } from '../src/token-proof.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'conduit-fcm-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -121,6 +122,28 @@ test('a background push goes NORMAL with a TTL and collapse key; a zero expirati
   await fcm.send(DEVICE_TOKEN, { payload: { aps: {} }, priority: 5, expiration: 0 });
   message = JSON.parse(calls[calls.length - 1].options.body).message;
   assert.equal(message.android.ttl, '0s');
+});
+
+test('a token-proof challenge goes HIGH while other background pushes stay NORMAL', async () => {
+  const { calls, fetchImpl } = stubFetch();
+  const fcm = client(fetchImpl);
+  const sends = () => calls
+    .filter((call) => call.url.endsWith('/messages:send'))
+    .map((call) => JSON.parse(call.options.body).message);
+
+  // The challenge push is APNs-background (priority 5), but the phone blocks
+  // waiting for its nonce, so FCM must not defer it in Doze like other
+  // background pushes.
+  const nonce = 'A'.repeat(43);
+  await fcm.send(DEVICE_TOKEN, tokenChallengePush(nonce, { topic: 'app.conduit.android', ttlSeconds: 600 }));
+  let message = sends()[0];
+  assert.equal(message.android.priority, 'HIGH');
+  assert.equal(message.data.push_type, 'background');
+  assert.equal(JSON.parse(message.data.payload)[TOKEN_CHALLENGE_KEY], nonce);
+
+  await fcm.send(DEVICE_TOKEN, { payload: { aps: {} }, pushType: 'background', priority: 5 });
+  message = sends()[1];
+  assert.equal(message.android.priority, 'NORMAL');
 });
 
 test('FCM errors map to the APNs result contract', async () => {

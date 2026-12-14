@@ -53,6 +53,14 @@ class PushServiceTest {
 
     private fun relayUrl(): String = server.url("/").toString().trimEnd('/')
 
+    private fun fakeFirebaseConfig() = FirebaseRuntimeConfig(
+        apiKey = "fake-api-key-for-tests",
+        projectId = "fake-project-12345",
+        gcmSenderId = "123456789012",
+        applicationId = "1:123456789012:android:fakeapp0123456789",
+        storageBucket = "fake-project-12345.appspot.com",
+    )
+
     private class DashboardCall(
         val method: String,
         val path: String,
@@ -64,7 +72,11 @@ class PushServiceTest {
     private class FakeDashboard : DashboardRequest {
         val calls = mutableListOf<DashboardCall>()
         var status: JsonObject = JsonObject(emptyMap())
+        var statusHandler: (String) -> JsonObject = { status }
         var pair: JsonObject = JsonObject(emptyMap())
+        var pairHandler: (String) -> JsonObject = { pair }
+        var profilesHandler: () -> JsonObject = { JsonObject(emptyMap()) }
+        var kanbanProfilesHandler: () -> JsonObject = { JsonObject(emptyMap()) }
         var rotateHandler: (JsonObject) -> JsonObject = { body ->
             buildJsonObject {
                 put("ok", true)
@@ -90,9 +102,11 @@ class PushServiceTest {
         ): JsonObject {
             calls += DashboardCall(method, path, profile, query, body)
             return when (path) {
-                "/api/plugins/conduit_push/e2e" -> if (method == "GET") status else provision(requireNotNull(body))
+                "/api/plugins/conduit_push/e2e" -> if (method == "GET") statusHandler(profile) else provision(requireNotNull(body))
                 "/api/plugins/conduit_push/e2e/rotate" -> rotateHandler(requireNotNull(body))
-                "/api/plugins/conduit_push/pair" -> pair
+                "/api/plugins/conduit_push/pair" -> pairHandler(profile)
+                "/api/profiles" -> profilesHandler()
+                "/api/plugins/kanban/profiles" -> kanbanProfilesHandler()
                 "/api/plugins/conduit_push/pair/main" -> pairMainHandler(requireNotNull(body))
                 "/api/plugins/conduit_push/pair/remove" -> pairRemoveHandler(requireNotNull(body))
                 "/api/plugins/conduit_push/waiting" -> waitingHandler()
@@ -106,9 +120,14 @@ class PushServiceTest {
         var available: Boolean = true,
     ) : MessagingToken {
         var deleted = false
-        override fun isAvailable(): Boolean = available
+        var deleteCalls = 0
+        var onDelete: (() -> Unit)? = null
+        var availableProvider: (() -> Boolean)? = null
+        override fun isAvailable(): Boolean = availableProvider?.invoke() ?: available
         override suspend fun token(): String = value
         override suspend fun delete() {
+            deleteCalls += 1
+            onDelete?.invoke()
             deleted = true
         }
     }
@@ -143,6 +162,7 @@ class PushServiceTest {
         unifiedPush: UnifiedPushController = NoOpUnifiedPushController,
         onDirectStateChanged: (Boolean) -> Unit = {},
         onSendLocalTestNotification: () -> Boolean = { true },
+        listProfiles: (suspend () -> List<String>)? = null,
     ) = PushService(
         store = store,
         relay = RelayClient(OkHttpClient()),
@@ -155,6 +175,7 @@ class PushServiceTest {
         unifiedPush = unifiedPush,
         onDirectStateChanged = onDirectStateChanged,
         onSendLocalTestNotification = onSendLocalTestNotification,
+        listProfiles = listProfiles,
     )
 
     private fun str(value: String): JsonPrimitive = JsonPrimitive(value)
@@ -184,6 +205,38 @@ class PushServiceTest {
         "main" to JsonPrimitive(main),
         "relay_rejected" to JsonPrimitive(false),
     )
+
+    private fun gatewayDevice(gatewayId: String, main: Boolean): JsonObject = obj(
+        "installation_id" to str(installation),
+        "gateway_id" to str(gatewayId),
+        "device_name" to str("Pixel Test"),
+        "main" to JsonPrimitive(main),
+        "relay_rejected" to JsonPrimitive(false),
+    )
+
+    private fun pairResponse(gatewayId: String, main: Boolean): JsonObject = obj(
+        "ok" to JsonPrimitive(true),
+        "paired" to JsonPrimitive(true),
+        "installation_id" to str(installation),
+        "gateway_id" to str(gatewayId),
+        "main" to JsonPrimitive(main),
+    )
+
+    private fun pairedDashboard(): FakeDashboard = FakeDashboard().apply {
+        pair = obj(
+            "ok" to JsonPrimitive(true),
+            "paired" to JsonPrimitive(true),
+            "installation_id" to str(installation),
+            "gateway_id" to str("gw-1"),
+        )
+        status = statusFor()
+    }
+
+    private fun enqueuePairings(count: Int) {
+        repeat(count) {
+            server.enqueue(MockResponse().setResponseCode(201).setBody("""{"pairing_code":"ABCDE-FGHJK"}"""))
+        }
+    }
 
     @Test
     fun `pair claims a relay code then hands over an encryption key`() = runBlocking {
@@ -247,6 +300,245 @@ class PushServiceTest {
         assertEquals(installation, records[0].installationId)
         assertEquals(dashboardId, records[0].dashboardId)
         assertEquals(1, pairedCalls)
+    }
+
+    @Test
+    fun `pair all bots reads the dashboard roster of string and object names`() = runBlocking {
+        enqueuePairings(3)
+        val dashboard = pairedDashboard().apply {
+            // A bare-array answer, read as DashboardHttp wraps it, mixing plain
+            // strings with {"name": …} rows (and a duplicate of the viewed bot).
+            profilesHandler = {
+                obj(
+                    "_array" to JsonArray(
+                        listOf(str("work"), obj("name" to str("home")), str("lab"), obj("name" to str("home"))),
+                    ),
+                )
+            }
+        }
+        val store = store()
+
+        service(store, dashboard).pair("work")
+
+        val reads = dashboard.calls.filter { it.method == "GET" && it.path.endsWith("profiles") }
+        assertEquals(listOf("/api/profiles"), reads.map { it.path })
+        assertEquals("work", reads.single().profile)
+        assertEquals(listOf("work", "home", "lab"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+        // Every pairing got its own key handed over.
+        assertEquals(3, dashboard.calls.count { it.path == e2ePath && it.method == "POST" })
+        assertEquals(setOf("work", "home", "lab"), store.keyRecords().map { it.profile }.toSet())
+        assertEquals(1, store.keyRecords().count { it.retiredAt == null })
+    }
+
+    @Test
+    fun `pair all bots falls back to the kanban roster when the dashboard route is missing`() = runBlocking {
+        enqueuePairings(2)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = { throw DashboardHttpException(404, "Not found") }
+            kanbanProfilesHandler = {
+                obj("profiles" to JsonArray(listOf(obj("name" to str("work")), obj("name" to str("home")))))
+            }
+        }
+
+        service(store(), dashboard).pair("work")
+
+        assertEquals(
+            listOf("/api/profiles", "/api/plugins/kanban/profiles"),
+            dashboard.calls.filter { it.path == "/api/profiles" || it.path == "/api/plugins/kanban/profiles" }.map { it.path },
+        )
+        assertEquals(listOf("work", "home"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+    }
+
+    @Test
+    fun `pair all bots uses the connected roster before the dashboard routes`() = runBlocking {
+        enqueuePairings(2)
+        val dashboard = pairedDashboard()
+        var providerCalls = 0
+
+        service(store(), dashboard, listProfiles = {
+            providerCalls++
+            listOf("work", "", "home", "home")
+        }).pair("work")
+
+        assertEquals(1, providerCalls)
+        assertTrue(dashboard.calls.none { it.path == "/api/profiles" || it.path == "/api/plugins/kanban/profiles" })
+        assertEquals(listOf("work", "home"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+    }
+
+    @Test
+    fun `pair all bots falls through to the dashboard roster when the connected roster fails`() = runBlocking {
+        enqueuePairings(2)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = {
+                obj("profiles" to JsonArray(listOf(obj("name" to str("work")), str("home"))))
+            }
+        }
+
+        service(store(), dashboard, listProfiles = { throw RuntimeException("socket down") }).pair("work")
+
+        assertEquals(listOf("work", "home"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+    }
+
+    @Test
+    fun `pair all bots trusts a single-profile connected roster`() = runBlocking {
+        enqueuePairings(1)
+        val dashboard = pairedDashboard()
+
+        // The provider naming only the viewed bot is a successful read on a
+        // single-profile host, not an empty one: no dashboard roster read.
+        service(store(), dashboard, listProfiles = { listOf("work") }).pair("work")
+
+        assertTrue(dashboard.calls.none { it.path == "/api/profiles" || it.path == "/api/plugins/kanban/profiles" })
+        assertEquals(listOf("work"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+    }
+
+    @Test
+    fun `pair all bots surfaces a failed kanban roster read`() = runBlocking {
+        enqueuePairings(1)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = { throw DashboardHttpException(404, "Not found") }
+            kanbanProfilesHandler = { throw DashboardHttpException(500, "boom") }
+        }
+
+        try {
+            service(store(), dashboard).pair("work")
+            fail("a failed kanban roster read should surface")
+        } catch (e: PushException) {
+            assertTrue(e.message!!.contains("Paired work, but couldn't load the other bots"))
+        }
+    }
+
+    @Test
+    fun `pair all bots surfaces a failed roster read instead of pairing only the viewed bot`() = runBlocking {
+        enqueuePairings(1)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = { throw DashboardHttpException(500, "boom") }
+        }
+
+        try {
+            service(store(), dashboard).pair("work")
+            fail("a failed roster read should surface")
+        } catch (e: PushException) {
+            assertTrue(e.message!!.contains("Paired work, but couldn't load the other bots"))
+        }
+        // The viewed bot paired before the roster read failed; no silent fallback ran.
+        assertEquals(listOf("work"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+        assertTrue(dashboard.calls.none { it.path == "/api/plugins/kanban/profiles" })
+    }
+
+    @Test
+    fun `pair all bots degrades to the viewed bot when no roster route answers`() = runBlocking {
+        enqueuePairings(1)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = { throw DashboardHttpException(404, "Not found") }
+            kanbanProfilesHandler = { throw DashboardHttpException(404, "Not found") }
+        }
+        val store = store()
+
+        service(store, dashboard).pair("work")
+
+        assertEquals(listOf("work"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+        assertTrue(store.keysProvisioned)
+    }
+
+    @Test
+    fun `pair all bots reports the bots it couldn't pair`() = runBlocking {
+        enqueuePairings(3)
+        val dashboard = pairedDashboard().apply {
+            profilesHandler = {
+                obj("profiles" to JsonArray(listOf(str("work"), str("home"), str("lab"))))
+            }
+            pairHandler = { profile ->
+                if (profile == "lab") {
+                    obj(
+                        "ok" to JsonPrimitive(false),
+                        "installation_id" to str(installation),
+                        "gateway_id" to str("gw-1"),
+                    )
+                } else {
+                    pair
+                }
+            }
+        }
+        val store = store()
+
+        try {
+            service(store, dashboard).pair("work")
+            fail("a bot that refuses pairing should be reported")
+        } catch (e: PushException) {
+            assertTrue(e.message!!.contains("Paired 2 of 3 bots. Failed: lab"))
+        }
+        assertEquals(setOf("work", "home"), store.keyRecords().map { it.profile }.toSet())
+    }
+
+    @Test
+    fun `pair all bots keeps the viewed profile gateway snapshot`() = runBlocking {
+        enqueuePairings(3)
+        val dashboard = FakeDashboard().apply {
+            profilesHandler = {
+                obj("profiles" to JsonArray(listOf(str("work"), str("home"), str("lab"))))
+            }
+            pairHandler = { profile ->
+                when (profile) {
+                    "work" -> pairResponse("gw-work", main = true)
+                    "home" -> pairResponse("gw-home", main = false)
+                    else -> pairResponse("gw-lab", main = false)
+                }
+            }
+            statusHandler = { profile ->
+                when (profile) {
+                    "work" -> statusFor(gatewayId = "gw-work", devices = listOf(gatewayDevice("gw-work", main = true)))
+                    "home" -> statusFor(gatewayId = "gw-home", devices = listOf(gatewayDevice("gw-home", main = false)))
+                    else -> statusFor(gatewayId = "gw-lab", devices = listOf(gatewayDevice("gw-lab", main = false)))
+                }
+            }
+        }
+        val store = store()
+        val push = service(store, dashboard)
+
+        push.pair("work")
+
+        assertEquals(listOf("work", "home", "lab"), dashboard.calls.filter { it.path == pairPath }.map { it.profile })
+        assertEquals(setOf("work", "home", "lab"), store.keyRecords().map { it.profile }.toSet())
+        assertEquals(listOf("gw-work"), push.pairedGatewaysSnapshot().map { it.gatewayId })
+        assertTrue(store.isMainGateway)
+    }
+
+    @Test
+    fun `pair all bots partial failure keeps the viewed profile gateway snapshot`() = runBlocking {
+        enqueuePairings(3)
+        val dashboard = FakeDashboard().apply {
+            profilesHandler = {
+                obj("profiles" to JsonArray(listOf(str("work"), str("home"), str("lab"))))
+            }
+            pairHandler = { profile ->
+                when (profile) {
+                    "work" -> pairResponse("gw-work", main = true)
+                    "home" -> throw DashboardHttpException(500, "boom")
+                    else -> pairResponse("gw-lab", main = false)
+                }
+            }
+            statusHandler = { profile ->
+                when (profile) {
+                    "work" -> statusFor(gatewayId = "gw-work", devices = listOf(gatewayDevice("gw-work", main = true)))
+                    "home" -> statusFor(gatewayId = "gw-home", devices = listOf(gatewayDevice("gw-home", main = false)))
+                    else -> statusFor(gatewayId = "gw-lab", devices = listOf(gatewayDevice("gw-lab", main = false)))
+                }
+            }
+        }
+        val store = store()
+        val push = service(store, dashboard)
+
+        try {
+            push.pair("work")
+            fail("a bot that refuses pairing should be reported")
+        } catch (e: PushException) {
+            assertTrue(e.message!!.contains("Paired 2 of 3 bots. Failed: home"))
+        }
+
+        assertEquals(setOf("work", "lab"), store.keyRecords().map { it.profile }.toSet())
+        assertEquals(listOf("gw-work"), push.pairedGatewaysSnapshot().map { it.gatewayId })
+        assertTrue(store.isMainGateway)
     }
 
     @Test
@@ -443,6 +735,286 @@ class PushServiceTest {
     }
 
     @Test
+    fun `reconcile after a runtime config save registers FCM and disarms Direct`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"installation":{"id":"inst-1"},"credential":"inst-1.secret"}"""),
+        )
+        enqueuePairings(1)
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            directEnabled = true
+        }
+        val token = FakeToken("fcm:token-9").apply {
+            availableProvider = { store.firebaseRuntimeConfig != null }
+        }
+        val directStates = mutableListOf<Boolean>()
+        val push = service(
+            store = store,
+            dashboard = pairedDashboard(),
+            tokens = token,
+            onDirectStateChanged = { directStates += it },
+        )
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+        assertTrue(push.isRegistered.value)
+
+        assertTrue(push.setFirebaseRuntimeConfig(fakeFirebaseConfig()))
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+
+        push.reconcileActiveTransport()
+
+        val recorded = server.takeRequest()
+        assertEquals("/v1/installations", recorded.path)
+        assertEquals(
+            "fcm:token-9",
+            Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content,
+        )
+        assertEquals("inst-1", store.registration?.installationId)
+        assertFalse(store.directEnabled)
+        assertEquals(listOf(false), directStates)
+        assertTrue(push.isRegistered.value)
+
+        // Pairing now goes through the relay registration reconcile made.
+        push.pair("work")
+        assertEquals("POST", server.takeRequest().method)
+    }
+
+    @Test
+    fun `reconcile after switching the preference to FCM registers and disarms Direct`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"installation":{"id":"inst-1"},"credential":"inst-1.secret"}"""),
+        )
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            transportPreference = PushTransportPreference.DIRECT
+            directEnabled = true
+        }
+        val directStates = mutableListOf<Boolean>()
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = FakeToken("fcm:token-7"),
+            onDirectStateChanged = { directStates += it },
+        )
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+
+        push.setTransportPreference(PushTransportPreference.FCM)
+        // The synchronous setter alone leaves Direct armed behind FCM.
+        assertTrue(store.directEnabled)
+
+        push.reconcileActiveTransport()
+
+        val recorded = server.takeRequest()
+        assertEquals("/v1/installations", recorded.path)
+        assertEquals(
+            "fcm:token-7",
+            Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content,
+        )
+        assertEquals("inst-1", store.registration?.installationId)
+        assertFalse(store.directEnabled)
+        assertEquals(listOf(false), directStates)
+        assertTrue(push.isRegistered.value)
+    }
+
+    @Test
+    fun `reconcile after saving a relay URL registers FCM and disarms Direct`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"installation":{"id":"inst-1"},"credential":"inst-1.secret"}"""),
+        )
+        val store = InMemoryPushStore().apply { directEnabled = true }
+        val push = service(store, FakeDashboard())
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+
+        push.setRelayUrl(relayUrl())
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+
+        push.reconcileActiveTransport()
+
+        assertEquals("/v1/installations", server.takeRequest().path)
+        assertEquals("inst-1", store.registration?.installationId)
+        assertFalse(store.directEnabled)
+        assertTrue(push.isRegistered.value)
+    }
+
+    @Test
+    fun `reconcile does nothing while notifications are off`() = runBlocking {
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            transportPreference = PushTransportPreference.FCM
+            notificationPreferences = NotificationPreferences(enabled = false)
+        }
+        val push = service(store, FakeDashboard())
+
+        assertFalse(push.isRegistered.value)
+        push.reconcileActiveTransport()
+
+        assertEquals(0, server.requestCount)
+        assertNull(store.registration)
+        assertFalse(store.directEnabled)
+    }
+
+    @Test
+    fun `reconcile does not arm a never-enabled phone`() = runBlocking {
+        // NotificationPreferences.enabled defaults to true, so the guard
+        // cannot key on it: nothing armed means nothing to reconcile.
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            transportPreference = PushTransportPreference.FCM
+        }
+        val push = service(store, FakeDashboard())
+
+        push.reconcileActiveTransport()
+
+        assertEquals(0, server.requestCount)
+        assertNull(store.registration)
+        assertFalse(store.directEnabled)
+    }
+
+    @Test
+    fun `reconcile to an unusable FCM disarms Direct`() = runBlocking {
+        val store = InMemoryPushStore().apply {
+            directEnabled = true
+            transportPreference = PushTransportPreference.FCM
+        }
+        val push = service(store, FakeDashboard(), tokens = FakeToken(available = false))
+
+        push.reconcileActiveTransport()
+
+        assertFalse(store.directEnabled)
+        assertNull(store.registration)
+        assertFalse(push.isRegistered.value)
+    }
+
+    @Test
+    fun `clearing the runtime config retires FCM first and re-arms Direct under AUTO`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            firebaseRuntimeConfig = fakeFirebaseConfig()
+            registration = RelayRegistration(relayUrl(), installation, credential, "fcm:token-1", NotificationPreferences())
+        }
+        var configPresentAtDelete: Boolean? = null
+        val token = FakeToken().apply {
+            availableProvider = { store.firebaseRuntimeConfig != null }
+            onDelete = { configPresentAtDelete = store.firebaseRuntimeConfig != null }
+        }
+        val directStates = mutableListOf<Boolean>()
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            onDirectStateChanged = { directStates += it },
+        )
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+        assertTrue(push.isRegistered.value)
+
+        assertTrue(push.clearFirebaseRuntimeConfig())
+
+        val recorded = server.takeRequest()
+        assertEquals("DELETE", recorded.method)
+        assertEquals("/v1/installations/inst-1", recorded.path)
+        // The token was forgotten while its Firebase app still existed.
+        assertEquals(true, configPresentAtDelete)
+        assertEquals(1, token.deleteCalls)
+        assertNull(store.firebaseRuntimeConfig)
+        assertNull(store.registration)
+        assertTrue(store.directEnabled)
+        assertEquals(listOf(true), directStates)
+        assertTrue(push.isRegistered.value)
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+    }
+
+    @Test
+    fun `clearing the runtime config under explicit FCM retires without arming Direct`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            transportPreference = PushTransportPreference.FCM
+            firebaseRuntimeConfig = fakeFirebaseConfig()
+            registration = RelayRegistration(relayUrl(), installation, credential, "fcm:token-1", NotificationPreferences())
+        }
+        val token = FakeToken().apply {
+            availableProvider = { store.firebaseRuntimeConfig != null }
+        }
+        val push = service(store, FakeDashboard(), tokens = token)
+        assertTrue(push.isRegistered.value)
+
+        assertTrue(push.clearFirebaseRuntimeConfig())
+
+        assertEquals("DELETE", server.takeRequest().method)
+        assertEquals(1, token.deleteCalls)
+        assertNull(store.firebaseRuntimeConfig)
+        assertNull(store.registration)
+        assertFalse(store.directEnabled)
+        assertFalse(push.isRegistered.value)
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `clearing the relay URL re-arms Direct and retires the FCM registration`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            registration = RelayRegistration(relayUrl(), installation, credential, "fcm:token-1", NotificationPreferences())
+        }
+        val token = FakeToken()
+        val directStates = mutableListOf<Boolean>()
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            onDirectStateChanged = { directStates += it },
+        )
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+
+        push.setRelayUrl("")
+        push.reconcileActiveTransport()
+
+        val recorded = server.takeRequest()
+        assertEquals("DELETE", recorded.method)
+        assertEquals("/v1/installations/inst-1", recorded.path)
+        assertNull(store.registration)
+        assertEquals(1, token.deleteCalls)
+        assertTrue(store.directEnabled)
+        assertEquals(listOf(true), directStates)
+        assertTrue(push.isRegistered.value)
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+    }
+
+    @Test
+    fun `reconcile replaces a UnifiedPush registration at the same relay with FCM`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"installation":{"id":"inst-1"},"credential":"inst-1.secret"}"""),
+        )
+        val store = InMemoryPushStore().apply {
+            relayUrl = relayUrl()
+            transportPreference = PushTransportPreference.FCM
+            directEnabled = true
+            registration = RelayRegistration(
+                relayUrl(), installation, credential, "https://ntfy.sh/up-topic-1", NotificationPreferences(),
+            )
+        }
+        val push = service(store, FakeDashboard(), tokens = FakeToken("fcm:token-1"))
+
+        push.reconcileActiveTransport()
+
+        assertEquals("DELETE", server.takeRequest().method)
+        val recorded = server.takeRequest()
+        assertEquals("/v1/installations", recorded.path)
+        assertEquals(
+            "fcm:token-1",
+            Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content,
+        )
+        assertEquals("fcm:token-1", store.registration?.deviceToken)
+        assertFalse(store.directEnabled)
+    }
+
+    @Test
     fun `tokenRefreshed updates a retained relay registration while DIRECT is preferred`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         val store = store().apply {
@@ -463,6 +1035,67 @@ class PushServiceTest {
         val req = server.takeRequest()
         assertEquals("PUT", req.method)
         assertEquals("/v1/installations/inst-1", req.path)
+    }
+
+    @Test
+    fun `reconcileFcmToken sends a drifted token to the relay`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        // The registration still holds the old token; this phone's current
+        // token moved on (its relay update failed when it rotated).
+        val store = store()
+        val push = service(store, FakeDashboard(), tokens = FakeToken("fcm:token-2"))
+
+        push.reconcileFcmToken()
+
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertEquals("/v1/installations/inst-1", req.path)
+        assertEquals("fcm:token-2", Json.parseToJsonElement(req.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content)
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+    }
+
+    @Test
+    fun `reconcileFcmToken does nothing when there is nothing drifted to send`() = runBlocking {
+        // The current token already matches the registration.
+        val matching = store()
+        service(matching, FakeDashboard(), tokens = FakeToken("fcm:token-1")).reconcileFcmToken()
+        assertEquals(0, server.requestCount)
+        assertEquals("fcm:token-1", matching.registration?.deviceToken)
+
+        // There is no registration to drift.
+        val unregistered = InMemoryPushStore().apply { relayUrl = relayUrl() }
+        service(unregistered, FakeDashboard(), tokens = FakeToken("fcm:token-2")).reconcileFcmToken()
+        assertEquals(0, server.requestCount)
+        assertNull(unregistered.registration)
+
+        // FCM is unavailable in this build, so no token can be read at all.
+        val unavailable = store()
+        service(unavailable, FakeDashboard(), tokens = FakeToken("fcm:token-2", available = false)).reconcileFcmToken()
+        assertEquals(0, server.requestCount)
+        assertEquals("fcm:token-1", unavailable.registration?.deviceToken)
+
+        // The registration holds a UnifiedPush endpoint, not an FCM token.
+        val unifiedPush = store().apply {
+            registration = RelayRegistration(relayUrl(), installation, credential, "https://ntfy.sh/up-topic-1", NotificationPreferences())
+        }
+        service(unifiedPush, FakeDashboard(), tokens = FakeToken("fcm:token-2")).reconcileFcmToken()
+        assertEquals(0, server.requestCount)
+        assertEquals("https://ntfy.sh/up-topic-1", unifiedPush.registration?.deviceToken)
+    }
+
+    @Test
+    fun `reconcileFcmToken clears the registration when the relay forgot it`() = runBlocking {
+        // RelayClient.update answers false on a 401, and tokenRefreshed then
+        // drops the registration instead of keeping a stale one.
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
+        val store = store()
+        val push = service(store, FakeDashboard(), tokens = FakeToken("fcm:token-2"))
+
+        push.reconcileFcmToken()
+
+        assertEquals("PUT", server.takeRequest().method)
+        assertNull(store.registration)
+        assertFalse(push.isRegistered.value)
     }
 
     @Test
@@ -871,5 +1504,69 @@ class PushServiceTest {
         assertNull(store.unifiedPushEndpoint)
         assertNull(store.unifiedPushToken)
         assertNull(push.unifiedPushEndpoint.value)
+    }
+
+    @Test
+    fun `a failed token task wraps the cause and never reads the result`() {
+        val cause = RuntimeException("play services unavailable")
+        var readResult = false
+        val failed = FirebaseMessagingToken.resolveTokenTask(false, cause) {
+            readResult = true
+            error("reading a failed task throws")
+        }
+        assertFalse(readResult)
+        assertTrue(failed.isFailure)
+        val failure = failed.exceptionOrNull()
+        assertTrue(failure is PushException)
+        assertTrue(failure!!.cause === cause)
+        assertTrue(failure.message!!.contains("couldn't get this phone's notification token"))
+
+        // A cancelled task (not successful, no exception) never reads either.
+        val cancelled = FirebaseMessagingToken.resolveTokenTask(false, null) {
+            readResult = true
+            "fcm:token-1"
+        }
+        assertFalse(readResult)
+        assertTrue(cancelled.exceptionOrNull() is PushException)
+        assertNull(cancelled.exceptionOrNull()!!.cause)
+
+        // An exception on an otherwise successful task is a failure too,
+        // and its result is likewise never read.
+        val withException = FirebaseMessagingToken.resolveTokenTask(true, cause) {
+            readResult = true
+            "fcm:token-1"
+        }
+        assertFalse(readResult)
+        assertTrue(withException.exceptionOrNull() is PushException)
+        assertTrue(withException.exceptionOrNull()!!.cause === cause)
+    }
+
+    @Test
+    fun `a successful token task returns its token`() {
+        val result = FirebaseMessagingToken.resolveTokenTask(true, null) { "fcm:token-1" }
+
+        assertTrue(result.isSuccess)
+        assertEquals("fcm:token-1", result.getOrNull())
+    }
+
+    @Test
+    fun `a blank or missing token is a failure`() {
+        for (token in listOf<String?>(null, "", "   ")) {
+            val result = FirebaseMessagingToken.resolveTokenTask(true, null) { token }
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is PushException)
+        }
+    }
+
+    @Test
+    fun `a result that throws on a successful task is wrapped, not crashed`() {
+        val cause = RuntimeException("result unavailable")
+        val result = FirebaseMessagingToken.resolveTokenTask(true, null) { throw cause }
+
+        assertTrue(result.isFailure)
+        val failure = result.exceptionOrNull()
+        assertTrue(failure is PushException)
+        assertTrue(failure!!.cause === cause)
     }
 }

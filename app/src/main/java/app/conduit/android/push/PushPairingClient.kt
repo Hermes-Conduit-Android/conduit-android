@@ -187,6 +187,20 @@ interface PushPairingClient {
      */
     fun setFirebaseRuntimeConfig(config: FirebaseRuntimeConfig?): Boolean = false
 
+    /**
+     * Reconciles the armed transport with the resolved one after a
+     * configuration or preference change flipped it. The synchronous
+     * setters only refresh the resolved state, so registering, arming,
+     * or retiring a transport here keeps the two from splitting.
+     */
+    suspend fun reconcileActiveTransport() {}
+
+    /**
+     * Clears the stored runtime Firebase configuration, retiring any
+     * registration it backed before the configuration goes.
+     */
+    suspend fun clearFirebaseRuntimeConfig(): Boolean = setFirebaseRuntimeConfig(null)
+
     /** Current E2E key status snapshot. */
     fun e2eStatus(): E2EStatusSnapshot = e2eStatusState.value
 

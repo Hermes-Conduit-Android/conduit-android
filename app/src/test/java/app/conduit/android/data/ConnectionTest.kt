@@ -328,6 +328,24 @@ class ConnectionTest {
         assertEquals(listOf("default"), profiles)
     }
 
+    @Test
+    fun `profilesForBackground reads the dashboard roster when the socket list is empty`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"profiles":[]}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when {
+                    request.path?.startsWith("/api/ws") == true -> MockResponse().withWebSocketUpgrade(listener)
+                    request.path == "/api/profiles" ->
+                        MockResponse().setBody("""{"profiles":[{"name":"work"},"home","work"]}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(listOf("work", "home"), conn.profilesForBackground())
+    }
+
     // --- CHANGE A: chat identity ---
 
     @Test

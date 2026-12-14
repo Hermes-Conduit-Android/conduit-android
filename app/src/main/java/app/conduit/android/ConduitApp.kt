@@ -55,6 +55,7 @@ import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -584,6 +585,7 @@ class ConduitApp : Application() {
             unifiedPush = UnifiedPushConnector(this, pushStore),
             onDirectStateChanged = { syncDirectNotificationRuntime(checkNow = it) },
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
+            listProfiles = { connection.profilesForBackground() },
         )
         connection.onSignedOut = {
             lastKnownBotProfiles = emptyList()
@@ -691,6 +693,20 @@ class ConduitApp : Application() {
                 if (startedActivities == 1) {
                     appUpdater.setAppInForeground(true)
                     appUpdater.onAppOpened()
+                    // A config change recreates the sole activity (stop to
+                    // 0, start to 1) without the phone leaving foreground:
+                    // its token already reconciled, so skip the relaunch.
+                    if (!activity.isChangingConfigurations) {
+                        appScope.launch(
+                            CoroutineExceptionHandler { _, t ->
+                                android.util.Log.w(
+                                    "ConduitPush",
+                                    "couldn't reconcile this phone's FCM token",
+                                    t,
+                                )
+                            },
+                        ) { pushService.reconcileFcmToken() }
+                    }
                 }
                 if (credentialStore.load() == null) return
                 locationController.onAppOpened()

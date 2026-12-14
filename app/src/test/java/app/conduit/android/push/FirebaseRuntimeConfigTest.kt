@@ -71,6 +71,36 @@ class FirebaseRuntimeConfigTest {
     }
 
     @Test
+    fun `parses json with a leading byte order mark`() {
+        val json = googleServicesJson(
+            listOf(clientJson(packageName, fakeConfig.applicationId, fakeConfig.apiKey)),
+        )
+
+        assertEquals(fakeConfig, parseSuccess("\uFEFF$json"))
+    }
+
+    @Test
+    fun `parses json with whitespace before a byte order mark`() {
+        val json = googleServicesJson(
+            listOf(clientJson(packageName, fakeConfig.applicationId, fakeConfig.apiKey)),
+        )
+
+        assertEquals(fakeConfig, parseSuccess("  \n\uFEFF$json"))
+    }
+
+    @Test
+    fun `a byte order mark alone is malformed json`() {
+        val result = FirebaseRuntimeConfigParser.parse("  \n\uFEFF ", packageName)
+
+        assertEquals(
+            FirebaseRuntimeConfigParseResult.Failure(
+                FirebaseRuntimeConfigParseResult.FailureReason.MALFORMED_JSON,
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `parses without a storage bucket`() {
         val json = googleServicesJson(
             clients = listOf(clientJson(packageName, fakeConfig.applicationId, fakeConfig.apiKey)),

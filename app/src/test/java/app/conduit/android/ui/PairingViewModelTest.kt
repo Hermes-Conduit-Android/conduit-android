@@ -106,6 +106,29 @@ class PairingViewModelTest {
     }
 
     @Test
+    fun `a partially failed pairing reloads the status and keeps the error`() = runTest {
+        val fake = FakeClient(status = PairingStatus(ProfilePairing.Unpaired))
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+        assertEquals(listOf(profile), fake.statusCalls)
+
+        fake.pairSideEffect = {
+            fake.status = PairingStatus(ProfilePairing.ThisDevice, listOf(device("a", main = true)))
+        }
+        fake.pairError = PushException("Paired 1 of 2 bots. Failed: bot-b")
+
+        vm.pair()
+        advanceUntilIdle()
+
+        assertEquals(listOf(profile), fake.pairCalls)
+        assertFalse(vm.state.value.pairing)
+        assertEquals("Paired 1 of 2 bots. Failed: bot-b", vm.state.value.pairingError)
+        assertEquals(listOf(profile, profile), fake.statusCalls)
+        assertEquals(ProfilePairing.ThisDevice, vm.state.value.pairingStatus)
+        assertEquals(listOf(device("a", main = true)), vm.state.value.devices)
+    }
+
+    @Test
     fun `the Pair button does nothing with notifications off`() = runTest {
         val fake = FakeClient()
         fake.registered.value = false
@@ -568,9 +591,201 @@ class PairingViewModelTest {
         advanceUntilIdle()
 
         assertEquals("keep-this-draft", vm.state.value.firebaseApiKeyDraft)
+        assertEquals("", vm.state.value.firebaseJsonDraft)
         assertTrue(fake.firebaseSaves.isEmpty())
         assertNull(fake.storedFirebaseConfig)
         assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+    }
+
+    @Test
+    fun `a pasted json for another package clears the json draft`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseJsonDraft(
+            """
+            {
+              "project_info": {
+                "project_number": "123456789012",
+                "project_id": "fake-project-12345",
+                "storage_bucket": "fake-project-12345.appspot.com"
+              },
+              "client": [
+                {
+                  "client_info": {
+                    "mobilesdk_app_id": "1:123456789012:android:fakeapp0123456789",
+                    "android_client_info": { "package_name": "com.example.other" }
+                  },
+                  "api_key": [ { "current_key": "fake-api-key-for-tests" } ]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        vm.importFirebaseConfigJson()
+        advanceUntilIdle()
+
+        assertEquals("", vm.state.value.firebaseJsonDraft)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+    }
+
+    @Test
+    fun `a chosen file fills the drafts and leaves the json draft empty`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseJsonDraft("pasted-draft")
+        vm.importFirebaseConfigFile(
+            """
+            {
+              "project_info": {
+                "project_number": "123456789012",
+                "project_id": "fake-project-12345",
+                "storage_bucket": "fake-project-12345.appspot.com"
+              },
+              "client": [
+                {
+                  "client_info": {
+                    "mobilesdk_app_id": "1:123456789012:android:fakeapp0123456789",
+                    "android_client_info": { "package_name": "app.conduit.android" }
+                  },
+                  "api_key": [ { "current_key": "fake-api-key-for-tests" } ]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        advanceUntilIdle()
+
+        assertEquals("fake-api-key-for-tests", vm.state.value.firebaseApiKeyDraft)
+        assertEquals("fake-project-12345", vm.state.value.firebaseProjectIdDraft)
+        assertEquals("123456789012", vm.state.value.firebaseGcmSenderIdDraft)
+        assertEquals("1:123456789012:android:fakeapp0123456789", vm.state.value.firebaseApplicationIdDraft)
+        assertEquals("fake-project-12345.appspot.com", vm.state.value.firebaseStorageBucketDraft)
+        assertEquals("", vm.state.value.firebaseJsonDraft)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isPositive == true)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+    }
+
+    @Test
+    fun `an invalid chosen file reports an error and leaves the json draft empty`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        vm.setFirebaseJsonDraft("pasted-draft")
+        vm.importFirebaseConfigFile("{ not a google-services file")
+        advanceUntilIdle()
+
+        assertEquals("", vm.state.value.firebaseJsonDraft)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+    }
+
+    @Test
+    fun `an unreadable chosen file reports an error`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+        vm.setFirebaseJsonDraft("pasted-draft")
+
+        vm.importFirebaseConfigFile(null)
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isError == true)
+        assertEquals("", vm.state.value.firebaseJsonDraft)
+        assertTrue(fake.firebaseSaves.isEmpty())
+        assertNull(fake.storedFirebaseConfig)
+    }
+
+    private fun fillValidFirebaseDrafts(vm: PairingViewModel) {
+        vm.setFirebaseApiKeyDraft("fake-api-key-for-tests")
+        vm.setFirebaseProjectIdDraft("fake-project-12345")
+        vm.setFirebaseGcmSenderIdDraft("123456789012")
+        vm.setFirebaseApplicationIdDraft("1:123456789012:android:fakeapp0123456789")
+    }
+
+    @Test
+    fun `saving firebase, relay, or transport reconciles while notifications are on`() = runTest {
+        val fake = FakeClient()
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.isRegistered)
+
+        fillValidFirebaseDrafts(vm)
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+        assertEquals(1, fake.reconcileCalls)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isPositive == true)
+
+        vm.setRelayDraft("https://push.example.com")
+        vm.saveRelay()
+        advanceUntilIdle()
+        assertEquals(2, fake.reconcileCalls)
+
+        vm.setTransportPreference(PushTransportPreference.FCM)
+        advanceUntilIdle()
+        assertEquals(3, fake.reconcileCalls)
+        assertFalse(vm.state.value.working)
+
+        vm.clearFirebaseConfig()
+        advanceUntilIdle()
+        assertEquals(1, fake.clearFirebaseCalls)
+        assertNull(fake.storedFirebaseConfig)
+        assertFalse(vm.state.value.hasStoredFirebaseConfig)
+    }
+
+    @Test
+    fun `saving firebase, relay, or transport does not reconcile while notifications are off`() = runTest {
+        val fake = FakeClient().apply { registered.value = false }
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.isRegistered)
+
+        fillValidFirebaseDrafts(vm)
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+        assertEquals(0, fake.reconcileCalls)
+
+        vm.setRelayDraft("https://push.example.com")
+        vm.saveRelay()
+        advanceUntilIdle()
+        assertEquals(0, fake.reconcileCalls)
+
+        vm.setTransportPreference(PushTransportPreference.FCM)
+        advanceUntilIdle()
+        assertEquals(0, fake.reconcileCalls)
+
+        // Clearing still goes through the client so a stale registration retires.
+        vm.clearFirebaseConfig()
+        advanceUntilIdle()
+        assertEquals(1, fake.clearFirebaseCalls)
+        assertNull(fake.storedFirebaseConfig)
+    }
+
+    @Test
+    fun `a failed reconcile after saving firebase surfaces as notificationsError`() = runTest {
+        val fake = FakeClient().apply {
+            reconcileError = PushException("Couldn't reach the push relay.")
+        }
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        fillValidFirebaseDrafts(vm)
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+
+        assertEquals(1, fake.reconcileCalls)
+        assertEquals("Couldn't reach the push relay.", vm.state.value.notificationsError)
+        assertFalse(vm.state.value.working)
+        assertTrue(vm.state.value.hasStoredFirebaseConfig)
+        assertTrue(vm.state.value.firebaseConfigFeedback?.isPositive == true)
     }
 
     /** A [PushPairingClient] whose answers the test sets, and which records what it was asked. */
@@ -609,6 +824,7 @@ class PairingViewModelTest {
         var setMainResult = false
         var removeResult = false
         var pairError: PushException? = null
+        var pairSideEffect: (() -> Unit)? = null
         var enableError: PushException? = null
         var statusError: PushException? = null
 
@@ -647,6 +863,20 @@ class PairingViewModelTest {
             firebaseAvailable = storedFirebaseConfig != null
             recomputeActive()
             return true
+        }
+
+        var reconcileCalls = 0
+        var clearFirebaseCalls = 0
+        var reconcileError: PushException? = null
+
+        override suspend fun reconcileActiveTransport() {
+            reconcileCalls += 1
+            reconcileError?.let { throw it }
+        }
+
+        override suspend fun clearFirebaseRuntimeConfig(): Boolean {
+            clearFirebaseCalls += 1
+            return setFirebaseRuntimeConfig(null)
         }
 
         override fun availableUnifiedPushDistributors(): List<UnifiedPushDistributor> = distributorsList
@@ -707,6 +937,7 @@ class PairingViewModelTest {
 
         override suspend fun pair(profile: String) {
             pairCalls += profile
+            pairSideEffect?.invoke()
             pairError?.let { throw it }
         }
 
