@@ -46,7 +46,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -76,7 +75,6 @@ import java.io.File
  * cache file. A video the player can't decode falls back to naming the file
  * and, for a link, opening it outside.
  */
-@OptIn(UnstableApi::class)
 @Composable
 fun InlineVideoPlayer(
     url: String,
@@ -189,7 +187,8 @@ fun InlineVideoPlayer(
                     PlayerView(ctx).apply {
                         this.player = player
                         useController = true
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        // Buffering shows while playing by default; the
+                        // explicit setter is @UnstableApi and trips lint.
                     }
                 },
                 update = { view -> view.player = player },
