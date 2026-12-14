@@ -131,6 +131,12 @@ class ConnectionTest {
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {}
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {}
+
+        // Answer a client close (a compression's own socket ends that way) so
+        // the server's shutdown doesn't wait out the close handshake.
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            runCatching { webSocket.close(1000, null) }
+        }
     }
 
     private fun autoRespond(result: String = "{}"): (JsonObject) -> String? = { frame ->
@@ -1590,6 +1596,7 @@ class ConnectionTest {
         )
         withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
 
+        enqueueWs(listener) // the compression's own socket
         val result = conn.compressSession("s1")
 
         assertEquals("Compressed: 40 → 12 messages", result.headline)
@@ -1622,6 +1629,7 @@ class ConnectionTest {
         val conn = connection()
         conn.signIn(tokenCreds())
 
+        enqueueWs(listener) // the compression's own socket
         val result = conn.compressSession("s1")
 
         assertEquals("No changes from compression", result.headline)
@@ -1652,6 +1660,7 @@ class ConnectionTest {
         )
         withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
 
+        enqueueWs(listener) // the compression's own socket
         conn.compressSession("s1")
 
         val mutates = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }
@@ -1659,6 +1668,36 @@ class ConnectionTest {
         val retry = mutates[1]["params"]!!.jsonObject
         assertEquals(4, retry["expected_revision"]?.jsonPrimitive?.int)
         assertEquals(9, retry["expected_generation"]?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun `a compress the chat moved under twice is said plainly`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                // Every commit finds the chat moved on (a read mark meanwhile).
+                "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4090,"message":"revision_conflict","data":{"reason":"revision_conflict","revision":417,"execution_generation":252}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        enqueueWs(listener) // the compression's own socket
+        val failure = runCatching { conn.compressSession("s1") }.exceptionOrNull()
+
+        assertTrue(failure is CompressConflictException)
+        assertEquals("The chat changed while it was compressing. Try again.", failure!!.message)
+        // The one retry with the carried fences, and no more summaries than that.
+        val mutates = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }
+        assertEquals(2, mutates.size)
+        assertEquals(417, mutates[1]["params"]!!.jsonObject["expected_revision"]?.jsonPrimitive?.int)
     }
 
     @Test
@@ -1676,11 +1715,85 @@ class ConnectionTest {
         val conn = connection()
         conn.signIn(tokenCreds())
 
+        enqueueWs(listener) // the compression's own socket
         conn.compressSession("s1")
 
         val methods = methodsSent(listener)
         assertTrue(methods.contains("session.mutate"))
         assertTrue(methods.indexOf("session.mutate") < methods.indexOf("slash.exec"))
+    }
+
+    @Test
+    fun `the compress mutate runs on its own socket and leaves the main one free`() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val main = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            // The main socket never answers a mutate: one sent here would hang the test.
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "session.mutate") null
+            else """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+        }
+        lateinit var side: FakeServer
+        side = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "session.mutate") {
+                // Held like a summarization: answered only once the main socket has been used.
+                scope.launch {
+                    release.await()
+                    side.socket?.send(
+                        """{"jsonrpc":"2.0","id":$id,"result":{"revision":5,"execution_generation":3,"summary":{"headline":"Compressed"}}}""",
+                    )
+                }
+                null
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(main)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        main.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        enqueueWs(side)
+        val compress = async { conn.compressSession("s1") }
+        withTimeout(5_000) {
+            while (side.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }) delay(10)
+        }
+        // While the compression is out, the main socket still answers.
+        withTimeout(5_000) { conn.profiles() }
+        release.complete(Unit)
+
+        assertEquals("Compressed", withTimeout(5_000) { compress.await() }.headline)
+        assertTrue(main.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" })
+        assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
+    fun `a compress whose own socket cannot open goes out on the main socket`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"revision":5,"execution_generation":3,"summary":{"headline":"Compressed"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        server.enqueue(MockResponse().setResponseCode(503)) // the side upgrade is refused
+        val result = withTimeout(10_000) { conn.compressSession("s1") }
+
+        assertEquals("Compressed", result.headline)
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" })
+        assertEquals(SocketState.Open, conn.state.value)
     }
 
     // --- clarify (plan 2, task 2.4) ---

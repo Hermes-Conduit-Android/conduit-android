@@ -1474,6 +1474,7 @@
     <string name="l_80281406a2fb" formatted="false">"Photo library"</string>
     <string name="l_802c4ae3355f" formatted="false">"You said too late"</string>
     <string name="l_8031a0d2159c" formatted="false">"Same as %s"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ Compression failed: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Your morning brief"</string>
     <string name="l_808d7dca8a74" formatted="false">"Default"</string>
     <string name="l_80a24f00798a" formatted="false">"Past the limit of %s"</string>
@@ -2436,6 +2437,7 @@
     <string name="l_d215cf333c2b" formatted="false">"That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console."</string>
     <string name="l_d219c68101f5" formatted="false">"Location"</string>
     <string name="l_d236f0599f1f" formatted="false">"Help me debug an issue"</string>
+    <string name="l_d2371d3dfd62" formatted="false">"The chat changed while it was compressing. Try again."</string>
     <string name="l_d24d6ecbc85c" formatted="false">"Voice and dictation"</string>
     <string name="l_d25dee44ac48" formatted="false">"You sent"</string>
     <string name="l_d2624bad9a5f" formatted="false">"Couldn't load this chat's usage."</string>

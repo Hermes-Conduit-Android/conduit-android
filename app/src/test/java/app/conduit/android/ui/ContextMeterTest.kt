@@ -12,8 +12,14 @@ import app.conduit.android.proto.SessionCompress
 import app.conduit.android.proto.SessionUsage
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.StreamEvent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -35,12 +41,33 @@ import org.junit.Test
 class ContextMeterTest {
 
     private val dispatcher = StandardTestDispatcher()
-    private val stored = "20261201_144719_e8aa35"
+    // One chat per test: a finished compression waits in [Compressions] for
+    // any screen of its chat, and earlier tests' view models stay alive.
+    private val stored = "20261201_144719_" + java.util.UUID.randomUUID().toString().take(6)
     private val live = "live-$stored"
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         HeldSends.clear()
+        Compressions.clear()
+        Compressions.scope = CoroutineScope(SupervisorJob() + dispatcher)
+    }
+
+    /** A chat screen that can be left: clearing its store ends the view model, as leaving the chat does. */
+    private class Screen(val vm: ChatViewModel) {
+        private val store = ViewModelStore()
+
+        init {
+            ViewModelProvider(
+                store,
+                object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T = vm as T
+                },
+            )[ChatViewModel::class.java]
+        }
+
+        fun leave() = store.clear()
     }
 
     @After fun tearDown() {
@@ -188,6 +215,103 @@ class ContextMeterTest {
         assertFalse(vm.contextMeter.value.compressing)
         assertEquals(null, vm.state.value.error)
         assertTrue(vm.state.value.messages.any { it.text.orEmpty().contains("connection dropped while compressing") })
+    }
+
+    @Test
+    fun `leaving the chat mid compress keeps it running and the reopened chat shows it`() = runTest {
+        val conn = connection()
+        conn.compressGate = CompletableDeferred()
+        conn.compressResult = SessionCompress(
+            headline = "Compressed: 134 → 49 messages",
+            messages = listOf(
+                app.conduit.android.proto.ChatMessage(id = "kept", role = app.conduit.android.proto.Role.User, text = "kept"),
+            ),
+        )
+        val first = Screen(ChatViewModel.forStored(conn, stored))
+        advanceUntilIdle()
+        first.vm.compressNow()
+        advanceUntilIdle()
+        first.leave()
+        advanceUntilIdle()
+
+        val marksBefore = conn.unreadCalls.size
+
+        // Opened again while Hermes still compresses: «Compressing…» again, and no second run.
+        val again = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        assertTrue(again.contextMeter.value.compressing)
+        assertFalse(again.canCompress)
+        again.compressNow()
+        advanceUntilIdle()
+        assertEquals(1, conn.compressCalls.size)
+        // No read mark meanwhile: it moves the chat's revision, and the
+        // compression's commit is fenced on it (revision_conflict).
+        assertEquals(marksBefore, conn.unreadCalls.size)
+
+        // It ends with this screen open: the record lands, the transcript is the compressed one.
+        conn.compressGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(again.contextMeter.value.compressing)
+        // ...and the read mark the reopen held goes out now.
+        assertEquals(marksBefore + 1, conn.unreadCalls.size)
+        val rows = again.state.value.messages
+        assertTrue(rows.any { it.id == "kept" })
+        assertTrue(rows.any { it.text == "Compressed: 134 → 49 messages" && it.id.startsWith("slash-") })
+    }
+
+    @Test
+    fun `a compress that ends while its chat is closed leaves its note for the chat`() = runTest {
+        val conn = connection()
+        conn.compressGate = CompletableDeferred()
+        conn.compressResult = SessionCompress(
+            headline = "Compressed: 134 → 49 messages",
+            messages = listOf(
+                app.conduit.android.proto.ChatMessage(id = "stale", role = app.conduit.android.proto.Role.User, text = "stale"),
+            ),
+        )
+        val first = Screen(ChatViewModel.forStored(conn, stored))
+        advanceUntilIdle()
+        first.vm.compressNow()
+        advanceUntilIdle()
+        first.leave()
+        conn.compressGate!!.complete(Unit)
+        advanceUntilIdle()
+
+        // Another chat doesn't take it.
+        val other = ChatViewModel.forStored(conn, "20261201_000000_other")
+        advanceUntilIdle()
+        assertTrue(other.state.value.messages.none { it.text == "Compressed: 134 → 49 messages" })
+
+        val again = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        assertFalse(again.contextMeter.value.compressing)
+        val rows = again.state.value.messages
+        assertTrue(rows.any { it.text == "Compressed: 134 → 49 messages" })
+        // The resume that opened it is newer than the run's transcript.
+        assertTrue(rows.none { it.id == "stale" })
+        // Taken once: a later screen of the chat doesn't repeat it.
+        val later = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        assertTrue(later.state.value.messages.none { it.text == "Compressed: 134 → 49 messages" })
+    }
+
+    @Test
+    fun `a failed compress is said in its chat, also when it is opened later`() = runTest {
+        val conn = connection()
+        conn.compressGate = CompletableDeferred()
+        conn.compressError = app.conduit.android.net.RpcError(code = -32000, message = "summary model unavailable", data = null)
+        val first = Screen(ChatViewModel.forStored(conn, stored))
+        advanceUntilIdle()
+        first.vm.compressNow()
+        advanceUntilIdle()
+        first.leave()
+        conn.compressGate!!.complete(Unit)
+        advanceUntilIdle()
+
+        val again = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        assertTrue(again.state.value.messages.any { it.text.orEmpty().startsWith("⚠️ Compression failed:") })
+        assertTrue(again.canCompress)
     }
 
     @Test

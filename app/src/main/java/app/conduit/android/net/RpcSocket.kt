@@ -71,7 +71,8 @@ class RpcSocketClosedException(message: String) : IOException(message)
  * close/failure: state → [SocketState.Closed], every pending call fails with
  * an [IOException]-derived exception, keepalive stops. [close] is idempotent.
  *
- * Keepalive: while [SocketState.Open], call `ping` every [keepaliveIntervalMs]
+ * Keepalive: while [SocketState.Open], call `gateway.ping` (`ping` on a host
+ * that doesn't know it) every [keepaliveIntervalMs]
  * (default 15 000 ms), answering within [pingTimeoutMs] (default 10 000 ms).
  * A host that stalls for seconds — a loaded PC or a slow mobile link — must
  * not drop the socket on one unlucky ping, so only
@@ -155,6 +156,9 @@ class RpcSocket(
 
     /** Pings in a row that went unanswered with no inbound frame; any frame clears it. */
     private val failedPings = AtomicInteger(0)
+
+    /** The keepalive's probe method: `gateway.ping` until the host says it doesn't know it. */
+    @Volatile private var pingMethod: String = GATEWAY_PING_METHOD
 
     /** Inbound text frames seen; a change since a ping went out proves the host alive. */
     private val inboundFrames = AtomicInteger(0)
@@ -354,10 +358,29 @@ class RpcSocket(
         return RpcSocketClosedException("socket closed$suffix")
     }
 
+    /**
+     * One keepalive probe. `gateway.ping` is answered by the gateway's socket
+     * reader itself (tui_gateway/ws.py), so it measures the link even while
+     * this connection's serial lane runs a long handler (a compression's LLM
+     * call); a plain `ping` queues behind that handler and goes unanswered
+     * (Desktop probes the same way, apps/shared gateway-liveness-policy.ts).
+     * Any answer proves the host alive. A host older than `gateway.ping`
+     * answers METHOD_NOT_FOUND: this socket probes with `ping` from then on.
+     */
+    private suspend fun ping() {
+        val method = pingMethod
+        try {
+            call(method, timeoutMs = pingTimeoutMs, scoped = method != GATEWAY_PING_METHOD)
+        } catch (e: RpcError) {
+            if (e.code == METHOD_NOT_FOUND && method == GATEWAY_PING_METHOD) pingMethod = PING_METHOD
+        }
+    }
+
     private fun startKeepalive(gen: Int) {
         stopKeepalive()
         if (keepaliveIntervalMs <= 0L) return
         failedPings.set(0)
+        pingMethod = GATEWAY_PING_METHOD   // a new socket may reach a newer host
         keepaliveJob = scope.launch {
             while (isActive) {
                 delay(keepaliveIntervalMs)
@@ -365,7 +388,7 @@ class RpcSocket(
 
                 val framesBeforePing = inboundFrames.get()
                 val pingOk = try {
-                    call(PING_METHOD, timeoutMs = pingTimeoutMs)
+                    ping()
                     true
                 } catch (e: TimeoutCancellationException) {
                     false
@@ -562,6 +585,7 @@ class RpcSocket(
         private const val CLIENT_HEADER_VALUE = "conduit"
         private const val EVENT_METHOD = "event"
         private const val PING_METHOD = "ping"
+        private const val GATEWAY_PING_METHOD = "gateway.ping"
         private const val PROFILE_KEY = "profile"
         private const val DEFAULT_PROFILE = "default"
         private const val METHOD_NOT_FOUND = -32601

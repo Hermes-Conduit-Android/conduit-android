@@ -1012,6 +1012,7 @@
     <string name="l_80071cd75107" formatted="false">"マップ"</string>
     <string name="l_802c4ae3355f" formatted="false">"遅すぎると回答"</string>
     <string name="l_8031a0d2159c" formatted="false">"%sと同じ"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ 圧縮に失敗しました：%s"</string>
     <string name="l_8088b06464a8" formatted="false">"あなたの朝のブリーフ"</string>
     <string name="l_808d7dca8a74" formatted="false">"デフォルト"</string>
     <string name="l_80a24f00798a" formatted="false">"上限 %s の範囲外"</string>

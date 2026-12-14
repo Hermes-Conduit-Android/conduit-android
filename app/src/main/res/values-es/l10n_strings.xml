@@ -1048,6 +1048,7 @@
     <string name="l_80071cd75107" formatted="false">"Mapas"</string>
     <string name="l_802c4ae3355f" formatted="false">"Dijiste que llegó tarde"</string>
     <string name="l_8031a0d2159c" formatted="false">"Igual que %s"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ Error de compresión: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Tu resumen matutino"</string>
     <string name="l_808d7dca8a74" formatted="false">"Predeterminado"</string>
     <string name="l_80a24f00798a" formatted="false">"Fuera del límite de %s"</string>
@@ -1747,6 +1748,7 @@
     <string name="l_d20777c743f6" formatted="false">"No se pudieron cargar los artefactos"</string>
     <string name="l_d2104ca30455" formatted="false">"Abrir chat"</string>
     <string name="l_d219c68101f5" formatted="false">"Ubicación"</string>
+    <string name="l_d2371d3dfd62" formatted="false">"El chat cambió mientras se comprimía. Vuelve a intentarlo."</string>
     <string name="l_d25dee44ac48" formatted="false">"Enviado por ti"</string>
     <string name="l_d2624bad9a5f" formatted="false">"No se pudo cargar el uso de este chat."</string>
     <string name="l_d2b94c63703e" formatted="false">"Añadir a Contactos"</string>

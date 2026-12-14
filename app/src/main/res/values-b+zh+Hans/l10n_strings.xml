@@ -1420,6 +1420,7 @@
     <string name="l_80281406a2fb" formatted="false">"照片图库"</string>
     <string name="l_802c4ae3355f" formatted="false">"你说太晚了"</string>
     <string name="l_8031a0d2159c" formatted="false">"与 %s 相同"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ 压缩失败：%s"</string>
     <string name="l_8088b06464a8" formatted="false">"你的晨间简报"</string>
     <string name="l_808d7dca8a74" formatted="false">"默认"</string>
     <string name="l_80a24f00798a" formatted="false">"超出上限 %s"</string>
@@ -2355,6 +2356,7 @@
     <string name="l_d215cf333c2b" formatted="false">"无法读取该文件。请选择你从 Firebase 控制台下载的 google-services.json。"</string>
     <string name="l_d219c68101f5" formatted="false">"位置"</string>
     <string name="l_d236f0599f1f" formatted="false">"帮我调试一个问题"</string>
+    <string name="l_d2371d3dfd62" formatted="false">"压缩期间聊天内容有变动。请再试一次。"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"语音与听写"</string>
     <string name="l_d25dee44ac48" formatted="false">"你发送的"</string>
     <string name="l_d2624bad9a5f" formatted="false">"无法加载此聊天的用量。"</string>

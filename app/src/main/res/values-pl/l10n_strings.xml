@@ -1066,6 +1066,7 @@
     <string name="l_80071cd75107" formatted="false">"Mapy"</string>
     <string name="l_802c4ae3355f" formatted="false">"Uznałeś, że za późno"</string>
     <string name="l_8031a0d2159c" formatted="false">"Jak %s"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ Kompresja nie powiodła się: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Twój poranny przegląd"</string>
     <string name="l_808d7dca8a74" formatted="false">"Domyślnie"</string>
     <string name="l_80a24f00798a" formatted="false">"Poza limitem %s"</string>

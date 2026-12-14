@@ -1012,6 +1012,7 @@
     <string name="l_80071cd75107" formatted="false">"지도"</string>
     <string name="l_802c4ae3355f" formatted="false">"너무 늦었다고 답함"</string>
     <string name="l_8031a0d2159c" formatted="false">"%s과(와) 동일"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ 압축 실패: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"나의 아침 브리핑"</string>
     <string name="l_808d7dca8a74" formatted="false">"기본"</string>
     <string name="l_80a24f00798a" formatted="false">"한도 %s 벗어남"</string>

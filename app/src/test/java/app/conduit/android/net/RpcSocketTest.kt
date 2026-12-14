@@ -515,26 +515,49 @@ class RpcSocketTest {
 
     // --- keepalive ---
 
+    private fun FakeServer.count(method: String): Int =
+        jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == method }
+
     @Test
-    fun `keepalive sends ping every interval while open`() = runBlocking {
+    fun `keepalive sends gateway ping every interval while open`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         val s = openSocket(listener, keepaliveIntervalMs = 50)
 
         withTimeout(5_000) {
-            while (listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "ping" } < 2) {
-                delay(10)
-            }
+            while (listener.count("gateway.ping") < 2) delay(10)
         }
-        val pings = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "ping" }
+        val pings = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "gateway.ping" }
         assertTrue(pings.size >= 2)
         assertTrue(pings.all { it["id"]?.jsonPrimitive?.int != null })
+        // The socket reader answers it: no profile scoping rides along.
+        assertTrue(pings.all { it["params"] == null })
+        assertEquals(0, listener.count("ping"))
+    }
+
+    @Test
+    fun `a host that does not know gateway ping is probed with ping and stays open`() = runBlocking {
+        val listener = FakeServer(respond = { frame ->
+            val id = frame["id"]
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                null -> null
+                "gateway.ping" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"unknown method: gateway.ping"}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        })
+        val s = openSocket(listener, keepaliveIntervalMs = 50, pingTimeoutMs = 200)
+
+        withTimeout(5_000) { while (listener.count("ping") < 3) delay(10) }
+        // One refused gateway.ping, then the plain ping for the rest of this socket.
+        assertEquals(1, listener.count("gateway.ping"))
+        assertEquals(SocketState.Open, s.state.value)
     }
 
     @Test
     fun `socket stays open through two unanswered pings and closes on the third`() = runBlocking {
         val listener = FakeServer() // ignores ping: no frame answers it
         val s = openSocket(listener, keepaliveIntervalMs = 100, pingTimeoutMs = 200)
-        val pings = { listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "ping" } }
+        val pings = { listener.count("gateway.ping") }
 
         // Two misses in a row are tolerated: a loaded host may be stalled, not gone.
         withTimeout(5_000) { while (pings() < 2) delay(10) }
@@ -574,9 +597,9 @@ class RpcSocketTest {
         val listener = FakeServer(respond = autoRespond())
         val s = openSocket(listener, keepaliveIntervalMs = 50)
         s.close()
-        val countAtClose = listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "ping" }
+        val countAtClose = listener.count("gateway.ping")
         delay(200)
-        val countAfter = listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "ping" }
+        val countAfter = listener.count("gateway.ping")
         assertEquals(countAtClose, countAfter)
     }
 
