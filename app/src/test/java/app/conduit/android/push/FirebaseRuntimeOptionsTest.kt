@@ -1,17 +1,23 @@
 package app.conduit.android.push
 
+import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The [com.google.firebase.FirebaseOptions] a runtime config maps to.
  * Building the options initializes no Firebase app; the values are
  * synthetic fakes, as in [FirebaseRuntimeConfigTest].
+ *
+ * `@Config(sdk = [35])` as in the other Robolectric push tests: the
+ * SDK 36 android-all needs JDK 21 and CI runs JDK 17.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class FirebaseRuntimeOptionsTest {
 
     @Test
