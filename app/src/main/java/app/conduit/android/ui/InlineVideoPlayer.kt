@@ -96,13 +96,14 @@ fun InlineVideoPlayer(
             trimmed.startsWith("file://", ignoreCase = true) -> sourceUri = trimmed
             loadBytes != null -> {
                 loading = true
-                val bytes = try {
+                val fetched: ByteArray? = try {
                     loadBytes(trimmed)
                 } catch (_: Throwable) {
                     null
                 }
                 loading = false
-                if (bytes.isNullOrEmpty()) {
+                val bytes = fetched?.takeIf { it.isNotEmpty() }
+                if (bytes == null) {
                     failed = true
                 } else {
                     // Play from a cache file the player can seek in; the name
@@ -134,7 +135,8 @@ fun InlineVideoPlayer(
         val httpFactory = OkHttpDataSource.Factory(httpClient ?: OkHttpClient())
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(context, DefaultDataSource.Factory(context, httpFactory)),
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(DefaultDataSource.Factory(context, httpFactory)),
             )
             .build()
             .apply {
