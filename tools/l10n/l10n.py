@@ -1128,6 +1128,7 @@ OVERRIDES = {
     "This applies when Hermes speaks replies. Choose Hermes above to change this voice.": {"zh-Hant": "當 Hermes 發聲回覆時，此設定才會生效。請在上方選擇 Hermes 以變更此聲音。", "zh-Hans": "当 Hermes 发声回复时，此设置才会生效。请在上方选择 Hermes 以更改此声音。"},
     "Voice saved, but the preview couldn't play.": {"zh-Hant": "聲音已儲存，但預覽無法播放。", "zh-Hans": "声音已保存，但预览无法播放。"},
     "Hear a sample": {"zh-Hant": "聽範例", "zh-Hans": "听示例"},
+    "The chat changed while it was compressing. Try again.": {"es": "El chat cambió mientras se comprimía. Vuelve a intentarlo.", "zh-Hant": "壓縮期間聊天內容有變動。請再試一次。", "zh-Hans": "压缩期间聊天内容有变动。请再试一次。"},
 }
 
 def cmd_gen(cat):

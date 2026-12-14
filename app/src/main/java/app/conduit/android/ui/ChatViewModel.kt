@@ -68,6 +68,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -604,7 +605,14 @@ class ChatViewModel(
     private fun markOpenedRead() {
         val stored = ids.stored.takeIf { it.isNotBlank() } ?: return
         val profile = activeProfile
+        val key = heldKey
         viewModelScope.launch {
+            // Not while this chat compresses: the read mark is a session
+            // mutation that bumps the chat's revision, and the compression's
+            // commit is fenced on the revision it started from, so reopening
+            // the chat mid-run threw the whole summary away
+            // (revision_conflict). The mark goes out once the run is over.
+            Compressions.running.first { key !in it }
             runCatching { connection.setUnread(stored, unread = false, profile = profile) }
         }
     }

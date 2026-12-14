@@ -880,7 +880,7 @@ class Connection(
             // whole summarization, so on the shared socket every resume, list
             // and send behind it would time out at 30 s.
             onSideSocket { via ->
-                authorityMutation(
+                suspend fun compress() = authorityMutation(
                     target,
                     "compress",
                     JsonObject(emptyMap()),
@@ -888,6 +888,17 @@ class Connection(
                     timeoutMs = SESSION_COMPRESS_TIMEOUT_MS,
                     via = via,
                 )
+                try {
+                    compress()
+                } catch (e: RpcError) {
+                    // The authority fences the commit, after the summary, on the
+                    // revision the request named: anything that moved the chat
+                    // meanwhile (a message, a read mark, a rename) refuses it and
+                    // nothing is kept. The refusal carries the fresh fences and
+                    // authorityMutation has already gone once more with them;
+                    // a second refusal is said plainly.
+                    throw compressConflictOr(e)
+                }
             }
         } catch (e: RpcError) {
             if (speaksSessionAuthority || !SessionAuthority.refusesShape(e)) throw e
@@ -896,6 +907,10 @@ class Connection(
         }
         return ContextParse.compressResult(result)
     }
+
+    /** A compress the chat's own changes refused: said plainly, not as the bare code. */
+    private fun compressConflictOr(e: RpcError): Throwable =
+        if (SessionAuthority.reason(e) == REVISION_CONFLICT) CompressConflictException(e) else e
 
     /**
      * One chat's tokens and cost from the notifier plugin
@@ -2948,6 +2963,8 @@ class Connection(
 
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
+
+        private const val REVISION_CONFLICT = "revision_conflict"
 
         /** How long a side socket may take to open before the main one carries the request. */
         private const val SIDE_SOCKET_OPEN_TIMEOUT_MS = 15_000L

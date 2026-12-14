@@ -2356,6 +2356,7 @@
     <string name="l_d215cf333c2b" formatted="false">"無法讀取該檔案。請選擇你從 Firebase 主控台下載的 google-services.json。"</string>
     <string name="l_d219c68101f5" formatted="false">"位置"</string>
     <string name="l_d236f0599f1f" formatted="false">"幫我除錯一個問題"</string>
+    <string name="l_d2371d3dfd62" formatted="false">"壓縮期間聊天內容有變動。請再試一次。"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"語音與聽寫"</string>
     <string name="l_d25dee44ac48" formatted="false">"你傳送的"</string>
     <string name="l_d2624bad9a5f" formatted="false">"無法載入此聊天的用量。"</string>

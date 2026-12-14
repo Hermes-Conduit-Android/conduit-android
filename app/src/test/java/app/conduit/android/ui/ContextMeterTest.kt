@@ -234,6 +234,8 @@ class ContextMeterTest {
         first.leave()
         advanceUntilIdle()
 
+        val marksBefore = conn.unreadCalls.size
+
         // Opened again while Hermes still compresses: «Compressing…» again, and no second run.
         val again = ChatViewModel.forStored(conn, stored)
         advanceUntilIdle()
@@ -242,11 +244,16 @@ class ContextMeterTest {
         again.compressNow()
         advanceUntilIdle()
         assertEquals(1, conn.compressCalls.size)
+        // No read mark meanwhile: it moves the chat's revision, and the
+        // compression's commit is fenced on it (revision_conflict).
+        assertEquals(marksBefore, conn.unreadCalls.size)
 
         // It ends with this screen open: the record lands, the transcript is the compressed one.
         conn.compressGate!!.complete(Unit)
         advanceUntilIdle()
         assertFalse(again.contextMeter.value.compressing)
+        // ...and the read mark the reopen held goes out now.
+        assertEquals(marksBefore + 1, conn.unreadCalls.size)
         val rows = again.state.value.messages
         assertTrue(rows.any { it.id == "kept" })
         assertTrue(rows.any { it.text == "Compressed: 134 → 49 messages" && it.id.startsWith("slash-") })

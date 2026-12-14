@@ -1748,6 +1748,7 @@
     <string name="l_d20777c743f6" formatted="false">"No se pudieron cargar los artefactos"</string>
     <string name="l_d2104ca30455" formatted="false">"Abrir chat"</string>
     <string name="l_d219c68101f5" formatted="false">"Ubicación"</string>
+    <string name="l_d2371d3dfd62" formatted="false">"El chat cambió mientras se comprimía. Vuelve a intentarlo."</string>
     <string name="l_d25dee44ac48" formatted="false">"Enviado por ti"</string>
     <string name="l_d2624bad9a5f" formatted="false">"No se pudo cargar el uso de este chat."</string>
     <string name="l_d2b94c63703e" formatted="false">"Añadir a Contactos"</string>

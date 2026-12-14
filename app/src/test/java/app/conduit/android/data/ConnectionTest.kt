@@ -1671,6 +1671,36 @@ class ConnectionTest {
     }
 
     @Test
+    fun `a compress the chat moved under twice is said plainly`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                // Every commit finds the chat moved on (a read mark meanwhile).
+                "session.mutate" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4090,"message":"revision_conflict","data":{"reason":"revision_conflict","revision":417,"execution_generation":252}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        enqueueWs(listener) // the compression's own socket
+        val failure = runCatching { conn.compressSession("s1") }.exceptionOrNull()
+
+        assertTrue(failure is CompressConflictException)
+        assertEquals("The chat changed while it was compressing. Try again.", failure!!.message)
+        // The one retry with the carried fences, and no more summaries than that.
+        val mutates = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }
+        assertEquals(2, mutates.size)
+        assertEquals(417, mutates[1]["params"]!!.jsonObject["expected_revision"]?.jsonPrimitive?.int)
+    }
+
+    @Test
     fun `a gateway with neither compress verb still runs the typed command`() = runBlocking {
         val listener = FakeServer { frame ->
             val id = frame["id"] ?: return@FakeServer null
