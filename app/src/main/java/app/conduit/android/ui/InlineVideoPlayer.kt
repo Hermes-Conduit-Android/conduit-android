@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -53,6 +54,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.ui.cards.openUrl
 import app.conduit.android.ui.theme.ConduitColors
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -72,6 +74,7 @@ import java.io.File
  * cache file. A video the player can't decode falls back to naming the file
  * and, for a link, opening it outside.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun InlineVideoPlayer(
     url: String,
@@ -98,6 +101,8 @@ fun InlineVideoPlayer(
                 loading = true
                 val fetched: ByteArray? = try {
                     loadBytes(trimmed)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     null
                 }
@@ -119,6 +124,8 @@ fun InlineVideoPlayer(
                                 file.writeBytes(bytes)
                             }
                             true
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Throwable) {
                             false
                         }
