@@ -13,9 +13,8 @@ trust Play Console.
 > release (`./gradlew :app:assembleDebug`, then `:app:bundleRelease`).
 
 > **Pre-publish blockers (clear before the first upload):**
-> 1. `docs/PRIVACY.md` still has the `[YOUR CONTACT EMAIL]` placeholder
->    and is marked as a draft: put in a real contact address and finish the
->    legal review its header calls for.
+> 1. `docs/PRIVACY.md` contact now points to the project Discord server.
+>    Finish the legal review its header calls for before the first upload.
 > 2. `docs/play/DECLARATIONS.md` still has `[FILL]` placeholders (reviewer
 >    dashboard credentials, consent screenshots, demo videos): fill every
 >    one before submitting.
@@ -246,10 +245,10 @@ locks are ignored). Also keep Android Gradle Plugin new enough for API 36
 
 ## 5. Privacy policy, Data safety, store listing
 
-- **Privacy policy:** a draft is in [`PRIVACY.md`](PRIVACY.md). Fill in the
-  contact email, choose the push paragraph for the option picked in 0.2, and
-  review it. It must be a public web page (not a PDF) with a valid https
-  certificate. The simplest free host is GitHub itself:
+- **Privacy policy:** a draft is in [`PRIVACY.md`](PRIVACY.md). Contact there
+  points to the project Discord server. Choose the push paragraph for the
+  option picked in 0.2, and review it. It must be a public web page (not a
+  PDF) with a valid https certificate. The simplest free host is GitHub itself:
   `https://github.com/twbluenaxela/conduit-android/blob/master/docs/PRIVACY.md`
   (this is what the in-app Help & privacy page links to). GitHub Pages is
   prettier; change `PRIVACY_URL` in `SettingsInfoScreens.kt` if you move it.
@@ -326,7 +325,7 @@ Data safety, content rating, reviewer access) lives in
    creator takeover permission granted, artwork is original. Still open
    there: the store title pick and the credit-name string (section 6).
    Also clear the three pre-publish blockers listed at the top of this
-   file (contact email + `PRIVACY.md` review, `DECLARATIONS.md`
+   file (`PRIVACY.md` legal review, `DECLARATIONS.md`
    `[FILL]` items, duplicated screenshot `03-setup-access.png`) before
    the first upload.
 2. Build and fix `:app:bundleRelease` on your PC; test on your phone.

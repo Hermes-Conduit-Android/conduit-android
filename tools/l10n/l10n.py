@@ -3,7 +3,7 @@
 
   l10n.py wrap  --ios <hermes-conduit checkout>   one-off codemod: wraps UI strings in tr()/trf()
   l10n.py gen   --ios <hermes-conduit checkout>   (re)generates res/values*/l10n_strings.xml,
-                                                  the locale list and docs/superpowers/L10N.md
+                                                  the locale list and docs/superpowers/L10N-untranslated.md
 
 iOS keys are the English strings; so are ours. `gen` finds every string literal
 in the app that equals (after %@/%lld -> %s) an iOS catalog key and copies the

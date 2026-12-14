@@ -21,9 +21,11 @@ import java.io.IOException
  * Hermes' own speech to text and text to speech over the signed-in dashboard,
  * ported from iOS `HermesVoiceGateway.transcribe` and `loadFallbackAudio`
  * (`Conduit/Voice/HermesVoiceGateway.swift:79-110, 240-260`). Both are plain
- * JSON routes: the streaming sockets (`/api/audio/transcribe-stream`,
- * `/api/audio/speak-stream`) are not ported, so words appear when the
- * recording ends and a reply is spoken once it has been made whole.
+ * JSON routes. Live transcription over `/api/audio/transcribe-stream` is
+ * ported in `voice/HermesLiveTranscription.kt` and opened through
+ * [VoiceBackend.openLiveTranscription], so partial words appear while you
+ * speak. Streaming speech over `/api/audio/speak-stream` is not ported, so a
+ * reply is spoken once it has been made whole.
  */
 interface VoiceBackend {
     /** The words in a recording (a base64 WAV `data:` URL); empty for quiet audio. */

@@ -7,7 +7,7 @@ Older notes were removed as stale. They described unbuilt cloud-sandbox copies a
 ## Still to do
 
 - **GPT-Live voice.** Not built. iOS speaks WebRTC to OpenAI, so Android needs a WebRTC library first. Classic, Gemini Live, Qwen Live, Grok Live, and Local Live are built. See `voice/VoiceMode.kt`.
-- **Hermes speech streaming (`speak-stream`).** Replies are spoken once a piece is complete. The streaming speech socket is not ported. Live transcription (`transcribe-stream`) is built in `voice/HermesLiveTranscription.kt`; the KDoc in `data/HermesVoiceApi.kt` still says both sockets are unported and is stale on transcription.
+- **Hermes speech streaming (`speak-stream`).** Replies are spoken once a piece is complete. The streaming speech socket is not ported. Live transcription (`transcribe-stream`) is built in `voice/HermesLiveTranscription.kt`.
 - **Quick Settings tile.** Not built. There is no `TileService` in the code.
 - **Assistant app actions.** Not built. This is the Siri-equivalent entry point from Plan 9.
 - **Outgoing calls.** Hermes calls ring through Telecom (`calls/ConduitConnectionService.kt`). The app does not place outgoing Telecom calls. Calling a bot opens its chat or voice screen instead.

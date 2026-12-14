@@ -398,9 +398,7 @@ python3 tools/l10n/l10n.py gen --ios <hermes-conduit checkout>
    positions that the iOS catalogs have no entry for (shown in English everywhere), and strings
    that are translated but built once at launch in top-level/class `val` initializers or enum
    entries (`stale_scope` hits in `ui/`), which a language change cannot reach. Review that
-   report diff together with the resource diff. Note: the `l10n.py` header comment (line 6)
-   still names the report `docs/superpowers/L10N.md`; the code writes
-   `L10N-untranslated.md`, which is the file that exists.
+   report diff together with the resource diff.
 
 Adding a language means keeping four lists in sync: `catalog.py` `LANGS`, `l10n.py` `FOLDER`
 (and the `tags` list in `cmd_gen`), and `check_repo.py` `LOCALE_FOLDERS`.

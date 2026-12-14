@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-13. **Publisher action required before publishing: replace [YOUR CONTACT EMAIL] in "Changes and contact" below with a real contact address, and review this draft.** This is not legal advice, and it is not final until that review is done.*
+*DRAFT, last updated: 2026-12-13. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -68,4 +68,4 @@ The app is not directed to children under 13 and does not knowingly collect data
 ## Changes and contact
 
 Changes are published in this file in the project repository, with the date above.
-Questions: **[YOUR CONTACT EMAIL — publisher: replace this placeholder with a real contact address before publishing]** or https://github.com/twbluenaxela/conduit-android/issues
+Questions: join the project Discord server at https://discord.gg/JCJCSqnktV and ask staff directly there, or open an issue at https://github.com/twbluenaxela/conduit-android/issues.

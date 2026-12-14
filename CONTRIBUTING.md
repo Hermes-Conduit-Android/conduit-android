@@ -1,10 +1,13 @@
 # Contributing
 
+> **Coding agents and AI assistants:** read [`AGENTS.md`](AGENTS.md) first, then read this file in full and follow both.
+
 Thanks for helping with Conduit for Android. This guide stays short on purpose and covers the
 day-to-day workflow. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for toolchain versions, CI
 internals, repo checks, testing, fixtures, and localization; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for the app structure; [docs/PORT-AUDIT.md](docs/PORT-AUDIT.md) for Android-vs-iOS parity gaps;
-and [docs/RELEASE-GITHUB.md](docs/RELEASE-GITHUB.md) for signed releases.
+and [docs/RELEASE-GITHUB.md](docs/RELEASE-GITHUB.md) for signed releases. For the shared visual
+style guide, see [docs/STYLE.md](docs/STYLE.md).
 
 ## Before you start
 
@@ -70,8 +73,8 @@ copying iOS translations for the other languages. Nothing is machine translated.
 does not have stays in English in every language except the hand-translated zh-Hans/zh-Hant
 `OVERRIDES` table in `tools/l10n/l10n.py` (the maintainer's languages, for Android-only wording)
 — do not add translations of your own there. `gen` also rewrites the untranslated-strings report
-at `docs/superpowers/L10N-untranslated.md` (the `l10n.py` header still calls it `L10N.md`);
-review that diff too. Partial translation is by design: untranslated strings fall back to English
+at `docs/superpowers/L10N-untranslated.md`; review that diff too. Partial translation is by
+design: untranslated strings fall back to English
 and lint does not fail on them. Details:
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#localization-pipeline-toolsl10n).
 
