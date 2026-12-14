@@ -262,10 +262,9 @@ class DashboardHttpTest {
         assertEquals(payload, dest.readText())
         val recorded = server.takeRequest()
         assertEquals("GET", recorded.method)
-        assertEquals(
-            "/api/fs/download?path=%2Fhome%2Fredna%2Fclips%2Fdemo%20clip.mp4&profile=default",
-            recorded.path,
-        )
+        assertEquals("/api/fs/download", recorded.requestUrl?.encodedPath)
+        assertEquals("/home/redna/clips/demo clip.mp4", recorded.requestUrl?.queryParameter("path"))
+        assertEquals("default", recorded.requestUrl?.queryParameter("profile"))
         assertEquals("tok", recorded.getHeader(DashboardHttp.HEADER_SESSION_TOKEN))
         dest.delete()
     }
@@ -274,7 +273,9 @@ class DashboardHttpTest {
     fun `downloadFile aborts past the bound and leaves no partial file`() = runBlocking {
         server.enqueue(MockResponse().setBody("y".repeat(10_000)))
         val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
-        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+        // A destination that does not exist yet, as the player passes: the
+        // announced-length refusal must not create one.
+        val dest = java.nio.file.Files.createTempDirectory("clip").resolve("big.mp4").toFile()
 
         val ok = http.downloadFile(
             "/api/fs/download",
