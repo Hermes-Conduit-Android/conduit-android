@@ -259,6 +259,13 @@ interface ConduitConnection {
     /** A picture's bounded bytes, for the viewer's Share and Save. */
     suspend fun readPicture(url: String): ByteArray?
 
+    /**
+     * A gateway file streamed to [destination] past the data-URL bound (a
+     * large reply video). Default: no download, so delegates and fakes
+     * without the route stay honestly empty.
+     */
+    suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean = false
+
     // --- context and compression (plan 2, task 2.7 slice A) ---
 
     /** `session.context_breakdown {session_id}`. */
@@ -547,6 +554,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun pictureClient(): okhttp3.OkHttpClient? = inner.pictureClient()
 
     override suspend fun readPicture(url: String): ByteArray? = inner.readPicture(url)
+
+    override suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean =
+        inner.downloadGatewayFile(path, destination)
 
     override suspend fun contextBreakdown(id: String): ContextBreakdown = inner.contextBreakdown(id)
 
