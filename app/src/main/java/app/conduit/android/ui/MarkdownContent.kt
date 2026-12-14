@@ -202,6 +202,7 @@ fun MarkdownContent(
     videoClient: okhttp3.OkHttpClient? = null,
     /** A `MEDIA:` video's host-path bytes, through the same gateway read pictures use. */
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     /**
      * Settings-density presentation (see [markdownTypeRamp]): smaller body
      * and headings, tighter spacing, primary-colored headings. Defaults to
@@ -227,6 +228,7 @@ fun MarkdownContent(
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
+                downloadVideoFile = downloadVideoFile,
                 compact = compact,
             )
         }
@@ -245,6 +247,7 @@ private fun RenderSegment(
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     compact: Boolean = false,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
@@ -296,6 +299,7 @@ private fun RenderSegment(
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
+                downloadVideoFile = downloadVideoFile,
                 ramp = ramp,
                 headingColor = headingColor,
             )
@@ -307,6 +311,7 @@ private fun RenderSegment(
                 resolvePicture = resolvePicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
+                downloadVideoFile = downloadVideoFile,
                 usesAccentSurface = usesAccentSurface,
             )
         }
@@ -450,6 +455,7 @@ private fun RenderMarkdownBlocks(
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
 ) {
@@ -517,6 +523,7 @@ private fun RenderMarkdownBlocks(
                         onOpenPicture = onOpenPicture,
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
+                        downloadVideoFile = downloadVideoFile,
                         ramp = ramp,
                     )
                 }
@@ -557,6 +564,7 @@ private fun RenderMarkdownBlocks(
                             resolvePicture = resolvePicture,
                             videoClient = videoClient,
                             readVideoBytes = readVideoBytes,
+                            downloadVideoFile = downloadVideoFile,
                             usesAccentSurface = usesAccentSurface,
                         )
                     } else if (ext in NON_IMAGE_PICTURE_EXTENSIONS) {
@@ -597,6 +605,7 @@ private fun RenderMarkdownBlocks(
                         onOpenPicture = onOpenPicture,
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
+                        downloadVideoFile = downloadVideoFile,
                         ramp = ramp,
                         headingColor = headingColor,
                     )
@@ -738,6 +747,7 @@ private fun ConduitBlockQuoteCard(
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
 ) {
     val isDark = AppearanceSettings.isDark
@@ -792,6 +802,7 @@ private fun ConduitBlockQuoteCard(
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
+                downloadVideoFile = downloadVideoFile,
                 ramp = ramp,
             )
         } else {
@@ -954,6 +965,7 @@ private fun ConduitDetailsBlock(
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
 ) {
@@ -1011,6 +1023,7 @@ private fun ConduitDetailsBlock(
                     onOpenPicture = onOpenPicture,
                     videoClient = videoClient,
                     readVideoBytes = readVideoBytes,
+                    downloadVideoFile = downloadVideoFile,
                     ramp = ramp,
                     headingColor = headingColor,
                 )
@@ -1112,6 +1125,7 @@ private fun InlineReplyVideo(
     videoClient: okhttp3.OkHttpClient?,
     readVideoBytes: (suspend (String) -> ByteArray?)?,
     usesAccentSurface: Boolean = false,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
 ) {
     val trimmed = rawUrl.trim().removeSurrounding("<", ">")
     val url = remember(trimmed, resolvePicture) {
@@ -1142,6 +1156,7 @@ private fun InlineReplyVideo(
             .widthIn(max = 420.dp),
         httpClient = videoClient,
         loadBytes = readVideoBytes,
+        downloadToFile = downloadVideoFile,
         label = alt.ifBlank { url.substringAfterLast('/').substringBefore('?') },
         usesAccentSurface = usesAccentSurface,
     )

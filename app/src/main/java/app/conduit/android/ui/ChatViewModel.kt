@@ -1969,6 +1969,10 @@ class ChatViewModel(
     /** A picture's bounded bytes, for the viewer's Share and Save. */
     suspend fun pictureBytes(url: String): ByteArray? = connection.readPicture(url)
 
+    /** A gateway file streamed to [destination] past the data-URL bound (a large reply video). */
+    suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean =
+        connection.downloadGatewayFile(path, destination)
+
     // --- clarify (plan 2, task 2.4) ---
 
     /** A tap on a choice, or a typed answer: sends it once, then the row reads ANSWERED. */

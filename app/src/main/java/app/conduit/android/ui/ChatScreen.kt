@@ -1423,6 +1423,7 @@ fun ChatScreen(
                                                 onOpenPicture = openViewer,
                                                 videoClient = pictureClient,
                                                 readVideoBytes = { path -> viewModel.pictureBytes(path) },
+                                                downloadVideoFile = { path, dest -> viewModel.downloadGatewayFile(path, dest) },
                                                 liveRows = liveRows,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,
@@ -1680,6 +1681,7 @@ fun ChatScreen(
                                     readPreview = readPreview,
                                     videoClient = pictureClient,
                                     readVideoBytes = { path -> viewModel.pictureBytes(path) },
+                                    downloadVideoFile = { path, dest -> viewModel.downloadGatewayFile(path, dest) },
                                     onOpenFailure = { msg ->
                                         botWorkStore.setRefusal(msg, profileName, beside.ref)
                                     },

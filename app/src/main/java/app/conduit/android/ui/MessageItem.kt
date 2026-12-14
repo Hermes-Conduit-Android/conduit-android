@@ -174,6 +174,7 @@ fun MessageItem(
     videoClient: okhttp3.OkHttpClient? = null,
     /** A `MEDIA:` video's host-path bytes, through the gateway picture read. */
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     /** Each live card name's last chat row (iOS `latestLiveRows`), so only the last one draws. */
     liveRows: Map<String, String> = emptyMap(),
     /** Show reply speed: how fast this reply was written, in tokens per second. */
@@ -237,6 +238,7 @@ fun MessageItem(
                     onOpenPicture = onOpenPicture,
                     videoClient = videoClient,
                     readVideoBytes = readVideoBytes,
+                    downloadVideoFile = downloadVideoFile,
                     modifier = modifier,
                 )
             }
@@ -258,6 +260,7 @@ fun MessageItem(
             onOpenPicture = onOpenPicture,
             videoClient = videoClient,
             readVideoBytes = readVideoBytes,
+            downloadVideoFile = downloadVideoFile,
             liveRows = liveRows,
             replySpeed = replySpeed,
             agentName = agentName,
@@ -575,6 +578,7 @@ private fun UserBubble(
     onOpenPicture: (String) -> Unit,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -658,6 +662,7 @@ private fun UserBubble(
                             onOpenPicture = onOpenPicture,
                             videoClient = videoClient,
                             readVideoBytes = readVideoBytes,
+                            downloadVideoFile = downloadVideoFile,
                         )
                     }
                     if (message.attachments.isNotEmpty()) {
@@ -774,6 +779,7 @@ private fun AssistantMessage(
     onOpenPicture: (String) -> Unit,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     liveRows: Map<String, String>,
     replySpeed: Double?,
     agentName: String,
@@ -961,6 +967,7 @@ private fun AssistantMessage(
                         onOpenPicture = onOpenPicture,
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
+                        downloadVideoFile = downloadVideoFile,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1034,6 +1041,7 @@ private fun AssistantMessage(
                                 onOpenPicture = onOpenPicture,
                                 videoClient = videoClient,
                                 readVideoBytes = readVideoBytes,
+                                downloadVideoFile = downloadVideoFile,
                             )
                         }
                     }
@@ -1453,6 +1461,7 @@ private fun AssistantCardBoard(
     onOpenPicture: (String) -> Unit,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
 ) {
     val markdown = board.markdown
     if (board.cards.isEmpty() && markdown != null) {
@@ -1466,6 +1475,7 @@ private fun AssistantCardBoard(
             onOpenPicture = onOpenPicture,
             videoClient = videoClient,
             readVideoBytes = readVideoBytes,
+            downloadVideoFile = downloadVideoFile,
         )
         return
     }

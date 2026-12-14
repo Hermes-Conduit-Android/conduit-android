@@ -2106,6 +2106,43 @@ class Connection(
         }
     }
 
+    /**
+     * Downloads a gateway file at a host [path] into [destination], streaming
+     * through `/api/fs/download` — the route past the 16 MB data-URL bound
+     * ([readPreviewDataUrl]), for the generated videos a reply names by their
+     * place on the dashboard host. Signed like every dashboard request, and
+     * bounded by storage rather than memory: 512 MB, as iOS bounds it
+     * (`DashboardFileDownloadLimits.maxBytes`). False when Hermes has no such
+     * route, refuses the path, or the file outgrows the bound; no partial
+     * file is left behind either way.
+     */
+    suspend fun downloadGatewayFile(
+        path: String,
+        destination: java.io.File,
+        maxBytes: Long = MAX_GATEWAY_FILE_DOWNLOAD_BYTES,
+    ): Boolean {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return false
+        val http = try {
+            credentials ?: store.load() ?: return false
+            restClient()
+        } catch (_: Throwable) {
+            return false
+        }
+        return try {
+            http.downloadFile(
+                DOWNLOAD_PATH,
+                listOf("path" to trimmed) + profileQuery(profileName()),
+                destination,
+                maxBytes,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /** Whether two URLs share a scheme, host and port (the sign-in's own origin). */
     private fun sameOrigin(url: String, base: String): Boolean = try {
         val a = java.net.URI(url)
@@ -2884,6 +2921,12 @@ class Connection(
 
         /** A `::preview` page's file, as a data URL (iOS `AppState+ChatSupport.swift:137`). */
         private const val PREVIEW_DATA_URL_PATH = "/api/fs/read-data-url"
+
+        /** A gateway file streamed raw to disk (iOS `DashboardFileDownload.swift`). */
+        private const val DOWNLOAD_PATH = "/api/fs/download"
+
+        /** The largest gateway file a download lands on the phone (iOS `DashboardFileDownloadLimits.maxBytes`). */
+        private const val MAX_GATEWAY_FILE_DOWNLOAD_BYTES = 512L * 1024 * 1024
 
         /** A card's tap, the marks of a review (iOS `RichCardActionContext.path`). */
         private const val TAP_PATH = "/api/plugins/conduit_push/boards/taps"

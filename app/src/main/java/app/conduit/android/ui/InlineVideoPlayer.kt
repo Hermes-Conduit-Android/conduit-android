@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,7 @@ import app.conduit.android.ui.theme.ConduitColors
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -81,6 +84,7 @@ fun InlineVideoPlayer(
     modifier: Modifier = Modifier,
     httpClient: OkHttpClient? = null,
     loadBytes: (suspend (String) -> ByteArray?)? = null,
+    downloadToFile: (suspend (String, File) -> Boolean)? = null,
     posterUrl: String? = null,
     label: String? = null,
     durationLabel: String? = null,
@@ -94,6 +98,40 @@ fun InlineVideoPlayer(
     // the signed one lands (the builder below already rebuilds on it).
     var failed by remember(url, httpClient) { mutableStateOf(false) }
     var sourceUri by remember(url) { mutableStateOf<String?>(null) }
+    var downloading by remember(url) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val trimmedUrl = url.trim()
+    // A bare host path past the data-URL bound (loadBytes' 16 MB) can still
+    // arrive whole: the failed tile's Download streams it to a cache file
+    // through the dashboard's download route, then plays from there.
+    val canDownload = downloadToFile != null &&
+        !trimmedUrl.startsWith("https://", ignoreCase = true) &&
+        !trimmedUrl.startsWith("http://", ignoreCase = true) &&
+        !trimmedUrl.startsWith("file://", ignoreCase = true)
+    val startDownload: () -> Unit = {
+        val download = downloadToFile
+        if (download != null && !downloading) {
+            downloading = true
+            scope.launch {
+                val ext = trimmedUrl.substringAfterLast('.', "mp4").substringBefore('?')
+                    .lowercase().takeIf { it.length in 2..4 } ?: "mp4"
+                val dir = File(context.cacheDir, "inline-video").apply { mkdirs() }
+                val file = File(dir, "${trimmedUrl.hashCode().toUInt()}-dl.$ext")
+                val ok = try {
+                    download(trimmedUrl, file)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    false
+                }
+                downloading = false
+                if (ok && file.length() > 0) {
+                    failed = false
+                    sourceUri = Uri.fromFile(file).toString()
+                }
+            }
+        }
+    }
 
     LaunchedEffect(started, url, httpClient) {
         if (!started || sourceUri != null || failed) return@LaunchedEffect
@@ -181,6 +219,8 @@ fun InlineVideoPlayer(
                 url = url.trim(),
                 label = label,
                 usesAccentSurface = usesAccentSurface,
+                onDownload = if (canDownload) startDownload else null,
+                downloading = downloading,
             )
             player != null -> AndroidView(
                 factory = { ctx ->
@@ -325,7 +365,13 @@ private fun VideoPosterTile(
 
 /** What an unplayable video leaves behind: its name and why, never a dead tap. */
 @Composable
-private fun FailedVideoTile(url: String, label: String?, usesAccentSurface: Boolean) {
+private fun FailedVideoTile(
+    url: String,
+    label: String?,
+    usesAccentSurface: Boolean,
+    onDownload: (() -> Unit)? = null,
+    downloading: Boolean = false,
+) {
     val name = label?.takeIf { it.isNotBlank() }
         ?: url.substringAfterLast('/').substringBefore('?').ifBlank { tr("Video") }
     // On a sent bubble the code-block recipe (black fill, white text) holds
@@ -378,6 +424,24 @@ private fun FailedVideoTile(url: String, label: String?, usesAccentSurface: Bool
                 color = secondary,
                 fontSize = 13.sp,
             )
+        }
+        if (downloading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = secondary,
+            )
+        } else if (onDownload != null) {
+            TextButton(
+                onClick = onDownload,
+                modifier = Modifier.heightIn(min = 44.dp),
+            ) {
+                Text(
+                    text = tr("Download"),
+                    color = if (usesAccentSurface) Color.White else ConduitColors.Accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

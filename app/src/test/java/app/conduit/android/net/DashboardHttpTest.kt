@@ -243,4 +243,65 @@ class DashboardHttpTest {
         val recovered = http.json("GET", "/api/profiles/sessions")
         assertTrue(recovered["ok"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun `downloadFile streams a gateway file to disk signed`() = runBlocking {
+        val payload = "x".repeat(300_000)
+        server.enqueue(MockResponse().setBody(payload))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/demo clip.mp4", "profile" to "default"),
+            dest,
+            maxBytes = 1024L * 1024,
+        )
+
+        assertTrue(ok)
+        assertEquals(payload, dest.readText())
+        val recorded = server.takeRequest()
+        assertEquals("GET", recorded.method)
+        assertEquals(
+            "/api/fs/download?path=%2Fhome%2Fredna%2Fclips%2Fdemo%20clip.mp4&profile=default",
+            recorded.path,
+        )
+        assertEquals("tok", recorded.getHeader(DashboardHttp.HEADER_SESSION_TOKEN))
+        dest.delete()
+    }
+
+    @Test
+    fun `downloadFile aborts past the bound and leaves no partial file`() = runBlocking {
+        server.enqueue(MockResponse().setBody("y".repeat(10_000)))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/big.mp4"),
+            dest,
+            maxBytes = 1024,
+        )
+
+        assertTrue(!ok)
+        assertTrue(!dest.exists())
+    }
+
+    @Test
+    fun `downloadFile is false when the route refuses`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("nope"))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/missing.mp4"),
+            dest,
+            maxBytes = 1024 * 1024,
+        )
+
+        assertTrue(!ok)
+        assertEquals(0L, dest.length())
+        dest.delete()
+    }
 }
