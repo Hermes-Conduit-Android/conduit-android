@@ -1,14 +1,10 @@
 # Conduit for Android
 
-**Your self-hosted Hermes, in your pocket.**
-
-Conduit is a native Kotlin client for [Hermes](https://hermes-agent.nousresearch.com) —
+Conduit is a native Kotlin client for [Hermes](https://hermes-agent.nousresearch.com),
 the agent server you run yourself. It's the Android port of
 [Hermes Conduit for iOS](https://github.com/kaishi00/hermes-conduit) by kaishi00.
-Your bots live on your machine; Conduit just talks to them. No Conduit cloud,
-no account, nobody else's servers.
-
-<p align="center"><em>你的 Hermes，裝進口袋裡。</em></p>
+Your bots live on your machine; Conduit just talks to them. There is no Conduit
+cloud and no account.
 
 <p align="center">
   <a href="https://discord.gg/JCJCSqnktV">
@@ -32,20 +28,19 @@ no account, nobody else's servers.
 
 ## Why Conduit
 
-- **Self-hosted means yours.** Conduit connects to the Hermes dashboard you
-  run. Your chats, files and history stay on your machine.
-- **A bench of bots.** Every bot gets its own profile and personality — meet
-  Conduit-chan, Mira, Piko, Riri and Default in the screenshots below. Switch
-  in a tap, or put them all in one group room.
-- **Pulse keeps track.** Morning briefs, follow-ups and reports arrive as
-  cards from your own chats, and your ratings teach it what matters.
-- **Reachable anywhere, your way.** Tailscale is the recommended path; a free
-  Cloudflare Tunnel, your own domain or plain same Wi-Fi all work too. Sign
-  in by password, QR scan, or a pasted `conduit://connect` link.
-- **Phone-aware only if you say so.** Location and Health Connect are opt-in
-  and sealed to your own server.
-- **Speaks your language.** 14 languages, including a full Traditional
-  Chinese UI.
+- Conduit connects to the Hermes dashboard you run. Your chats, files and
+  history stay on your machine.
+- Every bot gets its own profile and personality. Meet Conduit-chan, Mira,
+  Piko, Riri and Default in the screenshots below. Switch in a tap, or put
+  them all in one group room.
+- Pulse arrives as cards from your own chats: morning briefs, follow-ups
+  and reports. Your ratings teach it what matters.
+- Tailscale is the recommended path. A free Cloudflare Tunnel, your own
+  domain, or the same Wi-Fi also work. Sign in by password, QR scan, or a
+  pasted `conduit://connect` link.
+- Location and Health Connect are opt-in and sealed to your own
+  server.
+- Available in 14 languages, including a full Traditional Chinese UI.
 
 ## Screenshots
 
@@ -82,31 +77,31 @@ no account, nobody else's servers.
   Artifacts browser, and project/workspace file browsing.
 - **Your phone, with permission** — opt-in Location (including Walking past
   shop watches) and Health Connect sync, sealed to your own server.
-- **14 languages**, offline chat cache, and push notifications through a
-  relay you pair yourself (end-to-end encrypted).
+- **14 languages**, offline chat cache, and push notifications via FCM
+  through a paired relay, UnifiedPush through a distributor, or Direct
+  Connection to your Hermes host (end-to-end encrypted when pairing
+  encryption is set up; otherwise plaintext).
 
 ## Install
 
 Download the signed APK or AAB from
 [Releases](https://github.com/twbluenaxela/conduit-android/releases) and
-install it on **Android 8.0+**. There is no Play Store release yet — the Play
-listing comes later.
+install it on **Android 8.0+**. There is no Play Store release yet.
 
 ## Connect to your Hermes
 
-Conduit connects to a Hermes dashboard **you** run — it has no servers of
-its own and collects nothing (see [Privacy](docs/PRIVACY.md)). To get
-rolling:
+Conduit connects to a Hermes dashboard **you** run. It has no servers of
+its own and collects nothing (see [Privacy](docs/PRIVACY.md)).
 
 1. Make sure the Hermes dashboard is running (with authentication on).
 2. Open Conduit and tap **Need help connecting?** for the guided setup, or
    go straight to the address. **Recommended for now: Tailscale** (free
-   for personal use) — install it on the Hermes machine and this phone,
+   for personal use); install it on the Hermes machine and this phone,
    sign in to the same tailnet, and use the address Hermes shows you (its
    Serve URL or your machine's tailnet name). Same Wi-Fi, a free
    **Cloudflare Tunnel** (`cloudflared tunnel --url http://localhost:9119`
-   on the Hermes machine), or **your own domain** work too — any HTTPS (or
-   private-network `http://`) dashboard address is accepted.
+   on the Hermes machine), or **your own domain** work too. Conduit accepts
+   any HTTPS (or private-network `http://`) dashboard address.
 3. Sign in with your dashboard username and password, scan the pairing QR
    from the sign-in screen, or paste a `conduit://connect` link from
    Hermes/your desktop to prefill it.
@@ -115,6 +110,9 @@ If the tunnel is behind **Cloudflare Access**, create a Zero Trust service
 token and paste its Client ID and secret on the sign-in screen (or later
 under **Settings > Connection**). The token is bound to that dashboard's
 address and stored only on this device.
+
+For optional push, see [relay setup](relay/README.md). Direct Connection
+needs no relay.
 
 ## Build from source
 
@@ -142,11 +140,15 @@ Signed release builds (GitHub Releases now, Play later) are documented in
 
 ## Project status
 
-Pre-1.0 and moving fast: the full roadmap (plans 1–9) is largely built —
-remaining work is mostly on-device verification and a tail of features
-(GPT-Live voice, an optional self-hosted relay). See
+Pre-1.0: the full roadmap (plans 1–9) is largely built. Remaining work is
+GPT-Live voice, Hermes speech streaming (`speak-stream`), a Quick
+Settings tile, Assistant app actions, outgoing calls, plus on-device
+verification. The self-hosted relay is built but optional, because Direct
+Connection needs no relay. See
 [ROADMAP](docs/superpowers/ROADMAP.md) and
-[TODO](docs/superpowers/TODO.md).
+[TODO](docs/superpowers/TODO.md). To contribute or dig deeper, see
+[CONTRIBUTING](CONTRIBUTING.md) and
+[Architecture](docs/ARCHITECTURE.md).
 
 ## Credits & license
 

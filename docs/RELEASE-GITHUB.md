@@ -15,7 +15,7 @@ you can never update the app under the same identity again.
 ```sh
 keytool -genkeypair -v \
   -keystore conduit-upload.jks \
-  -alias conduit \
+  -alias conduit-upload \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
@@ -26,7 +26,7 @@ Actions):
 | --- | --- |
 | `KEYSTORE_BASE64` | `base64 -w0 conduit-upload.jks` |
 | `KEYSTORE_PASSWORD` | the keystore password |
-| `KEY_ALIAS` | `conduit` (or your choice) |
+| `KEY_ALIAS` | `conduit-upload` (or your choice — must match your keystore; existing keystores with other aliases stay valid) |
 | `KEY_PASSWORD` | the key password |
 | `GOOGLE_SERVICES_JSON_B64` | optional: `base64 -w0 app/google-services.json` |
 

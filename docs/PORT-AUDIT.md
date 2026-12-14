@@ -1,59 +1,69 @@
-# Port audit: Android vs iOS Conduit (2026-12-09, master 466893f)
+# Port audit: Android vs iOS Conduit (2026-12-13, v0.2.10 `024dcb4`)
 
-Read-only code audit. Sources: the Android code, `docs/superpowers/TODO.md` (each slice's own "Not ported" list), and ROADMAP. The iOS checkout was **not** available in this sandbox, so iOS behaviour is taken from those notes and from the iOS file references in Kotlin comments; nothing here was built or run. Pulse, Artifacts and the file browser are being ported elsewhere and are left out. "Unbuilt" means the Compose code was written without an Android SDK, so any screen below may also be broken at compile or run time until the PC build.
+This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show HEAD:docs/PORT-AUDIT.md` before this rewrite).
 
-Legend: **Missing** (no code), **Partial** (works, iOS has more), **Risky** (exists but unverified or has a known weak spot).
+## Corrected since 2026-12-09: now built (removed from the gap list)
 
-## P1: gaps people will hit daily
-
-| Area | Gap | Status |
+| Area | What shipped | Evidence in code |
 |---|---|---|
-| Chat menu | "Artifacts", "Change Folder…", Bot's Screen entry point from the chat, and "Gateway" call `comingSoon()` (`ChatScreen.kt` ~571-613). Artifacts and Folder are covered by the other thread; Gateway is not. | Missing |
-| Message menu | **Branch**, **Retry**, **Pin reply** are menu items that only show "Coming soon" (`MessageActions.kt` 262-266, 443). Retry and Branch are everyday actions on iOS. | Missing |
-| Chats list | **Folders** header button is "Coming soon" (`SessionsScreen.kt` 532). iOS project extras: search within projects, sort, rename/delete project, New conversation inside a project. | Missing / Partial |
-| Settings > Chat | The device-only sections are absent: text size, font style, keyboard, long replies, attachment limit, takeover, step summaries, cron reports, haptics. Only the host-side Chat fields and Reply speed exist. | Missing |
-| Push / notifications | Pairing, E2E, approval/reply actions exist, but delivery depends on the push transport decision (foreground socket vs FCM via relay). Relay speaks APNs; no FCM path confirmed. Without it, closed-app approvals, replies and calls do not arrive. | Risky (open decision) |
-| Calls | Calls arrive as a notification, not a Telecom `ConnectionService` (no car/Bluetooth hand-off, no call log). Needs `USE_FULL_SCREEN_INTENT`, which Play restricts. "Answer automatically" from the background may be blocked by Android 12+ rules. | Partial / Risky |
-| Build state | Most of Plans 2.6 onward (cards, voice, bots, groups, Skill Hub, location/health, Bot Screen, widgets, languages) was merged **uncompiled**. The first PC build will probably surface compile errors across `ui/` and `voice/`. | Risky |
+| Message menu: Branch, Retry, Pin reply | Wired to real handlers at the `ChatScreen` call site. The `comingSoon()` defaults in `MessageActions.kt` are fallbacks only. | `ui/ChatScreen.kt:1411-1415` (`viewModel::branch`, `viewModel::retry`, Pin reply toggles `PinnedReplies`); fallbacks at `ui/MessageActions.kt:252-257` |
+| Calls: Telecom `ConnectionService` | Self-managed `ConnectionService`, not just a notification, for **incoming** calls. Manifest declares `android.telecom.ConnectionService`. Outgoing Telecom calls are not placed: `onCreateOutgoingConnection` returns `null`, so the service is incoming-only. | `calls/ConduitConnectionService.kt:30` (incoming) and `:50-53` (`onCreateOutgoingConnection` returns `null`); `AndroidManifest.xml:249-253` |
+| Voice: Local Live | `VoiceMode.LocalLive` is ported (Hermes-turns mode). Caveat: Local Live agent mode (Live > Local) is still not ported. | `voice/VoiceMode.kt:23` and `:7-9`; `voice/live/LocalLive*.kt` |
+| Connection: Cloudflare Access | Access token holder and interceptor, plus Cloudflare-edge sign-in. | `net/CloudflareAccess.kt`; `net/CloudflareEdge.kt`; `ui/SignInViewModel.kt` |
+| Connection: browser/OAuth sign-in | Native OAuth flow with PKCE and a loopback redirect, driven from `SignInViewModel`. | `net/NativeOAuth.kt` (`NativeOAuthFlow`); `ui/SignInViewModel.kt:18` |
+| Settings > Chat: device-only sections | Device-only cards for Text, Typing, Replies, Attachments, Activity and Feedback. Nothing reaches the host. | `ui/ChatDeviceSettingsCards.kt:53-60` |
+| Push transport | FCM, UnifiedPush and Direct Connection all exist. The relay fork is built. | `push/PushTransport.kt:12-45`; `push/ConduitMessagingService.kt:19` (`FirebaseMessagingService`); `push/UnifiedPushReceiver.kt`; `relay/README.md:1-9` |
 
-## P2: feature areas, partly built
+## Still missing at v0.2.10 (verified in code)
 
-**Tasks board** (`TasksScreen.kt`): columns, card detail with moves, comments, delete, New task exist. Missing: board editor, bulk actions, the other detail panels (iOS `KanbanView`).
+**Voice**
 
-**Scheduled jobs** (`ScheduledJobsScreen.kt`): list, detail, run now, pause/resume, editor, delete exist. Missing: pinning, From a blueprint, Show runs in Chats, notify and "let the bot act" switches, per-job Model page, Advanced card (script, run mode, change monitor, skills, continuity), profile-zone label.
+- **GPT-Live.** There is no GPT-Live `VoiceMode` entry and no WebRTC code or dependency. `voice/VoiceMode.kt:8-9` says GPT-Live needs its own wire protocol. iOS speaks WebRTC to OpenAI, so this needs a WebRTC library on Android.
+- **`speak-stream`.** Hermes' streaming speech socket is not ported: a reply is spoken only once it has been made whole. (The live transcription socket is a different socket and **is** built: `transcribe-stream` lives in `voice/HermesLiveTranscription.kt`, opened via `openLiveTranscription` in `data/HermesVoiceApi.kt`. The class KDoc in `HermesVoiceApi.kt` is stale — it still says both streaming sockets are unported. No caller opens `speak-stream`; the generic `openAudioSocket` helper in `data/Connection.kt` takes a path but nothing passes `speak-stream`.)
+- **Live-call tools.** A live call offers only `ask_thread` and `end_conversation`. Missing: jobs (`start_job`, `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions by voice, find/open/read chat, recall memory, and the Hermes web search tool. See `voice/live/GeminiLiveInstructions.kt:40-43`.
+- **Photos on a call.** The still-photo input is not ported (`voice/live/QwenLiveProtocol.kt:56`; also listed in `voice/live/GeminiLiveConversationController.kt:34`).
 
-**Bots**: Home, pictures, editor, menu, reorder, drag, categories, directory, status pills, @mentions, Bot Screen exist. Missing: animated avatars (GIF/video/Bring to Life/generated), MCP setup flows (catalog, keys, OAuth, Add Server), Conduit plugin switch, Work and Folder rows, hidden-bot restore, Info overview sheet, reasoning picker on Edit Bot, "Mention a Bot" in the + menu, `groups.order` sync. Bot Screen: install with sudo, image switch, pinch zoom; its menu entry always shows.
+**Connectors (Skills & tools)**
 
-**Groups / rooms**: list, create, transcript, settings sheet, turn limit, files, invites exist. Missing: inviter-side drafts, linked rooms with friends' Conduits, per-room pictures, room copies, combined rooms, room notifications, read-aloud queue, rooms on Bots Home tiles with talking rings, `groups.attachment.upload` and reading room pictures back.
+- **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.
 
-**Voice**: Classic, Gemini/Qwen/Grok Live, dictation, Read Aloud, wake phrase, push to talk exist. Missing: **GPT-Live** (needs WebRTC), **Local Live**, `speak-stream`, live-call tools (jobs, approvals and questions by voice, Show on Screen, find/open/read chat, recall memory, web search), photos on a call, provider consent screen, live style settings, call saves and the call bar, Keep listening when locked, barge-in over the speaker, voice messages (hold-to-record bar), lock-screen Now Playing / media session for Read Aloud, group-room read-aloud. Risk: the wake loop restarts `SpeechRecognizer` every few seconds (beeps, battery).
+**Groups and rooms**
 
-**Models / Skills & tools**: Models, fallback, helper models, Skill Hub, Connectors, Plugins exist. Missing: skill/toolset detail pages, bulk Turn All On/Off, connector editor, OAuth sign-in, Add Server by hand, plugin settings and catalog detail, Hosted apps, Background review switch, image generation model, Ultrafast choice, iOS chooser page.
+- **Linked rooms: partial.** Receiving and answering invites is built: `RoomInvitesApi` (`data/RoomInvites.kt:231-249`), the join card `RoomInviteSheet` (`ui/RoomExtrasUi.kt:154`), and the Room Invites section in `ui/GroupChatsScreen.kt:361-409`. Still missing: creating and managing Links with friends' Conduits, and sending or drafting invites from Android. `RoomInvitesApi` has no send or create call.
+- **Per-room pictures.** Room settings carry no picture. There is no picture or avatar field in `data/GroupsApi.kt`, `data/GroupRoomSettings.kt` or `ui/GroupRoomSettingsSheet.kt`. Room file attachments exist, but they are not a room picture.
 
-**Appearance**: theme, accent (presets + custom), avatar shape, language exist. Missing (V2 shell dependent): Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, window background, moving background. App icon choice is deliberately skipped (creator art). Light mode is unverified (~178 hardcoded colours; check ReviewCard, InfoCardViews).
+**Bots**
 
-**Connection / sign-in**: password, QR, `conduit://connect`, biometric lock, saved dashboards exist. Missing: browser/OAuth sign-in, **Cloudflare Access**, combined dashboards, Pair a Computer, Last used marker; setup assistant lacks the address form, staged test, review, Repair mode, TLS pages.
+- **Animated avatars.** GIF/video pictures, Bring to Life, and generated pictures are not built. `ui/BotEditorScreen.kt:115-117` says this in so many words.
 
-## P3: phone features
+**Appearance**
 
-- **Widgets/shortcuts/share**: launcher widget (open/New Chat/Talk), shortcuts, share target done. Missing: pick an existing chat when sharing, Sort it out / Remember it, widget workspace labels and resume-last-chat title, Bots/Pulse/Usage widgets, Quick Settings tile, `conduit://new` link, Assistant App Actions, Live Activity equivalent, Focus filter.
-- **Location**: foreground fix only. Missing: background layer (arrive/leave, visits, significant moves; needs `ACCESS_BACKGROUND_LOCATION` and a Play declaration), agent on-demand locate, maps and navigation tools, address search in the place editor, voice readers, Pulse spots. Sealed upload was checked only against an in-test host, not the real notifier.
-- **Health**: Health Connect groups done. Missing: HealthKit-only groups/metrics, detailed raw readings, logged records, cycle days, background sync, read log, `/voice-tools` reads. `health-connect-client` 1.1.0 version is from memory; first sync walks the full history.
-- **Rich cards / notifications**: iOS notification for the info-card countdown is not ported.
-- **Wear OS / Android Auto**: out of scope by the person's decision.
+- **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has only Accent color, Theme, Avatar shape, a Chats preview switch, and App language (`:99`, `:124`, `:145`, `:166`, `:181`). There are no settings for Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, window background, or moving background.
 
-## P4: polish and localisation
+**Phone features**
 
-- Strings with no iOS entry stay English (`docs/superpowers/L10N-untranslated.md`); message timestamps and the Scheduled "once" input are English-shaped. New UI code must use `tr()`.
-- 716+ call sites were rewritten by a codemod: a wrapped string that is also compared or stored as an id would break. Worth a review pass at build time.
-- Per-reply tokens/sec switch and iOS project extras were listed as open in earlier notes; re-check whether they landed.
+- **Quick Settings tile.** There is no `TileService` subclass and no Quick Settings tile entry in `AndroidManifest.xml`. The only mention is a comment in `launch/WidgetLaunchLink.kt:43`.
+
+## Appendix: Unverified since 2026-12-09
+
+The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision dropped them with no "Corrected" evidence and no re-check, so each is **unverified** here: neither confirmed still-missing nor confirmed built. Re-check in code before relying on any item. Where a file now exists on disk, that alone is noted as a needs-check, not as a built claim.
+
+- **Tasks board editor.** The 2026-12-09 audit listed the board editor (with bulk actions and the other detail panels) as missing. `data/KanbanBoardAdmin.kt` and `ui/KanbanBoardEditorSheet.kt` now exist in the tree. That existence is a needs-check only: no verification was done that the editor is wired up or works, so this is not a built claim.
+- **Scheduled-jobs extras.** Pinning, "From a blueprint", Show runs in Chats, the notify and "let the bot act" switches, the per-job Model page, and the Advanced card (script, run mode, change monitor, skills, continuity), plus the profile-zone label.
+- **Chat Gateway entry and Folders.** The chat menu's "Gateway" entry (was `comingSoon()`) and the Chats Folders header button, with the iOS project extras (search within projects, sort, rename/delete project, New conversation inside a project).
+- **Location background layer, agent locate, and maps.** The background layer (saved-place arrive/leave, visits, significant moves), the agent's on-demand locate, maps lookups/navigation, and address search in the place editor. (Pulse-spot geofencing shipped separately; do not conflate it with the general background layer.)
+- **Health background sync and HealthKit-only groups.** Background delivery / periodic sync, HealthKit-only groups and metrics (Mobility, Symptoms, Hearing), detailed raw readings, logged records, cycle days, the read log, and `/voice-tools` reads.
+- **Bot Screen sudo install and pinch zoom.** In-app install with sudo, the sandbox image switch, and pinch zoom (the viewer itself exists; see `ui/BotScreenView.kt` KDoc).
+- **MCP flows.** Bot-editor MCP setup flows beyond the on/off switches: catalog, API keys, OAuth, and Add Server from the bot context. (The separate connector OAuth gap above is the verified Skills & tools entry.)
+- **Combined dashboards.** The merged multi-dashboard view, with the related dropped sign-in items Pair a Computer and the Last used marker. (Saved-dashboard badge colours exist in `ui/theme/ConduitBadges.kt`; that is not the merged view.)
+- **Setup-assistant gaps.** The iOS address form, staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages (`ui/ConnectionSetupAssistant.kt` KDoc lists these as not built; not re-verified end to end on 2026-12-13).
+- **Light-mode risk.** Roughly 178 hardcoded colours at audit time; Light mode unverified screen by screen, especially `ReviewCard` and `InfoCardViews`.
+- **Assistant App Actions.** Send / Log to Hermes, Call a bot, and Ask about the screen (Plan 9). The restored backlog in [TODO](superpowers/TODO.md) carries the same items as "verify before picking up".
 
 ## Suggested order
 
-1. PC build of master and fix compile errors; phone-check the unbuilt slices (nothing below matters until this is green).
-2. Message menu: Retry, Branch, Pin reply.
-3. Settings > Chat device-only sections.
-4. Push transport decision, then closed-app notifications and calls.
-5. Chats Folders button and project extras.
-6. Tasks board editor and Scheduled-job extras.
-7. Voice call tools and GPT-Live; connector OAuth; Cloudflare Access.
+1. `speak-stream` and the live-call tools. Neither needs a new dependency.
+2. Connector OAuth sign-in, the connector editor, and Add Server by hand.
+3. Linked-room creation and invite sending, per-room pictures, and animated avatars.
+4. GPT-Live, after a decision on the WebRTC library.
+5. V2-shell appearance settings and the Quick Settings tile.

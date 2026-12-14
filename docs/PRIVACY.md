@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-10. Fill in the contact email and review before publishing. This is not legal advice.*
+*DRAFT, last updated: 2026-12-13. **Publisher action required before publishing: replace [YOUR CONTACT EMAIL] in "Changes and contact" below with a real contact address, and review this draft.** This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -27,7 +27,7 @@ or crash-reporting service.
 
 - **Location (only if you turn it on in Settings > Location).** While you talk to Hermes, or when you open the app, Conduit can send your phone's position, at the detail you choose (saved places only, your area, or precise), to the Hermes profile you picked. It is encrypted on your phone before it is sent and goes only to your Hermes server (never to the developer or the notification relay). If you also turn on background sharing at Precise, or Walking past in Pulse, the app asks Android for background location so it can notice when you walk past a kind of shop Pulse asked it to watch while the app is closed; those entries are reported to your Hermes server the same way. You can pause it, choose how long the server keeps it, and delete it from the server in the same screen. Saved places' coordinates stay on your phone.
 - **Health data (only if you turn it on in Settings > Health).** Conduit reads the groups you choose (such as steps, heart rate, sleep, workouts, weight — including older history when you choose a history window in that screen) from Health Connect, with your permission in Health Connect, and sends them, encrypted on your phone, to your Hermes server only. It is never sent to the developer, never used for advertising and never sold. Turn it off in the same screen, optionally deleting what the server holds.
-- **App updates (GitHub Releases).** To check for newer Android releases, Conduit sends HTTPS requests to GitHub (`api.github.com` and `github.com` for `twbluenaxela/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata (such as your IP address and app version). You can configure auto-updates, Wi-Fi-only downloads, and the Stable / Pre-release channel in **Settings > Updates**.
+- **App updates (GitHub Releases).** To check for newer Android releases, Conduit sends HTTPS requests to GitHub (`api.github.com`, `github.com`, and `*.githubusercontent.com` asset hosts, for `twbluenaxela/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata (such as your IP address and app version). You can configure auto-updates, Wi-Fi-only downloads, and the Stable / Pre-release channel in **Settings > Updates**.
 
 ## Stored on your device
 
@@ -40,13 +40,22 @@ the app to remove everything.
 
 ## Notifications
 
-If you turn on notifications, the app registers an anonymous Firebase Cloud Messaging token with the notification relay you pair it with — a relay you run yourself; the developer operates none and receives nothing. Notification contents are encrypted on your Hermes server so that the relay and Google cannot read them; the relay and Google see that a notification was sent and its timing. Turn notifications off in Settings > Notifications to delete the registration.
+If you turn on notifications, you pick how they reach the phone in **Settings > Notifications**. There are three ways, and the developer operates none of them and receives nothing from any of them:
+
+- **Firebase (FCM) via your relay.** The app registers an anonymous Firebase Cloud Messaging token with the notification relay you pair it with — your own instance of a relay you run yourself. When pairing encryption is set up, notification contents are encrypted on your Hermes server so that the relay and Google cannot read them; pairings or hosts without that encryption send plaintext notifications, which the relay and Google can read. The relay and Google see that a notification was sent and its timing.
+- **UnifiedPush via a distributor app you choose** (such as ntfy, NextPush or Sunup). You install and pick the distributor, and the app registers the endpoint that distributor issues with your relay — so UnifiedPush delivery also needs a relay URL set; until both the distributor endpoint and a relay URL are ready, Direct Connection covers delivery instead. The distributor sees that endpoint and when pushes are sent to it, and how it handles payloads follows its own privacy policy. When pairing encryption is set up, notification contents are sealed on your Hermes server before they are sent, as with FCM above.
+- **Direct Connection straight to your Hermes host.** No relay and no Google services are involved. The app connects directly to your Hermes server: when live background connection is on, a foreground service can keep that connection live in the background (with its persistent notification) so replies, Bot Chat updates, approvals, questions, calls, Pulse and rooms can arrive promptly; the service never starts while the app is already backgrounded, so opening the app may be needed first, and a periodic background poller checks again roughly every 15 minutes if the service is not running. Direct Connection is restored after a reboot or an app update. Everything travels only between your phone and your Hermes server, at the cost of the app working in the background.
+
+The default, **Automatic**, uses FCM only when Firebase is present on the phone *and* you have set a relay URL; otherwise it uses UnifiedPush if you have chosen a distributor; otherwise it uses Direct Connection, so notifications work without a relay or Firebase from day one. Turn notifications off in Settings > Notifications to stop delivery and delete the registration.
 
 ## Permissions
 
 - **Internet / network state:** to reach your server.
 - **Microphone:** only when you use dictation or voice conversation.
 - **Notifications:** to show alerts if you enable them.
+- **Background service (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING`):** declared for all installs; used only for Direct Connection when you enable it, so the app can keep its direct connection to your Hermes server alive in the background (with a persistent notification) and show replies and calls promptly, without a relay or Google services.
+- **Restart after reboot (`RECEIVE_BOOT_COMPLETED`):** declared for all installs; used only to restore Direct Connection notifications after the phone restarts or the app is updated.
+- **Calls from Hermes (`MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT`):** declared for all installs; used only if you use calls from Hermes (Settings > Calls from Hermes). `MANAGE_OWN_CALLS` lets Conduit handle a call from Hermes as a real phone call of its own through Android's call system; `USE_FULL_SCREEN_INTENT` lets an incoming Hermes call ring full-screen when Android grants full-screen intent (which it may refuse, e.g. on Android 14+), so you can see and answer it. The app itself does not show over the lock screen.
 - **Location (approximate and precise):** only after you turn on Settings > Location. The background-location permission is asked for only when background sharing at Precise (or Pulse Walking past) is on, so geofences can report shops you walk past; nothing is tracked while those are off.
 - **Health Connect (read only, per group):** only after you turn on Settings > Health and allow each in Health Connect.
 - **Camera:** the app opens your phone's camera app to take a picture; it does not access the camera itself. The sign-in screen's QR scanner uses the camera on-device to read a pairing code you point it at; images never leave the phone.
@@ -59,4 +68,4 @@ The app is not directed to children under 13 and does not knowingly collect data
 ## Changes and contact
 
 Changes are published in this file in the project repository, with the date above.
-Questions: [YOUR CONTACT EMAIL] or https://github.com/twbluenaxela/conduit-android/issues
+Questions: **[YOUR CONTACT EMAIL — publisher: replace this placeholder with a real contact address before publishing]** or https://github.com/twbluenaxela/conduit-android/issues
