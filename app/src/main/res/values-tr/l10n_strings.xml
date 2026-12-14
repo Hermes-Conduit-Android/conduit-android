@@ -1030,6 +1030,7 @@
     <string name="l_80071cd75107" formatted="false">"Haritalar"</string>
     <string name="l_802c4ae3355f" formatted="false">"Çok geç dediniz"</string>
     <string name="l_8031a0d2159c" formatted="false">"%s ile aynı"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ Sıkıştırma başarısız oldu: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Sabah özetin"</string>
     <string name="l_808d7dca8a74" formatted="false">"Varsayılan"</string>
     <string name="l_80a24f00798a" formatted="false">"%s sınırının dışında"</string>

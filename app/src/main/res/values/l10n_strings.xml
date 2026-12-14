@@ -1474,6 +1474,7 @@
     <string name="l_80281406a2fb" formatted="false">"Photo library"</string>
     <string name="l_802c4ae3355f" formatted="false">"You said too late"</string>
     <string name="l_8031a0d2159c" formatted="false">"Same as %s"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ Compression failed: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Your morning brief"</string>
     <string name="l_808d7dca8a74" formatted="false">"Default"</string>
     <string name="l_80a24f00798a" formatted="false">"Past the limit of %s"</string>

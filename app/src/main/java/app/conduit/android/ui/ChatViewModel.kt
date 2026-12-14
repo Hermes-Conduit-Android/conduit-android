@@ -455,6 +455,8 @@ class ChatViewModel(
         viewModelScope.launch { loadSessionRow() }
         // Show reply speed: each reply's tokens per second, read when a turn ends.
         viewModelScope.launch { readReplySpeeds() }
+        // A compression outlives the screen that started it.
+        followCompressions()
     }
 
     // Show reply speed (iOS `ReplySpeedReader` and `ReplySpeeds`): the speeds
@@ -1856,15 +1858,49 @@ class ChatViewModel(
     fun compressNow() {
         if (!canCompress) return
         val target = ids.live ?: ids.stored.takeIf { it.isNotBlank() } ?: return
-        _contextMeter.update { it.copy(compressing = true) }
+        // The run belongs to the chat, not this screen ([Compressions]):
+        // leaving doesn't cancel it, and its outcome waits for the chat.
+        if (Compressions.start(heldKey) { connection.compressSession(target) }) {
+            _contextMeter.update { it.copy(compressing = true) }
+        }
+    }
+
+    /**
+     * Follows this chat's compression in [Compressions]: «Compressing…» while
+     * one is out (also on a screen opened after it started), and its outcome
+     * once the chat has opened. An outcome that finished while no screen of
+     * the chat was open is only a note: the resume that opened this screen
+     * already read what Hermes kept.
+     */
+    private fun followCompressions() {
         viewModelScope.launch {
-            try {
-                val result = connection.compressSession(target)
+            combine(Compressions.running, resolvedIds) { running, _ -> heldKey.isNotBlank() && heldKey in running }
+                .distinctUntilChanged()
+                .collect { out -> _contextMeter.update { it.copy(compressing = out) } }
+        }
+        viewModelScope.launch {
+            if (!openedChat.await()) return@launch
+            // Finished before this screen opened: what the resume read is newer.
+            Compressions.take(heldKey)?.let { applyCompressOutcome(it, adoptTranscript = false) }
+            Compressions.outcomes.collect { outcomes ->
+                if (heldKey !in outcomes) return@collect
+                Compressions.take(heldKey)?.let { applyCompressOutcome(it, adoptTranscript = true) }
+            }
+        }
+    }
+
+    private suspend fun applyCompressOutcome(outcome: Compressions.Outcome, adoptTranscript: Boolean) {
+        // `slash-` notes are kept across the transcript replacements a
+        // reconnect or reopen does (mergeLocalSlashNotes).
+        val id = "slash-compress-" + System.currentTimeMillis()
+        when (outcome) {
+            is Compressions.Outcome.Finished -> {
+                val result = outcome.result
                 // A gateway that carries the post-compress history replaces the
                 // transcript with it (iOS `adoptCompressedTranscript`,
                 // AppState+Compression.swift:459-470), then the record lands
                 // under the rows.
-                if (result.messages.isNotEmpty() && !result.isPending && !result.lockHeld) {
+                if (adoptTranscript && result.messages.isNotEmpty() && !result.isPending && !result.lockHeld) {
                     val adopted = result.messages
                     applyImmediate {
                         it.copy(
@@ -1876,27 +1912,25 @@ class ChatViewModel(
                         )
                     }
                 }
-                result.record?.let { words ->
-                    val id = "compress-" + System.currentTimeMillis()
-                    applyImmediate { ChatReducer.systemNote(it, words, id) }
-                }
+                result.record?.let { words -> applyImmediate { ChatReducer.systemNote(it, words, id) } }
                 if (!result.isPending && !result.lockHeld) refreshContextMeter()
-            } catch (t: CancellationException) {
-                throw t
-            } catch (t: RpcSocketClosedException) {
-                // The socket dropped with the request out: Hermes runs a manual
-                // compression to the end on its side (the mutation is shielded
-                // from the request), so this is no failure, only a lost answer.
-                // Say so where the answer would have landed.
-                val id = "compress-" + System.currentTimeMillis()
+            }
+            // The socket dropped with the request out: Hermes runs a manual
+            // compression to the end on its side (the mutation is shielded
+            // from the request), so this is no failure, only a lost answer.
+            // Say so where the answer would have landed.
+            Compressions.Outcome.Dropped -> {
                 val words = tr("The connection dropped while compressing. Hermes keeps going on the server: reopen the chat in a minute to see the result.")
                 applyImmediate { ChatReducer.systemNote(it, "⚠️ $words", id) }
-            } catch (t: Throwable) {
-                applyImmediate { it.copy(error = reason(t)) }
-            } finally {
-                _contextMeter.update { it.copy(compressing = false) }
+            }
+            // As a note, as iOS does (AppState+Compression.swift:131-136): a
+            // failure met on reopening the chat stays where the run was asked.
+            is Compressions.Outcome.Failed -> {
+                val words = trf("⚠️ Compression failed: %s", reason(outcome.error))
+                applyImmediate { ChatReducer.systemNote(it, words, id) }
             }
         }
+        cacheTranscript()
     }
 
     /** `session.context_breakdown`, or null when the host can't answer it. */

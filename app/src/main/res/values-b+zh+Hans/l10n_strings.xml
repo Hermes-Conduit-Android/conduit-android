@@ -1420,6 +1420,7 @@
     <string name="l_80281406a2fb" formatted="false">"照片图库"</string>
     <string name="l_802c4ae3355f" formatted="false">"你说太晚了"</string>
     <string name="l_8031a0d2159c" formatted="false">"与 %s 相同"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ 压缩失败：%s"</string>
     <string name="l_8088b06464a8" formatted="false">"你的晨间简报"</string>
     <string name="l_808d7dca8a74" formatted="false">"默认"</string>
     <string name="l_80a24f00798a" formatted="false">"超出上限 %s"</string>

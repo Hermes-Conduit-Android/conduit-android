@@ -1420,6 +1420,7 @@
     <string name="l_80281406a2fb" formatted="false">"相片圖庫"</string>
     <string name="l_802c4ae3355f" formatted="false">"你說太晚了"</string>
     <string name="l_8031a0d2159c" formatted="false">"與 %s 相同"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ 壓縮失敗：%s"</string>
     <string name="l_8088b06464a8" formatted="false">"你的晨間簡報"</string>
     <string name="l_808d7dca8a74" formatted="false">"預設"</string>
     <string name="l_80a24f00798a" formatted="false">"超出上限 %s"</string>

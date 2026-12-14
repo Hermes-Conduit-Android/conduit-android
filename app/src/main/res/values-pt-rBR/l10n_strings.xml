@@ -1048,6 +1048,7 @@
     <string name="l_80071cd75107" formatted="false">"Mapas"</string>
     <string name="l_802c4ae3355f" formatted="false">"Você disse que foi tarde demais"</string>
     <string name="l_8031a0d2159c" formatted="false">"Igual a %s"</string>
+    <string name="l_80349ffc2382" formatted="false">"⚠️ A compressão falhou: %s"</string>
     <string name="l_8088b06464a8" formatted="false">"Seu resumo da manhã"</string>
     <string name="l_808d7dca8a74" formatted="false">"Padrão"</string>
     <string name="l_80a24f00798a" formatted="false">"Fora do limite de %s"</string>
