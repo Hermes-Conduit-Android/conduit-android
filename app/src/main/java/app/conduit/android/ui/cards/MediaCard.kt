@@ -82,13 +82,17 @@ fun MediaCardView(card: MediaCard) {
     CardFrame(title = card.title, source = card.source) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             playing?.let { item ->
-                InlineVideoPlayer(
-                    url = item.url,
-                    posterUrl = item.artwork,
-                    label = item.title ?: fileName(item.url),
-                )
-                if (item.title != null || item.by != null || item.caption != null) {
-                    MediaText(item)
+                // No label chip here: MediaText below already carries the
+                // title (the failed tile derives the filename itself).
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InlineVideoPlayer(
+                        url = item.url,
+                        posterUrl = item.artwork,
+                        durationLabel = item.duration?.let { mediaClock(it) },
+                    )
+                    if (item.title != null || item.by != null || item.caption != null) {
+                        MediaText(item)
+                    }
                 }
             }
             if (shownVisual.size == 1) {
@@ -212,7 +216,9 @@ private fun MediaText(item: CardMedia) {
 private fun MediaAudioRow(item: CardMedia) {
     val context = LocalContext.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { openUrl(context, item.url) },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -256,10 +262,8 @@ private fun MediaAudioRow(item: CardMedia) {
         }
         Icon(
             ConduitIcons.PlayCircleFill,
-            contentDescription = tr("Play"),
-            modifier = Modifier
-                .size(26.dp)
-                .clickable { openUrl(context, item.url) },
+            contentDescription = null,
+            modifier = Modifier.size(26.dp),
             tint = ConduitColors.Accent,
         )
     }

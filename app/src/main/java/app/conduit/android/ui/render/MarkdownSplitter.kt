@@ -260,7 +260,8 @@ private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", 
 /** The path a `MEDIA:` video tag names, or null when the line isn't one (or names something else). */
 private fun parseMediaVideo(trimmedLine: String): String? {
     val path = MEDIA_TAG_LINE.find(trimmedLine)?.groupValues?.getOrNull(1) ?: return null
-    val ext = path.substringAfterLast('.', "").lowercase(Locale.US)
+    val ext = path.substringBefore('?').substringBefore('#')
+        .substringAfterLast('.', "").lowercase(Locale.US)
     return path.takeIf { ext in VIDEO_EXTENSIONS }
 }
 

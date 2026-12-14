@@ -307,6 +307,7 @@ private fun RenderSegment(
                 resolvePicture = resolvePicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
+                usesAccentSurface = usesAccentSurface,
             )
         }
         is MathSegment -> {
@@ -514,6 +515,8 @@ private fun RenderMarkdownBlocks(
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
                         onOpenPicture = onOpenPicture,
+                        videoClient = videoClient,
+                        readVideoBytes = readVideoBytes,
                         ramp = ramp,
                     )
                 }
@@ -543,6 +546,8 @@ private fun RenderMarkdownBlocks(
                 is MarkdownBlock.Image -> {
                     // A Markdown picture naming a video is a video: Coil would
                     // draw nothing for it, so it plays instead of vanishing.
+                    // Audio/documents take neither path: name the file instead
+                    // of a blank box that opens a blank viewer.
                     val ext = block.url.substringBefore('?').substringBefore('#')
                         .substringAfterLast('.', "").lowercase()
                     if (app.conduit.android.data.AttachmentTypePolicy.videoExtension(ext)) {
@@ -552,7 +557,20 @@ private fun RenderMarkdownBlocks(
                             resolvePicture = resolvePicture,
                             videoClient = videoClient,
                             readVideoBytes = readVideoBytes,
+                            usesAccentSurface = usesAccentSurface,
                         )
+                    } else if (ext in NON_IMAGE_PICTURE_EXTENSIONS) {
+                        val name = block.alt.ifBlank {
+                            block.url.substringAfterLast('/').substringBefore('?')
+                        }
+                        if (name.isNotBlank()) {
+                            Text(
+                                text = name,
+                                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                                else ConduitColors.TextSecondary,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
                     } else {
                         ReplyPictureImage(
                             rawUrl = block.url,
@@ -560,6 +578,7 @@ private fun RenderMarkdownBlocks(
                             imageLoader = imageLoader,
                             resolvePicture = resolvePicture,
                             onOpenPicture = onOpenPicture,
+                            usesAccentSurface = usesAccentSurface,
                         )
                     }
                 }
@@ -576,6 +595,8 @@ private fun RenderMarkdownBlocks(
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
                         onOpenPicture = onOpenPicture,
+                        videoClient = videoClient,
+                        readVideoBytes = readVideoBytes,
                         ramp = ramp,
                         headingColor = headingColor,
                     )
@@ -715,6 +736,8 @@ private fun ConduitBlockQuoteCard(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
     onOpenPicture: ((String) -> Unit)?,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     ramp: MarkdownTypeRamp,
 ) {
     val isDark = AppearanceSettings.isDark
@@ -767,6 +790,8 @@ private fun ConduitBlockQuoteCard(
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
                 onOpenPicture = onOpenPicture,
+                videoClient = videoClient,
+                readVideoBytes = readVideoBytes,
                 ramp = ramp,
             )
         } else {
@@ -927,6 +952,8 @@ private fun ConduitDetailsBlock(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
     onOpenPicture: ((String) -> Unit)?,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
 ) {
@@ -982,6 +1009,8 @@ private fun ConduitDetailsBlock(
                     imageLoader = imageLoader,
                     resolvePicture = resolvePicture,
                     onOpenPicture = onOpenPicture,
+                    videoClient = videoClient,
+                    readVideoBytes = readVideoBytes,
                     ramp = ramp,
                     headingColor = headingColor,
                 )
@@ -1051,10 +1080,17 @@ private fun LinkTapText(
  */
 private val MEDIA_IMAGE_TAG = Regex("""(?m)^[ \t]*MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
 
+/** Extensions a Markdown picture must never be handed to Coil as an image. */
+private val NON_IMAGE_PICTURE_EXTENSIONS = setOf(
+    "mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus",
+    "pdf", "zip", "gz", "tar", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+)
+
 private fun mediaImageTagsAsPictures(content: String): String =
     MEDIA_IMAGE_TAG.replace(content) { match ->
         val path = match.groupValues[1]
-        val ext = path.substringAfterLast('.', "").lowercase()
+        val ext = path.substringBefore('?').substringBefore('#')
+            .substringAfterLast('.', "").lowercase()
         if (app.conduit.android.data.AttachmentTypePolicy.imageExtension(ext)) {
             "![${path.substringAfterLast('/')}]($path)"
         } else {
@@ -1075,6 +1111,7 @@ private fun InlineReplyVideo(
     resolvePicture: ((String) -> String?)?,
     videoClient: okhttp3.OkHttpClient?,
     readVideoBytes: (suspend (String) -> ByteArray?)?,
+    usesAccentSurface: Boolean = false,
 ) {
     val trimmed = rawUrl.trim().removeSurrounding("<", ">")
     val url = remember(trimmed, resolvePicture) {
@@ -1091,7 +1128,8 @@ private fun InlineReplyVideo(
         if (name.isNotBlank()) {
             Text(
                 text = name,
-                color = ConduitColors.TextSecondary,
+                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                else ConduitColors.TextSecondary,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
         }
@@ -1105,6 +1143,7 @@ private fun InlineReplyVideo(
         httpClient = videoClient,
         loadBytes = readVideoBytes,
         label = alt.ifBlank { url.substringAfterLast('/').substringBefore('?') },
+        usesAccentSurface = usesAccentSurface,
     )
 }
 
@@ -1121,6 +1160,7 @@ private fun ReplyPictureImage(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
     onOpenPicture: ((String) -> Unit)?,
+    usesAccentSurface: Boolean = false,
 ) {
     val trimmed = rawUrl.trim().removeSurrounding("<", ">")
     val url = remember(trimmed, resolvePicture) {
@@ -1133,7 +1173,49 @@ private fun ReplyPictureImage(
     if (url == null) {
         // A data URL past the bounds is never drawn as its base64 wall.
         if (trimmed.startsWith("data:", ignoreCase = true)) return
-        if (alt.isNotBlank()) Text(alt, color = ConduitColors.TextSecondary)
+        if (alt.isNotBlank()) {
+            Text(
+                alt,
+                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                else ConduitColors.TextSecondary,
+            )
+        }
+        return
+    }
+    var failed by remember(url) { mutableStateOf(false) }
+    if (failed) {
+        // A load failure names the picture instead of a blank box that
+        // opens a blank viewer (the sent-picture chips already say so).
+        val name = alt.ifBlank { url.substringAfterLast('/').substringBefore('?') }
+        Column(
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (usesAccentSurface) Color.Black.copy(alpha = 0.22f)
+                    else ConduitColors.TextSecondary.copy(alpha = 0.12f),
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (name.isNotBlank()) {
+                Text(
+                    text = name,
+                    color = if (usesAccentSurface) Color.White else ConduitColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = tr("Image unavailable"),
+                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                else ConduitColors.TextSecondary,
+                fontSize = 13.sp,
+            )
+        }
         return
     }
     Box(
@@ -1151,6 +1233,7 @@ private fun ReplyPictureImage(
                 imageLoader = imageLoader,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxWidth(),
+                onError = { failed = true },
             )
         } else {
             AsyncImage(
@@ -1158,6 +1241,7 @@ private fun ReplyPictureImage(
                 contentDescription = alt.ifBlank { null },
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxWidth(),
+                onError = { failed = true },
             )
         }
     }

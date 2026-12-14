@@ -569,6 +569,7 @@ in the same change.
 | Glass | System Liquid Glass, material fallback | Translucent fill + specular rim (no blur) |
 | Haptics | Full impact/notification/Core Haptics set | Selection, tap, long-press, confirm, reject (no custom response waveforms) |
 | Thinking orbs | Vendored `ThinkingOrbs` | None (liquid orb only) |
+| Inline video | Media card opens an AVPlayer sheet; reply video is a file card fetched on open | Media3 player inline where the tile sits, in both contexts (host paths via the bounded gateway byte read) |
 | Destructive color | System red | `ConduitColors.Destructive` token |
 | Spacing tokens | Literals per file | `ConduitSpacing` / `ConduitRadius` objects |
 

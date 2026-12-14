@@ -1599,6 +1599,14 @@ private fun UserAttachmentPreviews(
                         onOpenPicture = onOpenPicture,
                     )
                 }
+            } else if (attachment.kind == AttachmentKind.Video) {
+                // A sent video plays where its row sat, through the same
+                // inline player as reply videos (its uri is a file:// URL).
+                InlineVideoPlayer(
+                    url = attachment.uri,
+                    label = attachment.displayName,
+                    usesAccentSurface = true,
+                )
             } else {
                 UserDocumentPreview(attachment)
             }

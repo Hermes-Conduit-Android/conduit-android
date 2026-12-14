@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -83,14 +85,19 @@ fun InlineVideoPlayer(
     loadBytes: (suspend (String) -> ByteArray?)? = null,
     posterUrl: String? = null,
     label: String? = null,
+    durationLabel: String? = null,
+    usesAccentSurface: Boolean = false,
 ) {
     val context = LocalContext.current
     var started by remember(url) { mutableStateOf(false) }
     var loading by remember(url) { mutableStateOf(false) }
-    var failed by remember(url) { mutableStateOf(false) }
+    // Keyed by client too: the signed client arrives a beat after first
+    // composition, and a failure under the plain client must not stick once
+    // the signed one lands (the builder below already rebuilds on it).
+    var failed by remember(url, httpClient) { mutableStateOf(false) }
     var sourceUri by remember(url) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(started, url) {
+    LaunchedEffect(started, url, httpClient) {
         if (!started || sourceUri != null || failed) return@LaunchedEffect
         val trimmed = url.trim()
         when {
@@ -172,7 +179,11 @@ fun InlineVideoPlayer(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val shape = RoundedCornerShape(14.dp)
         when {
-            failed -> FailedVideoTile(url = url.trim(), label = label)
+            failed -> FailedVideoTile(
+                url = url.trim(),
+                label = label,
+                usesAccentSurface = usesAccentSurface,
+            )
             player != null -> AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -184,32 +195,45 @@ fun InlineVideoPlayer(
                 update = { view -> view.player = player },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .aspectRatio(16f / 9f)
                     .clip(shape),
             )
             loading -> Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
                     .clip(shape)
-                    .background(ConduitColors.TextSecondary.copy(alpha = 0.12f))
-                    .padding(vertical = 36.dp),
+                    .background(
+                        if (usesAccentSurface) Color.Black.copy(alpha = 0.22f)
+                        else ConduitColors.TextSecondary.copy(alpha = 0.12f),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Text(tr("Loading…"), color = ConduitColors.TextSecondary, fontSize = 13.sp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = if (usesAccentSurface) Color.White else ConduitColors.Accent,
+                    )
+                    Text(
+                        tr("Loading…"),
+                        color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                        else ConduitColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
                 }
             }
             else -> VideoPosterTile(
                 posterUrl = posterUrl,
                 label = label,
+                durationLabel = durationLabel,
                 onPlay = { started = true },
             )
         }
-        if (failed && url.trim().startsWith("https://", ignoreCase = true)) {
+        if (failed && (url.trim().startsWith("https://", ignoreCase = true) ||
+                url.trim().startsWith("http://", ignoreCase = true))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { openUrl(context, url.trim()) }) {
                     Text(tr("Open"))
@@ -221,15 +245,25 @@ fun InlineVideoPlayer(
 
 /** The still a video tap replaces: its cover if it has one, over a play badge. */
 @Composable
-private fun VideoPosterTile(posterUrl: String?, label: String?, onPlay: () -> Unit) {
+private fun VideoPosterTile(
+    posterUrl: String?,
+    label: String?,
+    durationLabel: String?,
+    onPlay: () -> Unit,
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.82f))
+            // Without a cover this is quiet-card placeholder, not a black
+            // slab (sibling `MediaTile` fill); the badge/chips carry scrims.
+            .background(
+                if (posterUrl == null) ConduitColors.TextSecondary.copy(alpha = 0.12f)
+                else Color.Black.copy(alpha = 0.82f),
+            )
             .semantics(mergeDescendants = true) {
-                contentDescription = label ?: tr("Video")
+                contentDescription = label?.takeIf { it.isNotBlank() } ?: tr("Video")
             }
             .clickable(role = Role.Button, onClickLabel = tr("Play video")) { onPlay() },
         contentAlignment = Alignment.Center,
@@ -244,25 +278,26 @@ private fun VideoPosterTile(posterUrl: String?, label: String?, onPlay: () -> Un
         }
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.55f)),
+                .background(Color.Black.copy(alpha = 0.45f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 ConduitIcons.Play,
                 contentDescription = null,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(26.dp),
                 tint = Color.White,
             )
         }
-        label?.let { name ->
+        label?.takeIf { it.isNotBlank() }?.let { name ->
             Text(
                 text = name,
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(10.dp)
@@ -271,32 +306,79 @@ private fun VideoPosterTile(posterUrl: String?, label: String?, onPlay: () -> Un
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
+        durationLabel?.let { clock ->
+            Text(
+                text = clock,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
 /** What an unplayable video leaves behind: its name and why, never a dead tap. */
 @Composable
-private fun FailedVideoTile(url: String, label: String?) {
-    val name = label ?: url.substringAfterLast('/').substringBefore('?').ifBlank { tr("Video") }
-    Column(
+private fun FailedVideoTile(url: String, label: String?, usesAccentSurface: Boolean) {
+    val name = label?.takeIf { it.isNotBlank() }
+        ?: url.substringAfterLast('/').substringBefore('?').ifBlank { tr("Video") }
+    // On a sent bubble the code-block recipe (black fill, white text) holds
+    // AA where theme secondary on the accent shade does not (STYLE.md §Color).
+    val fill = if (usesAccentSurface) Color.Black.copy(alpha = 0.22f)
+    else ConduitColors.TextSecondary.copy(alpha = 0.12f)
+    val primary = if (usesAccentSurface) Color.White else ConduitColors.TextPrimary
+    val secondary = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+    else ConduitColors.TextSecondary
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(ConduitColors.TextSecondary.copy(alpha = 0.12f))
+            .background(fill)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = name,
-            color = ConduitColors.TextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-        Text(
-            text = tr("Couldn't play this video."),
-            color = ConduitColors.TextSecondary,
-            fontSize = 13.sp,
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (usesAccentSurface) Color.White.copy(alpha = 0.12f)
+                    else ConduitColors.TextSecondary.copy(alpha = 0.12f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                ConduitIcons.WarningTriangle,
+                contentDescription = null,
+                tint = secondary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = name,
+                color = primary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = tr("Couldn't play this video."),
+                color = secondary,
+                fontSize = 13.sp,
+            )
+        }
     }
 }

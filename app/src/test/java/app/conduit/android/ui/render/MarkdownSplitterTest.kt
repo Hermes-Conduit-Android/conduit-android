@@ -105,6 +105,19 @@ class MarkdownSplitterTest {
     }
 
     @Test
+    fun mediaVideoTagWithQueryOrFragmentStillBecomesVideoSegment() {
+        // Signed/expiring links carry ?sig=…; the extension check must look
+        // past the query while the path itself stays byte-for-byte.
+        val signed = splitMarkdown("MEDIA:https://example.com/clips/demo.mp4?sig=abc123")
+        assertEquals(
+            listOf("https://example.com/clips/demo.mp4?sig=abc123"),
+            signed.filterIsInstance<VideoSegment>().map { it.path },
+        )
+        val frag = splitMarkdown("MEDIA:https://example.com/clips/demo.webm#t=3")
+        assertEquals(1, frag.filterIsInstance<VideoSegment>().size)
+    }
+
+    @Test
     fun mediaTagNamingSomethingElseStaysText() {
         // Pictures are rewritten before splitting; documents and audio keep
         // their tag line rather than becoming a video.

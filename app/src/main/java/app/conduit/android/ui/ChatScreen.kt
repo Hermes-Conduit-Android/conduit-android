@@ -1677,6 +1677,9 @@ fun ChatScreen(
                                     imageLoader = pictureLoader,
                                     resolvePicture = viewModel::pictureUrl,
                                     onOpenPicture = openViewer,
+                                    readPreview = readPreview,
+                                    videoClient = pictureClient,
+                                    readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                     onOpenFailure = { msg ->
                                         botWorkStore.setRefusal(msg, profileName, beside.ref)
                                     },
