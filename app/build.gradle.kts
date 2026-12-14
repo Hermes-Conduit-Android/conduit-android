@@ -111,6 +111,11 @@ dependencies {
     implementation(libs.browser)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Inline video in replies and media cards (iOS AVPlayer), played in place
+    // instead of handed to whichever app takes an ACTION_VIEW intent.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.datasource.okhttp)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     // Walking past: Play services geofences for the shops Pulse asks this phone to watch.

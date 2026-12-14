@@ -198,6 +198,10 @@ fun MarkdownContent(
     resolvePicture: ((String) -> String?)? = null,
     /** A tap on a reply's picture opens the full-screen viewer. */
     onOpenPicture: ((String) -> Unit)? = null,
+    /** Signs a reply video's own-origin stream; the plain client when null. */
+    videoClient: okhttp3.OkHttpClient? = null,
+    /** A `MEDIA:` video's host-path bytes, through the same gateway read pictures use. */
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     /**
      * Settings-density presentation (see [markdownTypeRamp]): smaller body
      * and headings, tighter spacing, primary-colored headings. Defaults to
@@ -221,6 +225,8 @@ fun MarkdownContent(
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
                 onOpenPicture = onOpenPicture,
+                videoClient = videoClient,
+                readVideoBytes = readVideoBytes,
                 compact = compact,
             )
         }
@@ -237,6 +243,8 @@ private fun RenderSegment(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
     onOpenPicture: ((String) -> Unit)?,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     compact: Boolean = false,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
@@ -286,8 +294,19 @@ private fun RenderSegment(
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
                 onOpenPicture = onOpenPicture,
+                videoClient = videoClient,
+                readVideoBytes = readVideoBytes,
                 ramp = ramp,
                 headingColor = headingColor,
+            )
+        }
+        is app.conduit.android.ui.render.VideoSegment -> {
+            InlineReplyVideo(
+                rawUrl = seg.path,
+                alt = seg.path.substringAfterLast('/'),
+                resolvePicture = resolvePicture,
+                videoClient = videoClient,
+                readVideoBytes = readVideoBytes,
             )
         }
         is MathSegment -> {
@@ -428,6 +447,8 @@ private fun RenderMarkdownBlocks(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
     onOpenPicture: ((String) -> Unit)?,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
 ) {
@@ -520,13 +541,27 @@ private fun RenderMarkdownBlocks(
                 }
 
                 is MarkdownBlock.Image -> {
-                    ReplyPictureImage(
-                        rawUrl = block.url,
-                        alt = block.alt,
-                        imageLoader = imageLoader,
-                        resolvePicture = resolvePicture,
-                        onOpenPicture = onOpenPicture,
-                    )
+                    // A Markdown picture naming a video is a video: Coil would
+                    // draw nothing for it, so it plays instead of vanishing.
+                    val ext = block.url.substringBefore('?').substringBefore('#')
+                        .substringAfterLast('.', "").lowercase()
+                    if (app.conduit.android.data.AttachmentTypePolicy.videoExtension(ext)) {
+                        InlineReplyVideo(
+                            rawUrl = block.url,
+                            alt = block.alt,
+                            resolvePicture = resolvePicture,
+                            videoClient = videoClient,
+                            readVideoBytes = readVideoBytes,
+                        )
+                    } else {
+                        ReplyPictureImage(
+                            rawUrl = block.url,
+                            alt = block.alt,
+                            imageLoader = imageLoader,
+                            resolvePicture = resolvePicture,
+                            onOpenPicture = onOpenPicture,
+                        )
+                    }
                 }
 
                 is MarkdownBlock.Details -> {
@@ -1011,7 +1046,8 @@ private fun LinkTapText(
  * picture, so a reply's images draw in place of their tag line: the
  * gateway's own frontends inline them, and the transcript keeps the tag
  * (iOS reads the same host paths through `GatewayMediaDataURLResolver`).
- * A tag naming anything else stays as its text line.
+ * A tag naming a video stays as its line here and the splitter turns it
+ * into a video segment; a tag naming anything else stays text.
  */
 private val MEDIA_IMAGE_TAG = Regex("""(?m)^[ \t]*MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
 
@@ -1025,6 +1061,52 @@ private fun mediaImageTagsAsPictures(content: String): String =
             match.value
         }
     }
+
+/**
+ * A video a reply names — a `MEDIA:<path>` tag or a Markdown picture whose
+ * destination is a video file — resolved like a reply picture and played
+ * inline where its line puts it. A bare host path resolves to itself and is
+ * read through [readVideoBytes]; a link streams.
+ */
+@Composable
+private fun InlineReplyVideo(
+    rawUrl: String,
+    alt: String,
+    resolvePicture: ((String) -> String?)?,
+    videoClient: okhttp3.OkHttpClient?,
+    readVideoBytes: (suspend (String) -> ByteArray?)?,
+) {
+    val trimmed = rawUrl.trim().removeSurrounding("<", ">")
+    val url = remember(trimmed, resolvePicture) {
+        when {
+            trimmed.isEmpty() -> null
+            resolvePicture != null -> resolvePicture(trimmed)
+            else -> ReplyPictures.resolve(trimmed, baseUrl = null)
+        }
+    }
+    if (url == null) {
+        // Nothing drawable under that name; say the file's name rather than
+        // leaving the tag line or an empty gap.
+        val name = alt.ifBlank { trimmed.substringAfterLast('/') }
+        if (name.isNotBlank()) {
+            Text(
+                text = name,
+                color = ConduitColors.TextSecondary,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+        return
+    }
+    InlineVideoPlayer(
+        url = url,
+        modifier = Modifier
+            .padding(vertical = 4.dp)
+            .widthIn(max = 420.dp),
+        httpClient = videoClient,
+        loadBytes = readVideoBytes,
+        label = alt.ifBlank { url.substringAfterLast('/').substringBefore('?') },
+    )
+}
 
 /**
  * A picture a reply names (`![alt](url)`), drawn where its line puts it and

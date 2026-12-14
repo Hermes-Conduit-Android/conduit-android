@@ -58,6 +58,24 @@ data class HtmlSegment(
     val latex: String get() = html
 }
 
+/**
+ * Hermes' `MEDIA:<path>` video tag on its own line (images in the same shape
+ * are rewritten to Markdown pictures before splitting; a video has no
+ * Markdown picture form, so it travels as its own segment).
+ */
+data class VideoSegment(
+    /** The path or URL the tag named, unresolved (the dashboard join happens at draw time). */
+    val path: String,
+) : MarkdownSegment {
+    override val raw: String get() = path
+    override val kind: String get() = "video"
+    val content: String get() = path
+    val text: String get() = path
+    val code: String get() = path
+    val html: String get() = path
+    val url: String get() = path
+}
+
 data class PreviewSegment(
     val path: String? = null,
     val html: String? = null,

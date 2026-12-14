@@ -45,6 +45,7 @@ import app.conduit.android.proto.CardMedia
 import app.conduit.android.proto.CardMediaKind
 import app.conduit.android.proto.MediaCard
 import app.conduit.android.ui.ConduitIcons
+import app.conduit.android.ui.InlineVideoPlayer
 import app.conduit.android.ui.theme.ConduitColors
 import coil3.compose.AsyncImage
 import java.util.Locale
@@ -55,9 +56,10 @@ import java.util.Locale
  * fills the card, several scroll sideways, and audio sits in rows under them.
  *
  * iOS plays in Conduit itself, with AVPlayer behind a sheet and an audio row
- * with its own controls. Android has no player without a new library, so a
- * photo opens full screen in the app and a video or an audio file opens in
- * whichever app takes its ACTION_VIEW intent (`openUrl`).
+ * with its own controls. Android now does the same with Media3: a photo
+ * opens full screen in the app, a video plays inline where its tile was
+ * (`InlineVideoPlayer`), and an audio file still opens in whichever app
+ * takes its ACTION_VIEW intent (`openUrl`).
  */
 
 /** Photos, videos and audio (`RichMediaCard`, `RichMediaCardViews.swift:52-83`). */
@@ -65,20 +67,35 @@ import java.util.Locale
 fun MediaCardView(card: MediaCard) {
     val context = LocalContext.current
     var opened by remember(card) { mutableStateOf<CardMedia?>(null) }
-    // A video plays in whichever app takes it (there is no video player here),
-    // so only a photo opens the viewer.
+    var playing by remember(card) { mutableStateOf<CardMedia?>(null) }
+    // A photo opens the viewer; a video plays inline where its tile was.
     val open: (CardMedia) -> Unit = { item ->
-        if (item.kind == CardMediaKind.Image) opened = item else openUrl(context, item.url)
+        when (item.kind) {
+            CardMediaKind.Image -> opened = item
+            CardMediaKind.Video -> playing = item
+            CardMediaKind.Audio -> openUrl(context, item.url)
+        }
     }
     val visual = card.media.filter { it.kind != CardMediaKind.Audio }
+    val shownVisual = visual.filter { it.url != playing?.url }
     val audio = card.media.filter { it.kind == CardMediaKind.Audio }
     CardFrame(title = card.title, source = card.source) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (visual.size == 1) {
-                MediaTile(item = visual[0], wide = true) { open(visual[0]) }
-            } else if (visual.isNotEmpty()) {
+            playing?.let { item ->
+                InlineVideoPlayer(
+                    url = item.url,
+                    posterUrl = item.artwork,
+                    label = item.title ?: fileName(item.url),
+                )
+                if (item.title != null || item.by != null || item.caption != null) {
+                    MediaText(item)
+                }
+            }
+            if (shownVisual.size == 1) {
+                MediaTile(item = shownVisual[0], wide = true) { open(shownVisual[0]) }
+            } else if (shownVisual.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(visual, key = { it.url }) { item ->
+                    items(shownVisual, key = { it.url }) { item ->
                         MediaTile(item = item, wide = false) { open(item) }
                     }
                 }

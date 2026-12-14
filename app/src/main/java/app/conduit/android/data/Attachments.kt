@@ -224,8 +224,9 @@ object AttachmentTypePolicy {
         return if (kind == AttachmentKind.Image) imageExtension(ext) else videoExtension(ext)
     }
 
-    private fun videoExtension(ext: String): Boolean =
-        ext in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "3gp")
+    /** Whether [ext] names a video the inline player can be handed (MKV/AVI included; the player refuses what it can't decode). */
+    internal fun videoExtension(ext: String): Boolean =
+        ext.lowercase() in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "3gp")
 
     /** "MP4 · 21 MB"; a paste's first words stand in for its type. */
     fun detailLabel(attachment: Attachment): String {
@@ -738,7 +739,8 @@ object ReplyPictures {
             // dashboard-relative routes keep the baseUrl join below.
             trimmed.startsWith("/") &&
                 !trimmed.contains('?') && !trimmed.contains('#') &&
-                AttachmentTypePolicy.imageExtension(trimmed.substringAfterLast('.', "").lowercase()) ->
+                (AttachmentTypePolicy.imageExtension(trimmed.substringAfterLast('.', "").lowercase()) ||
+                    AttachmentTypePolicy.videoExtension(trimmed.substringAfterLast('.', "").lowercase())) ->
                 trimmed
             trimmed.startsWith("/") && !baseUrl.isNullOrBlank() ->
                 baseUrl.trimEnd('/') + trimmed

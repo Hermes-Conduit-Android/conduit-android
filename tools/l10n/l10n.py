@@ -295,6 +295,8 @@ def ph_count(s): return len(re.findall(r'%(?:\d+\$)?s', s))
 # Chinese (the maintainer's languages) until iOS has a translation to copy.
 # Every other language keeps English for these, as before.
 OVERRIDES = {
+    "Play video": {"zh-Hant": "播放影片", "zh-Hans": "播放视频"},
+    "Couldn't play this video.": {"zh-Hant": "無法播放這支影片。", "zh-Hans": "无法播放此视频。"},
     "Import google-services.json file": {"zh-Hant": "匯入 google-services.json 檔案", "zh-Hans": "导入 google-services.json 文件"},
     "That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console.": {"zh-Hant": "無法讀取該檔案。請選擇你從 Firebase 主控台下載的 google-services.json。", "zh-Hans": "无法读取该文件。请选择你从 Firebase 控制台下载的 google-services.json。"},
     "Pair all bots": {"zh-Hant": "配對所有機器人", "zh-Hans": "配对所有机器人"},

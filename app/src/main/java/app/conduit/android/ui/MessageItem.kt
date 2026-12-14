@@ -170,6 +170,10 @@ fun MessageItem(
     resolvePicture: (String) -> String? = { it },
     /** A tap on any picture opens the full-screen viewer at it. */
     onOpenPicture: (String) -> Unit = {},
+    /** Signs a reply video's own-origin stream; the plain client when null. */
+    videoClient: okhttp3.OkHttpClient? = null,
+    /** A `MEDIA:` video's host-path bytes, through the gateway picture read. */
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     /** Each live card name's last chat row (iOS `latestLiveRows`), so only the last one draws. */
     liveRows: Map<String, String> = emptyMap(),
     /** Show reply speed: how fast this reply was written, in tokens per second. */
@@ -231,6 +235,8 @@ fun MessageItem(
                     imageLoader = imageLoader,
                     resolvePicture = resolvePicture,
                     onOpenPicture = onOpenPicture,
+                    videoClient = videoClient,
+                    readVideoBytes = readVideoBytes,
                     modifier = modifier,
                 )
             }
@@ -250,6 +256,8 @@ fun MessageItem(
             imageLoader = imageLoader,
             resolvePicture = resolvePicture,
             onOpenPicture = onOpenPicture,
+            videoClient = videoClient,
+            readVideoBytes = readVideoBytes,
             liveRows = liveRows,
             replySpeed = replySpeed,
             agentName = agentName,
@@ -565,6 +573,8 @@ private fun UserBubble(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: (String) -> String?,
     onOpenPicture: (String) -> Unit,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -646,6 +656,8 @@ private fun UserBubble(
                             imageLoader = imageLoader,
                             resolvePicture = resolvePicture,
                             onOpenPicture = onOpenPicture,
+                            videoClient = videoClient,
+                            readVideoBytes = readVideoBytes,
                         )
                     }
                     if (message.attachments.isNotEmpty()) {
@@ -760,6 +772,8 @@ private fun AssistantMessage(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: (String) -> String?,
     onOpenPicture: (String) -> Unit,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     liveRows: Map<String, String>,
     replySpeed: Double?,
     agentName: String,
@@ -945,6 +959,8 @@ private fun AssistantMessage(
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
                         onOpenPicture = onOpenPicture,
+                        videoClient = videoClient,
+                        readVideoBytes = readVideoBytes,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1016,6 +1032,8 @@ private fun AssistantMessage(
                                 imageLoader = imageLoader,
                                 resolvePicture = resolvePicture,
                                 onOpenPicture = onOpenPicture,
+                                videoClient = videoClient,
+                                readVideoBytes = readVideoBytes,
                             )
                         }
                     }
@@ -1433,6 +1451,8 @@ private fun AssistantCardBoard(
     imageLoader: coil3.ImageLoader?,
     resolvePicture: (String) -> String?,
     onOpenPicture: (String) -> Unit,
+    videoClient: okhttp3.OkHttpClient? = null,
+    readVideoBytes: (suspend (String) -> ByteArray?)? = null,
 ) {
     val markdown = board.markdown
     if (board.cards.isEmpty() && markdown != null) {
@@ -1444,6 +1464,8 @@ private fun AssistantCardBoard(
             imageLoader = imageLoader,
             resolvePicture = resolvePicture,
             onOpenPicture = onOpenPicture,
+            videoClient = videoClient,
+            readVideoBytes = readVideoBytes,
         )
         return
     }

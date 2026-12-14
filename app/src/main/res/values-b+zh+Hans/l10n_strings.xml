@@ -859,6 +859,7 @@
     <string name="l_4bed336194a9" formatted="false">"输出"</string>
     <string name="l_4bf18e376494" formatted="false">"正在发送答案"</string>
     <string name="l_4c078126d382" formatted="false">"没有匹配的插件"</string>
+    <string name="l_4c0bed5508f3" formatted="false">"无法播放此视频。"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse 提到了这件事：%s\n\n再多说说。"</string>
     <string name="l_4c21f75bc670" formatted="false">"无法创建机器人：%s"</string>
     <string name="l_4c2b30662e98" formatted="false">"这部手机上聊天文字的大小与字体。每条消息与回复都套用。"</string>
@@ -898,6 +899,7 @@
     <string name="l_4ec332b0f17e" formatted="false">"搜索模型或输入 ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"试一次测试来电"</string>
     <string name="l_4eca6976dd1b" formatted="false">"展开定时任务"</string>
+    <string name="l_4ef474a5d3fc" formatted="false">"播放视频"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"开始于 %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse 提到了这件事：%s\n\n查明哪里出了问题，并把它修好。"</string>
     <string name="l_4f207a935b7c" formatted="false">"开始计时"</string>

@@ -322,6 +322,20 @@ class AttachmentsTest {
         )
     }
 
+    @Test
+    fun aHostVideoPathStaysBareLikeAPicturePath() {
+        // A MEDIA: video's host path travels the same way: bare, so the
+        // bytes read (gateway data-url route) names the host file itself.
+        assertEquals(
+            "/home/redna/clips/demo.mp4",
+            ReplyPictures.resolve("/home/redna/clips/demo.mp4", "https://box:9443"),
+        )
+        assertEquals(
+            "https://example.com/demo.mov",
+            ReplyPictures.resolve("https://example.com/demo.mov", "https://box:9443"),
+        )
+    }
+
     // --- pictures a stored prompt names (iOS splitUserImageReferences) ---
 
     @Test

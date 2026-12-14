@@ -859,6 +859,7 @@
     <string name="l_4bed336194a9" formatted="false">"輸出"</string>
     <string name="l_4bf18e376494" formatted="false">"正在傳送答案"</string>
     <string name="l_4c078126d382" formatted="false">"沒有符合的外掛"</string>
+    <string name="l_4c0bed5508f3" formatted="false">"無法播放這支影片。"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse 提到了這件事：%s\n\n再多說說。"</string>
     <string name="l_4c21f75bc670" formatted="false">"無法建立機器人：%s"</string>
     <string name="l_4c2b30662e98" formatted="false">"這支手機上聊天文字的大小與字型。每則訊息與回覆都套用。"</string>
@@ -898,6 +899,7 @@
     <string name="l_4ec332b0f17e" formatted="false">"搜尋模型或輸入 ID"</string>
     <string name="l_4ec86e4f1150" formatted="false">"試一次測試來電"</string>
     <string name="l_4eca6976dd1b" formatted="false">"展開排程工作"</string>
+    <string name="l_4ef474a5d3fc" formatted="false">"播放影片"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"開始於 %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse 提到了這件事：%s\n\n查明哪裡出了問題，並把它修好。"</string>
     <string name="l_4f207a935b7c" formatted="false">"開始計時"</string>

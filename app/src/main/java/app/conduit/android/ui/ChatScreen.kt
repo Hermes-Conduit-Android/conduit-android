@@ -1421,6 +1421,8 @@ fun ChatScreen(
                                                 imageLoader = pictureLoader,
                                                 resolvePicture = viewModel::pictureUrl,
                                                 onOpenPicture = openViewer,
+                                                videoClient = pictureClient,
+                                                readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                                 liveRows = liveRows,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,
