@@ -243,4 +243,66 @@ class DashboardHttpTest {
         val recovered = http.json("GET", "/api/profiles/sessions")
         assertTrue(recovered["ok"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun `downloadFile streams a gateway file to disk signed`() = runBlocking {
+        val payload = "x".repeat(300_000)
+        server.enqueue(MockResponse().setBody(payload))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/demo clip.mp4", "profile" to "default"),
+            dest,
+            maxBytes = 1024L * 1024,
+        )
+
+        assertTrue(ok)
+        assertEquals(payload, dest.readText())
+        val recorded = server.takeRequest()
+        assertEquals("GET", recorded.method)
+        assertEquals("/api/fs/download", recorded.requestUrl?.encodedPath)
+        assertEquals("/home/redna/clips/demo clip.mp4", recorded.requestUrl?.queryParameter("path"))
+        assertEquals("default", recorded.requestUrl?.queryParameter("profile"))
+        assertEquals("tok", recorded.getHeader(DashboardHttp.HEADER_SESSION_TOKEN))
+        assertTrue(dest.delete())
+    }
+
+    @Test
+    fun `downloadFile aborts past the bound and leaves no partial file`() = runBlocking {
+        server.enqueue(MockResponse().setBody("y".repeat(10_000)))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        // A destination that does not exist yet, as the player passes: the
+        // announced-length refusal must not create one.
+        val dest = java.nio.file.Files.createTempDirectory("clip").resolve("big.mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/big.mp4"),
+            dest,
+            maxBytes = 1024,
+        )
+
+        assertTrue(!ok)
+        assertTrue(!dest.exists())
+    }
+
+    @Test
+    fun `downloadFile is false when the route refuses`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("nope"))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempFile("clip", ".mp4").toFile()
+
+        val ok = http.downloadFile(
+            "/api/fs/download",
+            listOf("path" to "/home/redna/clips/missing.mp4"),
+            dest,
+            maxBytes = 1024 * 1024,
+        )
+
+        assertTrue(!ok)
+        assertEquals(0L, dest.length())
+        assertTrue(dest.delete())
+    }
 }

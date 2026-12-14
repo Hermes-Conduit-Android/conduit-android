@@ -374,6 +374,71 @@ class DashboardHttp(
         }
     }
 
+    /**
+     * Streams a dashboard file (`/api/fs/download`) to [destination] on disk,
+     * signed in like every other request. This is the route past the data-URL
+     * bound: `/api/fs/read-data-url` stops at 16 MB on both ends, so a large
+     * generated video reaches the phone this way (iOS
+     * `DashboardFileDownload.downloadFile`, which bounds storage at 512 MB).
+     * The body is never held in memory; a file past [maxBytes] (announced or
+     * actual) aborts the transfer and leaves no partial file behind.
+     *
+     * @return true when [destination] holds the whole file.
+     */
+    suspend fun downloadFile(
+        path: String,
+        query: List<Pair<String, String>>,
+        destination: java.io.File,
+        maxBytes: Long,
+    ): Boolean = withContext(Dispatchers.IO) {
+        var url = DashboardUrl.endpoint(base, path)
+        if (query.isNotEmpty()) {
+            url = url.newBuilder().apply {
+                query.forEach { (name, value) -> addQueryParameter(name, value) }
+            }.build()
+        }
+        val builder = Request.Builder().url(url).header("Accept", "*/*")
+        try {
+            authHeader()?.let { (name, value) -> builder.header(name, value) }
+        } catch (_: Throwable) {
+            return@withContext false
+        }
+        val response = try {
+            client.newCall(builder.get().build()).execute()
+        } catch (_: IOException) {
+            return@withContext false
+        }
+        response.use {
+            if (!it.isSuccessful) return@use false
+            val body = it.body ?: return@use false
+            if (body.contentLength() > maxBytes) return@use false
+            destination.parentFile?.mkdirs()
+            var total = 0L
+            var complete = false
+            try {
+                body.byteStream().use { input ->
+                    destination.outputStream().use { output ->
+                        val chunk = ByteArray(256 * 1024)
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read < 0) break
+                            total += read
+                            if (total > maxBytes) return@use false
+                            output.write(chunk, 0, read)
+                        }
+                    }
+                }
+                complete = total > 0
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                complete = false
+            }
+            if (!complete) destination.delete()
+            complete
+        }
+    }
+
     /** Hermes' `detail` (or `error`) from a failed answer, else its words. */
     private fun detailOf(text: String, response: Response): String {
         val obj = parseObjectOrNull(text)
