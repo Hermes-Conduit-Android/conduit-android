@@ -162,6 +162,22 @@ object ChatReducer {
         return s.copy(messages = s.messages + msg)
     }
 
+    // --- turn timer ---
+
+    /**
+     * When the running turn began, in epoch millis (iOS `ChatView.turnStart`):
+     * the last user message that starts a turn. A steer joins the running
+     * turn and a held send hasn't started one. Null when none has a time, so
+     * the working line counts from when it's drawn.
+     */
+    fun turnStartMillis(messages: List<ChatMessage>): Long? {
+        val start = messages.lastOrNull {
+            it.role == Role.User && it.displayKind != "steer" && !it.pending
+        } ?: return null
+        val ts = start.timestamp?.takeIf { it > 0 } ?: return null
+        return (if (ts > 1e12) ts else ts * 1000).toLong()
+    }
+
     // --- reactions ---
 
     /** Whether `message` can carry a tapback (iOS `canReact`): a reply with words, addressable. */

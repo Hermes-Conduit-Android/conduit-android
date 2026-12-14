@@ -195,6 +195,8 @@ fun MessageItem(
     botWorkProfile: String? = null,
     /** Active dashboard id for same-dashboard link ID mending in [BotWorkLinks.resolveTarget]. */
     listDashboardId: String? = null,
+    /** When the running turn began (epoch millis), for the working line's timer. */
+    turnStartedAtMillis: Long? = null,
     /** Opens an extracted [BotWorkLink] card (in beside pane on wide Bot Chat, or full chat). */
     onOpenWorkstreamLink: ((BotWorkLink) -> Unit)? = null,
     /** Opens a workstream referenced by a [BotWorkCall] tool card's expanded "Open W#" button. */
@@ -255,6 +257,7 @@ fun MessageItem(
             pinned = pinned,
             readPreview = readPreview,
             isComplete = isComplete,
+            turnStartedAtMillis = turnStartedAtMillis,
             imageLoader = imageLoader,
             resolvePicture = resolvePicture,
             onOpenPicture = onOpenPicture,
@@ -461,13 +464,19 @@ internal fun ChatWorkingLine(
     agentBot: BotProfile? = null,
     agentProfileName: String? = null,
     botPictures: BotPictureCache? = null,
+    /** When the turn began (epoch millis), so leaving and reopening the chat keeps the count; null counts from now. */
+    turnStartedAtMillis: Long? = null,
 ) {
     val density = LocalDensity.current
     val reduceMotion = rememberReduceMotion()
-    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    var elapsedSeconds by remember(turnStartedAtMillis) {
+        mutableLongStateOf(
+            turnStartedAtMillis?.let { ((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L) } ?: 0L,
+        )
+    }
 
-    LaunchedEffect(Unit) {
-        val started = System.currentTimeMillis()
+    LaunchedEffect(turnStartedAtMillis) {
+        val started = turnStartedAtMillis ?: System.currentTimeMillis()
         while (true) {
             elapsedSeconds = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
             delay(1_000L)
@@ -764,6 +773,7 @@ fun ReplyReferenceQuoteCard(quote: String, modifier: Modifier = Modifier) {
 @Composable
 private fun AssistantMessage(
     message: ChatMessage,
+    turnStartedAtMillis: Long? = null,
     canReact: Boolean,
     onReply: (String) -> Unit,
     onReact: (String) -> Unit,
@@ -887,6 +897,7 @@ private fun AssistantMessage(
                         agentBot = agentBot,
                         agentProfileName = agentProfileName,
                         botPictures = botPictures,
+                        turnStartedAtMillis = turnStartedAtMillis,
                     )
                 } else if (hasVisibleReply) {
                     Row(
