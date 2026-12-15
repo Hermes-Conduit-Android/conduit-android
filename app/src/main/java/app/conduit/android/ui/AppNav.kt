@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
 import app.conduit.android.ui.work.BotWorkSettingsController
 import app.conduit.android.ui.work.BotWorkSettingsScreen
+import app.conduit.android.voice.VOICE_LOG_TAG
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -317,15 +319,39 @@ fun AppNav(
         nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
     }
 
-    // A wake phrase opens the voice conversation: in the chat on screen, else in a new one
-    // (iOS continues the chat you were in last unless "Start a new conversation" is on).
+    // A wake phrase opens the voice conversation where [wakeVoiceTarget] says. Detecting it stopped
+    // the listener, so a phrase that opens nothing starts it again.
     LaunchedEffect(Unit) {
-        app.wake.detections.collect {
+        app.wake.detections.collect { startsFresh ->
             val route = nav.currentDestination?.route.orEmpty()
-            when {
-                route == ROUTE_SIGNIN || route.isEmpty() -> Unit
-                route.startsWith("chat") || route.startsWith("project-chat") -> VoiceLaunch.requests.tryEmit(Unit)
-                else -> { VoiceLaunch.request(); nav.navigate(ROUTE_CHAT_NEW) }
+            val credentials = connection.savedCredentials()
+            val lastChat = app.voicePrefs.lastChat(credentials?.baseUrl)
+            Log.i(VOICE_LOG_TAG, "wake detected route=$route fresh=$startsFresh hasLastChat=${lastChat != null}")
+            val destination = when (val target = wakeVoiceTarget(route, startsFresh, lastChat)) {
+                WakeVoiceTarget.Ignore -> null
+                WakeVoiceTarget.OnScreen -> {
+                    // A chat still loading has no screen to take the event: it finds the request once shown.
+                    if (VoiceLaunch.requests.subscriptionCount.value > 0) VoiceLaunch.requests.tryEmit(Unit) else VoiceLaunch.request()
+                    return@collect
+                }
+                is WakeVoiceTarget.Chat -> ChatStoredRoute.build(target.stored, target.profile)
+                WakeVoiceTarget.NewChat -> ROUTE_CHAT_NEW
+                WakeVoiceTarget.BotChat -> {
+                    val profile = credentials?.profile?.takeIf { it.isNotBlank() } ?: "default"
+                    val botChatId = resolveBotChatForWorkstream(connection, profile)
+                    // Signing out, switching dashboard or profile, or opening a chat during the lookup cancels it.
+                    val routeNow = nav.currentDestination?.route.orEmpty()
+                    val now = connection.savedCredentials()
+                    val stillWanted = routeNow.isNotEmpty() && routeNow != ROUTE_SIGNIN && !isChatRoute(routeNow) &&
+                        now?.baseUrl == credentials?.baseUrl && now?.profile == credentials?.profile
+                    if (!stillWanted) null else botChatId?.let { ChatStoredRoute.build(it, profile) } ?: ROUTE_CHAT_NEW
+                }
+            }
+            if (destination == null) {
+                app.wake.refresh()
+            } else {
+                VoiceLaunch.request()
+                nav.navigate(destination)
             }
         }
     }
@@ -876,6 +902,9 @@ private fun ChatRoute(
             app.chatOnScreenSync.clear()
         }
     }
+    // Left while loading, a chat opens no voice: its request is dropped and wake listens again.
+    // `loading` is read at disposal, so a chat that finished loading keeps the request.
+    DisposableEffect(loading) { onDispose { if (loading) VoiceLaunch.take(); app.wake.refresh() } }
     LaunchedEffect(chatStarted, viewModel, loading, resolvedIds) {
         if (!chatStarted) return@LaunchedEffect
         val visibleIds = listOfNotNull(resolvedIds.live, resolvedIds.stored)
@@ -884,6 +913,7 @@ private fun ChatRoute(
             stored = resolvedIds.stored,
             profile = viewModel.activeProfile,
         )
+        if (!loading) app.voicePrefs.setLastChat(connection.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
         // Clear delivered non-waiting notifications for this chat and tell the host it is on screen.
         app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds)
         app.chatOnScreenSync.show(viewModel.activeProfile, visibleIds)
@@ -1156,6 +1186,28 @@ internal suspend fun resolveBotChatForWorkstream(connection: ConduitConnection, 
     } catch (_: Throwable) {
         null
     }
+}
+
+private fun isChatRoute(route: String) = route.startsWith("chat") || route.startsWith("project-chat")
+
+/** Where a wake phrase opens the voice conversation. */
+internal sealed interface WakeVoiceTarget {
+    data object Ignore : WakeVoiceTarget
+    data object OnScreen : WakeVoiceTarget
+    data class Chat(val stored: String, val profile: String?) : WakeVoiceTarget
+    data object BotChat : WakeVoiceTarget
+    data object NewChat : WakeVoiceTarget
+}
+
+/** The chat on screen, else the last one, else the Bot Chat, as iOS; [startsFresh] asks for a new chat. */
+internal fun wakeVoiceTarget(route: String, startsFresh: Boolean, lastChat: Pair<String, String?>?): WakeVoiceTarget = when {
+    route.isEmpty() || route == ROUTE_SIGNIN -> WakeVoiceTarget.Ignore
+    // The new-chat route, which stays the same after messages are sent in it.
+    route == ROUTE_CHAT_NEW -> WakeVoiceTarget.OnScreen
+    startsFresh -> WakeVoiceTarget.NewChat
+    isChatRoute(route) -> WakeVoiceTarget.OnScreen
+    lastChat != null -> WakeVoiceTarget.Chat(lastChat.first, lastChat.second)
+    else -> WakeVoiceTarget.BotChat
 }
 
 /**
