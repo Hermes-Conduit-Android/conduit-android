@@ -185,6 +185,12 @@ maintainer may invite you to the project with push access. Acceptance
 alone does not guarantee an invitation. The maintainer decides case by
 case, based on the work and on how you work with reviewers.
 
+**PUSH ACCESS DOES NOT EXEMPT YOUR PRs FROM REVIEW.**
+Every PR must be reviewed by someone other than the author.
+Having an AI agent review your PR does not count as "someone other
+than the author" because you are entirely responsible for the code
+submitted to the project by an AI agent under your control.
+
 ## Writing commit messages
 
 Use the conventional `type(scope): summary` shape. Examples from this
