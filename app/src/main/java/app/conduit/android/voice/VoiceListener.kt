@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.util.Log
@@ -76,7 +77,13 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
      */
     fun listen(engine: DictationEngine, words: List<String>, manual: Boolean = false, onResult: (Result) -> Unit) {
         // Hermes when this phone's recognizer was found not to work here.
-        val chosen = DictationFallback.engine(engine, backend() != null, SpeechRecognizers.androidUnusable())
+        val hasBackend = backend() != null
+        val androidUnusable = SpeechRecognizers.androidUnusable()
+        val chosen = DictationFallback.engine(engine, hasBackend, androidUnusable)
+        Log.i(
+            VOICE_LOG_TAG,
+            "listen requested=$engine chosen=$chosen manual=$manual androidUnusable=$androidUnusable hasBackend=$hasBackend",
+        )
         // Keep cue suppression continuously engaged across back-to-back Android turns so
         // no chime leaks between a silence timeout and the next startListening().
         resetSession(deferAudioRestore = chosen == DictationEngine.Android)
@@ -92,8 +99,15 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         if (!isManual || !isListening) return
         turnReleased = true
         val hermes = backend()
-        if (recorder != null && hermes != null) endHermes(generation, hermes)
-        else recognizer?.stopListening()
+        when {
+            recorder != null && hermes != null -> endHermes(generation, hermes)
+            recognizer != null -> recognizer?.stopListening()
+            else -> finish(
+                generation,
+                lastPartial.trim().let { if (it.isNotEmpty()) Result.Words(it) else Result.Silence },
+                deferAudioRestore = true,
+            )
+        }
     }
 
     /** Immediately restores any suppressed audio streams (e.g. before TTS begins speaking). */
@@ -165,6 +179,15 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** A recognizer wanted its own microphone permission: said if nothing can take the turn. */
     private var permissionFailed = false
 
+    /** A recognizer could not use the microphone: said if nothing can take the turn. */
+    private var micFailed = false
+
+    /** When this attempt reached `onReadyForSpeech` (0 until ready), for the immediate-failure window. */
+    private var readyForSpeechAt = 0L
+
+    /** When this attempt started, for bind-latency logging. */
+    private var attemptStartedAt = 0L
+
     /** A push-to-talk window that was let go before its turn ended: recording now would never end. */
     private var turnReleased = false
 
@@ -178,6 +201,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         lastPartial = ""
         busyRetried = false
         permissionFailed = false
+        micFailed = false
         makers = SpeechRecognizers.makers(appContext)
         makerIndex = 0
         val first = makers.firstOrNull()
@@ -192,6 +216,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     }
 
     private fun startMaker(gen: Long, maker: RecognizerMaker, words: List<String>, manual: Boolean) {
+        readyForSpeechAt = 0L
+        attemptStartedAt = SystemClock.elapsedRealtime()
+        Log.i(VOICE_LOG_TAG, "maker started index=$makerIndex name=${maker.name} manual=$manual")
         val r = runCatching { maker.make() }.getOrNull()
         if (r == null) {
             if (!tryNextMaker(gen, words, manual, -1)) noRecognizerLeft(gen)
@@ -199,7 +226,12 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         }
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (gen != generation) return
+                val now = SystemClock.elapsedRealtime()
+                readyForSpeechAt = now
+                Log.i(VOICE_LOG_TAG, "onReadyForSpeech maker=${maker.name} bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
+            }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) {
                 if (gen != generation) return
@@ -232,8 +264,26 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             }
             override fun onError(error: Int) {
                 if (gen != generation) return
-                when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                val sinceReadyMs = if (readyForSpeechAt > 0L) (SystemClock.elapsedRealtime() - readyForSpeechAt).coerceAtLeast(0L) else null
+                val kind = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> RecognizerFallback.Kind.NoMatchOrTimeout
+                    SpeechRecognizer.ERROR_AUDIO -> RecognizerFallback.Kind.Audio
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> RecognizerFallback.Kind.Busy
+                    else -> RecognizerFallback.Kind.Other
+                }
+                val action = RecognizerFallback.action(
+                    kind = kind,
+                    sinceReadyMs = sinceReadyMs,
+                    heardWords = heardWords,
+                    busyRetried = busyRetried,
+                    turnReleased = turnReleased,
+                )
+                Log.w(
+                    VOICE_LOG_TAG,
+                    "onError error=$error action=$action sinceReadyMs=$sinceReadyMs heard=$heardWords released=$turnReleased maker=${maker.name}",
+                )
+                when (action) {
+                    RecognizerFallback.Action.PartialOrSilence -> {
                         val fallback = lastPartial.trim()
                         finish(
                             gen,
@@ -241,32 +291,29 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                             deferAudioRestore = true,
                         )
                     }
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                        if (!busyRetried && !heardWords) {
-                            busyRetried = true
-                            recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-                            recognizer = null
-                            handler.postDelayed(
-                                {
-                                    if (gen == generation) {
-                                        makers.getOrNull(makerIndex)?.let { startMaker(gen, it, words, manual) }
-                                            ?: noRecognizerLeft(gen)
-                                    }
-                                },
-                                BUSY_RETRY_MILLIS,
-                            )
-                        } else {
-                            finish(gen, Result.Failed(tr("The microphone is not available right now.")), deferAudioRestore = true)
-                        }
+                    RecognizerFallback.Action.RetrySameMaker -> {
+                        busyRetried = true
+                        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
+                        recognizer = null
+                        handler.postDelayed(
+                            {
+                                if (gen == generation) {
+                                    makers.getOrNull(makerIndex)?.let { startMaker(gen, it, words, manual) }
+                                        ?: noRecognizerLeft(gen)
+                                }
+                            },
+                            BUSY_RETRY_MILLIS,
+                        )
                     }
-                    SpeechRecognizer.ERROR_AUDIO ->
-                        finish(gen, Result.Failed(tr("The microphone is not available right now.")), deferAudioRestore = true)
-                    else -> {
+                    RecognizerFallback.Action.TryNextMaker -> {
                         // A service that wants its own microphone permission is not the end
                         // here: the next may work, and Hermes needs only the app's.
                         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) permissionFailed = true
+                        if (kind == RecognizerFallback.Kind.Audio || kind == RecognizerFallback.Kind.Busy) micFailed = true
                         if (!tryNextMaker(gen, words, manual, error)) noRecognizerLeft(gen)
                     }
+                    RecognizerFallback.Action.FailMicrophone ->
+                        finish(gen, Result.Failed(tr("The microphone is not available right now.")), deferAudioRestore = true)
                 }
             }
         })
@@ -277,9 +324,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** The current recognizer failed before any words: move to this phone's next one. */
     private fun tryNextMaker(gen: Long, words: List<String>, manual: Boolean, error: Int): Boolean {
         if (gen != generation) return true
-        Log.w("ConduitDictation", "${makers.getOrNull(makerIndex)?.name} failed with error $error")
+        if (error < 0) Log.w(VOICE_LOG_TAG, "${makers.getOrNull(makerIndex)?.name} failed to start")
         if (!SpeechRecognizers.canTryNext(makerIndex, makers.size, heardWords)) return false
         makerIndex++
+        busyRetried = false
         recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
         recognizer = null
         startMaker(gen, makers[makerIndex], words, manual)
@@ -293,6 +341,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
      */
     private fun noRecognizerLeft(gen: Long) {
         if (gen != generation) return
+        Log.w(
+            VOICE_LOG_TAG,
+            "noRecognizerLeft heardWords=$heardWords permissionFailed=$permissionFailed micFailed=$micFailed hasBackend=${backend() != null}",
+        )
         // Tear down the failing recognizer BEFORE scheduling/restoring audio so any error/cancel earcon stays muted.
         recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
         recognizer = null
@@ -305,21 +357,27 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             )
             return
         }
-        SpeechRecognizers.rememberAndroidUnusable()
+        // Transient microphone errors fall through to Hermes for this turn only;
+        // do not permanently blacklist Android STT for the rest of the process.
+        if (!micFailed) SpeechRecognizers.rememberAndroidUnusable()
         if (backend() == null) {
             finish(
                 gen,
                 Result.Failed(
-                    if (permissionFailed) tr("Dictation needs microphone and speech recognition access. You can allow them in Settings.")
-                    else tr("Dictation isn't available right now."),
+                    when {
+                        permissionFailed ->
+                            tr("Dictation needs microphone and speech recognition access. You can allow them in Settings.")
+                        micFailed -> tr("The microphone is not available right now.")
+                        else -> tr("Dictation isn't available right now.")
+                    },
                 ),
                 deferAudioRestore = true,
             )
             return
         }
-        Log.w("ConduitDictation", "no recognizer worked: Hermes takes the turn")
+        Log.w(VOICE_LOG_TAG, "no recognizer worked: Hermes takes the turn")
         // A hold that was let go ends here: nothing recorded, as its tap produced nothing.
-        if (isManual && turnReleased) {
+        if (turnReleased) {
             finish(gen, Result.Silence, deferAudioRestore = true)
             return
         }
@@ -385,6 +443,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     }
 
     private fun listenHermes(gen: Long, manual: Boolean) {
+        Log.i(VOICE_LOG_TAG, "listenHermes start manual=$manual")
         val hermes = backend()
         if (hermes == null) {
             finish(gen, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))

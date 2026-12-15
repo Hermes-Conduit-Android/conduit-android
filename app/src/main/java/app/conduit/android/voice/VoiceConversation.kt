@@ -1,6 +1,7 @@
 package app.conduit.android.voice
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,7 +107,7 @@ class VoiceConversationController(
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
-        listener.listen(prefs.voiceMessageEngine(), words(), manual = true) { result -> handle(result, manual = true) }
+        startListening("beginPushToTalk", manual = true)
     }
 
     /** The hold button came up: send what was said, or drop it when [send] is false or the press was a tap. */
@@ -129,7 +130,13 @@ class VoiceConversationController(
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
-        listener.listen(prefs.voiceMessageEngine(), words()) { result -> handle(result, manual = false) }
+        startListening("listen", manual = false)
+    }
+
+    private fun startListening(at: String, manual: Boolean) {
+        val engine = prefs.voiceMessageEngine()
+        Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
+        listener.listen(engine, words(), manual = manual) { result -> handle(result, manual = manual) }
     }
 
     private fun handle(result: VoiceListener.Result, manual: Boolean) {

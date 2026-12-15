@@ -23,7 +23,11 @@ class VoiceModelsTest {
         assertEquals(DictationEngine.Hermes, DictationEngine.resolved("hermes"))
         assertEquals(DictationEngine.Hermes, DictationEngine.forVoiceMessage(null, DictationEngine.Hermes))
         assertEquals(DictationEngine.Android, DictationEngine.forVoiceMessage("android", DictationEngine.Hermes))
+        assertEquals(DictationEngine.Hermes, DictationEngine.forVoiceMessage("hermes", DictationEngine.Hermes))
+        assertEquals(DictationEngine.Android, DictationEngine.forVoiceMessage("android", DictationEngine.Android))
+        assertEquals(DictationEngine.Android, DictationEngine.forVoiceMessage(null, DictationEngine.Android))
         assertEquals(DictationEngine.Hermes, DictationEngine.forVoiceMessage("bogus", DictationEngine.Hermes))
+        assertEquals(DictationEngine.Android, DictationEngine.forVoiceMessage("", DictationEngine.Android))
     }
 
     @Test fun hermesTakesOverWhenThePhonesRecognizerCannotHearTheLanguage() {
@@ -33,9 +37,13 @@ class VoiceModelsTest {
         assertEquals(DictationEngine.Android, DictationFallback.engine(DictationEngine.Android, hermesAvailable = true, androidUnusable = false))
         // No Hermes to fall back to: the phone's own failure is shown, as before.
         assertEquals(DictationEngine.Android, DictationFallback.engine(DictationEngine.Android, hermesAvailable = false, androidUnusable = true))
-        // Hermes was chosen anyway.
+        // A Hermes choice stands whatever the phone's recognizer state.
         assertEquals(DictationEngine.Hermes, DictationFallback.engine(DictationEngine.Hermes, hermesAvailable = true, androidUnusable = false))
         assertEquals(DictationEngine.Hermes, DictationFallback.engine(DictationEngine.Hermes, hermesAvailable = false, androidUnusable = true))
+        assertEquals(DictationEngine.Hermes, DictationFallback.engine(DictationEngine.Hermes, hermesAvailable = false, androidUnusable = false))
+        assertEquals(DictationEngine.Hermes, DictationFallback.engine(DictationEngine.Hermes, hermesAvailable = true, androidUnusable = true))
+        // Android stays selected while usable even without Hermes.
+        assertEquals(DictationEngine.Android, DictationFallback.engine(DictationEngine.Android, hermesAvailable = false, androidUnusable = false))
     }
 
     @Test fun narratedActionsAndEmojiAreNotSpoken() {

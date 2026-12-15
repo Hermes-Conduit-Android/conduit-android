@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.util.Log
 import java.io.ByteArrayOutputStream
 
 /**
@@ -46,18 +47,14 @@ class PcmRecorder(
     @SuppressLint("MissingPermission")
     fun start(onLimit: () -> Unit = {}): Boolean {
         running = true
-        var index = 0
-        var opened: AudioRecord? = null
-        while (index < MicInputPolicy.SOURCES.size && opened == null) {
-            opened = open(index)
-            if (opened == null) index++
-        }
-        if (opened == null) {
+        val first = openNext(0)
+        if (first == null) {
+            Log.w(VOICE_LOG_TAG, "PcmRecorder no source opened")
             running = false
             return false
         }
-        record = opened
-        thread = Thread({ readLoop(index, onLimit) }, "conduit-pcm-recorder").also { it.start() }
+        record = first.first
+        thread = Thread({ readLoop(first.second, onLimit) }, "conduit-pcm-recorder").also { it.start() }
         return true
     }
 
@@ -132,12 +129,17 @@ class PcmRecorder(
             when (MicInputPolicy.step(index, elapsed, sawAudio, n > 0)) {
                 MicInputPolicy.Step.KEEP -> Unit
                 MicInputPolicy.Step.NEXT_SOURCE -> {
+                    Log.w(VOICE_LOG_TAG, "PcmRecorder dead input, switching source index=$index elapsedMs=$elapsed")
                     // Release the dead input first: most devices allow only one
                     // active capture at a time, so opening the next source while
                     // this one still records would fail.
                     record?.let { runCatching { it.stop() }; it.release() }
                     record = null
                     val next = openNext(index + 1)
+                    if (!running) {
+                        next?.first?.let { runCatching { it.stop() }; it.release() }
+                        return
+                    }
                     if (next == null) {
                         reportDeadInput()
                         return
@@ -157,11 +159,13 @@ class PcmRecorder(
 
     /** The first source from [from] that opens, with its index, or null when none does. */
     private fun openNext(from: Int): Pair<AudioRecord, Int>? {
-        var index = from
-        while (index < MicInputPolicy.SOURCES.size) {
+        for (index in from until MicInputPolicy.SOURCES.size) {
             val opened = open(index)
-            if (opened != null) return opened to index
-            index++
+            if (opened != null) {
+                Log.i(VOICE_LOG_TAG, "PcmRecorder opened index=$index source=${MicInputPolicy.SOURCES[index]}")
+                return opened to index
+            }
+            Log.w(VOICE_LOG_TAG, "PcmRecorder open failed index=$index source=${MicInputPolicy.SOURCES[index]}")
         }
         return null
     }
@@ -170,6 +174,7 @@ class PcmRecorder(
         running = false
         if (deadInputReported) return
         deadInputReported = true
+        Log.w(VOICE_LOG_TAG, "PcmRecorder reportDeadInput")
         onDeadInput()
     }
 

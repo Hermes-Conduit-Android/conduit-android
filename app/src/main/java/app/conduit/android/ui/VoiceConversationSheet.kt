@@ -953,72 +953,49 @@ private fun CallPushToTalkControl(
             .width(66.dp)
             .alpha(if (enabled) 1f else 0.4f),
     ) {
-        val gestureModifier = Modifier
-            .size(60.dp)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val origin = down.position
-                    var isCancelling = false
-                    cancelling = false
-                    press.value()
-                    var offset = Offset.Zero
-                    val completed = drag(down.id) { change ->
-                        offset = change.position - origin
-                        isCancelling = hypot(offset.x, offset.y) > cancelDistancePx
-                        cancelling = isCancelling
+        // The gesture lives on one stable outer Box: pressing changes `style`, and
+        // switching the composable that carries `pointerInput` would cancel the
+        // active gesture before release or drag-to-cancel could run.
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val origin = down.position
+                        var isCancelling = false
+                        cancelling = false
+                        press.value()
+                        var offset = Offset.Zero
+                        val completed = drag(down.id) { change ->
+                            offset = change.position - origin
+                            isCancelling = hypot(offset.x, offset.y) > cancelDistancePx
+                            cancelling = isCancelling
+                        }
+                        cancelling = false
+                        release.value(completed && !isCancelling)
                     }
-                    cancelling = false
-                    release.value(completed && !isCancelling)
                 }
-            }
-            .semantics { contentDescription = label }
-
-        when (style) {
-            CallControlStyle.Normal -> {
-                ConduitGlassControl(
-                    cornerRadius = 30.dp,
-                    modifier = gestureModifier,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = ConduitColors.TextPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (style == CallControlStyle.Normal) {
+                ConduitGlassControl(cornerRadius = 30.dp, modifier = Modifier.fillMaxSize()) {
+                    Icon(icon, contentDescription = null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(24.dp))
                 }
-            }
-            CallControlStyle.Selected -> {
+            } else {
+                val fill = if (style == CallControlStyle.Destructive) ConduitColors.Destructive else ConduitColors.TextPrimary
+                val tint = if (style == CallControlStyle.Destructive) Color.White else ConduitColors.Background
                 Box(
-                    modifier = gestureModifier
+                    modifier = Modifier
+                        .fillMaxSize()
                         .clip(CircleShape)
-                        .background(ConduitColors.TextPrimary, CircleShape)
+                        .background(fill, CircleShape)
                         .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = ConduitColors.Background,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-            CallControlStyle.Destructive -> {
-                Box(
-                    modifier = gestureModifier
-                        .clip(CircleShape)
-                        .background(ConduitColors.Destructive, CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                 }
             }
         }
