@@ -57,6 +57,7 @@ NON_EXPORTED_COMPONENTS = {
 
 PERMISSION_GATED_COMPONENTS = {
     ".calls.ConduitConnectionService": "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
+    ".launch.ConduitTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
     "ViewPermissionUsageActivity": "android.permission.START_VIEW_PERMISSION_USAGE",
 }
 
