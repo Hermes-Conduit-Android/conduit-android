@@ -13,6 +13,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 | Connection: browser/OAuth sign-in | Native OAuth flow with PKCE and a loopback redirect, driven from `SignInViewModel`. | `net/NativeOAuth.kt` (`NativeOAuthFlow`); `ui/SignInViewModel.kt:18` |
 | Settings > Chat: device-only sections | Device-only cards for Text, Typing, Replies, Attachments, Activity and Feedback. Nothing reaches the host. | `ui/ChatDeviceSettingsCards.kt:53-60` |
 | Push transport | FCM, UnifiedPush and Direct Connection all exist. The relay fork is built. | `push/PushTransport.kt:12-45`; `push/ConduitMessagingService.kt:19` (`FirebaseMessagingService`); `push/UnifiedPushReceiver.kt`; `relay/README.md:1-9` |
+| Phone features: Quick Settings tile | One-shot Quick Settings tile opens a new chat via `unlockAndRun` (with localized subtitle); registered with `BIND_QUICK_SETTINGS_TILE` and `QS_TILE`. | `launch/ConduitTileService.kt:11-35`; `AndroidManifest.xml:174-183` |
 
 ## Still missing at v0.2.10 (verified in code)
 
@@ -40,10 +41,6 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 - **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has only Accent color, Theme, Avatar shape, a Chats preview switch, a Moving background switch, and App language (`:99`, `:124`, `:145`, `:166`, `:181`, `:196`). There are no settings for Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, or window background.
 
-**Phone features**
-
-- **Quick Settings tile.** There is no `TileService` subclass and no Quick Settings tile entry in `AndroidManifest.xml`. The only mention is a comment in `launch/WidgetLaunchLink.kt:43`.
-
 ## Appendix: Unverified since 2026-12-09
 
 The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision dropped them with no "Corrected" evidence and no re-check, so each is **unverified** here: neither confirmed still-missing nor confirmed built. Re-check in code before relying on any item. Where a file now exists on disk, that alone is noted as a needs-check, not as a built claim.
@@ -66,4 +63,4 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 2. Connector OAuth sign-in, the connector editor, and Add Server by hand.
 3. Linked-room creation and invite sending, per-room pictures, and animated avatars.
 4. GPT-Live, after a decision on the WebRTC library.
-5. V2-shell appearance settings and the Quick Settings tile.
+5. V2-shell appearance settings.

@@ -138,9 +138,9 @@ half-applied. Scheme and host matching is case-insensitive for the
   names the workspace, and `resume` additionally requires `kind`
   (`dashboard` or `bot`), `scope`, `session`, and `unverified`
   (`true`/`false`), plus `bot` for bot-kind references. Duplicated or
-  unknown parameters invalidate the link. The widget and shortcuts (below)
-  only ever emit the unscoped `open`, `newChat`, and `talk` forms, on
-  whichever dashboard is in use.
+  unknown parameters invalidate the link. The widget, shortcuts, and Quick
+  Settings tile (below) only ever emit the unscoped `open`, `newChat`, and
+  `talk` forms, on whichever dashboard is in use.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 
@@ -158,12 +158,15 @@ unreadable are skipped, and the reasons are shown once in the chat.
 Picking an existing chat to share into is not built yet, so every share
 lands in a new chat.
 
-### App shortcuts and home-screen widget
+### App shortcuts, home-screen widget, and Quick Settings tile
 
 Long-pressing the Conduit icon offers **New Chat** and **Talk** (published
 at startup, with labels in the app language). The home-screen widget has
 three buttons (**Open Conduit**, **New Chat**, and **Talk**) that open the
-`conduit://widget/v1/…` links above. Current limits: the widget shows no
+`conduit://widget/v1/…` links above. The Quick Settings tile (**Conduit**,
+subtitle **New Chat**) is a one-shot launcher, not an on/off toggle: tapping
+it unlocks the phone if needed and opens a new chat through the same
+`newChat` link. Current limits: the widget shows no
 workspace or profile labels, no resume-last-chat title, and no chats list;
 there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS Siri-style
 shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about the screen)
