@@ -193,6 +193,37 @@ class SpeechCueSuppressor internal constructor(
     }
 }
 
+internal const val VOICE_LOG_TAG = "ConduitVoice"
+
+/**
+ * Pure policy for [VoiceListener] errors (issue #229): distinguishes user silence
+ * from a broken recognizer that fails before ready-for-speech or immediately after.
+ */
+object RecognizerFallback {
+    const val IMMEDIATE_FAILURE_WINDOW_MS = 500L
+
+    enum class Kind { NoMatchOrTimeout, Audio, Busy, Other }
+    enum class Action { PartialOrSilence, RetrySameMaker, TryNextMaker, FailMicrophone }
+
+    fun action(
+        kind: Kind,
+        sinceReadyMs: Long?,
+        heardWords: Boolean,
+        busyRetried: Boolean = false,
+        turnReleased: Boolean = false,
+    ): Action {
+        if (turnReleased) return Action.PartialOrSilence
+        return when (kind) {
+            Kind.NoMatchOrTimeout ->
+                if (!heardWords && (sinceReadyMs == null || sinceReadyMs < IMMEDIATE_FAILURE_WINDOW_MS)) Action.TryNextMaker
+                else Action.PartialOrSilence
+            Kind.Audio -> if (!heardWords) Action.TryNextMaker else Action.FailMicrophone
+            Kind.Busy -> if (heardWords) Action.FailMicrophone else if (busyRetried) Action.TryNextMaker else Action.RetrySameMaker
+            Kind.Other -> if (!heardWords) Action.TryNextMaker else Action.PartialOrSilence
+        }
+    }
+}
+
 /**
  * The speech recognizers this phone can offer, best first: the on-device one
  * (API 31+), the system's default service, then every other installed
