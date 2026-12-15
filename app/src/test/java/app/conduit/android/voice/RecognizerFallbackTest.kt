@@ -20,12 +20,12 @@ class RecognizerFallbackTest {
     @Test fun audioAndBusyFallThroughBeforeFailing() {
         assertEquals(Action.TryNextMaker, RecognizerFallback.action(Kind.Audio, sinceReadyMs = null, heardWords = false))
         assertEquals(Action.FailMicrophone, RecognizerFallback.action(Kind.Audio, sinceReadyMs = 10L, heardWords = true))
-        assertEquals(Action.FailMicrophone, RecognizerFallback.action(Kind.Audio, sinceReadyMs = null, heardWords = false, turnReleased = true))
+        assertEquals(Action.PartialOrSilence, RecognizerFallback.action(Kind.Audio, sinceReadyMs = null, heardWords = false, turnReleased = true))
 
         assertEquals(Action.RetrySameMaker, RecognizerFallback.action(Kind.Busy, sinceReadyMs = null, heardWords = false, busyRetried = false))
         assertEquals(Action.TryNextMaker, RecognizerFallback.action(Kind.Busy, sinceReadyMs = null, heardWords = false, busyRetried = true))
         assertEquals(Action.FailMicrophone, RecognizerFallback.action(Kind.Busy, sinceReadyMs = 10L, heardWords = true, busyRetried = false))
-        assertEquals(Action.FailMicrophone, RecognizerFallback.action(Kind.Busy, sinceReadyMs = null, heardWords = false, busyRetried = false, turnReleased = true))
+        assertEquals(Action.PartialOrSilence, RecognizerFallback.action(Kind.Busy, sinceReadyMs = null, heardWords = false, busyRetried = false, turnReleased = true))
     }
 
     @Test fun otherErrorsOnlyFallbackWhileFresh() {

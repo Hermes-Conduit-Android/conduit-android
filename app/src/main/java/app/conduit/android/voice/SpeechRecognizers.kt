@@ -212,14 +212,14 @@ object RecognizerFallback {
         busyRetried: Boolean = false,
         turnReleased: Boolean = false,
     ): Action {
-        val fresh = !heardWords && !turnReleased
+        if (turnReleased) return Action.PartialOrSilence
         return when (kind) {
             Kind.NoMatchOrTimeout ->
-                if (fresh && (sinceReadyMs == null || sinceReadyMs < IMMEDIATE_FAILURE_WINDOW_MS)) Action.TryNextMaker
+                if (!heardWords && (sinceReadyMs == null || sinceReadyMs < IMMEDIATE_FAILURE_WINDOW_MS)) Action.TryNextMaker
                 else Action.PartialOrSilence
-            Kind.Audio -> if (fresh) Action.TryNextMaker else Action.FailMicrophone
-            Kind.Busy -> if (!fresh) Action.FailMicrophone else if (busyRetried) Action.TryNextMaker else Action.RetrySameMaker
-            Kind.Other -> if (fresh) Action.TryNextMaker else Action.PartialOrSilence
+            Kind.Audio -> if (!heardWords) Action.TryNextMaker else Action.FailMicrophone
+            Kind.Busy -> if (heardWords) Action.FailMicrophone else if (busyRetried) Action.TryNextMaker else Action.RetrySameMaker
+            Kind.Other -> if (!heardWords) Action.TryNextMaker else Action.PartialOrSilence
         }
     }
 }
