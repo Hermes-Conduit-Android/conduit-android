@@ -193,16 +193,28 @@ class LocalChatNoteStoreTest {
     }
 
     @Test
-    fun `enforces maxNotes and maxBytes while keeping newest note`() {
-        val small = LocalChatNoteStore(root, maxNotes = 3, maxBytes = 20)
+    fun `enforces maxNotes and maxBytes on encoded json while keeping newest note`() {
         val dashboard = "https://cap.example"
-        small.upsert(dashboard, note("slash-notice-chat-1-a", "1234567890", 1.0))
-        small.upsert(dashboard, note("slash-notice-chat-1-b", "abcdefghij", 2.0))
-        small.upsert(dashboard, note("slash-notice-chat-1-c", "klmnopqrst", 3.0))
+        val file = File(File(root, ChatCache.scopeKey(dashboard)), "local-notes.json")
+        // Measure two encoded notes on disk so maxBytes fits exactly two records and drops a third.
+        val probe = LocalChatNoteStore(root, maxNotes = 10, maxBytes = LocalChatNoteStore.MAX_BYTES)
+        val first = note("slash-notice-chat-1-a", "1234567890", 1.0)
+        val second = note("slash-notice-chat-1-b", "abcdefghij", 2.0)
+        val third = note("slash-notice-chat-1-c", "klmnopqrst", 3.0)
+        probe.upsert(dashboard, first)
+        probe.upsert(dashboard, second)
+        val twoNoteBytes = file.length().toInt()
+        probe.wipeDashboard(dashboard)
+
+        val small = LocalChatNoteStore(root, maxNotes = 3, maxBytes = twoNoteBytes)
+        small.upsert(dashboard, first)
+        small.upsert(dashboard, second)
+        small.upsert(dashboard, third)
         assertEquals(listOf("slash-notice-chat-1-b", "slash-notice-chat-1-c"), small.load(dashboard).map { it.id })
+        assertTrue(file.length() <= twoNoteBytes)
 
         // Even a single note larger than maxBytes is retained as the newest entry.
-        small.upsert(dashboard, note("slash-notice-chat-1-huge", "x".repeat(50), 4.0))
+        small.upsert(dashboard, note("slash-notice-chat-1-huge", "x".repeat(twoNoteBytes), 4.0))
         assertEquals(listOf("slash-notice-chat-1-huge"), small.load(dashboard).map { it.id })
     }
 }

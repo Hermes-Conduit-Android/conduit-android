@@ -22,7 +22,7 @@ data class LocalChatNote(
 
 /**
  * Device-local notes kept at `filesDir/chat-cache/<dashboardScope>/local-notes.json`,
- * beside the offline chat copy and wiped with it, bounded to [maxNotes] records.
+ * beside the offline chat copy and wiped with it, bounded to [maxNotes] records and [maxBytes] encoded bytes.
  */
 class LocalChatNoteStore(
     private val root: File?,
@@ -86,10 +86,11 @@ class LocalChatNoteStore(
     private fun trim(records: List<LocalChatNote>): List<LocalChatNote> {
         val capped = records.takeLast(maxNotes.coerceAtLeast(1))
         val byteLimit = maxBytes.coerceAtLeast(1)
-        var total = 0
+        var total = 2 // JSON array brackets "[]"
         var start = capped.size
         for (i in capped.lastIndex downTo 0) {
-            val size = capped[i].content.toByteArray().size + (capped[i].detail?.toByteArray()?.size ?: 0)
+            val encodedSize = json.encodeToString(capped[i]).toByteArray().size
+            val size = if (start < capped.size) encodedSize + 1 else encodedSize
             if (start < capped.size && total + size > byteLimit) break
             total += size
             start = i

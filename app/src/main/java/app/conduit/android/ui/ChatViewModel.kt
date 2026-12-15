@@ -403,6 +403,14 @@ class ChatViewModel(
             return own?.takeIf { it.isNotBlank() } ?: profile
         }
 
+    /** Whether this chat is currently on screen; gates broadcast notices with an empty session id. */
+    @Volatile
+    private var onScreen = true
+
+    fun setOnScreen(visible: Boolean) {
+        onScreen = visible
+    }
+
     /** Serializes local-note disk reads/writes off the Main thread so rapid Notice/Clear events stay ordered. */
     private val noteIoMutex = Mutex()
 
@@ -2392,7 +2400,11 @@ class ChatViewModel(
     }
 
     private fun applyNotice(e: StreamEvent.Notice) {
-        if (e.sessionId.isNotEmpty() && e.sessionId != ids.live && e.sessionId != ids.stored) return
+        if (e.sessionId.isEmpty()) {
+            if (!onScreen) return
+        } else if (e.sessionId != ids.live && e.sessionId != ids.stored) {
+            return
+        }
         val chatId = ids.stored.ifBlank { ids.live.orEmpty() }.ifBlank { return }
         val now = System.currentTimeMillis() / 1000.0
         val (next, msg) = ChatReducer.upsertNotice(_source.value, chatId, e.notice, now)
