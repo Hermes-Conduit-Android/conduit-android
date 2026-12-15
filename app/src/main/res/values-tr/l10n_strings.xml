@@ -2013,6 +2013,7 @@
     <string name="l_f53cfc74c3e1" formatted="false">"Proxy'nizin kullandığı herhangi bir yol öneki."</string>
     <string name="l_f59086afaf91" formatted="false">"İş"</string>
     <string name="l_f5add37aec7d" formatted="false">"Zaten bir alan adım veya ters proxy'm var"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"Fotoğraf veya video çekmek için kamera erişimi gerekir. Ayarlar’dan izin verebilirsiniz."</string>
     <string name="l_f5c8d04f7345" formatted="false">"Devredilen bir ajanın kendi ajanlarını başlatıp koordine etmesine izin verin (yukarıdaki derinliğe kadar)."</string>
     <string name="l_f5d332a557db" formatted="false">"\"Her sohbette göster\", Hermes'in düşünmesini her sohbette gösterir. \"İstendiğinde\" onu gizler; bir adım dizisinin menüsünde ve bir yanıtın ⋯ menüsünde \"Düşünmeyi göster\" kalır. \"Kapalı\" her yerde gizler."</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit sizden ham bir genel bağlantı noktası açmanızı, güvenlik duvarı kuralları oluşturmanızı veya sertifika denetimlerini atlamanızı istemez."</string>

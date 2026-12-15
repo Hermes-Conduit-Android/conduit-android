@@ -1983,6 +1983,7 @@
     <string name="l_f53cfc74c3e1" formatted="false">"프록시에서 사용하는 모든 경로 접두사."</string>
     <string name="l_f59086afaf91" formatted="false">"작업"</string>
     <string name="l_f5add37aec7d" formatted="false">"이미 도메인이나 리버스 프록시가 있어요"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"사진이나 동영상을 찍으려면 카메라 접근 권한이 필요합니다. 설정에서 허용할 수 있습니다."</string>
     <string name="l_f5c8d04f7345" formatted="false">"위임 에이전트가 자체 위임 에이전트를 시작하고 조정하도록 허용합니다(위의 깊이까지)."</string>
     <string name="l_f5d332a557db" formatted="false">"'모든 채팅에서 보기'는 Hermes의 생각을 모든 채팅에 보여줘요. '요청할 때만'은 숨기고, 단계 묶음의 메뉴와 답장의 ⋯에 '생각 보기'를 둬요. '끔'은 어디에서도 보여주지 않아요."</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit은 공용 포트를 그대로 노출하거나, 방화벽 규칙을 만들거나, 인증서 확인을 우회하라고 요구하지 않아요."</string>

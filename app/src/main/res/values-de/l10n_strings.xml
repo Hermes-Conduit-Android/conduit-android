@@ -2013,6 +2013,7 @@
     <string name="l_f53cfc74c3e1" formatted="false">"Jedes Pfadpräfix, das dein Proxy nutzt."</string>
     <string name="l_f59086afaf91" formatted="false">"Arbeit"</string>
     <string name="l_f5add37aec7d" formatted="false">"Ich habe bereits eine Domain oder einen Reverse-Proxy"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"Für Fotos und Videos braucht Conduit Zugriff auf die Kamera. Du kannst ihn in den Einstellungen erlauben."</string>
     <string name="l_f5c8d04f7345" formatted="false">"Lass einen delegierten Agenten eigene Delegierte starten und koordinieren, bis zur obigen Tiefe."</string>
     <string name="l_f5d332a557db" formatted="false">"„In jedem Chat zeigen“ zeigt das Denken von Hermes in jedem Chat. „Auf Anfrage“ blendet es aus, mit „Denkprozess anzeigen“ im Menü eines Durchlaufs und im ⋯ einer Antwort. „Aus“ blendet es überall aus."</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit fordert dich nie auf, einen öffentlichen Port direkt freizugeben, Firewall-Regeln anzulegen oder Zertifikatsprüfungen zu umgehen."</string>
