@@ -177,6 +177,18 @@ jobs:
         run: |
           ./gradlew :app:lintDebug :app:assembleDebug --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx2g"
 
+      # Lets reviewers install a PR build from the Checks tab without building it.
+      # Signed with the runner's throwaway debug key, which changes on every run.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: conduit-debug-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
   # Single stable status check for branch protection even when path-filtered jobs are skipped.
   ci:
     name: CI
