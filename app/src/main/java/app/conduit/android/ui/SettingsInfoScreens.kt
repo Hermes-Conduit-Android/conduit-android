@@ -327,7 +327,7 @@ fun HelpPrivacyScreen(
                         .fillMaxWidth()
                         .padding(14.dp),
                 ) {
-                    Footnote(tr("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim."))
+                    Footnote(tr("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit."))
                 }
             }
         }

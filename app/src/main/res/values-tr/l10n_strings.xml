@@ -150,7 +150,6 @@
     <string name="l_114f63780c16" formatted="false">"Beklemede (çalışmaz)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes bir etkinlik eklemek istiyor"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s için mesaj…"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes eklentileri ana makinenin varsayılan profiline yükler. Değiştirmek için o profile geçin."</string>
     <string name="l_119524ae47dc" formatted="false">"MCP sunucularını yapılandırmadan yeniden yükle"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse'un öğrendikleri"</string>
     <string name="l_11fc14203dd0" formatted="false">"Sonraki adımlar"</string>
@@ -462,7 +461,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermes bir anımsatıcı eklemek istiyor"</string>
     <string name="l_364e701f18f5" formatted="false">"Yeni Sohbet"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Güncellemesi olanlar: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Bu grup sohbeti dağıtılsın mı?"</string>
     <string name="l_368940f8731a" formatted="false">"Bu odanın amacı, tek satırda"</string>
     <string name="l_36902b6e0f20" formatted="false">"Beğeni sonrası"</string>
     <string name="l_36c7e588c385" formatted="false">"Eski sohbetleri otomatik arşivle"</string>
@@ -594,6 +592,7 @@
     <string name="l_47b272ad976d" formatted="false">"Bağlayıcı yeniden yüklemesini onayla"</string>
     <string name="l_47c02b9fe19b" formatted="false">"“%s” sona erdi."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Bilmekte fayda var"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Hepsi okundu"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Beğenmeme sonrası"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Katı"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes bununla ilgili bir sorunla karşılaştı."</string>
@@ -1349,6 +1348,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Bellek sağlayıcısı"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Bu oda dağıtıldı."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Yapıtları göster"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Bu grup sohbeti silinsin mi?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Gösteriliyor"</string>
     <string name="l_a70f57b89079" formatted="false">"Emin değilim"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -1442,6 +1442,7 @@
     <string name="l_afea59a3523b" formatted="false">"Arka plan işlemi bitti"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s ajan çalışıyor"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s ajan çalışıyor"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit bağımsız bir istemcidir; Nous Research ile bağlantılı değildir ve Nous Research tarafından onaylanmamıştır. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Conduit'i yerel ağınız üzerinden bağlamak için gerekenler:"</string>
     <string name="l_b06792894d44" formatted="false">"Sunucu adresi"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Bu dosyalar, başka kişilerin ajanlarının olduğu bir odanın onlarla paylaşabileceği %1$s MB'tan büyük: %2$s."</string>
@@ -1771,7 +1772,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"%s adlı üyeye verildi."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Filtre"</string>
     <string name="l_d7fe708731e8" formatted="false">"Öne taşı"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Dağıt"</string>
     <string name="l_d813b08d8138" formatted="false">"Ulaşmadı"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Çok sık"</string>
     <string name="l_d87414b4425f" formatted="false">"Boş Klasör"</string>
@@ -1901,7 +1901,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"“%s” bitmeden durduruldu."</string>
     <string name="l_e61584f55604" formatted="false">"Kaydedilecek pano değişikliği yok."</string>
     <string name="l_e668e01df93f" formatted="false">"Bu grup sohbetinin ayarlarını değiştirmek için Hermes’e bağlan."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit bağımsız bir istemcidir; Nous Research ile bağlantılı değildir ve Nous Research tarafından onaylanmamıştır. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"Hayır demezseniz devam ediyor"</string>
     <string name="l_e740ad6263f3" formatted="false">"Ağ geçidi bağlantısı kullanılamıyor."</string>
     <string name="l_e74b56a3e782" formatted="false">"Yine de kullan"</string>

@@ -1072,9 +1072,9 @@ private fun GroupRoomScreen(
 
     if (confirmDisband) {
         ConfirmationDialog(
-            title = tr("Disband this group chat?"),
+            title = tr("Delete this group chat?"),
             message = tr("It stops the room's work and can't be reopened."),
-            confirmLabel = tr("Disband"),
+            confirmLabel = tr("Delete"),
             isDestructive = true,
             onConfirm = { confirmDisband = false; scope.launch { session.disband() } },
             onDismiss = { confirmDisband = false },

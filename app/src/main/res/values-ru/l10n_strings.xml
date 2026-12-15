@@ -154,7 +154,6 @@
     <string name="l_114f63780c16" formatted="false">"Отложено (не запускается)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes хочет добавить событие"</string>
     <string name="l_117df3eb57c3" formatted="false">"Сообщение для %s…"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes устанавливает плагины для профиля хоста по умолчанию. Переключитесь на него, чтобы изменить их."</string>
     <string name="l_119524ae47dc" formatted="false">"Перезагрузить MCP-серверы из конфигурации"</string>
     <string name="l_11dba096349b" formatted="false">"Чему научился Pulse"</string>
     <string name="l_11fc14203dd0" formatted="false">"Следующие шаги"</string>
@@ -480,7 +479,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermes хочет добавить напоминание"</string>
     <string name="l_364e701f18f5" formatted="false">"Новый чат"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Доступны обновления: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Расформировать этот групповой чат?"</string>
     <string name="l_368940f8731a" formatted="false">"Для чего эта комната, одной строкой"</string>
     <string name="l_36902b6e0f20" formatted="false">"После оценок «нравится»"</string>
     <string name="l_36c7e588c385" formatted="false">"Автоархивация неактивных чатов"</string>
@@ -618,6 +616,7 @@
     <string name="l_47b272ad976d" formatted="false">"Подтверждать перезагрузку коннекторов"</string>
     <string name="l_47c02b9fe19b" formatted="false">"«%s» завершилось."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Полезно знать"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Всё прочитано"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"После оценок «не нравится»"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Строгий"</string>
     <string name="l_47fc107139cd" formatted="false">"У Hermes возникла с этим проблема."</string>
@@ -1395,6 +1394,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Провайдер памяти"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Эта комната расформирована."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Показать артефакты"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Удалить этот групповой чат?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Показано"</string>
     <string name="l_a70f57b89079" formatted="false">"Не знаю точно"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Минимальный"</string>
@@ -1494,6 +1494,7 @@
     <string name="l_b013d0796330_many" formatted="false">"%s агентов работают"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s агент работает"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s агента работают"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit — независимый клиент, не связанный с Nous Research и не одобренный ею. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Вот что понадобится для подключения Conduit через локальную сеть:"</string>
     <string name="l_b06792894d44" formatted="false">"Адрес сервера"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Эти файлы больше %1$s МБ, которыми комната с агентами других людей может с ними поделиться: %2$s."</string>
@@ -1827,7 +1828,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"Назначено: %s."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Фильтр"</string>
     <string name="l_d7fe708731e8" formatted="false">"Переместить раньше"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Расформировать"</string>
     <string name="l_d813b08d8138" formatted="false">"Не доставлено"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Слишком часто"</string>
     <string name="l_d87414b4425f" formatted="false">"Пустая папка"</string>
@@ -1959,7 +1959,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"«%s» остановлено до завершения."</string>
     <string name="l_e61584f55604" formatted="false">"Нет изменений доски для сохранения."</string>
     <string name="l_e668e01df93f" formatted="false">"Подключитесь к Hermes, чтобы изменить настройки этого группового чата."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit — независимый клиент, не связанный с Nous Research и не одобренный ею. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"Продолжает, если вы не скажете «нет»"</string>
     <string name="l_e740ad6263f3" formatted="false">"Подключение к шлюзу недоступно."</string>
     <string name="l_e74b56a3e782" formatted="false">"Всё равно использовать"</string>

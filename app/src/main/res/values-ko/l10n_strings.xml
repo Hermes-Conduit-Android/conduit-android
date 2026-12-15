@@ -148,7 +148,6 @@
     <string name="l_114f63780c16" formatted="false">"보류(실행 안 함)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes가 이벤트를 추가하려고 해요"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s에게 메시지…"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes는 호스트의 기본 프로필에 플러그인을 설치합니다. 변경하려면 기본 프로필로 전환하세요."</string>
     <string name="l_119524ae47dc" formatted="false">"설정에서 MCP 서버 다시 불러오기"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse가 배운 것"</string>
     <string name="l_11fc14203dd0" formatted="false">"다음 단계"</string>
@@ -453,7 +452,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermes가 미리 알림을 추가하려고 해요"</string>
     <string name="l_364e701f18f5" formatted="false">"새 채팅"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"업데이트 가능: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"이 그룹 채팅을 해산할까요?"</string>
     <string name="l_368940f8731a" formatted="false">"이 방의 용도를 한 줄로"</string>
     <string name="l_36902b6e0f20" formatted="false">"좋아요 후"</string>
     <string name="l_36c7e588c385" formatted="false">"오래된 채팅 자동 보관"</string>
@@ -582,6 +580,7 @@
     <string name="l_47b272ad976d" formatted="false">"커넥터 다시 불러오기 확인"</string>
     <string name="l_47c02b9fe19b" formatted="false">"“%s” 작업이 종료됐어요."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"알아두면 좋은 것"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"모두 읽음"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"싫어요 후"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"엄격"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes에 문제가 생겼습니다."</string>
@@ -1326,6 +1325,7 @@
     <string name="l_a6af5376d76d" formatted="false">"메모리 제공자"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"이 방은 해산됐어요."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"아티팩트 보기"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"이 그룹 채팅을 삭제할까요?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"표시됨"</string>
     <string name="l_a70f57b89079" formatted="false">"잘 모르겠어요"</string>
     <string name="l_a711cca9a4a9" formatted="false">"최소"</string>
@@ -1416,6 +1416,7 @@
     <string name="l_afe36da67645" formatted="false">"1년"</string>
     <string name="l_afea59a3523b" formatted="false">"백그라운드 프로세스 완료됨"</string>
     <string name="l_b013d0796330_other" formatted="false">"에이전트 %s개 실행 중"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit은 독립 클라이언트이며 Nous Research와 제휴하거나 Nous Research의 보증을 받지 않았어요. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"로컬 네트워크로 Conduit을 연결하려면 다음이 필요해요:"</string>
     <string name="l_b06792894d44" formatted="false">"서버 주소"</string>
     <string name="l_b0ae61778d5c" formatted="false">"이 파일들은 다른 사람의 에이전트가 있는 방에서 공유할 수 있는 %1$sMB보다 커요: %2$s."</string>
@@ -1743,7 +1744,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"%s 님에게 배정했어요."</string>
     <string name="l_d7decf1aa22b" formatted="false">"필터"</string>
     <string name="l_d7fe708731e8" formatted="false">"앞으로 이동"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"해산"</string>
     <string name="l_d813b08d8138" formatted="false">"도착하지 않음"</string>
     <string name="l_d81b6bbc0421" formatted="false">"너무 자주"</string>
     <string name="l_d87414b4425f" formatted="false">"빈 폴더"</string>
@@ -1872,7 +1872,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"“%s” 작업이 끝나기 전에 중지됐어요."</string>
     <string name="l_e61584f55604" formatted="false">"저장할 보드 변경 사항이 없어요."</string>
     <string name="l_e668e01df93f" formatted="false">"이 그룹 채팅 설정을 바꾸려면 Hermes에 연결하세요."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit은 독립 클라이언트이며 Nous Research와 제휴하거나 Nous Research의 보증을 받지 않았어요. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"거절하지 않으면 진행합니다"</string>
     <string name="l_e740ad6263f3" formatted="false">"게이트웨이에 연결할 수 없어요."</string>
     <string name="l_e74b56a3e782" formatted="false">"그래도 사용"</string>

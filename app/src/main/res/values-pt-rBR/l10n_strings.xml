@@ -152,7 +152,6 @@
     <string name="l_114f63780c16" formatted="false">"Em espera (não será executada)"</string>
     <string name="l_117d69e9358a" formatted="false">"O Hermes quer adicionar um evento"</string>
     <string name="l_117df3eb57c3" formatted="false">"Mensagem para %s…"</string>
-    <string name="l_11817d484e51" formatted="false">"O Hermes instala plugins para o perfil padrão do host. Mude para ele para alterá-los."</string>
     <string name="l_119524ae47dc" formatted="false">"Recarregar os servidores MCP da configuração"</string>
     <string name="l_11dba096349b" formatted="false">"O que o Pulse aprendeu"</string>
     <string name="l_11fc14203dd0" formatted="false">"Próximos passos"</string>
@@ -471,7 +470,6 @@
     <string name="l_3606d0275a9e" formatted="false">"O Hermes quer adicionar um lembrete"</string>
     <string name="l_364e701f18f5" formatted="false">"Novo Chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Atualizações disponíveis: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Desfazer este chat em grupo?"</string>
     <string name="l_368940f8731a" formatted="false">"Para que serve esta sala, em uma linha"</string>
     <string name="l_36902b6e0f20" formatted="false">"Após polegares para cima"</string>
     <string name="l_36c7e588c385" formatted="false">"Arquivar automaticamente conversas paradas"</string>
@@ -606,6 +604,7 @@
     <string name="l_47b272ad976d" formatted="false">"Confirmar recarga de conectores"</string>
     <string name="l_47c02b9fe19b" formatted="false">"“%s” foi encerrado."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Bom saber"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Tudo em dia"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Após polegares para baixo"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Rigoroso"</string>
     <string name="l_47fc107139cd" formatted="false">"O Hermes teve um problema com isso."</string>
@@ -1372,6 +1371,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Provedor de memória"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Esta sala foi desfeita."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Mostrar artefatos"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Apagar este chat em grupo?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Visível"</string>
     <string name="l_a70f57b89079" formatted="false">"Não tenho certeza"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Mínimo"</string>
@@ -1468,6 +1468,7 @@
     <string name="l_b013d0796330_many" formatted="false">"%s de agentes em execução"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s agente em execução"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agentes em execução"</string>
+    <string name="l_b0180962e790" formatted="false">"O Hermes Conduit é um cliente independente e não é afiliado nem endossado pela Nous Research. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Veja o que você vai precisar para conectar o Conduit pela rede local:"</string>
     <string name="l_b06792894d44" formatted="false">"Endereço do servidor"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Estes arquivos são maiores que os %1$s MB que uma sala com agentes de outras pessoas pode compartilhar com elas: %2$s."</string>
@@ -1799,7 +1800,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"Atribuído a %s."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Filtro"</string>
     <string name="l_d7fe708731e8" formatted="false">"Mover para antes"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Desfazer"</string>
     <string name="l_d813b08d8138" formatted="false">"Não chegou"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Com muita frequência"</string>
     <string name="l_d87414b4425f" formatted="false">"Pasta vazia"</string>
@@ -1930,7 +1930,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"“%s” parou antes de terminar."</string>
     <string name="l_e61584f55604" formatted="false">"Nenhuma alteração no quadro para salvar."</string>
     <string name="l_e668e01df93f" formatted="false">"Conecte-se ao Hermes para alterar os ajustes deste chat em grupo."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"O Hermes Conduit é um cliente independente e não é afiliado nem endossado pela Nous Research. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"Seguindo em frente, a menos que você diga não"</string>
     <string name="l_e740ad6263f3" formatted="false">"A conexão com o gateway não está disponível."</string>
     <string name="l_e74b56a3e782" formatted="false">"Usar mesmo assim"</string>

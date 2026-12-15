@@ -818,7 +818,6 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
             val installed = list.filter { PluginsParse.matches(it, query) }
             val available = PluginsParse.available(catalog.orEmpty(), query)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (!canChange) item { Footnote(tr("Hermes installs plugins for the host's default profile. Switch to it to change them.")) }
                 if (needsRestart) item { Footnote(tr("Restart Hermes' gateway for this change to take effect.")) }
                 notice?.let { msg -> item { Text(msg, color = ConduitColors.Attention, fontSize = 13.sp) } }
                 if (installed.isNotEmpty()) item { SectionTitle(tr("Installed")) }

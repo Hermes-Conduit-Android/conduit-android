@@ -209,7 +209,6 @@
     <string name="l_117a6845cda3" formatted="false">"Use biometrics"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes wants to add an event"</string>
     <string name="l_117df3eb57c3" formatted="false">"Message %s…"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes installs plugins for the host's default profile. Switch to it to change them."</string>
     <string name="l_119524ae47dc" formatted="false">"Reload MCP servers from config"</string>
     <string name="l_11dba096349b" formatted="false">"What Pulse learned"</string>
     <string name="l_11fc14203dd0" formatted="false">"Next steps"</string>
@@ -652,7 +651,6 @@
     <string name="l_364d8cd5f326" formatted="false">"Font style"</string>
     <string name="l_364e701f18f5" formatted="false">"New Chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Updates available: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Disband this group chat?"</string>
     <string name="l_368940f8731a" formatted="false">"What this room is for, in one line"</string>
     <string name="l_36902b6e0f20" formatted="false">"After thumbs up"</string>
     <string name="l_36c22cd09cda" formatted="false">"Saved places (%s/%s)"</string>
@@ -1915,6 +1913,7 @@
     <string name="l_a6d5ef8021f7" formatted="false">"This room was disbanded."</string>
     <string name="l_a6dd1b60b9f7" formatted="false">"Browser sign-in failed. Try again."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Show artifacts"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Delete this group chat?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Shown"</string>
     <string name="l_a70f57b89079" formatted="false">"I’m not sure"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -2047,6 +2046,7 @@
     <string name="l_b013d0796330_many" formatted="false">"%s agents running"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s agent running"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agents running"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Here is what you will need to connect Conduit over your local network:"</string>
     <string name="l_b06792894d44" formatted="false">"Server address"</string>
     <string name="l_b0ae61778d5c" formatted="false">"These files are larger than the %s MB a room with other people's agents can share with them: %s."</string>
@@ -2508,7 +2508,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"Assigned to %s."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Filter"</string>
     <string name="l_d7fe708731e8" formatted="false">"Move Earlier"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Disband"</string>
     <string name="l_d813b08d8138" formatted="false">"Didn’t arrive"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Too often"</string>
     <string name="l_d87414b4425f" formatted="false">"Empty Folder"</string>
@@ -2682,7 +2681,6 @@
     <string name="l_e61584f55604" formatted="false">"No board changes to save."</string>
     <string name="l_e668e01df93f" formatted="false">"Connect to Hermes to change this group chat's settings."</string>
     <string name="l_e6cd0bcfa258" formatted="false">"Hear a sample"</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim."</string>
     <string name="l_e6fb06210faf" formatted="false">"code"</string>
     <string name="l_e70a2d0ec790" formatted="false">"Hermes starts a quick tunnel for the dashboard (cloudflared tunnel --url http://localhost:9119, with your dashboard port), or a named tunnel on your own domain."</string>
     <string name="l_e70c5edf3f8c" formatted="false">"Try a different search or clear your category filter."</string>

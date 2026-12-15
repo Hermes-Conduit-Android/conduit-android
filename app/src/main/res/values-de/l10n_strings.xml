@@ -150,7 +150,6 @@
     <string name="l_114f63780c16" formatted="false">"Geparkt (läuft nicht)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes möchte ein Ereignis hinzufügen"</string>
     <string name="l_117df3eb57c3" formatted="false">"Nachricht an %s …"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes installiert Plugins für das Standardprofil des Hosts. Wechsle dorthin, um sie zu ändern."</string>
     <string name="l_119524ae47dc" formatted="false">"MCP-Server aus der Konfiguration neu laden"</string>
     <string name="l_11dba096349b" formatted="false">"Was Pulse gelernt hat"</string>
     <string name="l_11fc14203dd0" formatted="false">"Nächste Schritte"</string>
@@ -462,7 +461,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermes möchte eine Erinnerung hinzufügen"</string>
     <string name="l_364e701f18f5" formatted="false">"Neuer Chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Updates verfügbar: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Diesen Gruppenchat auflösen?"</string>
     <string name="l_368940f8731a" formatted="false">"Wofür dieser Raum da ist, in einer Zeile"</string>
     <string name="l_36902b6e0f20" formatted="false">"Nach Daumen hoch"</string>
     <string name="l_36c7e588c385" formatted="false">"Inaktive Chats automatisch archivieren"</string>
@@ -594,6 +592,7 @@
     <string name="l_47b272ad976d" formatted="false">"Neuladen von Konnektoren bestätigen"</string>
     <string name="l_47c02b9fe19b" formatted="false">"„%s“ ist beendet."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Gut zu wissen"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Alles gelesen"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Nach Daumen runter"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Streng"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes ist dabei auf ein Problem gestoßen."</string>
@@ -1349,6 +1348,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Gedächtnisanbieter"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Dieser Raum wurde aufgelöst."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Artefakte einblenden"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Diesen Gruppenchat löschen?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Eingeblendet"</string>
     <string name="l_a70f57b89079" formatted="false">"Ich bin mir nicht sicher"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
@@ -1442,6 +1442,7 @@
     <string name="l_afea59a3523b" formatted="false">"Hintergrundprozess abgeschlossen"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s Agent läuft"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s Agenten laufen"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit ist ein unabhängiger Client, der weder mit Nous Research verbunden ist noch von Nous Research unterstützt wird. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Das brauchst du, um Conduit über dein lokales Netzwerk zu verbinden:"</string>
     <string name="l_b06792894d44" formatted="false">"Serveradresse"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Diese Dateien sind größer als die %1$s MB, die ein Raum mit Agenten anderer Personen mit ihnen teilen kann: %2$s."</string>
@@ -1771,7 +1772,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"An %s vergeben."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Filter"</string>
     <string name="l_d7fe708731e8" formatted="false">"Nach vorne"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Auflösen"</string>
     <string name="l_d813b08d8138" formatted="false">"Nicht angekommen"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Zu oft"</string>
     <string name="l_d87414b4425f" formatted="false">"Leerer Ordner"</string>
@@ -1901,7 +1901,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"„%s“ wurde vor dem Ende gestoppt."</string>
     <string name="l_e61584f55604" formatted="false">"Keine Board-Änderungen zu speichern."</string>
     <string name="l_e668e01df93f" formatted="false">"Verbinde dich mit Hermes, um die Einstellungen dieses Gruppenchats zu ändern."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit ist ein unabhängiger Client, der weder mit Nous Research verbunden ist noch von Nous Research unterstützt wird. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"Macht weiter, außer du sagst nein"</string>
     <string name="l_e740ad6263f3" formatted="false">"Gateway-Verbindung nicht verfügbar."</string>
     <string name="l_e74b56a3e782" formatted="false">"Trotzdem verwenden"</string>

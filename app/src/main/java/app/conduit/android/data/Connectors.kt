@@ -336,7 +336,8 @@ class PluginsApi(private val http: DashboardHttp) {
     fun canManage(profile: String): Boolean = profile == "default"
 
     private fun requireDefault(profile: String) {
-        if (!canManage(profile)) throw IOException(tr("Hermes installs plugins for the host's default profile. Switch to it to change them."))
+        // English-only: iOS dropped this wording with per-profile plugin management, so the catalogs hold no key to translate.
+        if (!canManage(profile)) throw IOException("Hermes installs plugins for the host's default profile. Switch to it to change them.")
     }
 
     suspend fun installed(profile: String): List<AgentPluginRow> =

@@ -203,7 +203,6 @@
     <string name="l_117a6845cda3" formatted="false">"使用生物辨識"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes 想加入一個行程"</string>
     <string name="l_117df3eb57c3" formatted="false">"傳送訊息給 %s…"</string>
-    <string name="l_11817d484e51" formatted="false">"Hermes 會為主機的預設設定檔安裝外掛。切換到預設設定檔即可更改。"</string>
     <string name="l_119524ae47dc" formatted="false">"從設定重新載入 MCP 伺服器"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse 學到的"</string>
     <string name="l_11fc14203dd0" formatted="false">"下一步"</string>
@@ -625,7 +624,6 @@
     <string name="l_364d8cd5f326" formatted="false">"字型樣式"</string>
     <string name="l_364e701f18f5" formatted="false">"新聊天"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"可更新：%s"</string>
-    <string name="l_36880d11d77c" formatted="false">"要解散此群組聊天嗎？"</string>
     <string name="l_368940f8731a" formatted="false">"用一句話說明這個房間的用途"</string>
     <string name="l_36902b6e0f20" formatted="false">"因為好評"</string>
     <string name="l_36c22cd09cda" formatted="false">"已儲存的地點（%s/%s）"</string>
@@ -1846,6 +1844,7 @@
     <string name="l_a6d5ef8021f7" formatted="false">"此群組已解散。"</string>
     <string name="l_a6dd1b60b9f7" formatted="false">"瀏覽器登入失敗，請再試一次。"</string>
     <string name="l_a6e0858cbd5b" formatted="false">"顯示產物"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"要刪除此群組聊天嗎？"</string>
     <string name="l_a70f2efcefa6" formatted="false">"已顯示"</string>
     <string name="l_a70f57b89079" formatted="false">"我不確定"</string>
     <string name="l_a711cca9a4a9" formatted="false">"極低"</string>
@@ -1969,6 +1968,7 @@
     <string name="l_afe36da67645" formatted="false">"1 年"</string>
     <string name="l_afea59a3523b" formatted="false">"背景處理程序已完成"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s 個代理正在執行"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit 是獨立的用戶端，與 Nous Research 沒有關聯，也未獲其背書。© 2026 Hermes Conduit。"</string>
     <string name="l_b0555bc229ec" formatted="false">"以下是透過區域網路連接 Conduit 所需的項目："</string>
     <string name="l_b06792894d44" formatted="false">"伺服器位址"</string>
     <string name="l_b0ae61778d5c" formatted="false">"這些檔案超過了有其他人代理程式的群組可與他們分享的 %1$s MB：%2$s。"</string>
@@ -2424,7 +2424,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"已分配給 %s。"</string>
     <string name="l_d7decf1aa22b" formatted="false">"篩選"</string>
     <string name="l_d7fe708731e8" formatted="false">"前移"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"解散"</string>
     <string name="l_d813b08d8138" formatted="false">"未送達"</string>
     <string name="l_d81b6bbc0421" formatted="false">"太頻繁"</string>
     <string name="l_d87414b4425f" formatted="false">"空白檔案夾"</string>
@@ -2595,7 +2594,6 @@
     <string name="l_e61584f55604" formatted="false">"沒有要儲存的看板變更。"</string>
     <string name="l_e668e01df93f" formatted="false">"連線 Hermes 後才能更改此群組聊天的設定。"</string>
     <string name="l_e6cd0bcfa258" formatted="false">"聽範例"</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit 是獨立的用戶端，與 Nous Research 沒有關聯，也未獲其背書。© 2026 Milim。"</string>
     <string name="l_e6fb06210faf" formatted="false">"代碼"</string>
     <string name="l_e70a2d0ec790" formatted="false">"Hermes 會為主控台建立快速隧道（cloudflared tunnel --url http://localhost:9119，請換成你的主控台連接埠），或在你自己的網域上建立命名隧道。"</string>
     <string name="l_e70c5edf3f8c" formatted="false">"請改用不同的搜尋，或清除分類篩選。"</string>
