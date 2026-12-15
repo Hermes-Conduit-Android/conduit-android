@@ -173,7 +173,10 @@ discussion up front saves you from building something that does not fit.
 
 CI (`.github/workflows/ci.yml`) picks jobs by changed paths. Docs-only,
 `relay/`-only, and tooling-only pull requests skip the Android build.
-One stable `CI` check reports the result.
+One stable `CI` check reports the result. When the Android build runs,
+the debug APK is attached to the run as an artifact for 14 days, so
+reviewers can install a pull request without building it. Each run signs
+it with a new debug key: uninstall the previous debug build first.
 
 If CI fails on your pull request, push a fix to your branch. Resolve
 merge conflicts on your branch as well, rather than leaving them for
