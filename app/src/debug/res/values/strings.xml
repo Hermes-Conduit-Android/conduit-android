@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tells the debug install (app.conduit.android.debug) apart from the release app. -->
+    <string name="app_name" translatable="false">Conduit Debug</string>
+</resources>
