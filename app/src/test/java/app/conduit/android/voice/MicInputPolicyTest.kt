@@ -1,6 +1,13 @@
 package app.conduit.android.voice
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,5 +107,53 @@ class MicInputPolicyTest {
         assertEquals(MicInputPolicy.Step.NEXT_SOURCE, steps[1])
         assertEquals(MicInputPolicy.Step.FAIL, steps[2])
         assertTrue(steps.dropLast(1).all { it == MicInputPolicy.Step.NEXT_SOURCE })
+    }
+
+    @Test
+    fun `source switch paused across stop releases the replacement exactly once`() {
+        val releases = ConcurrentHashMap<String, AtomicInteger>()
+        fun count(name: String) = releases.computeIfAbsent(name) { AtomicInteger(0) }
+        val capture = ActiveCapture<String> { name -> count(name).incrementAndGet() }
+        capture.begin("initial")
+
+        val replacementOpened = CountDownLatch(1)
+        val stopFinished = CountDownLatch(1)
+        val published = AtomicBoolean(true)
+
+        val reader = Thread {
+            capture.releaseCurrent()
+            val replacement = "replacement"
+            replacementOpened.countDown()
+            assertTrue(stopFinished.await(2, TimeUnit.SECONDS))
+            published.set(capture.publish(replacement))
+        }.also { it.start() }
+
+        assertTrue(replacementOpened.await(2, TimeUnit.SECONDS))
+        // Simulate stop() timing out on join(500) while the reader is between openNext and publish.
+        capture.markStopped()
+        capture.releaseCurrent()
+        stopFinished.countDown()
+        reader.join(2_000)
+
+        assertFalse(published.get())
+        assertNull(capture.current())
+        assertEquals(1, count("initial").get())
+        assertEquals(1, count("replacement").get())
+    }
+
+    @Test
+    fun `published replacement is released once on stop`() {
+        val released = AtomicInteger(0)
+        val capture = ActiveCapture<String> { released.incrementAndGet() }
+        capture.begin("initial")
+        capture.releaseCurrent()
+        assertTrue(capture.publish("replacement"))
+        assertEquals("replacement", capture.current())
+
+        capture.markStopped()
+        capture.releaseCurrent()
+        capture.releaseCurrent()
+        assertNull(capture.current())
+        assertEquals(2, released.get())
     }
 }

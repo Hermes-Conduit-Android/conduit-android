@@ -34,37 +34,34 @@ class PcmRecorder(
      */
     private val onDeadInput: () -> Unit = {},
 ) {
-    @Volatile
-    private var record: AudioRecord? = null
+    private val capture = ActiveCapture<AudioRecord> {
+        runCatching { it.stop() }
+        it.release()
+    }
     private var thread: Thread? = null
     private val out = ByteArrayOutputStream()
-    @Volatile
-    private var running = false
     @Volatile
     private var deadInputReported = false
 
     /** Opens the microphone and starts reading; false when it can't be opened. */
     @SuppressLint("MissingPermission")
     fun start(onLimit: () -> Unit = {}): Boolean {
-        running = true
         val first = openNext(0)
         if (first == null) {
             Log.w(VOICE_LOG_TAG, "PcmRecorder no source opened")
-            running = false
             return false
         }
-        record = first.first
+        capture.begin(first.first)
         thread = Thread({ readLoop(first.second, onLimit) }, "conduit-pcm-recorder").also { it.start() }
         return true
     }
 
     /** Ends the recording and returns everything captured. */
     fun stop(): ByteArray {
-        running = false
+        capture.markStopped()
         thread?.join(500)
         thread = null
-        record?.let { runCatching { it.stop() }; it.release() }
-        record = null
+        capture.releaseCurrent()
         return synchronized(out) { out.toByteArray() }
     }
 
@@ -107,8 +104,8 @@ class PcmRecorder(
         var index = startIndex
         var attemptStartedAt = System.currentTimeMillis()
         var sawAudio = false
-        while (running) {
-            val r = record ?: return
+        while (capture.isRunning) {
+            val r = capture.current() ?: return
             val n = try {
                 r.read(buffer, 0, buffer.size)
             } catch (e: Exception) {
@@ -120,7 +117,7 @@ class PcmRecorder(
                 onLevel(level(buffer, n))
                 onChunk(buffer.copyOf(n))
                 if (synchronized(out) { out.size() } >= limit) {
-                    running = false
+                    capture.markStopped()
                     onLimit()
                     return
                 }
@@ -133,18 +130,13 @@ class PcmRecorder(
                     // Release the dead input first: most devices allow only one
                     // active capture at a time, so opening the next source while
                     // this one still records would fail.
-                    record?.let { runCatching { it.stop() }; it.release() }
-                    record = null
+                    capture.releaseCurrent()
                     val next = openNext(index + 1)
-                    if (!running) {
-                        next?.first?.let { runCatching { it.stop() }; it.release() }
-                        return
-                    }
                     if (next == null) {
-                        reportDeadInput()
+                        if (capture.isRunning) reportDeadInput()
                         return
                     }
-                    record = next.first
+                    if (!capture.publish(next.first)) return
                     index = next.second
                     attemptStartedAt = System.currentTimeMillis()
                     sawAudio = false
@@ -171,7 +163,7 @@ class PcmRecorder(
     }
 
     private fun reportDeadInput() {
-        running = false
+        capture.markStopped()
         if (deadInputReported) return
         deadInputReported = true
         Log.w(VOICE_LOG_TAG, "PcmRecorder reportDeadInput")
@@ -204,6 +196,47 @@ class PcmRecorder(
         /** As iOS' `VoiceMessageRecorder.maximumDuration`: 15 minutes. */
         const val MAXIMUM_SECONDS = 15 * 60
     }
+}
+
+/**
+ * Synchronizes [PcmRecorder]'s active capture handle with [PcmRecorder.stop] so
+ * a source switch racing shutdown cannot publish an unowned recorder or release
+ * one twice. Generic over [T] so the shutdown race unit-tests on the JVM.
+ */
+internal class ActiveCapture<T : Any>(private val release: (T) -> Unit) {
+    private val lock = Any()
+    private var running = false
+    private var current: T? = null
+
+    val isRunning: Boolean get() = synchronized(lock) { running }
+
+    fun begin(initial: T) = synchronized(lock) {
+        running = true
+        current = initial
+    }
+
+    fun current(): T? = synchronized(lock) { if (running) current else null }
+
+    fun releaseCurrent() {
+        val old = synchronized(lock) { current.also { current = null } }
+        if (old != null) release(old)
+    }
+
+    /** Publishes [next] while running; otherwise releases [next] and returns false. */
+    fun publish(next: T): Boolean {
+        val accepted = synchronized(lock) {
+            if (running) {
+                current = next
+                true
+            } else {
+                false
+            }
+        }
+        if (!accepted) release(next)
+        return accepted
+    }
+
+    fun markStopped() = synchronized(lock) { running = false }
 }
 
 /**
