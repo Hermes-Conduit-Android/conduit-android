@@ -96,11 +96,12 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
 
     /** Ends a push-to-talk window and transcribes what was said. */
     fun finishManual() {
-        if (!isManual || !isListening) return
+        if (!isManual || !isListening || job != null) return
         turnReleased = true
         val hermes = backend()
         when {
             recorder != null && hermes != null -> endHermes(generation, hermes)
+            recorder != null -> finish(generation, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))
             recognizer != null -> recognizer?.stopListening()
             else -> finish(
                 generation,
@@ -357,9 +358,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             )
             return
         }
-        // Transient microphone errors fall through to Hermes for this turn only;
-        // do not permanently blacklist Android STT for the rest of the process.
-        if (!micFailed) SpeechRecognizers.rememberAndroidUnusable()
+        // Transient microphone errors (or offline failures) do not permanently
+        // blacklist Android STT for the rest of the process.
+        if (!micFailed && backend() != null) SpeechRecognizers.rememberAndroidUnusable()
         if (backend() == null) {
             finish(
                 gen,

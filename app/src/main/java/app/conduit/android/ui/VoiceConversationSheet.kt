@@ -60,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -967,13 +966,15 @@ private fun CallPushToTalkControl(
                         var isCancelling = false
                         cancelling = false
                         press.value()
-                        var offset = Offset.Zero
-                        val completed = drag(down.id) { change ->
-                            offset = change.position - origin
-                            isCancelling = hypot(offset.x, offset.y) > cancelDistancePx
-                            cancelling = isCancelling
+                        val completed = try {
+                            drag(down.id) { change ->
+                                val offset = change.position - origin
+                                isCancelling = hypot(offset.x, offset.y) > cancelDistancePx
+                                cancelling = isCancelling
+                            }
+                        } finally {
+                            cancelling = false
                         }
-                        cancelling = false
                         release.value(completed && !isCancelling)
                     }
                 }

@@ -111,6 +111,7 @@ class PcmRecorder(
             } catch (e: Exception) {
                 -1
             }
+            if (!capture.isRunning) return
             if (n > 0) {
                 if (hasAudio(buffer, n)) sawAudio = true
                 synchronized(out) { out.write(buffer, 0, n) }
