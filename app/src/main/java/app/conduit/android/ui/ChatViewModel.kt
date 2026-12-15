@@ -19,6 +19,8 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.LocalChatNote
+import app.conduit.android.data.LocalChatNoteStore
 import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
 import app.conduit.android.data.ProviderInfo
@@ -42,6 +44,7 @@ import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ContextReading
+import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.PromptCacheReading
@@ -77,6 +80,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -398,6 +403,24 @@ class ChatViewModel(
             return own?.takeIf { it.isNotBlank() } ?: profile
         }
 
+    /** Serializes local-note disk reads/writes off the Main thread so rapid Notice/Clear events stay ordered. */
+    private val noteIoMutex = Mutex()
+
+    private fun launchNoteIo(block: () -> Unit) {
+        viewModelScope.launch(ioDispatcher) { noteIoMutex.withLock { block() } }
+    }
+
+    private suspend fun mergeStoredNotes(messages: List<ChatMessage>, pinTail: Boolean = false): List<ChatMessage> {
+        if (pinTail && messages.isNotEmpty()) return mergeStoredNotes(messages.dropLast(1)) + messages.last()
+        val store = cache?.localNotes ?: return messages
+        val dashboard = cacheDashboard ?: return messages
+        val profile = activeProfile
+        val ownIds = setOfNotNull(ids.stored.ifBlank { null }, ids.live?.ifBlank { null }, (source as? ChatSource.Stored)?.stored?.ifBlank { null })
+        return withContext(ioDispatcher) {
+            noteIoMutex.withLock { store.mergeInto(dashboard, profile, ownIds, messages) }
+        }
+    }
+
     private val _botRoster = MutableStateFlow<List<app.conduit.android.proto.BotProfile>>(emptyList())
 
     /**
@@ -529,9 +552,10 @@ class ChatViewModel(
                             hasResumed = true
                             _folder.value = resumed.cwd
                             seedContext(resumed)
+                            val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
                             applyImmediate {
                                 val seeded = it.copy(
-                                    messages = mergeLocalSlashNotes(it.messages, sanitizeSilenceMarkers(resumed.messages)),
+                                    messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
                                     busy = resumed.running,
                                     streaming = false,
                                     error = null,
@@ -1909,7 +1933,7 @@ class ChatViewModel(
                 // AppState+Compression.swift:459-470), then the record lands
                 // under the rows.
                 if (adoptTranscript && result.messages.isNotEmpty() && !result.isPending && !result.lockHeld) {
-                    val adopted = result.messages
+                    val adopted = mergeStoredNotes(result.messages)
                     applyImmediate {
                         it.copy(
                             messages = adopted,
@@ -2288,9 +2312,10 @@ class ChatViewModel(
                     hasResumed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
+                    val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
                     applyImmediate {
                         val seeded = it.copy(
-                            messages = mergeLocalSlashNotes(it.messages, sanitizeSilenceMarkers(resumed.messages)),
+                            messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
                             busy = resumed.running,
                             streaming = false,
                             error = null,
@@ -2339,6 +2364,8 @@ class ChatViewModel(
      * (`[SILENT]` / `NO_REPLY`) settled a hidden turn.
      */
     private fun applyStreamEvent(event: StreamEvent) {
+        if (event is StreamEvent.Notice) return applyNotice(event)
+        if (event is StreamEvent.NoticeClear) return applyNoticeClear(event)
         if (event.sessionId != ids.live && event.sessionId != ids.stored) return
         if (event is StreamEvent.TitleChanged) {
             event.title.trim().takeIf { it.isNotEmpty() }?.let { _title.value = it }
@@ -2362,6 +2389,52 @@ class ChatViewModel(
             }
         }
         _source.value = next
+    }
+
+    private fun applyNotice(e: StreamEvent.Notice) {
+        if (e.sessionId.isNotEmpty() && e.sessionId != ids.live && e.sessionId != ids.stored) return
+        val chatId = ids.stored.ifBlank { ids.live.orEmpty() }.ifBlank { return }
+        val now = System.currentTimeMillis() / 1000.0
+        val (next, msg) = ChatReducer.upsertNotice(_source.value, chatId, e.notice, now)
+        applyImmediate { next }
+        val store = cache?.localNotes ?: return
+        val dashboard = cacheDashboard ?: return
+        val note = LocalChatNote(msg.id, activeProfile, chatId, msg.timestamp ?: now, msg.text, msg.displayKind, msg.detail)
+        launchNoteIo { store.upsert(dashboard, note) }
+    }
+
+    private fun applyNoticeClear(e: StreamEvent.NoticeClear) {
+        val chats = buildSet {
+            addAll(ChatReducer.noticeClearChatIds(ids, e))
+            connection.durableIdFor(e.sessionId)?.let(::add)
+        }
+        val next = ChatReducer.reduce(_source.value, ids, e)
+        if (next != _source.value) applyImmediate { next }
+        val c = cache ?: return
+        val dashboard = cacheDashboard ?: return
+        val profile = cacheProfile
+        val stored = ids.stored
+        val dropEmptyCopy = next.messages.isEmpty() && profile != null && stored.isNotBlank()
+        launchNoteIo {
+            c.localNotes.removeByKey(dashboard, e.key, if (e.everyChat) null else chats, e.everyChat)
+            if (dropEmptyCopy && profile != null) c.removeTranscript(dashboard, profile, stored)
+        }
+    }
+
+    /** Removes a local note row from the transcript and saved notes. */
+    fun removeLocalNote(messageId: String) {
+        if (!messageId.startsWith("slash-")) return
+        val next = ChatReducer.removeMessages(_source.value, setOf(messageId))
+        if (next != _source.value) applyImmediate { next }
+        val c = cache ?: return
+        val dashboard = cacheDashboard ?: return
+        val profile = cacheProfile
+        val stored = ids.stored
+        val dropEmptyCopy = next.messages.isEmpty() && profile != null && stored.isNotBlank()
+        launchNoteIo {
+            c.localNotes.remove(dashboard, messageId)
+            if (dropEmptyCopy && profile != null) c.removeTranscript(dashboard, profile, stored)
+        }
     }
 
     /**
@@ -2457,8 +2530,9 @@ class ChatViewModel(
                     val busy = resumed.running || stillHeld.isNotEmpty()
                     // continue an in-flight assistant message instead of a duplicate
                     val streaming = resumed.running && lastIsAssistant
-                    // REPLACE messages (no duplicates), keeping local slash notes (and a streaming tail last), then held sends.
-                    val messages = mergeLocalSlashNotes(_source.value.messages, seededMessages, pinTail = streaming) +
+                    // REPLACE messages (no duplicates), keeping stored notices & local slash notes (and a streaming tail last), then held sends.
+                    val merged = mergeStoredNotes(seededMessages, pinTail = streaming)
+                    val messages = mergeLocalSlashNotes(_source.value.messages, merged, pinTail = streaming, includeNotices = cache == null) +
                         stillHeld.map { pending ->
                         ChatMessage(
                             id = pending.id,
@@ -2634,23 +2708,21 @@ class ChatViewModel(
             existing: List<ChatMessage>,
             resumed: List<ChatMessage>,
             pinTail: Boolean = false,
+            includeNotices: Boolean = true,
         ): List<ChatMessage> {
-            if (pinTail && resumed.isNotEmpty()) return mergeLocalSlashNotes(existing, resumed.dropLast(1)) + resumed.last()
+            if (pinTail && resumed.isNotEmpty()) {
+                return mergeLocalSlashNotes(existing, resumed.dropLast(1), includeNotices = includeNotices) + resumed.last()
+            }
             val shownIds = resumed.mapTo(HashSet()) { it.id }
             val systemTexts = resumed.filter { it.role == Role.System }.mapTo(HashSet()) { it.text }
-            val notes = existing
-                .filter { it.role == Role.System && it.id.startsWith("slash-") && it.id !in shownIds && it.text !in systemTexts }
-                .sortedBy { it.timestamp ?: Double.POSITIVE_INFINITY }
-            if (notes.isEmpty()) return resumed
-            return buildList(resumed.size + notes.size) {
-                var i = 0
-                for (msg in resumed) {
-                    val ts = msg.timestamp
-                    if (ts != null) while (i < notes.size && (notes[i].timestamp ?: Double.POSITIVE_INFINITY) < ts) add(notes[i++])
-                    add(msg)
-                }
-                while (i < notes.size) add(notes[i++])
+            val notes = existing.filter {
+                it.role == Role.System &&
+                    it.id.startsWith("slash-") &&
+                    (includeNotices || HermesNotice.levelFromDisplayKind(it.displayKind) == null) &&
+                    it.id !in shownIds &&
+                    it.text !in systemTexts
             }
+            return LocalChatNoteStore.placeNotes(notes, resumed)
         }
 
         /** Strips bare or trailing silence markers from assistant rows on a resumed transcript. */
@@ -2708,15 +2780,17 @@ class ChatViewModel(
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
             val dashboardProfile = credentials?.profile
-            val cached = if (cache != null && dashboard != null && dashboardProfile != null) {
-                cache.loadTranscript(dashboard, dashboardProfile, stored)
+            val initialMessages = if (cache != null && dashboard != null && dashboardProfile != null) {
+                val cached = cache.loadTranscript(dashboard, dashboardProfile, stored)?.messages.orEmpty()
+                    .filterNot { HermesNotice.levelFromDisplayKind(it.displayKind) != null }
+                cache.localNotes.mergeInto(dashboard, profile?.ifBlank { null } ?: dashboardProfile, setOf(stored), cached)
             } else {
-                null
+                emptyList()
             }
             return ChatViewModel(
                 connection = connection,
                 ids = ChatIds(live = null, stored = stored),
-                initialMessages = cached?.messages.orEmpty(),
+                initialMessages = initialMessages,
                 initialBusy = false,
                 source = ChatSource.Stored(
                     stored = stored,

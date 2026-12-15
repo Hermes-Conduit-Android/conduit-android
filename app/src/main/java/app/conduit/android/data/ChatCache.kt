@@ -89,6 +89,9 @@ class ChatCache(
     /** Whether there is a directory to write to (tests may pass none). */
     val enabled: Boolean get() = effectiveRoot != null
 
+    /** Device-local chat notes kept in the same dashboard scopes as this cache. */
+    val localNotes: LocalChatNoteStore by lazy { ensureMigrated(); LocalChatNoteStore(effectiveRoot) }
+
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
      * keyed by its file's absolute path, worked out once when the copy is
@@ -200,8 +203,8 @@ class ChatCache(
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
         val existing = loadTranscript(dashboard, profile, sessionId)
         if (existing != null) {
-            val onDisk = existing.messages.mapNotNull { it.timestamp }.maxOrNull()
-            val incoming = storable.mapNotNull { it.timestamp }.maxOrNull()
+            val onDisk = existing.messages.filterNot { it.id.startsWith("slash-") }.mapNotNull { it.timestamp }.maxOrNull()
+            val incoming = storable.filterNot { it.id.startsWith("slash-") }.mapNotNull { it.timestamp }.maxOrNull()
             if (onDisk != null && incoming != null && onDisk > incoming + TIMESTAMP_SLACK) return false
             if (existing.messages == storable && savedAt - existing.savedAt < UNCHANGED_REWRITE_MS) return true
         }
@@ -284,12 +287,6 @@ class ChatCache(
         return File(File(base, scopeKey(dashboard)), scopeKey(profile))
     }
 
-    /** A filesystem-safe, collision-resistant name for a dashboard, profile or chat id. */
-    private fun scopeKey(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }.take(32)
-    }
-
     private fun readObject(file: File): JsonObject? {
         if (!file.isFile) return null
         return try {
@@ -300,17 +297,6 @@ class ChatCache(
             file.delete()
             null
         }
-    }
-
-    private fun writeAtomically(file: File, text: String): Boolean = try {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
-        runCatching {
-            temp.writeText(text)
-            temp.renameTo(file) || run { file.delete(); temp.renameTo(file) }
-        }.getOrDefault(false).also { if (!it) temp.delete() }
-    } catch (t: Throwable) {
-        false
     }
 
     /** Keeps the scope under its chat and byte budget, oldest file first. */
@@ -408,6 +394,7 @@ class ChatCache(
         // scheduled-job report (or a steer) loses its kind in the copy and
         // the transcript can no longer tell it from an ordinary row.
         m.displayKind?.let { put("display_kind", it) }
+        m.detail?.let { put("detail", it) }
         m.reasoning?.let { put("reasoning", it) }
         m.timestamp?.let { put("timestamp", it) }
         m.rowId?.let { put("row_id", it) }
@@ -514,6 +501,7 @@ class ChatCache(
             reactions = reactions,
             attachments = attachments,
             displayKind = decodedKind,
+            detail = obj.string("detail"),
         )
     }
 
@@ -548,6 +536,22 @@ class ChatCache(
         const val TIMESTAMP_SLACK = 0.5
 
         private const val LIST_FILE = "list.json"
+
+        /** A filesystem-safe, collision-resistant name for a dashboard, profile or chat id. */
+        internal fun scopeKey(value: String): String =
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+                .joinToString("") { "%02x".format(it) }.take(32)
+
+        internal fun writeAtomically(file: File, text: String): Boolean = try {
+            file.parentFile?.mkdirs()
+            val temp = File(file.parentFile, file.name + ".tmp")
+            runCatching {
+                temp.writeText(text)
+                temp.renameTo(file) || run { file.delete(); temp.renameTo(file) }
+            }.getOrDefault(false).also { if (!it) temp.delete() }
+        } catch (t: Throwable) {
+            false
+        }
     }
 }
 

@@ -343,6 +343,29 @@ class ChatCacheTest {
     }
 
     @Test
+    fun `a saved notice keeps its kind and detail through the cache`() {
+        val cache = cache()
+        val notice = ChatMessage(
+            id = "slash-notice-chat-1-credits.usage",
+            role = Role.System,
+            text = "Low credit balance",
+            timestamp = 1.0,
+            displayKind = "conduit.notice.warn",
+            detail = "Credits run out on Friday.",
+        )
+
+        assertTrue(cache.saveTranscript(
+            "https://one.example", "default", "s1",
+            listOf(notice, message("a1", "Noted.", timestamp = 2.0)),
+        ))
+        val loaded = cache.loadTranscript("https://one.example", "default", "s1")!!
+
+        assertEquals(notice, loaded.messages.first())
+        assertEquals("conduit.notice.warn", loaded.messages.first().displayKind)
+        assertEquals("Credits run out on Friday.", loaded.messages.first().detail)
+    }
+
+    @Test
     fun `a saved cron report keeps its kind through the cache`() {
         val cache = cache()
         val cron = ChatMessage(
@@ -377,5 +400,21 @@ class ChatCacheTest {
             loaded.messages,
             ChatCronReports.visibleMessages(loaded.messages, showCronReports = true),
         )
+    }
+
+    @Test
+    fun `removing a newer local notice still updates the cached transcript`() {
+        val cache = cache()
+        val reply = message("a1", "Answer", timestamp = 100.0)
+        val notice = ChatMessage(
+            id = "slash-notice-s1-credits",
+            role = Role.System,
+            text = "Low credits",
+            timestamp = 200.0,
+            displayKind = "conduit.notice.warn",
+        )
+        assertTrue(cache.saveTranscript("https://one.example", "default", "s1", listOf(reply, notice)))
+        assertTrue(cache.saveTranscript("https://one.example", "default", "s1", listOf(reply)))
+        assertEquals(listOf(reply), cache.loadTranscript("https://one.example", "default", "s1")!!.messages)
     }
 }

@@ -12,7 +12,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | Package | Responsibility | Key files / classes |
 |---|---|---|
 | app entry (`app.conduit.android`) | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
-| `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
+| `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `LocalChatNoteStore.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
 | `proto/` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt`, `Cards*` (`BoardCards.kt`, `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) |
 | `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt` |
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
@@ -41,7 +41,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
   `ui/ConduitConnection.kt`'s `ConnectionAdapter`), the encrypted stores (`EncryptedCredentialStore` behind `CredentialStore`,
   `DashboardRegistry` over `EncryptedRegistryStorage`, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
-  state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`), `BotPictureStore`,
+  state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`, with `LocalChatNoteStore` scoped alongside it), `BotPictureStore`,
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
   `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
@@ -64,8 +64,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
-  (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `CredentialStore`/`DashboardRegistry` keep encrypted
-  saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
+  (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
+  keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `CredentialStore`/`DashboardRegistry`
+  keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
   (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
   + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), read-only Workspace files (`WorkspaceFiles`,

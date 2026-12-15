@@ -115,6 +115,9 @@ interface ConduitConnection {
     /** `session.create {}` -> ChatIds(live, stored). */
     suspend fun createSession(): ChatIds
 
+    /** Resolve a runtime or stored session id to its durable stored id when known. */
+    fun durableIdFor(id: String): String? = null
+
     /**
      * `session.create` in a project's folder (iOS `createNewSession(cwd:inProfile:)`).
      * A connection with no folder support starts a plain chat.
@@ -687,4 +690,6 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         setting: app.conduit.android.data.HelperModelSetting,
         confirmed: Boolean,
     ) = inner.setHelperModelForProfile(profile, setting, confirmed)
+
+    override fun durableIdFor(id: String): String? = inner.durableIdFor(id)
 }

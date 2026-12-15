@@ -129,4 +129,10 @@ sealed interface StreamEvent {
         val reactions: List<app.conduit.android.proto.MessageReaction>,
         val role: String,
     ) : StreamEvent
+
+    /** Hermes in-chat notice (`notification.show`; empty session = open chat's dashboard). */
+    data class Notice(override val sessionId: String, val notice: HermesNotice) : StreamEvent
+
+    /** Clears a keyed notice (`notification.clear`) in one chat or every chat. */
+    data class NoticeClear(override val sessionId: String, val key: String, val everyChat: Boolean) : StreamEvent
 }

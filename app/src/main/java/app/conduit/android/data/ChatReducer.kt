@@ -7,6 +7,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
+import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionResult
@@ -77,7 +78,12 @@ object ChatReducer {
     val APPROVAL_CHOICES = listOf("once", "session", "always", "deny")
 
     fun reduce(s: ChatState, ids: ChatIds, e: StreamEvent): ChatState {
-        if (!matches(ids, e.sessionId)) return s
+        val accepted = when (e) {
+            is StreamEvent.Notice -> e.sessionId.isEmpty() || matches(ids, e.sessionId)
+            is StreamEvent.NoticeClear -> e.everyChat || e.sessionId.isEmpty() || matches(ids, e.sessionId)
+            else -> matches(ids, e.sessionId)
+        }
+        if (!accepted) return s
         return when (e) {
             is StreamEvent.MessageStart -> startStreaming(s, e.turnId)
             is StreamEvent.MessageDelta -> messageDelta(s, e.text, e.turnId)
@@ -113,10 +119,51 @@ object ChatReducer {
             is StreamEvent.MessageReaction -> agentReaction(s, e)
             is StreamEvent.ClarifyRequest -> upsertClarify(s, e.activity)
             is StreamEvent.ClarifyExpired -> expireClarify(s, e.requestId, e.reason)
+            is StreamEvent.Notice -> {
+                val chatId = ids.stored.ifBlank { ids.live.orEmpty() }
+                if (chatId.isEmpty()) s else upsertNotice(s, chatId, e.notice).first
+            }
+            is StreamEvent.NoticeClear ->
+                removeMessages(s, noticeClearChatIds(ids, e).mapTo(HashSet()) { HermesNotice.rowId(e.key, it) })
             // The context window and prompt cache live outside the transcript;
             // ChatViewModel keeps them (plan 2, task 2.7).
             is StreamEvent.ContextUpdated, is StreamEvent.UsageTick -> s
         }
+    }
+
+    /** Upserts a Hermes notice, preserving a keyed row's timestamp and keeping an active streaming assistant tail last. */
+    fun upsertNotice(
+        s: ChatState,
+        chatId: String,
+        notice: HermesNotice,
+        nowSeconds: Double = System.currentTimeMillis() / 1000.0,
+    ): Pair<ChatState, ChatMessage> {
+        val id = notice.rowId(chatId)
+        val i = s.messages.indexOfFirst { it.id == id }
+        if (i >= 0) {
+            val updated = s.messages[i].copy(text = notice.text, detail = notice.detail, displayKind = notice.displayKind)
+            return replaceMessage(s, i, updated) to updated
+        }
+        val row = ChatMessage(id, Role.System, notice.text, timestamp = nowSeconds, displayKind = notice.displayKind, detail = notice.detail)
+        val nextMessages = if (s.streaming && s.messages.lastOrNull()?.role == Role.Assistant) {
+            s.messages.dropLast(1) + row + s.messages.last()
+        } else {
+            s.messages + row
+        }
+        return s.copy(messages = nextMessages) to row
+    }
+
+    /** Removes transcript rows matching [ids], returning [s] unchanged if none matched. */
+    fun removeMessages(s: ChatState, ids: Set<String>): ChatState =
+        s.messages.filterNot { it.id in ids }.let { if (it.size == s.messages.size) s else s.copy(messages = it) }
+
+    /** Chat ids whose keyed notice should be cleared by [e] given the open chat [ids]. */
+    fun noticeClearChatIds(ids: ChatIds, e: StreamEvent.NoticeClear): Set<String> = buildSet {
+        if (e.everyChat || e.sessionId.isEmpty() || matches(ids, e.sessionId)) {
+            ids.stored.ifBlank { null }?.let(::add)
+            ids.live?.ifBlank { null }?.let(::add)
+        }
+        e.sessionId.ifBlank { null }?.let(::add)
     }
 
     /**

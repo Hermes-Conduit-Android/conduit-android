@@ -123,6 +123,8 @@ data class ChatMessage(
      * synthetic kind, `steer`, or `content_refused`; null for ordinary rows.
      */
     val displayKind: String? = null,
+    /** A notice's longer explanation (`conduit.notice.*`), shown when the row is opened. */
+    val detail: String? = null,
 )
 
 /** Where a reaction is addressed: a durable row, else the newest row of a role. */

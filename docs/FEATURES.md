@@ -193,6 +193,17 @@ scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
 
+### In-chat notices
+
+Hermes `notification.show` events appear as muted in-chat rows (`info`,
+`warn`, `error`, `success`) with their leading symbol replaced by a level
+icon. A notice with a longer explanation opens on tap; long-press offers
+**Copy** (text and detail) and, while connected, **Remove**. Keyed notices
+update in place, and `notification.clear` removes a keyed notice from its
+chat or, with `scope: "account"`, from every chat. Notices are kept on the
+device per dashboard and profile (Hermes never stores them), so they survive
+chat reloads and offline restores.
+
 ### Composer: mentions and slash commands
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by

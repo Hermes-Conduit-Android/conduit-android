@@ -1,0 +1,140 @@
+package app.conduit.android.data
+
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesNotice
+import app.conduit.android.proto.Role
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Device-local chat note (a Hermes notice), scoped per dashboard [profile] and durable [sessionId]. */
+@Serializable
+data class LocalChatNote(
+    val id: String,
+    val profile: String,
+    val sessionId: String,
+    val timestamp: Double,
+    val content: String,
+    val displayKind: String? = null,
+    val detail: String? = null,
+)
+
+/**
+ * Device-local notes kept at `filesDir/chat-cache/<dashboardScope>/local-notes.json`,
+ * beside the offline chat copy and wiped with it, bounded to [maxNotes] records.
+ */
+class LocalChatNoteStore(
+    private val root: File?,
+    private val maxNotes: Int = MAX_NOTES,
+    private val maxBytes: Int = MAX_BYTES,
+) {
+    @Synchronized
+    fun load(dashboard: String): List<LocalChatNote> {
+        val file = notesFile(dashboard)?.takeIf { it.isFile } ?: return emptyList()
+        return runCatching { json.decodeFromString<List<LocalChatNote>>(file.readText()) }
+            .onFailure { file.delete() }
+            .getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun upsert(dashboard: String, note: LocalChatNote) = edit(dashboard) { records ->
+        val prev = records.indexOfFirst { it.id == note.id }.takeIf { it >= 0 }?.let(records::removeAt)
+        records += if (prev != null) note.copy(timestamp = prev.timestamp) else note
+        trim(records)
+    }
+
+    @Synchronized
+    fun remove(dashboard: String, noteId: String) = edit(dashboard) { it.filter { n -> n.id != noteId } }
+
+    @Synchronized
+    fun removeByKey(dashboard: String, key: String, chatIds: Set<String>?, everyChat: Boolean) = edit(dashboard) {
+        it.filterNot { n -> n.id == HermesNotice.rowId(key, n.sessionId) && (everyChat || n.sessionId in chatIds.orEmpty()) }
+    }
+
+    /** Places saved notes chronologically among [history] without reordering or duplicating rows. */
+    @Synchronized
+    fun mergeInto(
+        dashboard: String,
+        profile: String,
+        ownSessionIds: Set<String>,
+        history: List<ChatMessage>,
+    ): List<ChatMessage> {
+        val records = load(dashboard).filter { it.profile == profile && it.sessionId in ownSessionIds }
+        if (records.isEmpty()) return history
+        val shownIds = history.mapTo(HashSet()) { it.id }
+        val systemTexts = history.filter { it.role == Role.System }.mapTo(HashSet()) { it.text }
+        val notes = records
+            .filterNot { it.id in shownIds || it.content in systemTexts }
+            .map { ChatMessage(it.id, Role.System, it.content, timestamp = it.timestamp, displayKind = it.displayKind, detail = it.detail) }
+        return placeNotes(notes, history)
+    }
+
+    @Synchronized
+    fun wipeDashboard(dashboard: String) {
+        notesFile(dashboard)?.let(::deleteAndPrune)
+    }
+
+    @Synchronized
+    fun wipeAll() {
+        root?.takeIf { it.isDirectory }?.walkTopDown()
+            ?.filter { it.isFile && it.name == FILE_NAME }
+            ?.toList()
+            ?.forEach(::deleteAndPrune)
+    }
+
+    private fun trim(records: List<LocalChatNote>): List<LocalChatNote> {
+        val capped = records.takeLast(maxNotes.coerceAtLeast(1))
+        val byteLimit = maxBytes.coerceAtLeast(1)
+        var total = 0
+        var start = capped.size
+        for (i in capped.lastIndex downTo 0) {
+            val size = capped[i].content.toByteArray().size + (capped[i].detail?.toByteArray()?.size ?: 0)
+            if (start < capped.size && total + size > byteLimit) break
+            total += size
+            start = i
+        }
+        return capped.subList(start, capped.size)
+    }
+
+    private fun edit(dashboard: String, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
+        val file = notesFile(dashboard) ?: return
+        val current = load(dashboard)
+        val next = update(current.toMutableList())
+        if (next != current) {
+            if (next.isEmpty()) deleteAndPrune(file) else ChatCache.writeAtomically(file, json.encodeToString(next))
+        }
+    }
+
+    private fun notesFile(dashboard: String): File? =
+        root?.takeIf { dashboard.isNotBlank() }?.let { File(File(it, ChatCache.scopeKey(dashboard)), FILE_NAME) }
+
+    private fun deleteAndPrune(file: File) {
+        file.delete()
+        file.parentFile?.takeIf { it.isDirectory && it.listFiles().isNullOrEmpty() }?.delete()
+    }
+
+    companion object {
+        const val MAX_NOTES = 200
+        const val MAX_BYTES = 256 * 1024
+        private const val FILE_NAME = "local-notes.json"
+        private val json = Json { ignoreUnknownKeys = true }
+
+        /** Interleaves [notes] into [history] by timestamp without reordering history; non-positive times never anchor. */
+        internal fun placeNotes(notes: List<ChatMessage>, history: List<ChatMessage>): List<ChatMessage> {
+            if (notes.isEmpty()) return history
+            val ordered = notes.sortedBy { it.timestamp ?: Double.POSITIVE_INFINITY }
+            return buildList(history.size + ordered.size) {
+                var i = 0
+                for (row in history) {
+                    val ts = row.timestamp
+                    if (ts != null && ts > 0) {
+                        while (i < ordered.size && (ordered[i].timestamp ?: Double.POSITIVE_INFINITY) < ts) add(ordered[i++])
+                    }
+                    add(row)
+                }
+                while (i < ordered.size) add(ordered[i++])
+            }
+        }
+    }
+}
