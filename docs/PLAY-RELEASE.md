@@ -311,11 +311,9 @@ Data safety, content rating, reviewer access) lives in
   and permission notice must travel with copies) and the Lucide ISC notice.
 - Help & privacy now has an **Open source** section that names the iOS project and
   links to NOTICE.md, plus a link to the iOS repo.
-- Still open for the person: the in-app disclaimer (copied from iOS) says
-  "(c) 2026 Milim". The MIT LICENSE of the iOS repo names `kaishi00`.
-  Takeover permission is confirmed (section 0.3), but which name they want
-  shown is still worth asking; then change the string in
-  `SettingsInfoScreens.kt`.
+- The in-app disclaimer matches iOS's current credit wording:
+  "© 2026 Hermes Conduit." The MIT LICENSE of the iOS repo names `kaishi00`;
+  takeover permission is confirmed (section 0.3).
 - Library licenses (Apache 2.0 etc.) are summarized there. For a full generated
   list later, add the `com.google.android.gms.oss-licenses-plugin`.
 

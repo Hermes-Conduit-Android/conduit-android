@@ -480,7 +480,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermes chce dodać przypomnienie"</string>
     <string name="l_364e701f18f5" formatted="false">"Nowy czat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Dostępne aktualizacje: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"Rozwiązać ten czat grupowy?"</string>
     <string name="l_368940f8731a" formatted="false">"Do czego służy ten pokój, w jednym zdaniu"</string>
     <string name="l_36902b6e0f20" formatted="false">"Po kciukach w górę"</string>
     <string name="l_36c7e588c385" formatted="false">"Automatycznie archiwizuj nieaktywne czaty"</string>
@@ -618,6 +617,7 @@
     <string name="l_47b272ad976d" formatted="false">"Potwierdzaj przeładowanie łączników"</string>
     <string name="l_47c02b9fe19b" formatted="false">"„%s” dobiegło końca."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Warto wiedzieć"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Wszystko przeczytane"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Po kciukach w dół"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Ścisły"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes napotkał z tym problem."</string>
@@ -1395,6 +1395,7 @@
     <string name="l_a6af5376d76d" formatted="false">"Dostawca pamięci"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"Ten pokój został rozwiązany."</string>
     <string name="l_a6e0858cbd5b" formatted="false">"Pokaż artefakty"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"Usunąć ten czat grupowy?"</string>
     <string name="l_a70f2efcefa6" formatted="false">"Widoczne"</string>
     <string name="l_a70f57b89079" formatted="false">"Nie wiem na pewno"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimalny"</string>
@@ -1494,6 +1495,7 @@
     <string name="l_b013d0796330_many" formatted="false">"%s agentów działa"</string>
     <string name="l_b013d0796330_one" formatted="false">"%s agent działa"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agenta działa"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduit to niezależny klient, niepowiązany z firmą Nous Research ani przez nią niepopierany. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Oto czego potrzebujesz, aby połączyć Conduit przez sieć lokalną:"</string>
     <string name="l_b06792894d44" formatted="false">"Adres serwera"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Te pliki przekraczają %1$s MB, które pokój z agentami innych osób może im udostępnić: %2$s."</string>
@@ -1827,7 +1829,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"Przydzielono: %s."</string>
     <string name="l_d7decf1aa22b" formatted="false">"Filtr"</string>
     <string name="l_d7fe708731e8" formatted="false">"Przesuń wcześniej"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"Rozwiąż"</string>
     <string name="l_d813b08d8138" formatted="false">"Nie dotarło"</string>
     <string name="l_d81b6bbc0421" formatted="false">"Za często"</string>
     <string name="l_d87414b4425f" formatted="false">"Pusty folder"</string>
@@ -1959,7 +1960,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"„%s” zatrzymało się przed końcem."</string>
     <string name="l_e61584f55604" formatted="false">"Brak zmian tablicy do zapisania."</string>
     <string name="l_e668e01df93f" formatted="false">"Połącz się z Hermes, aby zmienić ustawienia tego czatu grupowego."</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduit to niezależny klient, niepowiązany z firmą Nous Research ani przez nią niepopierany. © 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"Działa dalej, chyba że odmówisz"</string>
     <string name="l_e740ad6263f3" formatted="false">"Połączenie z bramą jest niedostępne."</string>
     <string name="l_e74b56a3e782" formatted="false">"Użyj mimo to"</string>

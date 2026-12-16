@@ -453,7 +453,6 @@
     <string name="l_3606d0275a9e" formatted="false">"Hermesがリマインダーの追加を求めています"</string>
     <string name="l_364e701f18f5" formatted="false">"新規チャット"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"アップデートあり: %s"</string>
-    <string name="l_36880d11d77c" formatted="false">"このグループチャットを解散しますか？"</string>
     <string name="l_368940f8731a" formatted="false">"このルームの目的を一行で"</string>
     <string name="l_36902b6e0f20" formatted="false">"高評価のあと"</string>
     <string name="l_36c7e588c385" formatted="false">"放置されたチャットを自動アーカイブ"</string>
@@ -582,6 +581,7 @@
     <string name="l_47b272ad976d" formatted="false">"コネクタの再読み込みを確認"</string>
     <string name="l_47c02b9fe19b" formatted="false">"「%s」が終了しました。"</string>
     <string name="l_47c0d09c3e1c" formatted="false">"知っておくと良いこと"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"すべて既読です"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"低評価のあと"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"厳格"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes で問題が発生しました。"</string>
@@ -1326,6 +1326,7 @@
     <string name="l_a6af5376d76d" formatted="false">"メモリプロバイダ"</string>
     <string name="l_a6d5ef8021f7" formatted="false">"このグループは解散されました。"</string>
     <string name="l_a6e0858cbd5b" formatted="false">"アーティファクトを表示"</string>
+    <string name="l_a6f66c0adfa9" formatted="false">"このグループチャットを削除しますか？"</string>
     <string name="l_a70f2efcefa6" formatted="false">"表示中"</string>
     <string name="l_a70f57b89079" formatted="false">"よくわからない"</string>
     <string name="l_a711cca9a4a9" formatted="false">"最小"</string>
@@ -1416,6 +1417,7 @@
     <string name="l_afe36da67645" formatted="false">"1年"</string>
     <string name="l_afea59a3523b" formatted="false">"バックグラウンドプロセスが完了しました"</string>
     <string name="l_b013d0796330_other" formatted="false">"エージェント%s件が実行中"</string>
+    <string name="l_b0180962e790" formatted="false">"Hermes Conduitは独立したクライアントであり、Nous Researchとは提携しておらず、承認も受けていません。© 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"ローカルネットワーク経由でConduitを接続するには、次のものが必要です："</string>
     <string name="l_b06792894d44" formatted="false">"サーバーアドレス"</string>
     <string name="l_b0ae61778d5c" formatted="false">"これらのファイルは、ほかの人のエージェントがいるグループで共有できる%1$s MBを超えています: %2$s。"</string>
@@ -1743,7 +1745,6 @@
     <string name="l_d7d73ce9b0ec" formatted="false">"%sに割り当てました。"</string>
     <string name="l_d7decf1aa22b" formatted="false">"フィルタ"</string>
     <string name="l_d7fe708731e8" formatted="false">"前へ移動"</string>
-    <string name="l_d8136ce64dbd" formatted="false">"解散"</string>
     <string name="l_d813b08d8138" formatted="false">"届きませんでした"</string>
     <string name="l_d81b6bbc0421" formatted="false">"多すぎる"</string>
     <string name="l_d87414b4425f" formatted="false">"空のフォルダ"</string>
@@ -1872,7 +1873,6 @@
     <string name="l_e5f7b43062fb" formatted="false">"「%s」は完了前に停止しました。"</string>
     <string name="l_e61584f55604" formatted="false">"保存するボードの変更はありません。"</string>
     <string name="l_e668e01df93f" formatted="false">"このグループチャットの設定を変更するには Hermes に接続してください。"</string>
-    <string name="l_e6d0ca3e7e3e" formatted="false">"Hermes Conduitは独立したクライアントであり、Nous Researchとは提携しておらず、承認も受けていません。© 2026 Milim."</string>
     <string name="l_e71d09f6e038" formatted="false">"「いいえ」と言わない限り進めます"</string>
     <string name="l_e740ad6263f3" formatted="false">"ゲートウェイに接続できません。"</string>
     <string name="l_e74b56a3e782" formatted="false">"それでも使う"</string>
