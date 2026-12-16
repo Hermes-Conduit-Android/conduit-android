@@ -3,7 +3,9 @@ package app.conduit.android.data
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.NoticeLevel
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
@@ -592,5 +594,45 @@ class ChatReducerTest {
         val s = ChatReducer.systemNote(empty, "runtime_coordination_required", "slash-1")
         assertEquals(Role.System, s.messages.single().role)
         assertEquals("runtime_coordination_required", s.messages.single().text)
+    }
+
+    @Test
+    fun `mid-stream notice keeps streaming assistant row last and intact`() {
+        val notice = HermesNotice("credits", null, "Low credits", NoticeLevel.Warn, "Details")
+        var s = reduce(empty, StreamEvent.MessageStart(LIVE))
+        s = reduce(s, StreamEvent.MessageDelta(LIVE, "Hel"))
+        s = reduce(s, StreamEvent.ToolStart(LIVE, "tc1", "search", "q"))
+        s = reduce(s, StreamEvent.Notice(LIVE, notice))
+
+        assertTrue(s.streaming)
+        assertEquals(Role.System, s.messages[0].role)
+        assertEquals(Role.Assistant, s.messages.last().role)
+
+        s = reduce(s, StreamEvent.ToolComplete(LIVE, "tc1", "search", "ok"))
+        s = reduce(s, StreamEvent.MessageDelta(LIVE, "lo"))
+        s = reduce(s, StreamEvent.MessageComplete(LIVE, messageId = null, content = "Hello"))
+
+        assertEquals(2, s.messages.size)
+        assertEquals("Low credits", s.messages[0].text)
+        assertEquals("Hello", s.messages[1].text)
+        assertTrue(s.messages[1].tools.single().done)
+    }
+
+    @Test
+    fun `notice with blank ChatIds is ignored and everyChat clear crosses sessions`() {
+        val notice = HermesNotice("credits", null, "Low credits", NoticeLevel.Warn, null)
+        val ignored = ChatReducer.reduce(empty, ChatIds(null, ""), StreamEvent.Notice("", notice))
+        assertTrue(ignored.messages.isEmpty())
+
+        var s = reduce(empty, StreamEvent.Notice(LIVE, notice))
+        assertEquals(1, s.messages.size)
+
+        // Single-chat clear for another session leaves this chat alone.
+        val kept = reduce(s, StreamEvent.NoticeClear("other-chat", "credits", everyChat = false))
+        assertEquals(1, kept.messages.size)
+
+        // Account-wide clear removes the keyed notice even when naming another session.
+        val cleared = reduce(s, StreamEvent.NoticeClear("other-chat", "credits", everyChat = true))
+        assertTrue(cleared.messages.isEmpty())
     }
 }

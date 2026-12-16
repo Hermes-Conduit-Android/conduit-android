@@ -2840,6 +2840,10 @@ class Connection(
         return chat.live ?: chat.stored
     }
 
+    /** Resolve a runtime or stored session id to its durable stored id when known. */
+    fun durableIdFor(id: String): String? =
+        knownChats[id]?.stored?.takeIf { it.isNotBlank() }
+
     // ------------------------------------------------------------------
     // execution generation (busy-path fences, #136)
     // ------------------------------------------------------------------

@@ -870,8 +870,10 @@ private fun ChatRoute(
     var chatStarted by remember { mutableStateOf(false) }
     LifecycleStartEffect(viewModel) {
         chatStarted = true
+        viewModel.setOnScreen(true)
         onStopOrDispose {
             chatStarted = false
+            viewModel.setOnScreen(false)
             VisibleChat.clear()
             app.chatOnScreenSync.clear()
         }

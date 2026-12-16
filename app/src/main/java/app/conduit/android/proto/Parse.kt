@@ -855,6 +855,12 @@ object Parse {
                 }
             }
 
+            "notification.show" -> HermesNotice.parsePayload(payload)?.let { StreamEvent.Notice(sessionId, it) }
+
+            "notification.clear" -> stringOf(payload["key"])?.trim()?.ifEmpty { null }?.let { key ->
+                StreamEvent.NoticeClear(sessionId, key, everyChat = stringOf(payload["scope"]) == "account")
+            }
+
             "session.busy" -> StreamEvent.Busy(
                 sessionId = sessionId,
                 busy = boolOf(payload["busy"]) ?: false,

@@ -30,6 +30,7 @@ import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.push.ChatOnScreenSync
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.push.DirectHostPushWatcher
@@ -569,6 +570,21 @@ class ConduitApp : Application() {
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
             onTriggerSweep = { profile -> directPushWatcher.checkWaitingNow(appScope, profile) },
         )
+        appScope.launch(Dispatchers.IO) {
+            connection.events.collect { event ->
+                if (event !is StreamEvent.NoticeClear) return@collect
+                val dashboard = connection.savedCredentials()?.baseUrl ?: return@collect
+                val chats = if (event.everyChat) {
+                    null
+                } else {
+                    setOfNotNull(
+                        event.sessionId.ifBlank { null },
+                        connection.durableIdFor(event.sessionId),
+                    )
+                }
+                chatCache.localNotes.removeByKey(dashboard, event.key, chats, event.everyChat)
+            }
+        }
         chatOnScreenSync = ChatOnScreenSync(
             dashboard = pushDashboard,
             isSignedIn = isSignedIn,

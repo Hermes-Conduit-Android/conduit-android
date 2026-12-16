@@ -13,6 +13,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 | Connection: browser/OAuth sign-in | Native OAuth flow with PKCE and a loopback redirect, driven from `SignInViewModel`. | `net/NativeOAuth.kt` (`NativeOAuthFlow`); `ui/SignInViewModel.kt:18` |
 | Settings > Chat: device-only sections | Device-only cards for Text, Typing, Replies, Attachments, Activity and Feedback. Nothing reaches the host. | `ui/ChatDeviceSettingsCards.kt:53-60` |
 | Push transport | FCM, UnifiedPush and Direct Connection all exist. The relay fork is built. | `push/PushTransport.kt:12-45`; `push/ConduitMessagingService.kt:19` (`FirebaseMessagingService`); `push/UnifiedPushReceiver.kt`; `relay/README.md:1-9` |
+| Chat: Hermes notices | `notification.show` / `notification.clear` parse, render muted in-chat notice rows with expandable detail and copy/remove, update keyed notices in place, and persist notes locally per dashboard/profile/session. | `proto/HermesNotice.kt`; `proto/Parse.kt` (`notification.show` / `notification.clear`); `data/LocalChatNoteStore.kt`; `ui/HermesNoticeRow.kt`; `ui/MessageItem.kt`; `ui/ChatViewModel.kt` |
 | Phone features: Quick Settings tile | One-shot Quick Settings tile opens a new chat via `unlockAndRun` (with localized subtitle); registered with `BIND_QUICK_SETTINGS_TILE` and `QS_TILE`. | `launch/ConduitTileService.kt:11-35`; `AndroidManifest.xml:174-183` |
 
 ## Still missing at v0.2.10 (verified in code)

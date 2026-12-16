@@ -116,6 +116,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.CardBoard
 import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.cards.CardBoardView
@@ -160,6 +161,8 @@ fun MessageItem(
     onEditAndResend: (String) -> Unit = {},
     /** Only the chat's last reply offers Retry. */
     canRetry: Boolean = false,
+    canRemove: Boolean = false,
+    onRemoveLocalNote: ((String) -> Unit)? = null,
     /** Whether this reply is pinned on this device. */
     pinned: Boolean = false,
     readPreview: (suspend (String) -> String?)? = null,
@@ -279,11 +282,22 @@ fun MessageItem(
             modifier = modifier,
         )
         Role.System -> {
+            val noticeLevel = HermesNotice.levelFromDisplayKind(message.displayKind)
             // Only the cron_job kind collapses (display only; the #135
             // cronReports filter in ChatScreen still hides these rows
             // entirely when the setting is off). Every other system row
             // renders exactly as before.
-            if (ChatCronReports.isCronReport(message)) {
+            if (noticeLevel != null) {
+                val context = LocalContext.current
+                HermesNoticeRow(
+                    message = message,
+                    level = noticeLevel,
+                    canRemove = canRemove && onRemoveLocalNote != null,
+                    onCopy = { copyMessageText(context, it) },
+                    onRemove = { onRemoveLocalNote?.invoke(message.id) },
+                    modifier = modifier,
+                )
+            } else if (ChatCronReports.isCronReport(message)) {
                 CronJobMessage(message = message, modifier = modifier)
             } else {
                 SystemMessage(message.text, modifier)

@@ -1416,6 +1416,8 @@ fun ChatScreen(
                                                 },
                                                 onEditAndResend = viewModel::editAndResend,
                                                 canRetry = msg.id == latestAssistantId,
+                                                canRemove = socketState == SocketState.Open,
+                                                onRemoveLocalNote = viewModel::removeLocalNote,
                                                 pinned = msg.id in pinnedReplyIds,
                                                 readPreview = readPreview,
                                                 isComplete = msg.id != streamingId,

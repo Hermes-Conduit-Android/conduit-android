@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.Credentials
@@ -20,13 +21,16 @@ import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.NoticeLevel
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -1930,5 +1934,53 @@ class ChatViewModelTest {
             provider = "anthropic",
         )
         assertEquals(listOf("claude-sonnet-4"), seeded.single().models.map { it.id })
+    }
+
+    @Test
+    fun `broadcast notice with empty sessionId applies only to on-screen chat`() = runTest {
+        val dir = Files.createTempDirectory("chat-vm-notice-test").toFile()
+        try {
+            val cache = ChatCache(dir)
+            val dashboard = "https://dash.example"
+            val conn = FakeConnection()
+            val backStack = ChatViewModel(
+                conn,
+                ChatIds(live = "live-back", stored = "stored-back"),
+                ioDispatcher = dispatcher,
+                cache = cache,
+                cacheDashboard = dashboard,
+                cacheProfile = "default",
+            )
+            val foreground = ChatViewModel(
+                conn,
+                ChatIds(live = "live-front", stored = "stored-front"),
+                ioDispatcher = dispatcher,
+                cache = cache,
+                cacheDashboard = dashboard,
+                cacheProfile = "default",
+            )
+            advanceUntilIdle()
+
+            backStack.setOnScreen(false)
+            foreground.setOnScreen(true)
+
+            val broadcast = HermesNotice(key = "k.broadcast", id = null, text = "Server notice", level = NoticeLevel.Info, detail = null)
+            conn.events.emit(StreamEvent.Notice(sessionId = "", notice = broadcast))
+            advanceUntilIdle()
+
+            assertTrue(backStack.state.value.messages.isEmpty())
+            assertEquals(listOf("Server notice"), foreground.state.value.messages.map { it.text })
+            assertEquals(listOf("stored-front"), cache.localNotes.load(dashboard).map { it.sessionId })
+
+            // Session-targeted notices still reach an off-screen chat in the back stack.
+            val targeted = HermesNotice(key = "k.back", id = null, text = "Back chat notice", level = NoticeLevel.Warn, detail = null)
+            conn.events.emit(StreamEvent.Notice(sessionId = "stored-back", notice = targeted))
+            advanceUntilIdle()
+
+            assertEquals(listOf("Back chat notice"), backStack.state.value.messages.map { it.text })
+            assertEquals(setOf("stored-front", "stored-back"), cache.localNotes.load(dashboard).map { it.sessionId }.toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
