@@ -9,7 +9,9 @@ import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
+import app.conduit.android.data.BotWorkAction
 import app.conduit.android.data.BotWorkDiskCache
+import app.conduit.android.data.BotWorkManageAction
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.Connection
@@ -451,6 +453,19 @@ class ConduitApp : Application() {
         // only after creation, and a channel's settings lock at creation, so
         // these run the same idempotent ensures the post paths run.
         pushNotifier.ensureChannels()
+        botWorkStore.onWorkstreamActed = { prof, ref, actionWire, sessionIds, requestId ->
+            when (actionWire) {
+                BotWorkAction.APPROVE.wire, BotWorkAction.DENY.wire ->
+                    pushNotifier.clearApproval(profile = prof, sessionIds = sessionIds, workRef = ref, requestId = requestId)
+                BotWorkAction.CONTINUE.wire, BotWorkAction.CHECK.wire, BotWorkAction.SEND.wire, BotWorkAction.STOP.wire ->
+                    pushNotifier.clearForWorkstream(profile = prof, workRef = ref, sessionIds = sessionIds, includeWorkWait = true)
+                BotWorkManageAction.RESOLVE.wire -> {
+                    pushNotifier.clearForWorkstream(profile = prof, workRef = ref, sessionIds = sessionIds, includeWorkWait = true)
+                    pushNotifier.clearApproval(profile = prof, sessionIds = sessionIds, workRef = ref)
+                }
+            }
+        }
+        botWorkStore.onQuestionAnswered = { prof, questionId -> pushNotifier.clearQuestion(prof, questionId) }
         DirectNotificationService.ensureChannel(this)
         IncomingCalls(this).ensureStartupChannels()
         UpdateNotifier(this).ensureChannel()
@@ -563,26 +578,36 @@ class ConduitApp : Application() {
         directWebSocketBridge = DirectWebSocketBridge(
             events = connection.events,
             activeProfile = activeProfile,
+            resolveProfile = { connection.profileFor(it) },
             readProfileName = readProfileName,
             isEnabled = { pushService.shouldRunDirectWatcher() },
             memory = directPollMemory,
             memoryScope = currentDashboardScope,
+            resolveDurableSessionId = { connection.durableIdFor(it) },
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
             onTriggerSweep = { profile -> directPushWatcher.checkWaitingNow(appScope, profile) },
         )
         appScope.launch(Dispatchers.IO) {
             connection.events.collect { event ->
-                if (event !is StreamEvent.NoticeClear) return@collect
-                val dashboard = connection.savedCredentials()?.baseUrl ?: return@collect
-                val chats = if (event.everyChat) {
-                    null
-                } else {
-                    setOfNotNull(
-                        event.sessionId.ifBlank { null },
-                        connection.durableIdFor(event.sessionId),
+                when (event) {
+                    is StreamEvent.NoticeClear -> {
+                        val dashboard = connection.savedCredentials()?.baseUrl ?: return@collect
+                        val chats = if (event.everyChat) null else connection.sessionAliases(event.sessionId)
+                        chatCache.localNotes.removeByKey(dashboard, event.key, chats, event.everyChat)
+                    }
+                    is StreamEvent.ApprovalWithdrawn -> pushNotifier.clearApproval(
+                        profile = connection.profileFor(event.sessionId),
+                        sessionIds = connection.sessionAliases(event.sessionId),
+                        // Non-settled request.cancel carries JSON-RPC serverRequestId, not queue requestId.
+                        requestId = if (event.reason == app.conduit.android.proto.Parse.APPROVAL_SETTLED) event.requestId else null,
                     )
+                    is StreamEvent.ClarifyExpired -> pushNotifier.clearClarify(
+                        profile = connection.profileFor(event.sessionId),
+                        sessionIds = connection.sessionAliases(event.sessionId),
+                        requestId = event.requestId,
+                    )
+                    else -> Unit
                 }
-                chatCache.localNotes.removeByKey(dashboard, event.key, chats, event.everyChat)
             }
         }
         chatOnScreenSync = ChatOnScreenSync(

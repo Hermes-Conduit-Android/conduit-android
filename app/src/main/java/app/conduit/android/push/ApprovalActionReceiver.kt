@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -71,13 +72,26 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         val sessionId = intent.trimmedExtra(EXTRA_DIRECT_SESSION_ID)
         val profile = intent.trimmedExtra(EXTRA_DIRECT_PROFILE)
         val commandSha = intent.trimmedExtra(EXTRA_DIRECT_COMMAND_SHA)
+        val roomId = intent.trimmedExtra(EXTRA_ROOM_ID)
         val roomRunId = intent.trimmedExtra(EXTRA_ROOM_RUN_ID)
         val roomRequestId = intent.trimmedExtra(EXTRA_ROOM_REQUEST_ID)
+        val directWaitId = intent.trimmedExtra(EXTRA_DIRECT_WAIT_ID)
+        val workRef = intent.trimmedExtra(PushNotifier.EXTRA_WORK_REF)
         val dashboardId = intent.trimmedExtra(EXTRA_DASHBOARD_ID)
         val alertId = intent.trimmedExtra(EXTRA_DIRECT_ALERT_ID)
-        val tap = sessionId?.let { PushTap(sessionId = it, profile = profile, type = "approval.needed") }
+        val tap = (sessionId ?: workRef?.let { NotificationActions.SURFACE_SESSION_ID })?.let {
+            PushTap(sessionId = it, profile = profile, type = "approval.needed", workRef = workRef)
+        }
 
-        runApprovalAction(app, approve, tap, sessionId ?: roomRunId) {
+        runApprovalAction(
+            app = app,
+            approve = approve,
+            tap = tap,
+            fallbackSessionId = sessionId ?: roomRunId,
+            roomId = roomId,
+            requestId = roomRequestId ?: directWaitId,
+            dashboardId = dashboardId,
+        ) {
             val isRoomApproval = roomRunId != null && roomRequestId != null
             when {
                 dashboardId == null || !matchesActiveDashboard(app, dashboardId) -> ApprovalAnswerOutcome.Unavailable
@@ -127,8 +141,27 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         val tap = payload?.let {
             NotificationActions.pushTap(it, records, knownGatewayIds, keysProvisioned)
         }
+        val relayRouting = payload?.let {
+            when (val eval = runCatching { NotificationE2E.evaluate(it, records, knownGatewayIds, keysProvisioned) }.getOrNull()) {
+                is NotificationE2E.Evaluation.Verified -> eval.routingPayload()
+                is NotificationE2E.Evaluation.Legacy -> NotificationE2E.plaintextRouting(it)
+                else -> null
+            }
+        }
+        val relayRoomId = NotificationActions.roomId(relayRouting) ?: (relayRouting?.get("room") as? JsonPrimitive)?.contentOrNull.clean()
+        val relayRequestId = ((relayRouting?.get("decision") as? JsonObject)?.get("request_id") as? JsonPrimitive)?.contentOrNull.clean()
+        val relayDashboardId = (relayRouting?.get("dashboard_id") as? JsonPrimitive)?.contentOrNull.clean()
         var targetSessionId: String? = null
-        runApprovalAction(app, approve, tap, fallbackSessionId = null, resolvedSessionId = { targetSessionId }) {
+        runApprovalAction(
+            app = app,
+            approve = approve,
+            tap = tap,
+            fallbackSessionId = null,
+            resolvedSessionId = { targetSessionId },
+            roomId = relayRoomId,
+            requestId = relayRequestId,
+            dashboardId = relayDashboardId,
+        ) {
             val built = if (approve && isDeviceOrAppLocked(app)) {
                 null
             } else {
@@ -159,6 +192,9 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         tap: PushTap?,
         fallbackSessionId: String?,
         resolvedSessionId: () -> String? = { fallbackSessionId },
+        roomId: String? = null,
+        requestId: String? = null,
+        dashboardId: String? = null,
         execute: suspend () -> ApprovalAnswerOutcome,
     ) {
         val outcome = try {
@@ -169,8 +205,18 @@ class ApprovalActionReceiver : BroadcastReceiver() {
             Log.w("ConduitPush", "couldn't answer an approval from its notification", t)
             ApprovalAnswerOutcome.Failed
         }
+        val targetSession = resolvedSessionId() ?: fallbackSessionId
+        if (outcome == ApprovalAnswerOutcome.Answered || outcome == ApprovalAnswerOutcome.NotWaiting) {
+            app.pushNotifier.clearApproval(
+                profile = tap?.profile,
+                sessionIds = tap.sessionIds(resolvedSessionId(), fallbackSessionId),
+                workRef = tap?.workRef,
+                roomId = roomId,
+                requestId = requestId,
+            )
+        }
         NotificationActions.notSent(outcome, approve)?.let { copy ->
-            app.pushNotifier.postApprovalNotSent(copy, tap, resolvedSessionId() ?: fallbackSessionId)
+            app.pushNotifier.postApprovalNotSent(copy, tap, targetSession, roomId = roomId, dashboardId = dashboardId)
         }
     }
 
@@ -227,6 +273,8 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         const val EXTRA_DIRECT_PROFILE = "app.conduit.android.push.direct_profile"
         const val EXTRA_DIRECT_COMMAND_SHA = "app.conduit.android.push.direct_command_sha"
         const val EXTRA_DIRECT_ALERT_ID = "app.conduit.android.push.direct_alert_id"
+        const val EXTRA_DIRECT_WAIT_ID = "app.conduit.android.push.direct_wait_id"
+        const val EXTRA_ROOM_ID = "app.conduit.android.push.room_id"
         const val EXTRA_ROOM_RUN_ID = "app.conduit.android.push.room_run_id"
         const val EXTRA_ROOM_REQUEST_ID = "app.conduit.android.push.room_request_id"
         const val EXTRA_DASHBOARD_ID = "app.conduit.android.push.dashboard_id"

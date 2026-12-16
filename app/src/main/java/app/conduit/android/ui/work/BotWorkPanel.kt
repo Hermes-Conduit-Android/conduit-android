@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.BotQuestionAnswer
 import app.conduit.android.data.BotWorkAction
 import app.conduit.android.data.BotWorkCoordination
@@ -200,7 +202,19 @@ fun BotWorkPanel(
     var selectedWhyItem by remember(profile) { mutableStateOf<BotWorkCoordination.CoordinationItem?>(null) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val view = LocalView.current
+    val toggleExpanded: (String) -> Unit = { ref ->
+        val expanding = ref !in expandedRefs
+        expandedRefs = if (expanding) expandedRefs + ref else expandedRefs - ref
+        if (expanding) {
+            (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForChat(
+                profile = profile,
+                sessionIds = workStore.sessionIdsForWork(profile, ref),
+                workRef = ref,
+            )
+        }
+    }
 
     // Clear refusal when the panel leaves composition (matches iOS `.onDisappear`).
     DisposableEffect(workStore, profile) {
@@ -309,9 +323,7 @@ fun BotWorkPanel(
                     roomNameForId = roomNameForId,
                     hasGroupRoom = hasGroupRoom,
                     resolveModelDisplay = resolveModelDisplay,
-                    onToggleExpanded = { ref ->
-                        expandedRefs = if (ref in expandedRefs) expandedRefs - ref else expandedRefs + ref
-                    },
+                    onToggleExpanded = toggleExpanded,
                     onReplyChange = { ref, value ->
                         replyDrafts = if (value.isEmpty()) replyDrafts - ref else replyDrafts + (ref to value)
                     },
@@ -355,9 +367,7 @@ fun BotWorkPanel(
                     roomNameForId = roomNameForId,
                     hasGroupRoom = hasGroupRoom,
                     resolveModelDisplay = resolveModelDisplay,
-                    onToggleExpanded = { ref ->
-                        expandedRefs = if (ref in expandedRefs) expandedRefs - ref else expandedRefs + ref
-                    },
+                    onToggleExpanded = toggleExpanded,
                     onReplyChange = { ref, value ->
                         replyDrafts = if (value.isEmpty()) replyDrafts - ref else replyDrafts + (ref to value)
                     },

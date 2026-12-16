@@ -113,6 +113,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.PulseCard
 import app.conduit.android.data.PulseCardKind
@@ -316,6 +317,10 @@ fun PulseScreen(
             loadError = null
             errorMessage = null
             if (loaded.unseen > 0) runCatchingDashboard { client.markSeen(proposals = true) }
+            (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForPulse(
+                homeChatId = loaded.homeChatId,
+                profile = loaded.profile,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -378,6 +383,16 @@ fun PulseScreen(
         launch { loadFeed() }
         launch { loadState() }
         launch { loadLearned() }
+    }
+    LifecycleStartEffect(page?.homeChatId, page?.profile) {
+        val loaded = page
+        if (loaded != null) {
+            (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForPulse(
+                homeChatId = loaded.homeChatId,
+                profile = loaded.profile,
+            )
+        }
+        onStopOrDispose {}
     }
 
     fun act(card: PulseCard, block: suspend () -> Unit) {

@@ -99,7 +99,8 @@ class NotificationParityTest {
         val sweptProfiles = mutableListOf<String>()
         val bridge = DirectWebSocketBridge(
             events = MutableSharedFlow(),
-            activeProfile = { "atlas" },
+            activeProfile = { "default" },
+            resolveProfile = { "atlas" },
             readProfileName = { "Atlas" },
             isEnabled = { true },
             memory = memory,

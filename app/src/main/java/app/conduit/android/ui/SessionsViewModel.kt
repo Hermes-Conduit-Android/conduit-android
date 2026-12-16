@@ -83,6 +83,8 @@ class SessionsViewModel(
     private val botWorkStore: BotWorkStore? = null,
     /** Offline disk cache for bot workstreams wiped on Delete Saved Chats / Remove Dashboard. */
     private val botWorkCache: BotWorkDiskCache? = null,
+    /** Clears delivered notifications when a chat is marked done, archived, or deleted from the list. */
+    private val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -440,6 +442,7 @@ class SessionsViewModel(
                     runCatching { connection.setPinned(session.id, pinned = false, profile = profile) }
                 }
                 archivedIds += session.id
+                onChatCleared(profile, session.id, true)
                 dropRow(session.id)
                 reloadInternal(clearError = false)
             } catch (t: Throwable) {
@@ -452,9 +455,11 @@ class SessionsViewModel(
     fun delete(session: SessionSummary) {
         viewModelScope.launch {
             try {
-                connection.deleteSession(session.id, _state.value.currentProfile)
-                cache?.removeTranscript(dashboardKey(), _state.value.currentProfile, session.id)
+                val profile = _state.value.currentProfile
+                connection.deleteSession(session.id, profile)
+                cache?.removeTranscript(dashboardKey(), profile, session.id)
                 deletedIds += session.id
+                onChatCleared(profile, session.id, true)
                 dropRow(session.id)
                 reloadInternal(clearError = false)
             } catch (t: Throwable) {
@@ -477,7 +482,9 @@ class SessionsViewModel(
         publish(done = next)
         viewModelScope.launch {
             try {
-                val marks = connection.setDone(listOf(session.id), done, _state.value.currentProfile)
+                val profile = _state.value.currentProfile
+                val marks = connection.setDone(listOf(session.id), done, profile)
+                if (done) onChatCleared(profile, session.id, false)
                 if (marks != null) publish(done = marks) else reloadInternal(clearError = false)
             } catch (t: Throwable) {
                 publish(done = previous)

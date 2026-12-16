@@ -199,6 +199,17 @@ failed is re-sent instead of stranding the relay on the old token; token-proof c
 `/api/plugins/kanban/profiles`) with the same HTTP routes as a fallback in `PushService`, and surfaces roster-read failures
 instead of silently pairing only the viewed bot.
 
+**Selective auto-dismissal and on-screen suppression:** `PushNotifier` stamps every delivered alert (plus `approval-not-sent`,
+Pulse quiet-retry, and `IncomingCalls` missed-call notifications) with structured tracking extras (`type`, `dashboardId`,
+`profile`, all known session ID aliases, `roomId`, `workRef`, `waitId`, `waitKind`) alongside in-memory `NotificationTracker`
+records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, `clearQuestion`, `clearForWorkstream`,
+`clearForRoom`, `clearForPulse`) scopes to the active dashboard and reconciles/hydrates surviving entries from Android's
+`NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
+transports. `VisibleChat` tracks the active chat (including canonical Bot Chat aliases and `workRef`), the wide-screen
+`BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), and any open
+`GroupRoomScreen` independently (with dashboard and owner guards) so incoming pushes never interrupt the surface currently on
+screen.
+
 ## Voice providers and calls
 
 `voice/VoiceMode.kt` has Classic plus four live modes: Gemini Live, Qwen Live, Grok Live, and Local Live (Hermes-turns only; Local

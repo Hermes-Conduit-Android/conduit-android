@@ -176,6 +176,7 @@ class ChatViewModel(
     private val cache: ChatCache? = null,
     private val cacheDashboard: String? = null,
     private val cacheProfile: String? = null,
+    private val onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
 ) : ViewModel() {
 
     private val _resolvedIds = MutableStateFlow(ids)
@@ -576,6 +577,7 @@ class ChatViewModel(
                                 // asked it, as the live request would have put it.
                                 resumed.pendingClarify?.let { card -> ChatReducer.upsertClarify(seeded, card) } ?: seeded
                             }
+                            notifyResumeSettled(resumed)
                         }
                     }
                     is ChatSource.New -> {
@@ -1799,6 +1801,15 @@ class ChatViewModel(
                     s
                 }
             }
+            if (outcome == ApprovalAnswerOutcome.Answered || outcome == ApprovalAnswerOutcome.NotWaiting) {
+                onNotificationEvent(
+                    ChatNotificationEvent.ApprovalSettled(
+                        profile = activeProfile,
+                        sessionIds = trackedSessionIds(approval.sessionId),
+                        requestId = approval.requestId.takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
             return outcome == ApprovalAnswerOutcome.Answered
         }
         return try {
@@ -1815,6 +1826,13 @@ class ChatViewModel(
                     s
                 }
             }
+            onNotificationEvent(
+                ChatNotificationEvent.ApprovalSettled(
+                    profile = activeProfile,
+                    sessionIds = trackedSessionIds(approval.sessionId),
+                    requestId = approval.requestId.takeIf { it.isNotBlank() },
+                ),
+            )
             true
         } catch (e: CancellationException) {
             throw e
@@ -2111,7 +2129,7 @@ class ChatViewModel(
      */
     private suspend fun sendClarifyAnswer(requestId: String, question: ClarifyQuestion, answer: String) {
         try {
-            when (
+            val settled = when (
                 val outcome = connection.answerClarify(
                     requestId = requestId,
                     questionId = question.id.takeUnless { question.syntheticId },
@@ -2120,17 +2138,29 @@ class ChatViewModel(
                     executionGeneration = clarify(requestId)?.executionGeneration,
                 )
             ) {
-                is ClarifyOutcome.Accepted -> applyImmediate {
-                    ChatReducer.settleClarifyAnswer(it, requestId, question.id, answer, outcome.remaining)
+                is ClarifyOutcome.Accepted -> {
+                    applyImmediate {
+                        ChatReducer.settleClarifyAnswer(it, requestId, question.id, answer, outcome.remaining)
+                    }
+                    outcome.remaining?.isEmpty() == true || clarify(requestId)?.hasPendingDecision != true
                 }
-                ClarifyOutcome.Expired ->
+                ClarifyOutcome.Expired -> {
                     applyImmediate { ChatReducer.expireClarify(it, requestId, reason = null) }
+                    true
+                }
                 // The turn that asked ended: no longer active, not a timeout (iOS `.ended`).
-                ClarifyOutcome.Ended ->
+                ClarifyOutcome.Ended -> {
                     applyImmediate { ChatReducer.expireClarify(it, requestId, reason = "ended") }
+                    true
+                }
                 // Not "resolved": that keeps a question still marked sending.
-                ClarifyOutcome.AnsweredElsewhere ->
+                ClarifyOutcome.AnsweredElsewhere -> {
                     applyImmediate { ChatReducer.expireClarify(it, requestId, reason = "answered_elsewhere") }
+                    true
+                }
+            }
+            if (settled) {
+                onNotificationEvent(ChatNotificationEvent.ClarifySettled(activeProfile, trackedSessionIds(), requestId))
             }
         } catch (e: CancellationException) {
             throw e
@@ -2260,6 +2290,7 @@ class ChatViewModel(
                 if (wasPinned) {
                     runCatching { connection.setPinned(target, pinned = false, profile = activeProfile) }
                 }
+                onNotificationEvent(ChatNotificationEvent.ChatRemoved(activeProfile, trackedSessionIds()))
                 _closed.value = true
             } catch (t: Throwable) {
                 applyImmediate { it.copy(error = trf("Could not archive this conversation: %s", reason(t))) }
@@ -2273,6 +2304,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 connection.deleteSession(target, activeProfile)
+                onNotificationEvent(ChatNotificationEvent.ChatRemoved(activeProfile, trackedSessionIds()))
                 _closed.value = true
             } catch (t: Throwable) {
                 applyImmediate { it.copy(error = trf("Could not delete this conversation: %s", reason(t))) }
@@ -2333,6 +2365,7 @@ class ChatViewModel(
                         )
                         resumed.pendingClarify?.let { card -> ChatReducer.upsertClarify(seeded, card) } ?: seeded
                     }
+                    notifyResumeSettled(resumed)
                 }
                 restoreHeldRows()
                 if (wasUnopened && source is ChatSource.Stored) {
@@ -2569,6 +2602,7 @@ class ChatViewModel(
                             approval = resumed.approval,
                         )
                     }
+                    notifyResumeSettled(resumed)
                 }
                 deliverHeld(stillHeld, ids.live ?: ids.stored)
                 if (wasUnopened && source is ChatSource.Stored) {
@@ -2696,6 +2730,37 @@ class ChatViewModel(
         }
     }
 
+    /** All known live/stored/alternate/canonical Bot Chat session IDs for this chat. */
+    fun trackedSessionIds(extra: String? = null): Set<String> {
+        val base = buildSet {
+            ids.live?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            ids.stored.trim().takeIf { it.isNotEmpty() }?.let(::add)
+            (source as? ChatSource.Stored)?.let { src ->
+                src.stored.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                src.alternateSessionIds.map { it.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+            }
+            extra?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        }
+        val canonical = ChatWorkstreamsLogic.chatBotFor(_botRoster.value, activeProfile)?.canonicalSession
+        val canonicalIds = listOfNotNull(
+            canonical?.id?.trim()?.takeIf { it.isNotEmpty() },
+            canonical?.resolvedId?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        return if (canonicalIds.any { it in base }) base + canonicalIds else base
+    }
+
+    private fun notifyResumeSettled(resumed: Resumed) {
+        val sessions = trackedSessionIds()
+        if (resumed.approval == null && _source.value.approval == null) {
+            onNotificationEvent(
+                ChatNotificationEvent.ApprovalSettled(activeProfile, sessions, requestId = null, passiveResume = true),
+            )
+        }
+        if (resumed.pendingClarify == null && _source.value.clarifies.none { it.hasPendingDecision }) {
+            onNotificationEvent(ChatNotificationEvent.ClarifySettled(activeProfile, sessions, requestId = null))
+        }
+    }
+
     companion object {
         /** Coalescing window: at most one state emission per 50 ms while streaming. */
         const val COALESCE_MS = 50L
@@ -2788,6 +2853,7 @@ class ChatViewModel(
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             profile: String? = null,
             alternateSessionIds: List<String> = emptyList(),
+            onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
@@ -2813,11 +2879,18 @@ class ChatViewModel(
                 cache = cache,
                 cacheDashboard = dashboard,
                 cacheProfile = dashboardProfile,
+                onNotificationEvent = onNotificationEvent,
             )
         }
 
         /** nav "chat/new": VM factory calls `connection.createSession()`. */
-        fun forNew(connection: ConduitConnection, cwd: String? = null, profile: String? = null, cache: ChatCache? = null): ChatViewModel {
+        fun forNew(
+            connection: ConduitConnection,
+            cwd: String? = null,
+            profile: String? = null,
+            cache: ChatCache? = null,
+            onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+        ): ChatViewModel {
             val credentials = connection.savedCredentials()
             return ChatViewModel(
                 connection = connection,
@@ -2828,9 +2901,28 @@ class ChatViewModel(
                 cache = cache,
                 cacheDashboard = credentials?.baseUrl,
                 cacheProfile = credentials?.profile,
+                onNotificationEvent = onNotificationEvent,
             )
         }
     }
+}
+
+/** Notification-dismissal events emitted by [ChatViewModel] without taking an Android Context. */
+sealed interface ChatNotificationEvent {
+    data class ApprovalSettled(
+        val profile: String,
+        val sessionIds: Set<String>,
+        val requestId: String? = null,
+        val passiveResume: Boolean = false,
+    ) : ChatNotificationEvent
+
+    data class ClarifySettled(
+        val profile: String,
+        val sessionIds: Set<String>,
+        val requestId: String? = null,
+    ) : ChatNotificationEvent
+
+    data class ChatRemoved(val profile: String, val sessionIds: Set<String>) : ChatNotificationEvent
 }
 
 /**

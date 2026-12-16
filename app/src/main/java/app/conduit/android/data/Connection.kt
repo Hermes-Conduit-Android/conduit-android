@@ -2844,6 +2844,17 @@ class Connection(
     fun durableIdFor(id: String): String? =
         knownChats[id]?.stored?.takeIf { it.isNotBlank() }
 
+    /** Every known live/stored alias for [id] (including [id] itself when non-blank). */
+    fun sessionAliases(id: String): Set<String> = setOfNotNull(
+        id.trim().takeIf { it.isNotEmpty() },
+        knownChats[id]?.stored?.takeIf { it.isNotBlank() },
+        knownChats[id]?.live?.takeIf { it.isNotBlank() },
+    )
+
+    /** Profile a session was opened under, falling back to the dashboard's active profile. */
+    fun profileFor(id: String): String =
+        sessionProfiles[id.trim()] ?: durableIdFor(id)?.let(sessionProfiles::get) ?: profileName()
+
     // ------------------------------------------------------------------
     // execution generation (busy-path fences, #136)
     // ------------------------------------------------------------------
