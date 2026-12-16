@@ -732,7 +732,11 @@ class Connection(
     @Volatile
     var onPluginCapabilitiesLoaded: ((NotifierPluginCapabilities) -> Unit)? = null
 
-    suspend fun profiles(): List<String> = Parse.profiles(socket.call(METHOD_PROFILES_LIST, scoped = false))
+    /** Observer called when [profiles] loads the active dashboard's profile list. */
+    @Volatile var onProfilesLoaded: ((List<String>) -> Unit)? = null
+
+    suspend fun profiles(): List<String> =
+        Parse.profiles(socket.call(METHOD_PROFILES_LIST, scoped = false)).also { onProfilesLoaded?.invoke(it) }
 
     /**
      * Profile list that works even while backgrounded without an open WebSocket:
