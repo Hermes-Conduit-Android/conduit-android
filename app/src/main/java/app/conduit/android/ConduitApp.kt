@@ -333,7 +333,8 @@ class ConduitApp : Application() {
         app.conduit.android.ui.AppLanguageController.init(this)
         // Theme and accent first: the first frame already draws in them.
         app.conduit.android.ui.theme.AppearanceSettings.load(this)
-        // The home-screen widget's words follow the app language; shortcuts publish once pushStore loads.
+        // Launcher shortcuts (New Chat, Talk) and the home-screen widget's words follow the app language.
+        app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
 
         httpClient = OkHttpClient.Builder()
@@ -417,7 +418,6 @@ class ConduitApp : Application() {
         // registration, transport preferences, and pairing keys live in their own
         // encrypted store, and every dashboard call goes over the signed-in connection.
         pushStore = EncryptedPushStore(this)
-        refreshShortcuts()
         // This phone's own runtime Firebase config, when one is stored,
         // becomes the default Firebase app now — before any push can
         // wake this process — so FCM delivery works with the app killed.
@@ -507,7 +507,6 @@ class ConduitApp : Application() {
                 lastKnownBotProfiles = names
                 readUnreadBotsWork(names)
             }
-            app.conduit.android.launch.AppShortcuts.publish(this, names)
             val displayNames = buildMap {
                 putAll(pushStore.directProfileNames)
                 for (bot in snapshot.bots) {
@@ -546,9 +545,6 @@ class ConduitApp : Application() {
                     pushStore.directKnownProfiles.ifEmpty { listOf(activeProfile()) }
                 }
                 readUnreadBotsWork(profiles)
-            }
-            if (lastKnownBotProfiles.isEmpty() && connection.savedCredentials() != null) {
-                appScope.launch { runCatching { connection.botRoster() } }
             }
         }
         connection.onBotAvatarLoaded = { name, bytes ->
@@ -653,7 +649,6 @@ class ConduitApp : Application() {
         )
         connection.onSignedOut = {
             lastKnownBotProfiles = emptyList()
-            app.conduit.android.launch.AppShortcuts.publish(this, emptyList())
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
             botWorkCache.wipeAll()
@@ -665,7 +660,6 @@ class ConduitApp : Application() {
         }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
-            app.conduit.android.launch.AppShortcuts.publish(this, emptyList())
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
@@ -902,16 +896,6 @@ class ConduitApp : Application() {
                 }
             }
         }
-    }
-
-    /** Re-publishes launcher shortcuts in the active app language for the signed-in dashboard. */
-    fun refreshShortcuts() {
-        val profiles = if (credentialStore.load() != null) {
-            lastKnownBotProfiles.ifEmpty { pushStore.directKnownProfiles }
-        } else {
-            emptyList()
-        }
-        app.conduit.android.launch.AppShortcuts.publish(this, profiles)
     }
 
     /**

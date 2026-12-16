@@ -70,7 +70,6 @@ object AppLanguageController {
         if (chosen == selection) return
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, chosen).apply()
         apply(chosen)
-        (activity.application as? app.conduit.android.ConduitApp)?.refreshShortcuts()
         activity.recreate()
     }
 

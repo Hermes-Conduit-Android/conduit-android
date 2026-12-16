@@ -132,7 +132,7 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-            <!-- Call a Bot from Assistant or automation. -->
+            <!-- Call a Bot from Assistant or automation apps. -->
             <intent-filter>
                 <action android:name="app.conduit.android.action.CALL_BOT" />
                 <category android:name="android.intent.category.DEFAULT" />

@@ -2228,7 +2228,6 @@
     <string name="l_bd7e5281a806" formatted="false">"Point the camera at the code Hermes shows. For an address shown as text, tap it."</string>
     <string name="l_bd8f963acb59" formatted="false">"Save Fallback Models"</string>
     <string name="l_bd9471e442fa" formatted="false">"Install waits for Hermes' security scan."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"Call %s"</string>
     <string name="l_bdb3012720f6" formatted="false">"A chat you pin next goes on top."</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Started with your agents in it"</string>
     <string name="l_bde601cd333f" formatted="false">"Tap to talk to Hermes."</string>

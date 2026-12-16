@@ -172,13 +172,7 @@ Long-pressing the Conduit icon always offers just **New Chat** and **Talk**
 per-profile launcher shortcuts, matching iOS, where the profile is an
 optional parameter on the voice intent rather than an app-icon item.
 Per-profile voice launch stays reachable through a profile-scoped link or
-widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`). While the
-active dashboard's bot roster is known, it also offers a **Call <bot>**
-shortcut (`call_<profile>`) for each bot (published in the app language at
-startup and whenever the roster loads, and cleared on sign-out or a
-dashboard change). Each call shortcut is bound to Assistant's
-`actions.intent.CREATE_CALL` capability and opens
-`conduit://widget/v1/call?profile=<name>`.
+widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`).
 
 It also offers indexed chat shortcuts for pinned chats, recent chats, and
 bot chats. The index reserves up to two slots for bots (one on a three-slot
@@ -207,13 +201,15 @@ profile switch is needed while a chat for another profile is open, a new
 chat opens in the target profile. Unscoped links keep opening on the
 dashboard and profile in use.
 
-**Call a Bot** also answers Assistant's `actions.intent.CREATE_CALL`
-(`res/xml/shortcuts.xml`) and `app.conduit.android.action.CALL_BOT` with
-`extra_profile` on `MainActivity`. It validates the bot (profile name or
-display label, case-insensitively), switches profiles if needed, blocks a
-second call while one is active, and starts voice in a new chat. Pending
-requests wait behind the lock screen and sign-in; shortcut labels and
-extras carry only the bot's profile name, never message content.
+**Call a Bot** matches iOS's parameterised `CallBotIntent`: it answers
+Assistant's `actions.intent.CREATE_CALL` (`res/xml/shortcuts.xml`), the
+`app.conduit.android.action.CALL_BOT` intent (with `extra_profile`) for
+automation apps, and `conduit://widget/v1/call?profile=<name>` (above).
+It validates the bot by profile name or display label
+(case-insensitively), switches profiles if needed, blocks a second call
+while one is active, and starts voice in a new chat. Pending requests wait
+behind the lock screen and sign-in; intents carry only the bot's profile
+name, never message content.
 
 The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
 and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick
@@ -564,9 +560,9 @@ turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
 
 **Call a Bot** starts an in-app voice conversation with a chosen bot
-(without an outgoing Telecom call) from Assistant, automation, a per-bot
-shortcut, or `conduit://widget/v1/call?profile=<name>` (see "App shortcuts
-and home-screen widget" above).
+(without an outgoing Telecom call) from Assistant, automation apps, or
+`conduit://widget/v1/call?profile=<name>` (see "App shortcuts and
+home-screen widget" above).
 
 Because the account is self-managed, the app draws the ringing UI itself:
 a high-priority call notification with a full-screen intent. Where the

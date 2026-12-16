@@ -1622,7 +1622,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"Esto no cambia lo que pueden hacer los flujos de trabajo: sus aprobaciones siguen como están en Seguridad."</string>
     <string name="l_bd7e5281a806" formatted="false">"Apunta la cámara al código que muestra Hermes. Si la dirección aparece como texto, tócala."</string>
     <string name="l_bd9471e442fa" formatted="false">"La instalación espera al análisis de seguridad de Hermes."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"Llamar a %s"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Empezó con tus agentes dentro"</string>
     <string name="l_bde601cd333f" formatted="false">"Toca para hablar con Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 o every monday 9am"</string>

@@ -1648,7 +1648,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"Это не меняет того, что разрешено рабочим потокам: их подтверждения остаются такими, как задано в разделе «Безопасность»."</string>
     <string name="l_bd7e5281a806" formatted="false">"Наведите камеру на код, который показывает Hermes. Если адрес показан текстом, нажмите на него."</string>
     <string name="l_bd9471e442fa" formatted="false">"Установка ждёт проверки безопасности Hermes."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"Позвонить %s"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Комната запустилась с вашими агентами"</string>
     <string name="l_bde601cd333f" formatted="false">"Нажмите, чтобы поговорить с Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 или every monday 9am"</string>

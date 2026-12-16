@@ -1596,7 +1596,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"Bu, iş akışlarının yapabileceklerini değiştirmez: onayları Güvenlik altında ayarlandığı gibi kalır."</string>
     <string name="l_bd7e5281a806" formatted="false">"Kamerayı Hermes'in gösterdiği koda doğrultun. Metin olarak gösterilen bir adrese dokunun."</string>
     <string name="l_bd9471e442fa" formatted="false">"Yükleme, Hermes'in güvenlik taramasını bekliyor."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"%s ara"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Ajanlarınızla başladı"</string>
     <string name="l_bde601cd333f" formatted="false">"Hermes ile konuşmak için dokunun."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 veya every monday 9am"</string>

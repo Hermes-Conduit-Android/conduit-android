@@ -3,7 +3,6 @@ package app.conduit.android.launch
 import android.content.Intent
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.tr
-import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.ConduitConnection
 import kotlinx.coroutines.CancellationException
@@ -35,8 +34,7 @@ object CallBotAction {
     const val EXTRA_PROFILE = "extra_profile"
     private const val MAX = 512
 
-    fun title(profile: String? = null): String =
-        if (profile.isNullOrBlank()) tr("Call a Bot") else trf("Call %s", profile.trim())
+    fun title(): String = tr("Call a Bot")
 
     fun link(profile: String): String? =
         clean(profile)?.let { "conduit://widget/v1/call?profile=" + URLEncoder.encode(it, "UTF-8").replace("+", "%20") }

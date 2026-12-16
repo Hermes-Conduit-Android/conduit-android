@@ -51,23 +51,15 @@ class CallBotActionAndroidTest {
     }
 
     @Test
-    fun `publishes per-bot call shortcuts bound to CREATE_CALL`() {
-        AppShortcuts.publish(context, listOf("default", "furina"))
-        val shortcuts = ShortcutManagerCompat.getDynamicShortcuts(context)
-        assertEquals(setOf("new_chat", "talk", "call_default", "call_furina"), shortcuts.map { it.id }.toSet())
-        val call = shortcuts.first { it.id == "call_furina" }
-        assertEquals("Call furina", call.shortLabel.toString())
-        assertEquals("Call furina", call.longLabel.toString())
-        assertEquals("conduit://widget/v1/call?profile=furina", call.intent.dataString)
-
-        AppShortcuts.publish(context, emptyList())
-        assertEquals(setOf("new_chat", "talk"), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.toSet())
+    fun `publishes only New Chat and Talk launcher shortcuts`() {
+        AppShortcuts.publish(context)
+        val ids = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
+        assertEquals(setOf("new_chat", "talk"), ids.toSet())
     }
 
     @Test
-    fun `publishes the generic call label when no bot is named`() {
+    fun `uses the generic Call a Bot title`() {
         assertEquals("Call a Bot", CallBotAction.title())
-        assertEquals("Call furina", CallBotAction.title(" furina "))
     }
 
     @Test

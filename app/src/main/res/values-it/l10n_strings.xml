@@ -1622,7 +1622,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"Questo non cambia ciò che i flussi di lavoro possono fare: le loro approvazioni restano come impostate in Sicurezza."</string>
     <string name="l_bd7e5281a806" formatted="false">"Inquadra con la fotocamera il codice mostrato da Hermes. Se l'indirizzo è mostrato come testo, toccalo."</string>
     <string name="l_bd9471e442fa" formatted="false">"L'installazione attende la scansione di sicurezza di Hermes."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"Chiama %s"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Partita con i tuoi agenti"</string>
     <string name="l_bde601cd333f" formatted="false">"Tocca per parlare con Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 o every monday 9am"</string>

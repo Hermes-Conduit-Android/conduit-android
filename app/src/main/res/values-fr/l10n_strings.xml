@@ -1622,7 +1622,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"Cela ne change pas ce que les flux de travail peuvent faire : leurs approbations restent telles que réglées dans Sécurité."</string>
     <string name="l_bd7e5281a806" formatted="false">"Pointez l'appareil photo vers le code affiché par Hermes. Pour une adresse affichée en texte, touchez-la."</string>
     <string name="l_bd9471e442fa" formatted="false">"L'installation attend l'analyse de sécurité de Hermes."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"Appeler %s"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Démarré avec vos agents"</string>
     <string name="l_bde601cd333f" formatted="false">"Touchez pour parler à Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 ou every monday 9am"</string>

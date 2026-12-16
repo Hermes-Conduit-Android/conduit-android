@@ -1570,7 +1570,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"작업 스트림이 할 수 있는 일은 바뀌지 않아요. 승인은 안전에서 설정한 그대로예요."</string>
     <string name="l_bd7e5281a806" formatted="false">"Hermes가 보여 주는 코드에 카메라를 맞추세요. 텍스트로 표시된 주소는 탭하세요."</string>
     <string name="l_bd9471e442fa" formatted="false">"설치는 Hermes의 보안 검사를 기다립니다."</string>
-    <string name="l_bd9f0aed1657" formatted="false">"%s에게 전화"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"내 에이전트와 함께 시작됐어요"</string>
     <string name="l_bde601cd333f" formatted="false">"탭하여 Hermes와 대화하세요."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 또는 every monday 9am"</string>

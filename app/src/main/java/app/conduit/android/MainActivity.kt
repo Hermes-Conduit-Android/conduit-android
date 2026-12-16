@@ -99,7 +99,6 @@ class MainActivity : FragmentActivity() {
         val app = application as ConduitApp
         app.connection.signOut()
         app.chatShortcuts.clear()
-        app.refreshShortcuts()
         WidgetLaunchBus.consume()
         app.appLock.released()
     }
@@ -168,7 +167,7 @@ class MainActivity : FragmentActivity() {
                         ?.let { link -> WidgetLaunchBus.set(link) }
                 }
         }
-        // Call a Bot: conduit://widget/v1/call?profile=<name>, shortcut, or Assistant CALL_BOT.
+        // Call a Bot: conduit://widget/v1/call?profile=<name> or CALL_BOT/CREATE_CALL.
         CallBotAction.fromIntent(intent)?.let { request ->
             CallBotBus.set(request)
             intent.action = Intent.ACTION_MAIN

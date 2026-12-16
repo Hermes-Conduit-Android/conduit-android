@@ -1570,7 +1570,6 @@
     <string name="l_bcfc8dba0808" formatted="false">"ワークストリームに許可されている操作は変わりません。承認は「安全」での設定のままです。"</string>
     <string name="l_bd7e5281a806" formatted="false">"Hermesが表示したコードにカメラを向けてください。テキストで表示されたアドレスは、タップして選びます。"</string>
     <string name="l_bd9471e442fa" formatted="false">"インストールは Hermes のセキュリティスキャンを待っています。"</string>
-    <string name="l_bd9f0aed1657" formatted="false">"%sに電話"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"あなたのエージェントが参加して始まりました"</string>
     <string name="l_bde601cd333f" formatted="false">"タップしてHermesと話す"</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 または every monday 9am"</string>
