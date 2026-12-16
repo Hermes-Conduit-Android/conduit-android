@@ -87,9 +87,10 @@ class CallBotActionAndroidTest {
     @Test
     fun `shortcuts xml declares the CREATE_CALL Assistant capability`() {
         val doc = parseXml("res/xml/shortcuts.xml")
-        val capability = doc.getElementsByTagName("capability").elements().first()
-        assertEquals("actions.intent.CREATE_CALL", capability.androidAttr("name"))
-        val intent = capability.getElementsByTagName("intent").elements().first()
+        val capability = doc.getElementsByTagName("capability").elements()
+            .firstOrNull { it.androidAttr("name") == "actions.intent.CREATE_CALL" }
+        assertNotNull("CREATE_CALL capability in shortcuts.xml", capability)
+        val intent = capability!!.getElementsByTagName("intent").elements().first()
         assertEquals(CallBotAction.ACTION_CALL_BOT, intent.androidAttr("action"))
         assertEquals("app.conduit.android.MainActivity", intent.androidAttr("targetClass"))
 
@@ -99,7 +100,10 @@ class CallBotActionAndroidTest {
         assertEquals("app.conduit.android", intent.androidAttr("targetPackage"))
 
         val debugDoc = parseXml("../debug/res/xml/shortcuts.xml")
-        val debugIntent = debugDoc.getElementsByTagName("intent").elements().first()
+        val debugCapability = debugDoc.getElementsByTagName("capability").elements()
+            .firstOrNull { it.androidAttr("name") == "actions.intent.CREATE_CALL" }
+        assertNotNull("CREATE_CALL capability in debug shortcuts.xml", debugCapability)
+        val debugIntent = debugCapability!!.getElementsByTagName("intent").elements().first()
         assertEquals("app.conduit.android.debug", debugIntent.androidAttr("targetPackage"))
     }
 
