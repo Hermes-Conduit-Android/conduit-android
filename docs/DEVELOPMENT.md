@@ -67,6 +67,26 @@ Never commit these files or paste their passwords anywhere but a secret store. C
 upload key and storing the GitHub release secrets is covered in
 [RELEASE-GITHUB.md](RELEASE-GITHUB.md).
 
+#### A local `app/google-services.json` can break the unit tests
+
+The `google-services` plugin runs `:app:processDebugGoogleServices` whenever that file exists, and
+it fails the whole build when the file has no client for the debug application id:
+
+```text
+Execution failed for task ':app:processDebugGoogleServices'.
+> No matching client found for package name 'app.conduit.android.debug' in .../app/google-services.json
+```
+
+That stops `:app:testDebugUnitTest` before a single test runs, so a file that is fine for
+`assembleRelease` can still block local unit tests. Either add an `app.conduit.android.debug`
+client to the file, or move it aside for the test run:
+
+```sh
+mv app/google-services.json /tmp/gs.json && ./gradlew :app:testDebugUnitTest; mv /tmp/gs.json app/google-services.json
+```
+
+CI never hits this: the file is git-excluded, so on a clean checkout the plugin is not applied.
+
 ## Local Checks & CI Pipeline
 
 ### `./tools/check.sh`
