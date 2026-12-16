@@ -112,6 +112,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"Calls you"</string>
     <string name="l_08de98d81472" formatted="false">"Microphone paused"</string>
     <string name="l_08e86860d654" formatted="false">"Conduit predictions"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduit couldn't start the call. Try again."</string>
     <string name="l_090ec5f560fc" formatted="false">"Tasks"</string>
     <string name="l_0911cce79bf0" formatted="false">"Mark done"</string>
     <string name="l_091bd72f5876" formatted="false">"Deadlines"</string>
@@ -986,6 +987,7 @@
     <string name="l_50e19fda0d5b" formatted="false">"Image"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"Paused: the host refused health data (%s)."</string>
     <string name="l_50ed0dfa9c9f" formatted="false">"The push relay's address isn't a URL Conduit can use."</string>
+    <string name="l_50f86c8849d2" formatted="false">"There's already a call on. End it, then call again."</string>
     <string name="l_50fbacc038cd" formatted="false">"Secret value"</string>
     <string name="l_511a6780b180" formatted="false">"Invalid Qwen Live event."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: No notifications in the morning"</string>
@@ -2226,6 +2228,7 @@
     <string name="l_bd7e5281a806" formatted="false">"Point the camera at the code Hermes shows. For an address shown as text, tap it."</string>
     <string name="l_bd8f963acb59" formatted="false">"Save Fallback Models"</string>
     <string name="l_bd9471e442fa" formatted="false">"Install waits for Hermes' security scan."</string>
+    <string name="l_bd9f0aed1657" formatted="false">"Call %s"</string>
     <string name="l_bdb3012720f6" formatted="false">"A chat you pin next goes on top."</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Started with your agents in it"</string>
     <string name="l_bde601cd333f" formatted="false">"Tap to talk to Hermes."</string>
@@ -2987,6 +2990,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"%s left"</string>
     <string name="l_feb6253f94e6" formatted="false">"You know the dashboard port."</string>
     <string name="l_febf99538481" formatted="false">"%s found"</string>
+    <string name="l_feff708248d9" formatted="false">"Call a Bot"</string>
     <string name="l_ff1937b7c565" formatted="false">"%s profile"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Profile"</string>
     <string name="l_ff7613e54fc9" formatted="false">"Generic"</string>

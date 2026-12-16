@@ -12,6 +12,8 @@ import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import app.conduit.android.launch.BotLinkBus
+import app.conduit.android.launch.CallBotAction
+import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
@@ -97,6 +99,7 @@ class MainActivity : FragmentActivity() {
         val app = application as ConduitApp
         app.connection.signOut()
         app.chatShortcuts.clear()
+        app.refreshShortcuts()
         WidgetLaunchBus.consume()
         app.appLock.released()
     }
@@ -164,6 +167,13 @@ class MainActivity : FragmentActivity() {
                     WidgetLaunchLink.create(app.conduit.android.launch.WidgetLaunchAction.NewChat)
                         ?.let { link -> WidgetLaunchBus.set(link) }
                 }
+        }
+        // Call a Bot: conduit://widget/v1/call?profile=<name>, shortcut, or Assistant CALL_BOT.
+        CallBotAction.fromIntent(intent)?.let { request ->
+            CallBotBus.set(request)
+            intent.action = Intent.ACTION_MAIN
+            intent.removeExtra(CallBotAction.EXTRA_PROFILE)
+            intent.data = null
         }
         // The share sheet: the files are copied now, while the sender's read permission lasts.
         if (ShareIntentReader.isShare(intent)) {

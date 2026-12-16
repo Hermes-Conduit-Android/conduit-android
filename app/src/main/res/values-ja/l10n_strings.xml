@@ -79,6 +79,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"電話をかけます"</string>
     <string name="l_08de98d81472" formatted="false">"マイクを一時停止中"</string>
     <string name="l_08e86860d654" formatted="false">"Conduitの予測"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduitは通話を開始できませんでした。もう一度お試しください。"</string>
     <string name="l_090ec5f560fc" formatted="false">"タスク"</string>
     <string name="l_0911cce79bf0" formatted="false">"完了にする"</string>
     <string name="l_091bd72f5876" formatted="false">"期限"</string>
@@ -683,6 +684,7 @@
     <string name="l_50c8d7e397c4" formatted="false">"アーカイブまでの日数"</string>
     <string name="l_50e19fda0d5b" formatted="false">"画像"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"一時停止中：ホストがヘルスケアデータを拒否しました（%s）。"</string>
+    <string name="l_50f86c8849d2" formatted="false">"すでに通話中です。終了してから、もう一度かけてください。"</string>
     <string name="l_50fbacc038cd" formatted="false">"シークレット値"</string>
     <string name="l_511a6780b180" formatted="false">"Qwen Live のイベントが無効です。"</string>
     <string name="l_513421bea6e7" formatted="false">"%s：朝は通知しない"</string>
@@ -1568,6 +1570,7 @@
     <string name="l_bcfc8dba0808" formatted="false">"ワークストリームに許可されている操作は変わりません。承認は「安全」での設定のままです。"</string>
     <string name="l_bd7e5281a806" formatted="false">"Hermesが表示したコードにカメラを向けてください。テキストで表示されたアドレスは、タップして選びます。"</string>
     <string name="l_bd9471e442fa" formatted="false">"インストールは Hermes のセキュリティスキャンを待っています。"</string>
+    <string name="l_bd9f0aed1657" formatted="false">"%sに電話"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"あなたのエージェントが参加して始まりました"</string>
     <string name="l_bde601cd333f" formatted="false">"タップしてHermesと話す"</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 または every monday 9am"</string>
@@ -2102,6 +2105,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"残り%s件"</string>
     <string name="l_feb6253f94e6" formatted="false">"ダッシュボードのポート番号がわかっています。"</string>
     <string name="l_febf99538481" formatted="false">"%s が見つけたこと"</string>
+    <string name="l_feff708248d9" formatted="false">"ボットに電話"</string>
     <string name="l_ff1937b7c565" formatted="false">"%s プロファイル"</string>
     <string name="l_ff4fc0276e96" formatted="false">"プロファイル"</string>
     <string name="l_ff7613e54fc9" formatted="false">"一般的"</string>

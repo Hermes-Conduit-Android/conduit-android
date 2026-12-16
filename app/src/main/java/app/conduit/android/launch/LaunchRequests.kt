@@ -57,3 +57,13 @@ object BotLinkBus {
 
     fun consume() { _pending.value = null }
 }
+
+/** A Call a Bot request until AppNav starts it. */
+object CallBotBus {
+    private val _pending = MutableStateFlow<CallBotRequest?>(null)
+    val pending: StateFlow<CallBotRequest?> = _pending.asStateFlow()
+    fun set(request: CallBotRequest) { _pending.value = request }
+    fun consume(request: CallBotRequest? = null) {
+        if (request == null) _pending.value = null else _pending.compareAndSet(request, null)
+    }
+}

@@ -114,6 +114,7 @@ class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
  */
 object VoiceLaunch {
     private val pending = PendingVoiceLaunch()
+    @Volatile var active = false
 
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -223,11 +224,13 @@ fun VoiceConversationSheet(
     }
     // The conversation owns the microphone and the speaker: wake listening and Read Aloud step aside.
     DisposableEffect(controller) {
+        VoiceLaunch.active = true
         app.wake.microphoneHeld = true
         app.readAloud.stop()
         onDispose {
             controller.release()
             app.wake.microphoneHeld = false
+            VoiceLaunch.active = false
         }
     }
     // Keep phone awake during voice conversations (Settings > Voice > Calls).

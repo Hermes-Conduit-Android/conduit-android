@@ -106,6 +106,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"给你打电话"</string>
     <string name="l_08de98d81472" formatted="false">"麦克风已暂停"</string>
     <string name="l_08e86860d654" formatted="false">"Conduit 预测"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduit 无法开始通话。请重试。"</string>
     <string name="l_090ec5f560fc" formatted="false">"任务"</string>
     <string name="l_0911cce79bf0" formatted="false">"标记为已完成"</string>
     <string name="l_091bd72f5876" formatted="false">"截止日期"</string>
@@ -941,6 +942,7 @@
     <string name="l_50e19fda0d5b" formatted="false">"图片"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"已暂停：主机拒绝了健康数据（%s）。"</string>
     <string name="l_50ed0dfa9c9f" formatted="false">"推送中继器的地址不是 Conduit 可用的网址。"</string>
+    <string name="l_50f86c8849d2" formatted="false">"已有通话正在进行。请先结束，再重新拨打。"</string>
     <string name="l_50fbacc038cd" formatted="false">"密钥值"</string>
     <string name="l_511a6780b180" formatted="false">"Qwen Live 事件无效。"</string>
     <string name="l_513421bea6e7" formatted="false">"%s：早上不发通知"</string>
@@ -2148,6 +2150,7 @@
     <string name="l_bd7e5281a806" formatted="false">"将相机对准 Hermes 显示的代码。若显示的是文字地址，请点它。"</string>
     <string name="l_bd8f963acb59" formatted="false">"保存备用模型"</string>
     <string name="l_bd9471e442fa" formatted="false">"安装需等待 Hermes 的安全扫描。"</string>
+    <string name="l_bd9f0aed1657" formatted="false">"呼叫%s"</string>
     <string name="l_bdb3012720f6" formatted="false">"你置顶的下一个聊天室会移到最上方。"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"已开始，你的智能体在其中"</string>
     <string name="l_bde601cd333f" formatted="false">"轻点即可与 Hermes 通话。"</string>
@@ -2891,6 +2894,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"还剩 %s 项"</string>
     <string name="l_feb6253f94e6" formatted="false">"你知道仪表盘端口。"</string>
     <string name="l_febf99538481" formatted="false">"%s 发现"</string>
+    <string name="l_feff708248d9" formatted="false">"呼叫机器人"</string>
     <string name="l_ff1937b7c565" formatted="false">"%s 配置文件"</string>
     <string name="l_ff4fc0276e96" formatted="false">"档案"</string>
     <string name="l_ff7613e54fc9" formatted="false">"通用"</string>

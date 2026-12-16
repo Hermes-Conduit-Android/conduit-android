@@ -85,6 +85,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"Звонит вам"</string>
     <string name="l_08de98d81472" formatted="false">"Микрофон приостановлен"</string>
     <string name="l_08e86860d654" formatted="false">"Подсказки Conduit"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduit не смог начать звонок. Попробуйте ещё раз."</string>
     <string name="l_090ec5f560fc" formatted="false">"Задачи"</string>
     <string name="l_0911cce79bf0" formatted="false">"Отметить как выполненное"</string>
     <string name="l_091bd72f5876" formatted="false">"Сроки"</string>
@@ -728,6 +729,7 @@
     <string name="l_50c8d7e397c4" formatted="false">"Архивировать через (дней)"</string>
     <string name="l_50e19fda0d5b" formatted="false">"Изображение"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"Приостановлено: хост отклонил данные о здоровье (%s)."</string>
+    <string name="l_50f86c8849d2" formatted="false">"Уже идёт звонок. Завершите его и позвоните снова."</string>
     <string name="l_50fbacc038cd" formatted="false">"Секретное значение"</string>
     <string name="l_511a6780b180" formatted="false">"Недопустимое событие Qwen Live."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: Без уведомлений утром"</string>
@@ -1646,6 +1648,7 @@
     <string name="l_bcfc8dba0808" formatted="false">"Это не меняет того, что разрешено рабочим потокам: их подтверждения остаются такими, как задано в разделе «Безопасность»."</string>
     <string name="l_bd7e5281a806" formatted="false">"Наведите камеру на код, который показывает Hermes. Если адрес показан текстом, нажмите на него."</string>
     <string name="l_bd9471e442fa" formatted="false">"Установка ждёт проверки безопасности Hermes."</string>
+    <string name="l_bd9f0aed1657" formatted="false">"Позвонить %s"</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Комната запустилась с вашими агентами"</string>
     <string name="l_bde601cd333f" formatted="false">"Нажмите, чтобы поговорить с Hermes."</string>
     <string name="l_be5cca5a0e65" formatted="false">"0 9 * * 1 или every monday 9am"</string>
@@ -2198,6 +2201,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"Осталось: %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Вы знаете порт дашборда."</string>
     <string name="l_febf99538481" formatted="false">"%s выяснил"</string>
+    <string name="l_feff708248d9" formatted="false">"Позвонить боту"</string>
     <string name="l_ff1937b7c565" formatted="false">"Профиль %s"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Профиль"</string>
     <string name="l_ff7613e54fc9" formatted="false">"Общие"</string>
