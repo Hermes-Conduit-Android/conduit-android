@@ -38,6 +38,7 @@ class CheckRepoTest(unittest.TestCase):
         check_repo.check_l10n_resources(errors)
         check_repo.check_manifest_invariants(errors)
         check_repo.check_workflows(errors)
+        check_repo.check_ci_aggregator(errors)
         check_repo.check_tracked_secrets(errors)
         self.assertEqual(errors, [])
 
@@ -84,6 +85,37 @@ class CheckRepoTest(unittest.TestCase):
         self.assertTrue(any("`on:`" in e for e in missing_keys))
         self.assertTrue(any("`jobs:`" in e for e in missing_keys))
         self.assertTrue(any("runs-on" in e for e in missing_keys))
+
+    def test_ci_aggregator_shape_is_enforced(self):
+        errors = []
+        check_repo.check_ci_aggregator(errors)
+        self.assertEqual(errors, [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good = os.path.join(tmp, "ci.yml")
+            with open(good, "w", encoding="utf-8") as fh:
+                fh.write("jobs:\n  ci:\n    name: CI\n    if: always()\n    runs-on: ubuntu-latest\n")
+            ok = []
+            check_repo.check_ci_aggregator(ok, directory=tmp)
+            self.assertEqual(ok, [])
+
+            # Renaming the job, or losing always(), must fail: a required `CI`
+            # check would stop matching and every PR would wait forever.
+            with open(good, "w", encoding="utf-8") as fh:
+                fh.write("jobs:\n  ci:\n    name: Build\n    if: always()\n    runs-on: ubuntu-latest\n")
+            renamed = []
+            check_repo.check_ci_aggregator(renamed, directory=tmp)
+            self.assertTrue(any("name: CI" in e for e in renamed))
+
+            with open(good, "w", encoding="utf-8") as fh:
+                fh.write("jobs:\n  ci:\n    name: CI\n    runs-on: ubuntu-latest\n")
+            no_always = []
+            check_repo.check_ci_aggregator(no_always, directory=tmp)
+            self.assertTrue(any("always()" in e for e in no_always))
+
+            missing = []
+            check_repo.check_ci_aggregator(missing, directory=os.path.join(tmp, "nope"))
+            self.assertTrue(any("missing" in e for e in missing))
 
     def test_check_workflows_reads_a_directory(self):
         with tempfile.TemporaryDirectory() as tmp:

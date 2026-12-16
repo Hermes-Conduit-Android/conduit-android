@@ -160,7 +160,7 @@ python3 -m unittest discover -s tools/l10n -p "test_*.py" -v
 ```
 
 On failure it prints every issue to stderr and exits 1; on success it prints a one-line pass
-message. It enforces four groups of invariants:
+message. It enforces five groups of invariants:
 
 ### 1. Localization XML resources
 
@@ -215,7 +215,21 @@ This group exists because a docs-only or workflow-only PR used to light up CI gr
 running anything (see the path table below) - a green board that means "nothing ran" is worse than
 a red one.
 
-### 4. Forbidden tracked files
+### 4. The `CI` aggregator job
+
+`ci.yml` must keep the exact shape a required branch status check depends on:
+
+- a job with the id `ci`;
+- `name: CI` on it, matching the check name a ruleset would require - GitHub compares the
+  string literally, so a rename does not error, it just stops matching;
+- `if: always()` on it, which is the only reason the job still reports when every job it needs
+  was skipped (a `needs:` job is skipped by default when its dependencies are).
+
+Breaking any of the three would leave every pull request waiting on a check that never appears,
+with no error from GitHub and no warning from the ruleset. This check is textual so that it also
+runs without PyYAML.
+
+### 5. Forbidden tracked files
 
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
 `local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
@@ -223,8 +237,9 @@ Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
 XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a
-runner, a step without `run`/`uses`, and a non-mapping document; and a live-repo test asserts all
-guardrail groups currently pass with zero errors.
+runner, a step without `run`/`uses`, and a non-mapping document; the aggregator check fails on a
+renamed `CI` job or a missing `if: always()`; and a live-repo test asserts all guardrail groups
+currently pass with zero errors.
 
 ## Testing, Lint & Fixtures
 
@@ -508,5 +523,4 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-
 

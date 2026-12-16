@@ -8,7 +8,9 @@ Validates:
      internal components non-exported, permission-gated exported components).
   3. Workflow YAML under .github/workflows/ parses, and every job has a runner and
      every step has a run or uses (structure only when PyYAML is unavailable).
-  4. No sensitive local build/signing/Firebase files tracked in git.
+  4. The `CI` aggregator job in ci.yml keeps the exact job id, `name: CI` and
+     `if: always()` a required branch status check depends on.
+  5. No sensitive local build/signing/Firebase files tracked in git.
 """
 
 from __future__ import annotations
@@ -316,6 +318,35 @@ def check_workflows(errors: list[str], directory: str = WORKFLOWS) -> None:
         errors.extend(_workflow_failures(name, document))
 
 
+def check_ci_aggregator(errors: list[str], directory: str = WORKFLOWS) -> None:
+    """The `CI` aggregator job must keep the exact shape a required check depends on.
+
+    A branch ruleset can require the status check named `CI`. GitHub matches that
+    string literally: rename the job, or drop `if: always()` (which is what makes the
+    job run when everything it needs was skipped), and the check stops appearing - so
+    every pull request waits forever without an error anywhere. This is a textual
+    check on purpose: it has to work without PyYAML as well.
+    """
+    path = os.path.join(directory, "ci.yml")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        errors.append(f"{os.path.join(directory, 'ci.yml')}: missing (the `CI` aggregator job lives there)")
+        return
+    wanted = {
+        "job id `ci`": re.compile(r"^  ci:\s*$"),
+        "`name: CI`": re.compile(r"^    name: CI\s*$"),
+        "`if: always()`": re.compile(r"^    if: always\(\)\s*$"),
+    }
+    for label, pattern in wanted.items():
+        if not any(pattern.match(line) for line in lines):
+            errors.append(
+                f"ci.yml: the aggregator must keep {label}; a required status check "
+                "named `CI` silently stops matching otherwise"
+            )
+
+
 def check_tracked_secrets(errors: list[str]) -> None:
     proc = subprocess.run(
         ["git", "ls-files"],
@@ -338,6 +369,7 @@ def main() -> int:
     check_l10n_resources(errors)
     check_manifest_invariants(errors)
     check_workflows(errors)
+    check_ci_aggregator(errors)
     check_tracked_secrets(errors)
 
     if errors:
@@ -349,7 +381,7 @@ def main() -> int:
     parser = "parsed" if yaml_parser_available() else "structure only (PyYAML unavailable)"
     print(
         "Repo checks passed: l10n XML resources, AndroidManifest invariants, "
-        f"workflow YAML ({parser}), tracked-secret guard."
+        f"workflow YAML ({parser}), CI aggregator job, tracked-secret guard."
     )
     return 0
 
