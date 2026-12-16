@@ -280,7 +280,9 @@ fun VoiceConversationSheet(
         }
     }
 
-    ConduitBackdrop {
+    // The sheet shares the chat's window: without a pointer handler here, a press between
+    // controls reaches the chat below and a long press selects its hidden text.
+    ConduitBackdrop(modifier = Modifier.pointerInput(Unit) {}) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

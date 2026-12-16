@@ -121,23 +121,28 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     fun cancel() {
         // Keep cue suppression through the remote recognition service's cancel/stop chime tail
         // when cancelling an active Android recognizer; restoreAudioNow() restores synchronously.
-        resetSession(deferAudioRestore = recognizer != null || restorePending)
+        // resetSession already folds in a live recognizer and a pending restore.
+        resetSession(deferAudioRestore = isListening)
     }
 
     /**
      * Tears down all resources. Preserves any in-flight stop/cancel chime-tail restore so
      * disposing the call sheet right after [cancel] never leaks Google's stop earcon.
      */
-    fun destroy() {
-        resetSession(deferAudioRestore = recognizer != null || restorePending)
+    fun destroy() = cancel()
+
+    private fun destroyRecognizer(): Boolean {
+        val current = recognizer ?: return false
+        lastDestroyAt = SystemClock.elapsedRealtime()
+        recognizer = null
+        current.setRecognitionListener(null); runCatching { current.cancel() }; runCatching { current.destroy() }
+        return true
     }
 
     private fun resetSession(deferAudioRestore: Boolean) {
         generation++
         job?.cancel(); job = null
-        val hadRecognizer = recognizer != null
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        val hadRecognizer = destroyRecognizer()
         recorder?.cancel(); recorder = null
         liveFeed?.cancel(); liveFeed = null
         val keepSuppressed = (deferAudioRestore || hadRecognizer || restorePending) && cueSuppressor.isSuppressed
@@ -189,6 +194,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** When this attempt started, for bind-latency logging. */
     private var attemptStartedAt = 0L
 
+    /** When the last Android recognizer was destroyed, to avoid rebind-before-onDestroy races. */
+    private var lastDestroyAt = 0L
+
     /** A push-to-talk window that was let go before its turn ended: recording now would never end. */
     private var turnReleased = false
 
@@ -213,7 +221,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         handler.removeCallbacks(restoreAudioRunnable)
         restorePending = false
         cueSuppressor.suppress()
-        startMaker(gen, first, words, manual)
+        val rebindDelay = if (lastDestroyAt > 0L) (BUSY_RETRY_MILLIS - (SystemClock.elapsedRealtime() - lastDestroyAt)).coerceAtLeast(0L) else 0L
+        if (rebindDelay > 0L) handler.postDelayed({ if (gen == generation) startMaker(gen, first, words, manual) }, rebindDelay)
+        else startMaker(gen, first, words, manual)
     }
 
     private fun startMaker(gen: Long, maker: RecognizerMaker, words: List<String>, manual: Boolean) {
@@ -294,8 +304,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                     }
                     RecognizerFallback.Action.RetrySameMaker -> {
                         busyRetried = true
-                        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-                        recognizer = null
+                        destroyRecognizer()
                         handler.postDelayed(
                             {
                                 if (gen == generation) {
@@ -318,6 +327,20 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 }
             }
         })
+        // Stale timers stand down: a newer maker (recognizer !== r), a ready or heard word, or a new turn disarms them.
+        handler.postDelayed(
+            {
+                if (gen != generation || recognizer !== r || readyForSpeechAt > 0L || heardWords) return@postDelayed
+                Log.w(VOICE_LOG_TAG, "ready timeout maker=${maker.name}")
+                if (turnReleased) {
+                    val fallback = lastPartial.trim().let { if (it.isNotEmpty()) Result.Words(it) else Result.Silence }
+                    finish(gen, fallback, deferAudioRestore = true)
+                } else if (!tryNextMaker(gen, words, manual, 0)) {
+                    noRecognizerLeft(gen)
+                }
+            },
+            READY_TIMEOUT_MILLIS,
+        )
         runCatching { r.startListening(intent(words, manual)) }
             .onFailure { if (!tryNextMaker(gen, words, manual, -1)) noRecognizerLeft(gen) }
     }
@@ -329,8 +352,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         if (!SpeechRecognizers.canTryNext(makerIndex, makers.size, heardWords)) return false
         makerIndex++
         busyRetried = false
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        destroyRecognizer()
         startMaker(gen, makers[makerIndex], words, manual)
         return true
     }
@@ -347,8 +369,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             "noRecognizerLeft heardWords=$heardWords permissionFailed=$permissionFailed micFailed=$micFailed hasBackend=${backend() != null}",
         )
         // Tear down the failing recognizer BEFORE scheduling/restoring audio so any error/cancel earcon stays muted.
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        destroyRecognizer()
         if (heardWords) {
             val fallback = lastPartial.trim()
             finish(
@@ -511,5 +532,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         const val CHIME_TAIL_MILLIS = 600L
         /** Brief backoff when restarting Classic listening right after a previous recognizer session. */
         const val BUSY_RETRY_MILLIS = 200L
+        /** Switch to the next recognizer if one never reaches onReadyForSpeech. */
+        const val READY_TIMEOUT_MILLIS = 5_000L
     }
 }

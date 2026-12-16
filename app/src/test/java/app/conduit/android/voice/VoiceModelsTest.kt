@@ -115,6 +115,15 @@ class VoiceModelsTest {
         assertEquals("小爱同学", WakePhraseMatcher.match("你好小爱同学今天", listOf("小爱同学")))
     }
 
+    @Test fun wakePhraseMatchesSpokenOkVariants() {
+        for (said in listOf("okay hermes", "OK Hermes", "O.K. Hermes", "okey hermes")) assertEquals("Ok Hermes", WakePhraseMatcher.match(said, listOf("Ok Hermes")))
+        assertEquals("Okay Hermes", WakePhraseMatcher.match("ok hermes", listOf("Okay Hermes")))
+        assertTrue(WakePhraseMatcher.isUsable("O.K. Hermes"))
+        assertFalse(WakePhraseMatcher.isUsable("O.K."))
+        for (said in listOf("book hermes", "look hermes", "o.k.a.y hermes")) assertNull(WakePhraseMatcher.match(said, listOf("Ok Hermes")))
+        assertEquals(listOf("o", "k", "a", "y"), WakePhraseMatcher.tokens("o.k.a.y"))
+    }
+
     @Test fun wakePhraseListKeepsFirstSpellingAndDropsRepeats() {
         assertEquals(listOf("Hey Fam", "Okay Fam"), WakePhraseMatcher.canonicalizedList(listOf(" Hey Fam ", "hey fam.", "", "Okay Fam")))
         assertEquals("hey fam", WakePhraseMatcher.canonicalized("  Hey Fam! "))

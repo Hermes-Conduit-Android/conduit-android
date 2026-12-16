@@ -194,6 +194,7 @@ import app.conduit.android.ui.theme.rememberReduceMotion
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -415,8 +416,12 @@ fun ChatScreen(
     /** Whether the connected host's plugin serves the `bot-workstreams` capability. */
     servesBotWorkstreams: Boolean = true,
 ) {
-    var voiceOpen by remember { mutableStateOf(VoiceLaunch.take()) }
-    LaunchedEffect(Unit) { VoiceLaunch.requests.collect { voiceOpen = true } }
+    var voiceOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Subscribed before the waiting request is read, so none falls between the two.
+        launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
+        if (VoiceLaunch.take()) voiceOpen = true
+    }
     LaunchedEffect(answeredCall) { if (answeredCall != null) voiceOpen = true }
 
     val state by viewModel.state.collectAsStateWithLifecycle()

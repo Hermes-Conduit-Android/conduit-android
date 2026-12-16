@@ -412,6 +412,13 @@ The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings.
 
+### Wake phrase
+
+While Conduit is on screen, a wake phrase opens the voice conversation in
+the chat on screen, or else in the last chat you had open on that
+dashboard, or else in the bot's Bot Chat. With **Start a new
+conversation** on, it opens a new chat instead.
+
 ### Dictation and live transcription
 
 The composer's dictate button fills the draft without sending anything.

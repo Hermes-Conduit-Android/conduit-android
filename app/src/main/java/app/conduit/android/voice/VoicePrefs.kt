@@ -88,6 +88,19 @@ class VoicePrefs(context: Context) {
         get() = prefs.getBoolean("wakeStartsFresh", false)
         set(value) = prefs.edit().putBoolean("wakeStartsFresh", value).apply()
 
+    /** The chat last on screen for [dashboard] (stored session id and profile), kept for a wake phrase said elsewhere. */
+    fun lastChat(dashboard: String?): Pair<String, String?>? {
+        val key = dashboard?.takeIf { it.isNotBlank() } ?: return null
+        if (prefs.getString("lastChat.dashboard", null) != key) return null
+        return prefs.getString("lastChat.stored", null)?.let { it to prefs.getString("lastChat.profile", null) }
+    }
+
+    fun setLastChat(dashboard: String?, stored: String, profile: String?) {
+        if (dashboard.isNullOrBlank() || stored.isBlank()) return
+        prefs.edit().putString("lastChat.dashboard", dashboard).putString("lastChat.stored", stored)
+            .putString("lastChat.profile", profile).apply()
+    }
+
     private companion object {
         const val NAME = "conduit_voice"
         const val SEPARATOR = "\n"
