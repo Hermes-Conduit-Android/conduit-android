@@ -225,11 +225,9 @@ object RecognizerFallback {
 }
 
 /**
- * The speech recognizers this phone can offer, best first: the system's
- * default service, the on-device recognizer (API 31+), then every other
- * installed recognition service. Preferring the system default avoids Android
- * 16 `AiAiSpeechRecognitionService` on-device pipe stalls while still falling
- * back when a phone's default fails before any words.
+ * The speech recognizers this phone can offer, best first: the system's default, the
+ * on-device recognizer (API 31+), then every other installed service. Preferring the
+ * system default avoids Android 16 `AiAiSpeechRecognitionService` pipe stalls.
  */
 object SpeechRecognizers {
     /**
@@ -276,9 +274,7 @@ object SpeechRecognizers {
         val app = context.applicationContext
         val list = mutableListOf<RecognizerMaker>()
         val hasRecognition = runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)
-        if (hasRecognition) {
-            list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
-        }
+        if (hasRecognition) list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
         ) {

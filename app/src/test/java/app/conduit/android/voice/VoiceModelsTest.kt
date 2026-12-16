@@ -116,9 +116,7 @@ class VoiceModelsTest {
     }
 
     @Test fun wakePhraseMatchesSpokenOkVariants() {
-        for (said in listOf("okay hermes", "OK Hermes", "O.K. Hermes", "okey hermes")) {
-            assertEquals("Ok Hermes", WakePhraseMatcher.match(said, listOf("Ok Hermes")))
-        }
+        for (said in listOf("okay hermes", "OK Hermes", "O.K. Hermes", "okey hermes")) assertEquals("Ok Hermes", WakePhraseMatcher.match(said, listOf("Ok Hermes")))
         assertEquals("Okay Hermes", WakePhraseMatcher.match("ok hermes", listOf("Okay Hermes")))
         assertTrue(WakePhraseMatcher.isUsable("O.K. Hermes"))
         assertFalse(WakePhraseMatcher.isUsable("O.K."))

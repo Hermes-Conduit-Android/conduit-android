@@ -56,10 +56,8 @@ class WakeController(
     /** Names of the recognizer in use and of the last one that worked, where [end] returns; null: the first. */
     private var currentMaker: String? = null
     private var workingMaker: String? = null
-    private var readyLoggedMaker: String? = null
     private val cueSuppressor = SpeechCueSuppressor.forContext(app)
     private var restartRunnable: Runnable? = null
-    private var watchdogRunnable: Runnable? = null
     private var restorePending = false
     private val restoreAudioRunnable = Runnable {
         restorePending = false
@@ -98,7 +96,7 @@ class WakeController(
             if (!shouldListen()) {
                 end()
             } else if (recognizer == null && restartRunnable == null) {
-                begin(logStart = true)
+                begin()
             }
         }
     }
@@ -128,25 +126,15 @@ class WakeController(
         runCatching { current.destroy() }
     }
 
-    private fun cancelTimers() {
+    private fun cancelPendingRestart() {
         restartRunnable?.let(handler::removeCallbacks)
         restartRunnable = null
-        watchdogRunnable?.let(handler::removeCallbacks)
-        watchdogRunnable = null
-    }
-
-    private fun armWatchdog(gen: Long, delayMillis: Long, action: () -> Unit) {
-        cancelTimers()
-        val runnable = Runnable { watchdogRunnable = null; if (gen == generation) action() }
-        watchdogRunnable = runnable
-        handler.postDelayed(runnable, delayMillis)
     }
 
     private fun end() {
         generation++
-        cancelTimers()
+        cancelPendingRestart()
         currentMaker = workingMaker
-        readyLoggedMaker = null
         failures = 0
         val hadRecognizer = recognizer != null
         teardownRecognizer(suppressStopChime = hadRecognizer)
@@ -157,45 +145,44 @@ class WakeController(
         }
     }
 
-    private fun begin(logStart: Boolean = false, reuse: Boolean = false) {
-        val gen = ++generation
-        cancelTimers()
+    private fun begin() {
+        cancelPendingRestart()
         // Suppress start/stop earcons BEFORE tearing down any prior recognizer or starting the next.
         suppressNow()
+        val gen = ++generation
         // The same chain dictation uses, best first: one that keeps failing gives way to the next.
         val makers = SpeechRecognizers.makers(app)
-        val prevMaker = currentMaker
-        val index = makers.indexOfFirst { it.name == prevMaker }.coerceAtLeast(0)
+        val index = makers.indexOfFirst { it.name == currentMaker }.coerceAtLeast(0)
         val maker = makers.getOrNull(index)
         val makerName = maker?.name
         val nextMaker = makers.getOrNull(index + 1)?.name
+        // Kept across healthy short restarts: tearing down and rebinding at once disconnects on Android 16+.
+        val reused = recognizer?.takeIf { makerName != null && makerName == currentMaker }
         currentMaker = makerName
-        val r = recognizer?.takeIf { reuse && makerName != null && makerName == prevMaker } ?: run {
+        val r = reused ?: run {
             teardownRecognizer(suppressStopChime = false)
-            if (logStart) Log.i(VOICE_LOG_TAG, "wake start maker=${makerName ?: "none"}")
             runCatching { maker?.make() }.getOrNull()
                 ?: return fail("not created", nextMaker, switchNow = true)
         }
         recognizer = r
         val attemptStartedAt = SystemClock.elapsedRealtime()
+        var readyForSpeechAt: Long? = null
         r.setRecognitionListener(object : RecognitionListener {
-            private var readyForSpeechAt: Long? = null
             private var heardPartial = false
 
             override fun onReadyForSpeech(params: Bundle?) {
                 if (gen != generation) return
                 val now = SystemClock.elapsedRealtime()
                 readyForSpeechAt = now
-                if (readyLoggedMaker != makerName) {
-                    readyLoggedMaker = makerName
-                    Log.i(VOICE_LOG_TAG, "wake ready maker=$makerName bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
-                }
+                if (reused == null) Log.i(VOICE_LOG_TAG, "wake ready maker=$makerName bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
                 // Release mute after the start earcon finishes so normal media/TTS keeps working
                 // while wake listens quietly in the foreground.
                 scheduleAudioRestore(CHIME_TAIL_MILLIS)
-                armWatchdog(gen, CYCLE_TIMEOUT_MILLIS) {
-                    if (heardPartial || workingMaker == makerName) restart(1_000, reuse = false) else fail("stall", nextMaker, switchNow = true)
-                }
+                // A cycle that never ends restarts fresh, or switches maker unless it heard words or already worked.
+                handler.postDelayed(
+                    { if (gen == generation) if (heardPartial || workingMaker == makerName) restart(1_000) else fail("stall", nextMaker, switchNow = true) },
+                    CYCLE_TIMEOUT_MILLIS,
+                )
             }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
@@ -215,10 +202,7 @@ class WakeController(
             override fun onResults(results: Bundle?) {
                 if (gen != generation) return
                 worked()
-                val list = candidates(results)
-                val matched = heard(list)
-                if (list.isNotEmpty()) Log.i(VOICE_LOG_TAG, "wake results maker=$makerName count=${list.size} matched=$matched")
-                if (!matched) restart(300)
+                if (!heard(candidates(results))) restart(300)
             }
             override fun onError(error: Int) {
                 if (gen != generation) return
@@ -230,7 +214,7 @@ class WakeController(
                 }
             }
         })
-        armWatchdog(gen, READY_TIMEOUT_MILLIS) { fail("ready-timeout", nextMaker, switchNow = true) }
+        handler.postDelayed({ if (gen == generation && readyForSpeechAt == null) fail("ready-timeout", nextMaker, switchNow = true) }, READY_TIMEOUT_MILLIS)
         runCatching {
             r.startListening(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -257,31 +241,31 @@ class WakeController(
     private fun fail(reason: String, nextMaker: String?, switchNow: Boolean = false) {
         failures++
         Log.w(VOICE_LOG_TAG, "wake failed $reason maker=$currentMaker failures=$failures")
-        if (nextMaker != null && (switchNow || failures >= MAXIMUM_FAILURES)) {
+        if ((switchNow && nextMaker != null) || failures >= MAXIMUM_FAILURES) {
+            if (nextMaker == null) {
+                workingMaker = null
+                return end()
+            }
             failures = 0
             currentMaker = nextMaker
             Log.i(VOICE_LOG_TAG, "wake switch maker=$nextMaker")
-        } else if (nextMaker == null && failures >= MAXIMUM_FAILURES) {
-            workingMaker = null
-            return end()
         }
-        restart(1_500, reuse = false)
+        restart(1_500)
     }
 
-    private fun restart(delayMillis: Long, reuse: Boolean = true) {
+    private fun restart(delayMillis: Long) {
         val nextGen = ++generation
-        cancelTimers()
+        cancelPendingRestart()
         suppressNow()
-        // Reuse the same SpeechRecognizer across healthy short restarts so destroying and
-        // immediately rebinding does not trigger ERROR_SERVER_DISCONNECTED on Android 16+.
-        if (!reuse || delayMillis > CHIME_TAIL_MILLIS) {
+        // Short restarts keep the bound recognizer (rebinding at once disconnects on Android 16+);
+        // longer backoffs tear it down and restore audio after the chime tail.
+        if (delayMillis > CHIME_TAIL_MILLIS) {
             teardownRecognizer(suppressStopChime = false)
-            if (delayMillis > CHIME_TAIL_MILLIS) scheduleAudioRestore(CHIME_TAIL_MILLIS)
+            scheduleAudioRestore(CHIME_TAIL_MILLIS)
         }
         val next = Runnable {
             restartRunnable = null
-            if (nextGen != generation) return@Runnable
-            if (shouldListen()) begin(reuse = reuse) else end()
+            if (nextGen == generation) if (shouldListen()) begin() else end()
         }
         restartRunnable = next
         handler.postDelayed(next, delayMillis)

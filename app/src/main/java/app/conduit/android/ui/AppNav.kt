@@ -902,8 +902,7 @@ private fun ChatRoute(
             app.chatOnScreenSync.clear()
         }
     }
-    // Disposed only when leaving this chat, not when loading finishes: drop any pending voice
-    // request if still loading, and let wake listen again.
+    // Disposed only on leaving this chat: drop any pending voice request if still loading, and refresh wake.
     DisposableEffect(viewModel) { onDispose { if (viewModel.loading.value) VoiceLaunch.take(); app.wake.refresh() } }
     LaunchedEffect(chatStarted, viewModel, loading, resolvedIds) {
         if (!chatStarted) return@LaunchedEffect
