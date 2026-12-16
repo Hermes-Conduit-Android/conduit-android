@@ -1,7 +1,10 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import app.conduit.android.voice.SpeechRecognizerProfile
+import app.conduit.android.voice.SpeechRecognizers
 import app.conduit.android.voice.VoicePrefs
 import app.conduit.android.voice.wakeCandidates
 import app.conduit.android.voice.wakeErrorIsFailure
@@ -57,6 +60,17 @@ class WakeVoiceTest {
         assertEquals(listOf("hey hermes"), wakeCandidates(emptyList(), listOf("hey hermes")))
         assertEquals(listOf("hey hermes"), wakeCandidates(listOf("hey hermes"), emptyList()))
         assertEquals(listOf("ok hermes"), wakeCandidates(listOf(""), listOf("ok hermes")))
+    }
+
+    @Test
+    fun `buildIntent stores silence and minimum-length extras as Int for RecognitionService`() {
+        val app = RuntimeEnvironment.getApplication()
+        for (profile in SpeechRecognizerProfile.entries) {
+            val intent = SpeechRecognizers.buildIntent(app, profile, listOf("Hey Hermes"))
+            assertEquals(profile.completeSilenceMillis.toInt(), intent.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, -1))
+            assertEquals(profile.possiblyCompleteSilenceMillis.toInt(), intent.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, -1))
+            assertEquals(profile.minimumLengthMillis.toInt(), intent.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, -1))
+        }
     }
 
     @Test

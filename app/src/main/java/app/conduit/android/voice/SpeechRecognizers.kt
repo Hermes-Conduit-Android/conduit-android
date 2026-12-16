@@ -46,6 +46,14 @@ enum class SpeechRecognizerProfile(
         possiblyCompleteSilenceMillis = 60_000L,
         minimumLengthMillis = 60_000L,
     ),
+
+    /** Foreground wake listener: 25 s window stays under WakeController's 30 s cycle. */
+    Wake(
+        partialResults = true,
+        completeSilenceMillis = 25_000L,
+        possiblyCompleteSilenceMillis = 25_000L,
+        minimumLengthMillis = 25_000L,
+    ),
 }
 
 /** Minimal seam over [AudioManager] stream mute controls so [SpeechCueSuppressor] unit-tests on the JVM. */
@@ -258,12 +266,13 @@ object SpeechRecognizers {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.applicationContext.packageName)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, profile.completeSilenceMillis)
+        // Google's RecognitionService reads these silence/length extras via getIntExtra (passing Long drops them).
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, profile.completeSilenceMillis.toInt())
         putExtra(
             RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-            profile.possiblyCompleteSilenceMillis,
+            profile.possiblyCompleteSilenceMillis.toInt(),
         )
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis.toInt())
         // The person's own words, as iOS' contextual strings (API 33+).
         if (Build.VERSION.SDK_INT >= 33 && words.isNotEmpty()) {
             putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))

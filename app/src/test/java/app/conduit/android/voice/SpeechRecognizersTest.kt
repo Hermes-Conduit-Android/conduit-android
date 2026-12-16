@@ -57,6 +57,12 @@ class SpeechRecognizersTest {
         assertEquals(60_000L, manual.completeSilenceMillis)
         assertEquals(60_000L, manual.possiblyCompleteSilenceMillis)
         assertEquals(60_000L, manual.minimumLengthMillis)
+
+        val wake = SpeechRecognizerProfile.Wake
+        assertTrue(wake.partialResults)
+        assertEquals(25_000L, wake.completeSilenceMillis)
+        assertEquals(25_000L, wake.possiblyCompleteSilenceMillis)
+        assertEquals(25_000L, wake.minimumLengthMillis)
     }
 
     @Test fun cueSuppressorMutesActiveStreamsAndRestoresIdempotently() {

@@ -3,7 +3,6 @@ package app.conduit.android.voice
 import android.Manifest
 import android.app.Activity
 import android.app.Application
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -15,7 +14,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.core.content.ContextCompat
-import java.util.Locale
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -189,8 +187,10 @@ class WakeController(
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
                 if (gen != generation) return
-                // Mute before the system recognizer plays its end-of-speech chime.
+                // Mute the end-of-speech chime, then restore after the tail so segmented sessions
+                // do not leave media muted between utterances.
                 suppressNow()
+                scheduleAudioRestore(CHIME_TAIL_MILLIS)
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) {
@@ -203,6 +203,17 @@ class WakeController(
                 if (gen != generation) return
                 worked()
                 if (!heard(candidates(results))) restart(300)
+            }
+            override fun onSegmentResults(segmentResults: Bundle) = onPartialResults(segmentResults)
+            override fun onEndOfSegmentedSession() {
+                if (gen != generation) return
+                val sinceReadyMs = readyForSpeechAt?.let { SystemClock.elapsedRealtime() - it }
+                if (!heardPartial && (sinceReadyMs == null || sinceReadyMs < RecognizerFallback.IMMEDIATE_FAILURE_WINDOW_MS)) {
+                    fail("segment-end", nextMaker)
+                } else {
+                    worked()
+                    restart(300)
+                }
             }
             override fun onError(error: Int) {
                 if (gen != generation) return
@@ -217,16 +228,12 @@ class WakeController(
         handler.postDelayed({ if (gen == generation && readyForSpeechAt == null) fail("ready-timeout", nextMaker, switchNow = true) }, READY_TIMEOUT_MILLIS)
         runCatching {
             r.startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.Wake, phrases()).apply {
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    // The phone's language: a recognizer can only answer in languages it has.
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, Locale.getDefault().toLanguageTag())
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
-                    // The phrases are hints, as iOS' contextual strings.
-                    if (Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(phrases()))
+                    // Continuous segmented session (API 33+) avoids 5 s timeout beeps and mic blinks.
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS)
+                    }
                 },
             )
         }.onFailure { if (gen == generation) fail("not started", nextMaker, switchNow = true) }
