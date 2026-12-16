@@ -2074,6 +2074,7 @@
     <string name="l_f53cfc74c3e1" formatted="false">"Dowolny prefiks ścieżki używany przez Twój serwer proxy."</string>
     <string name="l_f59086afaf91" formatted="false">"Praca"</string>
     <string name="l_f5add37aec7d" formatted="false">"Mam już domenę lub odwrotny serwer proxy"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"Zrobienie zdjęcia lub nagranie wideo wymaga dostępu do aparatu. Możesz na niego zezwolić w Ustawieniach."</string>
     <string name="l_f5c8d04f7345" formatted="false">"Pozwól agentowi delegowanemu uruchamiać i koordynować własnych agentów, do głębokości podanej wyżej."</string>
     <string name="l_f5d332a557db" formatted="false">"„Pokazuj w każdym czacie” pokazuje myślenie Hermesa we wszystkich czatach. „Na żądanie” je ukrywa, z „Pokaż myślenie” w menu serii kroków i w ⋯ odpowiedzi. „Wyłączone” ukrywa je wszędzie."</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit nie poprosi Cię o udostępnienie publicznego portu, tworzenie reguł zapory ani pomijanie weryfikacji certyfikatów."</string>

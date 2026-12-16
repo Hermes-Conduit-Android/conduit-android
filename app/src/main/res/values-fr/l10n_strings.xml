@@ -2044,6 +2044,7 @@
     <string name="l_f53cfc74c3e1" formatted="false">"N'importe quel préfixe de chemin utilisé par votre proxy."</string>
     <string name="l_f59086afaf91" formatted="false">"Travail"</string>
     <string name="l_f5add37aec7d" formatted="false">"J'ai déjà un domaine ou un proxy inverse"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"Prendre une photo ou une vidéo nécessite l’accès à l’appareil photo. Vous pouvez l’autoriser dans Réglages."</string>
     <string name="l_f5c8d04f7345" formatted="false">"Permet à un agent délégué de lancer et coordonner ses propres délégués, jusqu'à la profondeur ci-dessus."</string>
     <string name="l_f5d332a557db" formatted="false">"« Afficher dans chaque discussion » montre la réflexion de Hermes partout. « Sur demande » la masque, avec « Afficher la réflexion » dans le menu d'une série d'étapes et le ⋯ d'une réponse. « Désactivé » la masque partout."</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit ne vous demandera pas d'exposer un port public brut, de créer des règles de pare-feu ni de contourner les vérifications de certificat."</string>

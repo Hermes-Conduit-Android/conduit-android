@@ -1,5 +1,7 @@
 package app.conduit.android.ui
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -683,19 +685,47 @@ private fun rememberAttachmentPickers(
         }
     }
 
+    // ACTION_IMAGE_CAPTURE throws SecurityException when the manifest declares
+    // CAMERA without the caller holding it, and ActivityNotFoundException when no
+    // camera app handles the intent. SecurityException invokes onDenied (first try
+    // asks for CAMERA and retries once; a second denial is terminal);
+    // ActivityNotFoundException fails immediately without requesting CAMERA.
+    fun startCamera(onDenied: () -> Unit) {
+        val file = AttachmentStaging.cameraFile(context)
+        val uri = AttachmentStaging.contentUri(context, file)
+        AttachmentStaging.grantCameraWrite(context, uri)
+        cameraOutput = file
+        try {
+            camera.launch(uri)
+        } catch (_: SecurityException) {
+            cameraOutput = null
+            file.delete()
+            onDenied()
+        } catch (_: ActivityNotFoundException) {
+            cameraOutput = null
+            file.delete()
+            onAttachmentFailed(tr("No camera app is available."))
+        }
+    }
+
+    // Keep cameraPermission below camera so camera is registered first
+    // if the activity recreates while the permission dialog is open.
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val reportDenied = {
+            onAttachmentFailed(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
+        }
+        if (granted) startCamera(onDenied = reportDenied) else reportDenied()
+    }
+
     return AttachmentPickers(
         pickPhotos = {
             photoPicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
         },
-        takePhoto = {
-            val file = AttachmentStaging.cameraFile(context)
-            cameraOutput = file
-            val uri = AttachmentStaging.contentUri(context, file)
-            AttachmentStaging.grantCameraWrite(context, uri)
-            camera.launch(uri)
-        },
+        takePhoto = { startCamera(onDenied = { cameraPermission.launch(Manifest.permission.CAMERA) }) },
         pickDocument = { documentPicker.launch(arrayOf("*/*")) },
     )
 }

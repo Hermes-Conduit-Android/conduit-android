@@ -2750,6 +2750,7 @@
     <string name="l_f5414db6d634" formatted="false">"無法儲存說話聲音。先前的聲音仍在使用中。"</string>
     <string name="l_f59086afaf91" formatted="false">"工作"</string>
     <string name="l_f5add37aec7d" formatted="false">"我已有網域或反向代理伺服器"</string>
+    <string name="l_f5c00d81dc28" formatted="false">"拍照或錄影需要相機取用權限。你可以在「設定」中允許。"</string>
     <string name="l_f5c8d04f7345" formatted="false">"允許委派代理程式啟動並協調自己的委派代理程式，最多到上方的深度。"</string>
     <string name="l_f5d332a557db" formatted="false">"「在每個聊天中顯示」會在所有聊天中顯示 Hermes 的思考過程。「需要時顯示」會隱藏它，並在步驟組的選單和回覆的⋯中提供「顯示思考過程」。「關閉」則在任何地方都隱藏。"</string>
     <string name="l_f5d8e220d146" formatted="false">"Conduit 不會要求你開放原始的公用連接埠、建立防火牆規則或略過憑證檢查。"</string>
