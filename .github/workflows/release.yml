@@ -71,7 +71,16 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
             echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+            # The project this build's Firebase config belongs to. The relay
+            # below has to be the deployment for the same project, or pairing
+            # fails for the first user who installs the APK.
+            echo "baked project_id: $(grep -o '"project_id": *"[^"]*"' app/google-services.json | head -1)"
           else
+            # Remove any stray file: the google-services plugin bakes whatever
+            # app/google-services.json it finds into the signed APK, so a
+            # leftover copy on a self-hosted runner would ship a Firebase
+            # project nobody configured the relay for.
+            rm -f app/google-services.json
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
           fi
 
@@ -86,6 +95,9 @@ jobs:
           GRADLE_OPTS: "-Xmx3g"
           DEFAULT_PUSH_RELAY_URL: ${{ vars.DEFAULT_PUSH_RELAY_URL || secrets.DEFAULT_PUSH_RELAY_URL }}
         run: |
+          if [ -n "$DEFAULT_PUSH_RELAY_URL" ] && [ ! -f app/google-services.json ]; then
+            echo "::warning::DEFAULT_PUSH_RELAY_URL is set but this build has no google-services.json, so the built-in relay is ignored: PushService pairs it only with a baked config."
+          fi
           ./gradlew :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           # Branch names contain '/'; left in, it becomes a nonexistent
