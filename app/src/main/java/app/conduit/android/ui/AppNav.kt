@@ -477,6 +477,7 @@ fun AppNav(
                                     includeWaiting = includeWaiting,
                                 )
                             },
+                            onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
                         )
                     }
                 },
@@ -765,6 +766,7 @@ fun AppNav(
                             needsYouStore = app.needsYouStore,
                             dashboardIdProvider = { app.activeWorkDashboardScope() },
                             servesBotWorkstreamsProvider = { connection.servesBotWorkstreams },
+                            onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
                         )
                     }
                 },

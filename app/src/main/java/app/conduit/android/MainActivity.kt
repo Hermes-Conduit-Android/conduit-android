@@ -96,6 +96,7 @@ class MainActivity : FragmentActivity() {
     private fun signOutFromLock() {
         val app = application as ConduitApp
         app.connection.signOut()
+        app.chatShortcuts.clear()
         WidgetLaunchBus.consume()
         app.appLock.released()
     }

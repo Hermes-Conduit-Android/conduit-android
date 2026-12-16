@@ -168,6 +168,18 @@ optional parameter on the voice intent rather than an app-icon item.
 Per-profile voice launch stays reachable through a profile-scoped link or
 widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`).
 
+It also offers indexed chat shortcuts for pinned chats, recent chats, and
+bot chats. The index updates on a 2-second debounce as pins, titles, bot
+rosters, sign-ins, or dashboards change, and stale entries are removed when
+chats are deleted or archived or the dashboard/sign-in changes. Indexed
+chats publish as long-lived dynamic shortcuts bound to the
+`actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
+and are capped so **New Chat** and **Talk** always remain. They carry only
+chat/bot titles and dashboard and profile labels — never message previews
+or transcript text. Taps route through the existing
+`conduit://widget/v1/resume`, `conduit://session/…`, and `conduit://bot/…`
+links.
+
 A **Talk** or **New Chat** shortcut, widget tap, or link that names a saved
 dashboard and profile switches there first: to a saved dashboard only when
 its saved sign-in exists, and if that sign-in requires biometrics, only

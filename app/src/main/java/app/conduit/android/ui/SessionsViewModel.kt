@@ -85,6 +85,8 @@ class SessionsViewModel(
     private val botWorkCache: BotWorkDiskCache? = null,
     /** Clears delivered notifications when a chat is marked done, archived, or deleted from the list. */
     private val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
+    /** Receives the visible dashboard chats and pin order for the launcher chat index. */
+    private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -346,6 +348,7 @@ class SessionsViewModel(
                 chatPreviews = chatPreviewsFor(visible + visibleCron),
             )
         }
+        onChatListChanged?.invoke(visible, order)
     }
 
     /**

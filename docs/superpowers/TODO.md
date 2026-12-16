@@ -8,7 +8,7 @@ Older notes were removed as stale. They described unbuilt cloud-sandbox copies a
 
 - **GPT-Live voice.** Not built. iOS speaks WebRTC to OpenAI, so Android needs a WebRTC library first. Classic, Gemini Live, Qwen Live, Grok Live, and Local Live are built. See `voice/VoiceMode.kt`.
 - **Hermes speech streaming (`speak-stream`).** Replies are spoken once a piece is complete. The streaming speech socket is not ported. Live transcription (`transcribe-stream`) is built in `voice/HermesLiveTranscription.kt`.
-- **Assistant app actions.** Not built. This is the Siri-equivalent entry point from Plan 9.
+- **Assistant app actions.** Chat indexing publishes `GET_THING` long-lived shortcuts (see [FEATURES](../FEATURES.md)), but the Siri-equivalent Send / Log to Hermes, Call a bot, and Ask about the screen app actions from Plan 9 are not built.
 - **Outgoing calls.** Hermes calls ring through Telecom (`calls/ConduitConnectionService.kt`). The app does not place outgoing Telecom calls. Calling a bot opens its chat or voice screen instead.
 - **On-device checks.** Recent slices still need phone verification passes. The README "Project status" section says the same.
 
@@ -35,7 +35,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Widget labels and resume title.** The launcher widget has no workspace/profile labels and no resume-last-chat title; both need iOS' widget snapshot.
 - **Bots / Pulse / Usage widgets.** Only the open / New Chat / Talk launcher widget exists. The Bots, Pulse, and Usage widgets are not ported.
 - **`conduit://new` link.** Entry handling exists in `MainActivity.kt` (scheme `conduit`, host `new` opens New Chat). Verify its depth against iOS before treating the link as done; the pre-rewrite TODO listed the link itself as not ported.
-- **Assistant App Actions.** Send / Log to Hermes, Call a bot, and Ask about the screen are not built. Only a comment in `launch/AppShortcuts.kt` mentions them (checked 2026-12-13).
+- **Assistant App Actions.** Chat indexing is built (`GET_THING` shortcuts in `launch/AppShortcuts.kt`, `launch/ChatShortcutIndexer.kt`, `res/xml/shortcuts.xml`), but Send / Log to Hermes, Call a bot, and Ask about the screen are not built (checked 2026-12-15).
 - **Pair a Computer.** Sending sign-ins to another device is not ported.
 - **Combined dashboards.** The merged multi-dashboard view is not built. Badge colours and the saved-dashboard badge exist (`ui/theme/ConduitBadges.kt`, used in `ui/SettingsInfoScreens.kt`); no merged view was found on 2026-12-13.
 - **Last used marker.** No "last used" marker on saved dashboards.
