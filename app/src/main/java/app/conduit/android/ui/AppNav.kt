@@ -902,9 +902,9 @@ private fun ChatRoute(
             app.chatOnScreenSync.clear()
         }
     }
-    // Left while loading, a chat opens no voice: its request is dropped and wake listens again.
-    // `loading` is read at disposal, so a chat that finished loading keeps the request.
-    DisposableEffect(loading) { onDispose { if (loading) VoiceLaunch.take(); app.wake.refresh() } }
+    // Disposed only when leaving this chat, not when loading finishes: drop any pending voice
+    // request if still loading, and let wake listen again.
+    DisposableEffect(viewModel) { onDispose { if (viewModel.loading.value) VoiceLaunch.take(); app.wake.refresh() } }
     LaunchedEffect(chatStarted, viewModel, loading, resolvedIds) {
         if (!chatStarted) return@LaunchedEffect
         val visibleIds = listOfNotNull(resolvedIds.live, resolvedIds.stored)

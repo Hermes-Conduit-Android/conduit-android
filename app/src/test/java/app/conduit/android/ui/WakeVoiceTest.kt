@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import android.app.Application
 import android.speech.SpeechRecognizer
 import app.conduit.android.voice.VoicePrefs
+import app.conduit.android.voice.wakeCandidates
 import app.conduit.android.voice.wakeErrorIsFailure
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +49,14 @@ class WakeVoiceTest {
         prefs.setLastChat("https://b", " ", null)
         assertEquals(last, prefs.lastChat("https://a"))
         assertNull(prefs.lastChat("https://b"))
+    }
+
+    @Test
+    fun `wake candidates combine stable and unstable partial text`() {
+        assertEquals(listOf("hey", "hey hermes", "hermes"), wakeCandidates(listOf("hey"), listOf("hermes")))
+        assertEquals(listOf("hey hermes"), wakeCandidates(emptyList(), listOf("hey hermes")))
+        assertEquals(listOf("hey hermes"), wakeCandidates(listOf("hey hermes"), emptyList()))
+        assertEquals(listOf("ok hermes"), wakeCandidates(listOf(""), listOf("ok hermes")))
     }
 
     @Test

@@ -225,11 +225,11 @@ object RecognizerFallback {
 }
 
 /**
- * The speech recognizers this phone can offer, best first: the on-device one
- * (API 31+), the system's default service, then every other installed
- * recognition service. A phone's default can point at a service that always
- * fails (this one's is Google's text-to-speech stub), so dictation tries the
- * next when one errors before any words.
+ * The speech recognizers this phone can offer, best first: the system's
+ * default service, the on-device recognizer (API 31+), then every other
+ * installed recognition service. Preferring the system default avoids Android
+ * 16 `AiAiSpeechRecognitionService` on-device pipe stalls while still falling
+ * back when a phone's default fails before any words.
  */
 object SpeechRecognizers {
     /**
@@ -275,13 +275,16 @@ object SpeechRecognizers {
     fun makers(context: Context): List<RecognizerMaker> {
         val app = context.applicationContext
         val list = mutableListOf<RecognizerMaker>()
+        val hasRecognition = runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)
+        if (hasRecognition) {
+            list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
         ) {
             list += RecognizerMaker("on-device") { SpeechRecognizer.createOnDeviceSpeechRecognizer(app) }
         }
-        if (runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)) {
-            list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
+        if (hasRecognition) {
             val others = app.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
                 .mapNotNull { it.serviceInfo }
                 .filter { it.packageName != app.packageName }

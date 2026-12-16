@@ -350,12 +350,16 @@ object WakePhraseMatcher {
         return best
     }
 
+    private val dottedOk = Regex("""(?<![\p{L}\p{N}])o\.k\.?+(?![\p{L}\p{N}])""")
+
     /** Lowercased, accent-folded runs of letters and digits. */
     fun tokens(text: String): List<String> {
         val folded = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .lowercase()
+            .replace(dottedOk, "ok")
         return folded.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+            .map { if (it == "okay" || it == "okey") "ok" else it }
     }
 
     private fun usesWordSpacing(words: List<String>): Boolean = words.all { word ->

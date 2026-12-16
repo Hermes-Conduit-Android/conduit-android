@@ -121,7 +121,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     fun cancel() {
         // Keep cue suppression through the remote recognition service's cancel/stop chime tail
         // when cancelling an active Android recognizer; restoreAudioNow() restores synchronously.
-        resetSession(deferAudioRestore = recognizer != null || restorePending)
+        resetSession(deferAudioRestore = recognizer != null || restorePending || (isListening && cueSuppressor.isSuppressed))
     }
 
     /**
@@ -129,19 +129,28 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
      * disposing the call sheet right after [cancel] never leaks Google's stop earcon.
      */
     fun destroy() {
-        resetSession(deferAudioRestore = recognizer != null || restorePending)
+        resetSession(deferAudioRestore = recognizer != null || restorePending || (isListening && cueSuppressor.isSuppressed))
+    }
+
+    private fun destroyRecognizer(): Boolean {
+        val current = recognizer ?: return false
+        lastDestroyAt = SystemClock.elapsedRealtime()
+        recognizer = null
+        current.setRecognitionListener(null)
+        runCatching { current.cancel() }
+        current.destroy()
+        return true
     }
 
     private fun resetSession(deferAudioRestore: Boolean) {
         generation++
         job?.cancel(); job = null
-        val hadRecognizer = recognizer != null
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        val hadRecognizer = destroyRecognizer()
         recorder?.cancel(); recorder = null
         liveFeed?.cancel(); liveFeed = null
         val keepSuppressed = (deferAudioRestore || hadRecognizer || restorePending) && cueSuppressor.isSuppressed
         handler.removeCallbacksAndMessages(null)
+        readyTimeoutRunnable = null
         restorePending = false
         isListening = false
         isManual = false
@@ -189,6 +198,11 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** When this attempt started, for bind-latency logging. */
     private var attemptStartedAt = 0L
 
+    /** When the last Android recognizer was destroyed, to avoid rebind-before-onDestroy races. */
+    private var lastDestroyAt = 0L
+
+    private var readyTimeoutRunnable: Runnable? = null
+
     /** A push-to-talk window that was let go before its turn ended: recording now would never end. */
     private var turnReleased = false
 
@@ -213,10 +227,21 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         handler.removeCallbacks(restoreAudioRunnable)
         restorePending = false
         cueSuppressor.suppress()
-        startMaker(gen, first, words, manual)
+        val rebindDelay = (BUSY_RETRY_MILLIS - (SystemClock.elapsedRealtime() - lastDestroyAt)).coerceAtLeast(0L)
+        if (lastDestroyAt > 0L && rebindDelay > 0L) {
+            handler.postDelayed({ if (gen == generation) startMaker(gen, first, words, manual) }, rebindDelay)
+        } else {
+            startMaker(gen, first, words, manual)
+        }
+    }
+
+    private fun cancelReadyTimeout() {
+        readyTimeoutRunnable?.let(handler::removeCallbacks)
+        readyTimeoutRunnable = null
     }
 
     private fun startMaker(gen: Long, maker: RecognizerMaker, words: List<String>, manual: Boolean) {
+        cancelReadyTimeout()
         readyForSpeechAt = 0L
         attemptStartedAt = SystemClock.elapsedRealtime()
         Log.i(VOICE_LOG_TAG, "maker started index=$makerIndex name=${maker.name} manual=$manual")
@@ -229,6 +254,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 if (gen != generation) return
+                cancelReadyTimeout()
                 val now = SystemClock.elapsedRealtime()
                 readyForSpeechAt = now
                 Log.i(VOICE_LOG_TAG, "onReadyForSpeech maker=${maker.name} bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
@@ -253,6 +279,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             }
             override fun onResults(results: Bundle?) {
                 if (gen != generation) return
+                cancelReadyTimeout()
                 heardWords = true
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull().orEmpty().trim()
@@ -265,6 +292,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             }
             override fun onError(error: Int) {
                 if (gen != generation) return
+                cancelReadyTimeout()
                 val sinceReadyMs = if (readyForSpeechAt > 0L) (SystemClock.elapsedRealtime() - readyForSpeechAt).coerceAtLeast(0L) else null
                 val kind = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> RecognizerFallback.Kind.NoMatchOrTimeout
@@ -294,8 +322,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                     }
                     RecognizerFallback.Action.RetrySameMaker -> {
                         busyRetried = true
-                        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-                        recognizer = null
+                        destroyRecognizer()
                         handler.postDelayed(
                             {
                                 if (gen == generation) {
@@ -318,19 +345,35 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 }
             }
         })
+        val readyTimeout = Runnable {
+            readyTimeoutRunnable = null
+            if (gen != generation || readyForSpeechAt > 0L) return@Runnable
+            Log.w(VOICE_LOG_TAG, "ready timeout maker=${maker.name}")
+            if (turnReleased) {
+                val fallback = lastPartial.trim()
+                finish(gen, if (fallback.isNotEmpty()) Result.Words(fallback) else Result.Silence, deferAudioRestore = true)
+                return@Runnable
+            }
+            if (!tryNextMaker(gen, words, manual, -1)) noRecognizerLeft(gen)
+        }
+        readyTimeoutRunnable = readyTimeout
+        handler.postDelayed(readyTimeout, READY_TIMEOUT_MILLIS)
         runCatching { r.startListening(intent(words, manual)) }
-            .onFailure { if (!tryNextMaker(gen, words, manual, -1)) noRecognizerLeft(gen) }
+            .onFailure {
+                cancelReadyTimeout()
+                if (gen == generation && !tryNextMaker(gen, words, manual, -1)) noRecognizerLeft(gen)
+            }
     }
 
     /** The current recognizer failed before any words: move to this phone's next one. */
     private fun tryNextMaker(gen: Long, words: List<String>, manual: Boolean, error: Int): Boolean {
         if (gen != generation) return true
+        cancelReadyTimeout()
         if (error < 0) Log.w(VOICE_LOG_TAG, "${makers.getOrNull(makerIndex)?.name} failed to start")
         if (!SpeechRecognizers.canTryNext(makerIndex, makers.size, heardWords)) return false
         makerIndex++
         busyRetried = false
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        destroyRecognizer()
         startMaker(gen, makers[makerIndex], words, manual)
         return true
     }
@@ -347,8 +390,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             "noRecognizerLeft heardWords=$heardWords permissionFailed=$permissionFailed micFailed=$micFailed hasBackend=${backend() != null}",
         )
         // Tear down the failing recognizer BEFORE scheduling/restoring audio so any error/cancel earcon stays muted.
-        recognizer?.let { it.setRecognitionListener(null); runCatching { it.cancel() }; it.destroy() }
-        recognizer = null
+        destroyRecognizer()
         if (heardWords) {
             val fallback = lastPartial.trim()
             finish(
@@ -511,5 +553,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         const val CHIME_TAIL_MILLIS = 600L
         /** Brief backoff when restarting Classic listening right after a previous recognizer session. */
         const val BUSY_RETRY_MILLIS = 200L
+        /** Switch to the next recognizer if one never reaches onReadyForSpeech. */
+        const val READY_TIMEOUT_MILLIS = 5_000L
     }
 }
