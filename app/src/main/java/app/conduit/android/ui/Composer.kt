@@ -687,26 +687,25 @@ private fun rememberAttachmentPickers(
 
     // ACTION_IMAGE_CAPTURE throws SecurityException when the manifest declares
     // CAMERA without the caller holding it, and ActivityNotFoundException when no
-    // camera app handles the intent. On denial ask for CAMERA and retry once; a
-    // launch still refused with CAMERA granted (MDM, work profile) is terminal.
-    fun startCamera(): Boolean {
+    // camera app handles the intent. SecurityException invokes onDenied (first try
+    // asks for CAMERA and retries once; a second denial is terminal);
+    // ActivityNotFoundException fails immediately without requesting CAMERA.
+    fun startCamera(onDenied: () -> Unit) {
         val file = AttachmentStaging.cameraFile(context)
         val uri = AttachmentStaging.contentUri(context, file)
         AttachmentStaging.grantCameraWrite(context, uri)
         cameraOutput = file
-        val launched = try {
+        try {
             camera.launch(uri)
-            true
         } catch (_: SecurityException) {
-            false
-        } catch (_: ActivityNotFoundException) {
-            false
-        }
-        if (!launched) {
             cameraOutput = null
             file.delete()
+            onDenied()
+        } catch (_: ActivityNotFoundException) {
+            cameraOutput = null
+            file.delete()
+            onAttachmentFailed(tr("No camera app is available."))
         }
-        return launched
     }
 
     // Keep cameraPermission below camera so camera is registered first
@@ -714,9 +713,10 @@ private fun rememberAttachmentPickers(
     val cameraPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (!granted || !startCamera()) {
+        val reportDenied = {
             onAttachmentFailed(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
         }
+        if (granted) startCamera(onDenied = reportDenied) else reportDenied()
     }
 
     return AttachmentPickers(
@@ -725,7 +725,7 @@ private fun rememberAttachmentPickers(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
         },
-        takePhoto = { if (!startCamera()) cameraPermission.launch(Manifest.permission.CAMERA) },
+        takePhoto = { startCamera(onDenied = { cameraPermission.launch(Manifest.permission.CAMERA) }) },
         pickDocument = { documentPicker.launch(arrayOf("*/*")) },
     )
 }

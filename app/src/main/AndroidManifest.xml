@@ -20,9 +20,9 @@
 
     <!-- The composer's dictate mic (SpeechRecognizer). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- QR pairing codes on the sign-in screen and the composer's camera capture: Android
-         denies ACTION_IMAGE_CAPTURE to an app that declares CAMERA without holding it, so
-         the capture launch asks for it on first denial. Images never leave the device. -->
+    <!-- QR pairing codes on the sign-in screen (images never leave the device) and the
+         composer's camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
+         declares CAMERA without holding it, so the capture launch asks for it on first denial. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
