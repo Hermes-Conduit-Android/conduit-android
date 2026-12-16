@@ -17,7 +17,7 @@ import kotlinx.serialization.json.contentOrNull
  * sign-ins ([app.conduit.android.data.EncryptedRegistryStorage]). Nothing here is
  * backed up (the manifest turns backup off).
  */
-class SharingStorage(context: Context) {
+class SharingStorage(context: Context, private val name: String = NAME) {
     private val prefs: SharedPreferences = open(context)
 
     fun get(key: String): String? = prefs.getString(key, null)
@@ -30,7 +30,7 @@ class SharingStorage(context: Context) {
     private fun open(context: Context): SharedPreferences {
         fun create() = EncryptedSharedPreferences.create(
             context,
-            NAME,
+            name,
             MasterKey.Builder(context, MasterKey.DEFAULT_MASTER_KEY_ALIAS).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
@@ -39,7 +39,7 @@ class SharingStorage(context: Context) {
             create()
         } catch (e: Exception) {
             // A keystore that lost its key can't open the file: start it over (the host agrees a new key).
-            context.deleteSharedPreferences(NAME)
+            context.deleteSharedPreferences(name)
             create()
         }
     }

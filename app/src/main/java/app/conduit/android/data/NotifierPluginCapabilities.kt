@@ -96,6 +96,10 @@ data class NotifierPluginCapabilities(
     val servesWorkCallEnded: Boolean
         get() = reports(CAPABILITY_WORK_CALL_ENDED)
 
+    /** `shortcut-inbox`: Log to Hermes sealed inbox routes and Settings > Shortcuts inbox. */
+    val servesShortcutInbox: Boolean
+        get() = reports(CAPABILITY_SHORTCUT_INBOX)
+
     /** Query parameter name for dashboard-hosted plugin routes (`conduit_profile` vs `profile`). */
     val dashboardProfileParameter: String
         get() = if (usesConduitProfileParam) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
@@ -110,6 +114,7 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_HERMES_CALLS = "hermes-calls"
         const val CAPABILITY_WORK_ADOPT = BotWorkApi.CAPABILITY_ADOPT
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
+        const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
 
         /** Convenience builder for tests and fakes. */
         fun reported(

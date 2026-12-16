@@ -26,6 +26,7 @@
     <string name="l_022f0119181a" formatted="false">"Sempre mostrar"</string>
     <string name="l_023726754e0b" formatted="false">"Conectado ao seu servidor de voz."</string>
     <string name="l_02375ffd52f6" formatted="false">"Não foi possível executar o trabalho agendado: %s"</string>
+    <string name="l_0254237e0466" formatted="false">"Atualize o plugin do Conduit no seu host do Hermes para registrar eventos. Este foi mantido no telefone e será enviado após a atualização."</string>
     <string name="l_027cc15a004b" formatted="false">"Não foi possível carregar este chat em grupo: %s"</string>
     <string name="l_029d918e8922" formatted="false">"Padrão (%s)"</string>
     <string name="l_02ad59e77cd2" formatted="false">"Perfil novo"</string>
@@ -193,6 +194,7 @@
     <string name="l_14cbfebd070b_many" formatted="false">"Em %s salas"</string>
     <string name="l_14cbfebd070b_one" formatted="false">"Em %s sala"</string>
     <string name="l_14cbfebd070b_other" formatted="false">"Em %s salas"</string>
+    <string name="l_14ea6bd176be" formatted="false">"Apagar este evento"</string>
     <string name="l_14ecb8434668" formatted="false">"O resto está na sua tela."</string>
     <string name="l_156e0b4cbfb1" formatted="false">"Não foi possível carregar esta pasta"</string>
     <string name="l_156e50739d2f" formatted="false">"Chat sem título"</string>
@@ -318,8 +320,10 @@
     <string name="l_227e5ccc0528" formatted="false">"Delegados aprovam comandos"</string>
     <string name="l_22a08365ccc9" formatted="false">"Não foi possível criar uma nova chave: %s"</string>
     <string name="l_22c733428b79" formatted="false">"A atualização não terminou."</string>
+    <string name="l_22cbded621a1" formatted="false">"Este evento é mais antigo que os 30 dias que o Hermes guarda, então não foi registrado."</string>
     <string name="l_2302763846d4" formatted="false">"Manter o telefone ativo durante conversas por voz"</string>
     <string name="l_230f2c76d893" formatted="false">"Aparece até o bot ter uma imagem. A cor dele é a cor do bot no Conduit."</string>
+    <string name="l_23337a30c041" formatted="false">"Conecte-se ao painel do Hermes para ver o que foi registrado."</string>
     <string name="l_233840374b17" formatted="false">"O dia mudou"</string>
     <string name="l_236a2cabd072" formatted="false">"Painéis Salvos"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privado"</string>
@@ -542,6 +546,7 @@
     <string name="l_3db64d73bf4e" formatted="false">"O Hermes não conseguiu transcrever isso: %s"</string>
     <string name="l_3db85cf60035" formatted="false">"O Hermes tem uma pergunta para você."</string>
     <string name="l_3dcbecf2519e" formatted="false">"Resumo da manhã"</string>
+    <string name="l_3de95d8028a4" formatted="false">"O Conduit não conseguiu acessar a caixa no seu host do Hermes. Tente de novo em instantes."</string>
     <string name="l_3e0113493e87" formatted="false">"Monitoramento do Ciclo"</string>
     <string name="l_3e22e58258a5" formatted="false">"Abrir endereços de rede privada em um navegador local mesmo com um navegador na nuvem configurado."</string>
     <string name="l_3e44c920427e" formatted="false">"Trocar"</string>
@@ -572,6 +577,7 @@
     <string name="l_41e0b5da2f05" formatted="false">"Não salvar"</string>
     <string name="l_41fc0860886a" formatted="false">"Técnico"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"A instalação não terminou."</string>
+    <string name="l_4277659c74a1" formatted="false">"O Hermes e o Pulse não poderão mais ler. Suas automações continuam registrando novos eventos."</string>
     <string name="l_43182644bba4" formatted="false">"Notado sobre %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marcado como concluído"</string>
     <string name="l_434dddc1ba0e" formatted="false">"Caiu de %s, melhor"</string>
@@ -741,6 +747,7 @@
     <string name="l_53577bb5df0e" formatted="false">"Negar"</string>
     <string name="l_538e35d4dfcb" formatted="false">"O Tailscale oferece acesso seguro de qualquer lugar, incluindo o caminho recomendado com o Tailscale Serve:"</string>
     <string name="l_5397e0583f14" formatted="false">"Sim"</string>
+    <string name="l_53aad7526c6d" formatted="false">"O Conduit não conseguiu acessar o Hermes, então isto não foi mantido. Abra o Conduit uma vez e tente de novo."</string>
     <string name="l_53c9544eb946" formatted="false">"O Conduit não conseguiu responder pela notificação. Toque para responder no chat."</string>
     <string name="l_53e890d5f0ff" formatted="false">"Projetos"</string>
     <string name="l_54076359fdc7" formatted="false">"Rosa"</string>
@@ -762,6 +769,7 @@
     <string name="l_56260887be90" formatted="false">"Nota sobre esta rodada (opcional)"</string>
     <string name="l_56516c111c5c" formatted="false">"%s repassa"</string>
     <string name="l_56650c1c4055" formatted="false">"%s convidou você"</string>
+    <string name="l_567a04e87e02" formatted="false">"Registrados"</string>
     <string name="l_568de7e1c3a4" formatted="false">"Projeto sem título"</string>
     <string name="l_56a2285c5b11" formatted="false">"Salvando…"</string>
     <string name="l_56b71e89fb10" formatted="false">"Vídeos"</string>
@@ -1091,6 +1099,7 @@
     <string name="l_80ff2ee99a22" formatted="false">"O Grok Live recusou a conexão: %s"</string>
     <string name="l_8109e6b03ffd" formatted="false">"Quando isso está ativado, o Hermes espera mais antes de ligar, até 10 minutos, enquanto você fala com ele no Hermes Desktop, no painel ou em um terminal, ou está com a conversa aberta no Conduit, e nesses casos um pedido com falha só envia uma notificação."</string>
     <string name="l_8137f9f0343b" formatted="false">"Escreve a descrição de um perfil."</string>
+    <string name="l_8159857db65a" formatted="false">"Atualize o plugin do Conduit no seu host do Hermes para registrar eventos. Este não foi mantido."</string>
     <string name="l_815c113487a7" formatted="false">"O Hermes não vai instalar esta habilidade"</string>
     <string name="l_816c52fd2bdd" formatted="false">"Não"</string>
     <string name="l_817165feea39" formatted="false">"Enviando sua fala ao Hermes."</string>
@@ -1144,6 +1153,7 @@
     <string name="l_869044846d3e" formatted="false">"O compartilhamento está desativado. Não foi possível acessar o host, então o Conduit vai apagar os dados lá na próxima vez que se conectar."</string>
     <string name="l_87044d520094" formatted="false">"Arquivo presente %s"</string>
     <string name="l_87417380dc65" formatted="false">"Verificar de novo as habilidades instaladas"</string>
+    <string name="l_874dafee9c7a" formatted="false">"Não há nada para registrar. Dê alguns detalhes a Registrar no Hermes."</string>
     <string name="l_8791fc4ffbc4" formatted="false">"As aprovações estão desativadas para este bot no Hermes, então os chats e fluxos de trabalho dele rodam sem perguntar."</string>
     <string name="l_879451e08d71" formatted="false">"A cada poucos turnos, revê a conversa para decidir o que vai para a memória e quais habilidades melhorar. O raciocínio só vale com um modelo próprio, que começa sem o cache de prompt da conversa."</string>
     <string name="l_87c3324dc481" formatted="false">"Conciso"</string>
@@ -1179,6 +1189,7 @@
     <string name="l_8c479a97f06a" formatted="false">"Não rejeitado"</string>
     <string name="l_8c484472950f" formatted="false">"Imagem do Singularity"</string>
     <string name="l_8c4cd1ca2a7f" formatted="false">"Não marcado"</string>
+    <string name="l_8c785c854a15" formatted="false">"O Conduit não conseguiu acessar o Hermes, então isto foi mantido no telefone. Será enviado com o próximo evento, ou abra o Conduit."</string>
     <string name="l_8cd9373697bb" formatted="false">"Sintomas"</string>
     <string name="l_8cf63898826c" formatted="false">"Salvar seu login de %s?"</string>
     <string name="l_8d029cd15e79" formatted="false">"O Pulse trouxe isto: %s\n\nVamos dar uma olhada nisso."</string>
@@ -1333,6 +1344,7 @@
     <string name="l_9d05f8f4c394" formatted="false">"Quando o Hermes pede ao provedor um processamento prioritário mais rápido, nos modelos que oferecem isso."</string>
     <string name="l_9d3aa8393424" formatted="false">"O Hermes teve um problema com seu pedido."</string>
     <string name="l_9d43505e8ce8" formatted="false">"Diretório Efetivo"</string>
+    <string name="l_9d4caa014be8" formatted="false">"Atualize o plugin do Conduit no seu host do Hermes para ver e apagar o que foi registrado."</string>
     <string name="l_9d6f96f4eeda" formatted="false">"Para um servidor com modelo próprio, como um modelo em tempo real hospedado: ele passa a apenas ouvir e ler em voz alta as respostas do Hermes. Deixe desativado para um servidor que você aponta para o Conduit, como o speech-to-speech."</string>
     <string name="l_9d7163be7057" formatted="false">"Nada foi executado neste chat ainda."</string>
     <string name="l_9d8376ecda47" formatted="false">"O Conduit envia sua localização, no detalhe que você escolher, para o perfil %s em %s, criptografada de ponta a ponta. Ela nunca passa pelo relé de notificações do Conduit, e o desenvolvedor do Conduit não pode vê-la."</string>
@@ -1345,6 +1357,7 @@
     <string name="l_9e25a34e635a" formatted="false">"Horas"</string>
     <string name="l_9e47d8624d2c" formatted="false">"Notas compartilhadas"</string>
     <string name="l_9e7dc4117128" formatted="false">"Recomendado para acesso remoto"</string>
+    <string name="l_9ecde8751aca" formatted="false">"Carregar Mais"</string>
     <string name="l_9ed67beadf30" formatted="false">"%s de %s tokens"</string>
     <string name="l_9ef4f4419822" formatted="false">"Para que serve este bot"</string>
     <string name="l_9ef937556efe" formatted="false">"Recomendado"</string>
@@ -1374,6 +1387,7 @@
     <string name="l_a23a66018240" formatted="false">"%1$s já é a pasta de %2$s."</string>
     <string name="l_a2615ee91240" formatted="false">"Seu host Hermes não enviou uma chave."</string>
     <string name="l_a268037ad24b" formatted="false">"No Pulse, sem notificação"</string>
+    <string name="l_a2a3479abd9a" formatted="false">"%s Este foi guardado no telefone e é enviado assim que o plugin estiver ativado."</string>
     <string name="l_a2bb9d34b8a1" formatted="false">"Encerrar"</string>
     <string name="l_a2beb53096da" formatted="false">"Não conectado ao Hermes."</string>
     <string name="l_a2bf9b614b31" formatted="false">"%s criado, uma cópia completa de %s, mas a imagem não foi copiada."</string>
@@ -1584,6 +1598,7 @@
     <string name="l_b885f32fa728" formatted="false">"O Hermes não respondeu. Puxe para baixo ou tente novamente."</string>
     <string name="l_b88cd8a24201" formatted="false">"Ler respostas em voz alta"</string>
     <string name="l_b88ef825a060" formatted="false">"Trabalho de %1$s · %2$s · %3$s"</string>
+    <string name="l_b8a0bdb38678" formatted="false">"O Conduit não conseguiu acessar o Hermes, então o que ele guarda não foi apagado. Tente de novo quando estiver conectado."</string>
     <string name="l_b8b33a9c2f6f" formatted="false">"Tarefa em segundo plano concluída"</string>
     <string name="l_b8be089f214e" formatted="false">"Não foi possível acessar o host."</string>
     <string name="l_b8cf23fad51c" formatted="false">"Pausado: atualize o plugin do Conduit neste host para compartilhar sua localização."</string>
@@ -2129,6 +2144,7 @@
     <string name="l_faa4f401c228" formatted="false">"%s alterou"</string>
     <string name="l_fab0fa47f103" formatted="false">"Copiar resposta"</string>
     <string name="l_fabcacd2a76a" formatted="false">"Tablet"</string>
+    <string name="l_facfb88e8b43" formatted="false">"Apagar Tudo"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Página"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Nenhum Trabalho Agendado"</string>

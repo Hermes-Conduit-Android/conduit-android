@@ -268,6 +268,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Log to Hermes: automation apps broadcast app.conduit.android.action.LOG_TO_HERMES
+             with an event's details. Exported so automation apps can send it; the receiver
+             validates known extras, never opens UI or starts a chat, and fails closed without
+             a signed-in dashboard. -->
+        <receiver
+            android:name=".launch.LogToHermesReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="app.conduit.android.action.LOG_TO_HERMES" />
+            </intent-filter>
+        </receiver>
+
         <!-- Approve/Reject on approval notifications and Quiet for today on Pulse notifications. -->
         <receiver
             android:name=".push.ApprovalActionReceiver"

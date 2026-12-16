@@ -26,6 +26,7 @@
     <string name="l_022f0119181a" formatted="false">"常に表示"</string>
     <string name="l_023726754e0b" formatted="false">"音声サーバーに接続しました。"</string>
     <string name="l_02375ffd52f6" formatted="false">"スケジュール済みジョブを実行できませんでした：%s"</string>
+    <string name="l_0254237e0466" formatted="false">"イベントを記録するには、HermesホストのConduitプラグインをアップデートしてください。このイベントはiPhoneに保管され、アップデート後に送信されます。"</string>
     <string name="l_027cc15a004b" formatted="false">"このグループチャットを読み込めませんでした：%s"</string>
     <string name="l_029d918e8922" formatted="false">"デフォルト（%s）"</string>
     <string name="l_02ad59e77cd2" formatted="false">"新規プロファイル"</string>
@@ -187,6 +188,7 @@
     <string name="l_146a67515612" formatted="false">"カレンダーにありません"</string>
     <string name="l_14a15542b86e" formatted="false">"このファイルは Hermes ホストにもうありません。"</string>
     <string name="l_14cbfebd070b_other" formatted="false">"%s件のルームで会話中"</string>
+    <string name="l_14ea6bd176be" formatted="false">"このイベントを削除"</string>
     <string name="l_14ecb8434668" formatted="false">"続きは画面に表示しています。"</string>
     <string name="l_156e0b4cbfb1" formatted="false">"このフォルダを読み込めませんでした"</string>
     <string name="l_156e50739d2f" formatted="false">"無題のチャット"</string>
@@ -304,8 +306,10 @@
     <string name="l_227e5ccc0528" formatted="false">"委任エージェントがコマンドを承認"</string>
     <string name="l_22a08365ccc9" formatted="false">"新しいキーを作成できませんでした: %s"</string>
     <string name="l_22c733428b79" formatted="false">"アップデートが完了しませんでした。"</string>
+    <string name="l_22cbded621a1" formatted="false">"このイベントはHermesが保管する30日より古いため、記録されませんでした。"</string>
     <string name="l_2302763846d4" formatted="false">"音声会話中は画面をオンのままにする"</string>
     <string name="l_230f2c76d893" formatted="false">"ボットに画像が設定されるまで表示されます。この色がConduitでのボットの色になります。"</string>
+    <string name="l_23337a30c041" formatted="false">"記録された内容を見るには、Hermesダッシュボードに接続してください。"</string>
     <string name="l_233840374b17" formatted="false">"日付が変わりました"</string>
     <string name="l_236a2cabd072" formatted="false">"保存済みのダッシュボード"</string>
     <string name="l_237dfa0a21c8" formatted="false">"プライベート"</string>
@@ -522,6 +526,7 @@
     <string name="l_3db64d73bf4e" formatted="false">"Hermes で文字起こしできませんでした: %s"</string>
     <string name="l_3db85cf60035" formatted="false">"Hermesから質問があります。"</string>
     <string name="l_3dcbecf2519e" formatted="false">"朝のブリーフ"</string>
+    <string name="l_3de95d8028a4" formatted="false">"ConduitがHermesホストの受信箱に接続できませんでした。しばらくしてからもう一度お試しください。"</string>
     <string name="l_3e0113493e87" formatted="false">"周期記録"</string>
     <string name="l_3e22e58258a5" formatted="false">"クラウドブラウザを設定していても、プライベートネットワークのアドレスはローカルブラウザで開きます。"</string>
     <string name="l_3e44c920427e" formatted="false">"切り替え"</string>
@@ -552,6 +557,7 @@
     <string name="l_41e0b5da2f05" formatted="false">"保存しない"</string>
     <string name="l_41fc0860886a" formatted="false">"テクニカル"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"インストールが完了しませんでした。"</string>
+    <string name="l_4277659c74a1" formatted="false">"HermesとPulseは読めなくなります。オートメーションは引き続き新しいイベントを記録します。"</string>
     <string name="l_43182644bba4" formatted="false">"%s について気づいたこと"</string>
     <string name="l_4321629840a1" formatted="false">"完了にしました"</string>
     <string name="l_434dddc1ba0e" formatted="false">"%sから下降、改善"</string>
@@ -711,6 +717,7 @@
     <string name="l_53577bb5df0e" formatted="false">"拒否"</string>
     <string name="l_538e35d4dfcb" formatted="false">"Tailscaleを使うと、推奨されるTailscale Serve経由も含め、どこからでも安全にアクセスできます："</string>
     <string name="l_5397e0583f14" formatted="false">"はい"</string>
+    <string name="l_53aad7526c6d" formatted="false">"ConduitがHermesに接続できなかったため、保管されませんでした。一度Conduitを開いてから、もう一度お試しください。"</string>
     <string name="l_53c9544eb946" formatted="false">"Conduitは通知から回答できませんでした。タップしてチャットで回答します。"</string>
     <string name="l_53e890d5f0ff" formatted="false">"プロジェクト"</string>
     <string name="l_54076359fdc7" formatted="false">"ピンク"</string>
@@ -730,6 +737,7 @@
     <string name="l_56260887be90" formatted="false">"このラウンドへのメモ（任意）"</string>
     <string name="l_56516c111c5c" formatted="false">"%sからの伝達"</string>
     <string name="l_56650c1c4055" formatted="false">"%sから招待されました"</string>
+    <string name="l_567a04e87e02" formatted="false">"記録済み"</string>
     <string name="l_568de7e1c3a4" formatted="false">"無題のプロジェクト"</string>
     <string name="l_56a2285c5b11" formatted="false">"保存中…"</string>
     <string name="l_56b71e89fb10" formatted="false">"動画"</string>
@@ -1055,6 +1063,7 @@
     <string name="l_80ff2ee99a22" formatted="false">"Grok Liveが接続を拒否しました：%s"</string>
     <string name="l_8109e6b03ffd" formatted="false">"オンにすると、Hermes Desktop、ダッシュボード、ターミナルで話しているときや、Conduitでチャットを開いているときは、電話をかけるまで長めに（最大10分）待ちます。その場合、失敗したリクエストは通知だけを送ります。"</string>
     <string name="l_8137f9f0343b" formatted="false">"プロファイルの説明を書きます。"</string>
+    <string name="l_8159857db65a" formatted="false">"イベントを記録するには、HermesホストのConduitプラグインをアップデートしてください。このイベントは保管されませんでした。"</string>
     <string name="l_815c113487a7" formatted="false">"Hermes はこのスキルをインストールしません"</string>
     <string name="l_816c52fd2bdd" formatted="false">"いいえ"</string>
     <string name="l_817165feea39" formatted="false">"音声をHermesに送信しています。"</string>
@@ -1106,6 +1115,7 @@
     <string name="l_869044846d3e" formatted="false">"共有をオフにしました。ホストに接続できなかったため、次に接続したときに Conduit がホスト上のデータを削除します。"</string>
     <string name="l_87044d520094" formatted="false">"%sにファイルあり"</string>
     <string name="l_87417380dc65" formatted="false">"インストール済みのスキルを再スキャン"</string>
+    <string name="l_874dafee9c7a" formatted="false">"記録する内容がありません。「Hermesに記録」に詳細を渡してください。"</string>
     <string name="l_8791fc4ffbc4" formatted="false">"Hermesでこのボットの承認はオフなので、チャットもワークストリームも確認せずに実行します。"</string>
     <string name="l_879451e08d71" formatted="false">"数ターンごとにチャットを振り返り、何を記憶に残し、どのスキルを改善するかを決めます。推論の設定は専用のモデルでのみ有効で、そのモデルはチャットのプロンプトキャッシュなしで始まります。"</string>
     <string name="l_87c3324dc481" formatted="false">"簡潔"</string>
@@ -1139,6 +1149,7 @@
     <string name="l_8c479a97f06a" formatted="false">"拒否されませんでした"</string>
     <string name="l_8c484472950f" formatted="false">"Singularity イメージ"</string>
     <string name="l_8c4cd1ca2a7f" formatted="false">"未マーク"</string>
+    <string name="l_8c785c854a15" formatted="false">"ConduitがHermesに接続できなかったため、iPhoneに保管しました。次のイベントと一緒に送信されます。またはConduitを開いてください。"</string>
     <string name="l_8cd9373697bb" formatted="false">"症状"</string>
     <string name="l_8cf63898826c" formatted="false">"%s のログイン情報を保存しますか?"</string>
     <string name="l_8d029cd15e79" formatted="false">"Pulseからのお知らせ：%s\n\n詳しく見てみましょう。"</string>
@@ -1287,6 +1298,7 @@
     <string name="l_9d05f8f4c394" formatted="false">"対応するモデルで、Hermes がプロバイダに高速な優先処理を求めるタイミングです。"</string>
     <string name="l_9d3aa8393424" formatted="false">"リクエストの処理中にHermesで問題が発生しました。"</string>
     <string name="l_9d43505e8ce8" formatted="false">"使用されるディレクトリ"</string>
+    <string name="l_9d4caa014be8" formatted="false">"記録された内容を表示・削除するには、HermesホストのConduitプラグインをアップデートしてください。"</string>
     <string name="l_9d6f96f4eeda" formatted="false">"ホスト型のリアルタイムモデルなど、独自のモデルを持つサーバー向けです。オンにすると、サーバーは聞き取りとHermesの返答の読み上げだけを行います。speech-to-speechのようにConduitに向けて設定するサーバーではオフのままにしてください。"</string>
     <string name="l_9d7163be7057" formatted="false">"このチャットではまだ何も実行されていません。"</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduitは、選んだ詳細度で、%s プロファイル（%s）に位置情報をエンドツーエンドで暗号化して送信します。Conduitの通知リレーを経由することはなく、Conduitの開発者が見ることもできません。"</string>
@@ -1299,6 +1311,7 @@
     <string name="l_9e25a34e635a" formatted="false">"時間"</string>
     <string name="l_9e47d8624d2c" formatted="false">"共有メモ"</string>
     <string name="l_9e7dc4117128" formatted="false">"リモートアクセスにおすすめ"</string>
+    <string name="l_9ecde8751aca" formatted="false">"さらに読み込む"</string>
     <string name="l_9ed67beadf30" formatted="false">"%2$s トークン中 %1$s"</string>
     <string name="l_9ef4f4419822" formatted="false">"このボットの用途"</string>
     <string name="l_9ef937556efe" formatted="false">"おすすめ"</string>
@@ -1328,6 +1341,7 @@
     <string name="l_a23a66018240" formatted="false">"%1$s はすでに %2$s のフォルダです。"</string>
     <string name="l_a2615ee91240" formatted="false">"Hermes ホストからキーが送られてきませんでした。"</string>
     <string name="l_a268037ad24b" formatted="false">"Pulse内のみ、通知なし"</string>
+    <string name="l_a2a3479abd9a" formatted="false">"%s これは iPhone に保存されており、プラグインがオンになると送信されます。"</string>
     <string name="l_a2bb9d34b8a1" formatted="false">"終了"</string>
     <string name="l_a2beb53096da" formatted="false">"Hermesに接続されていません。"</string>
     <string name="l_a2bf9b614b31" formatted="false">"%s を作成しました（%s の完全なコピー）が、画像はコピーされませんでした。"</string>
@@ -1532,6 +1546,7 @@
     <string name="l_b885f32fa728" formatted="false">"Hermesから応答がありません。下に引くか、もう一度お試しください。"</string>
     <string name="l_b88cd8a24201" formatted="false">"返信を読み上げる"</string>
     <string name="l_b88ef825a060" formatted="false">"%1$sの作業 · %2$s · %3$s"</string>
+    <string name="l_b8a0bdb38678" formatted="false">"ConduitがHermesに接続できなかったため、Hermesが保管している内容は削除されませんでした。接続してからもう一度お試しください。"</string>
     <string name="l_b8b33a9c2f6f" formatted="false">"バックグラウンドタスクが完了しました"</string>
     <string name="l_b8be089f214e" formatted="false">"ホストに接続できません。"</string>
     <string name="l_b8cf23fad51c" formatted="false">"一時停止中：位置情報を共有するには、このホストのConduitプラグインをアップデートしてください。"</string>
@@ -2069,6 +2084,7 @@
     <string name="l_faa4f401c228" formatted="false">"%s が変更したこと"</string>
     <string name="l_fab0fa47f103" formatted="false">"応答をコピー"</string>
     <string name="l_fabcacd2a76a" formatted="false">"タブレット"</string>
+    <string name="l_facfb88e8b43" formatted="false">"すべて削除"</string>
     <string name="l_fad0554cb2ea" formatted="false">"ワークツリー"</string>
     <string name="l_fb06270f7c21" formatted="false">"ページ"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"スケジュール済みジョブがありません"</string>

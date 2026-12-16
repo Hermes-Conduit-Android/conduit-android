@@ -40,6 +40,12 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/WorkstreamBrief.kt`
 - , who coordinates
 
+### `launch/ShortcutInbox.kt`
+- malformed answer
+- out of time
+- another dashboard is in use
+- not connected
+
 ### `location/LocationCrypto.kt`
 - HmacSha256
 
