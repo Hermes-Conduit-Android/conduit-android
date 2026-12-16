@@ -45,6 +45,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs beside the release build, so testing a debug APK (for
+            // example a PR's CI artifact) leaves the release install and its
+            // pairing untouched. No versionNameSuffix: the in-app updater
+            // would rank "-debug" below the release and offer a broken update.
+            applicationIdSuffix = ".debug"
+        }
         release {
             // Shrinking is left OFF on purpose for the first release: nothing
             // has been tested with R8 (kotlinx.serialization, Tink and Firebase

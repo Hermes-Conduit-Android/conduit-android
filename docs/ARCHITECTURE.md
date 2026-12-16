@@ -21,7 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
-| `launch/` | Shortcuts, widget, share sheet, deep links | `AppShortcuts.kt`, `LauncherWidget.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
+| `launch/` | Shortcuts, widget, Quick Settings tile, share sheet, deep links | `AppShortcuts.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -105,7 +105,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
   app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
 - **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk), `LauncherWidget` (`AppWidgetProvider` over
-  `RemoteViews`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link parsers/buses
+  `RemoteViews`), `ConduitTileService` (one-shot Quick Settings tile opening New Chat), `ShareIntentReader` (share-sheet files copied
+  into a composer draft), deep-link parsers/buses
   (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
   `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
@@ -253,7 +254,7 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   `location/SealedHostClient.kt` is the shared sender bound to one dashboard/profile. Location adds spots and geofences
   (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
   (`HealthConnectSource`, `HealthSampleBuckets`) on the same sealing. Nothing sealed is sent anywhere but the bound host.
-- **`launch/` and `update/`**: `launch/` handles shortcuts, widget, share sheet, and deep links (`conduit://connect…`,
+- **`launch/` and `update/`**: `launch/` handles shortcuts, widget, Quick Settings tile, share sheet, and deep links (`conduit://connect…`,
   `conduit://widget/v1/…`, `conduit://new`, `conduit://session/…`, `conduit://bot/…`); `update/` handles GitHub Releases self-update
   with an HTTPS-host allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy, and SHA-256 verification
   before install.

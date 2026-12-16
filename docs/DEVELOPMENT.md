@@ -60,7 +60,7 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
 | `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists | The build compiles; FCM registration is unavailable and the app says so when notifications are turned on |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable and the app says so when notifications are turned on |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the
@@ -112,7 +112,7 @@ Jobs:
 | `changes` (`Detect changed areas`, 5 min) | Classifies changed paths into `repo_checks`, `relay`, and `android` outputs | Always |
 | `repo-checks` (`Repo, l10n & manifest checks`, 5 min) | `check_repo.py` plus the `tools/ci` and `tools/l10n` Python unit tests (same commands as the local repo group) | `repo_checks` output is `true` |
 | `relay` (`Push relay tests`, 10 min) | `actions/setup-node` with Node 22, then `npm test` in `relay/` | `relay` output is `true` |
-| `android` (`Android tests, lint & debug build`, 20 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric jars; runs unit tests, then lint + debug build as separate steps (below) | `android` output is `true` |
+| `android` (`Android tests, lint & debug build`, 20 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric jars; runs unit tests, then lint + debug build as separate steps (below); uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
 | `ci` (`CI` aggregator, 5 min) | Fails if any needed job ended in a state other than `success` or `skipped` | Always (`if: always()`) |
 
 The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`):

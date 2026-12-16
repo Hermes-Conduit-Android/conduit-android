@@ -107,7 +107,11 @@ You need the following tools installed:
   CI uses Node 22.
 
 You do not need `app/google-services.json` to build. Without it the app
-compiles as usual, and push notifications simply stay unavailable. You
+compiles as usual, and push notifications simply stay unavailable.
+Debug builds use the application id `app.conduit.android.debug`: if
+`app/google-services.json` exists, debug builds fail unless it also has
+a client for that package, and a file pasted in the debug app needs one
+too. You
 need `keystore.properties` and a keystore only for signed release
 builds (see [docs/RELEASE-GITHUB.md](docs/RELEASE-GITHUB.md)).
 
@@ -173,7 +177,14 @@ discussion up front saves you from building something that does not fit.
 
 CI (`.github/workflows/ci.yml`) picks jobs by changed paths. Docs-only,
 `relay/`-only, and tooling-only pull requests skip the Android build.
-One stable `CI` check reports the result.
+One stable `CI` check reports the result. When the Android build runs,
+the debug APK is attached to the run as a zipped artifact for 14 days,
+so reviewers can install a pull request without building it. It
+installs beside the release app as "Conduit Debug" (package
+`app.conduit.android.debug`), with its own data and pairing. Each run
+signs it with a throwaway debug key, so uninstall the previous debug
+build first (this clears the debug build's data only). Only install
+builds from pull requests you have reviewed.
 
 If CI fails on your pull request, push a fix to your branch. Resolve
 merge conflicts on your branch as well, rather than leaving them for
