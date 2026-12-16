@@ -54,17 +54,36 @@ class ChatShortcutIndexerAndroidTest {
         var targetPackage: String? = null
         var targetClass: String? = null
         var parameter: String? = null
+        var insideGetThing = false
+        var foundGetThing = false
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType == XmlPullParser.END_TAG) {
+                if (parser.name == "capability") insideGetThing = false
+                continue
+            }
             if (parser.eventType != XmlPullParser.START_TAG) continue
             when (parser.name) {
-                "capability" -> capability = parser.getAttributeValue(androidNs, "name")
-                "intent" -> {
+                "capability" -> {
+                    val name = parser.getAttributeValue(androidNs, "name")
+                    insideGetThing = name == AppShortcuts.ACTION_GET_THING
+                    if (insideGetThing) {
+                        capability = name
+                        foundGetThing = true
+                    }
+                }
+                "intent" -> if (insideGetThing) {
                     targetPackage = parser.getAttributeValue(androidNs, "targetPackage")
                     targetClass = parser.getAttributeValue(androidNs, "targetClass")
                 }
-                "parameter" -> parameter = parser.getAttributeValue(androidNs, "name")
+                "parameter" -> if (insideGetThing) {
+                    parameter = parser.getAttributeValue(androidNs, "name")
+                }
             }
         }
+        assertTrue(
+            "shortcuts.xml must declare a ${AppShortcuts.ACTION_GET_THING} capability",
+            foundGetThing,
+        )
         assertEquals(AppShortcuts.ACTION_GET_THING, capability)
         assertEquals(context.packageName, targetPackage)
         assertTrue(targetClass.orEmpty().endsWith("MainActivity"))
