@@ -60,12 +60,32 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
 | `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable and the app says so when notifications are turned on |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications), which then becomes the default Firebase app. A *baked* config disables that override instead — see [#260](https://github.com/Hermes-Conduit-Android/conduit-android/issues/260) |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the
 upload key and storing the GitHub release secrets is covered in
 [RELEASE-GITHUB.md](RELEASE-GITHUB.md).
+
+#### A local `app/google-services.json` breaks the unit tests
+
+The row above says debug builds fail without a matching client. What that looks like:
+
+```text
+Execution failed for task ':app:processDebugGoogleServices'.
+> No matching client found for package name 'app.conduit.android.debug' in .../app/google-services.json
+```
+
+The `google-services` plugin runs that task whenever the file exists, so the failure lands before
+a single test executes and `:app:testDebugUnitTest` never starts. Move the file aside for the test
+run, or add an `app.conduit.android.debug` client to it:
+
+```sh
+mv app/google-services.json /tmp/gs.json && ./gradlew :app:testDebugUnitTest; mv /tmp/gs.json app/google-services.json
+```
+
+This only bites locally: on a GitHub-hosted runner the checkout is clean, and `release.yml` clears
+any stray copy before it runs the unit tests.
 
 ## Local Checks & CI Pipeline
 
