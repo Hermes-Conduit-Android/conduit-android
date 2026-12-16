@@ -12,13 +12,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * This phone's own Firebase project, entered at runtime instead of baked
- * into the build with a `google-services.json`.
+ * This phone's own Firebase project, entered at runtime to enable FCM on
+ * builds without a `google-services.json`, or to override a build's optional
+ * baked-in `google-services.json` (see `app/build.gradle.kts`).
  *
- * Public release builds carry no `google-services.json` by design (see
- * `app/build.gradle.kts`), so Firebase has no default [FirebaseApp] there.
  * This exists for a single phone: its owner brings their own project's
- * values (from their own `google-services.json`) and pastes or types them
+ * values (from their own `google-services.json`) and pastes or imports them
  * into Settings > Notifications on that phone alone.
  *
  * These values identify a Firebase project to Google's servers. They are
@@ -170,25 +169,18 @@ object FirebaseRuntimeConfigParser {
 }
 
 /**
- * The one place a runtime-configured [FirebaseApp] comes into being.
+ * The one place a [FirebaseApp] comes into being.
  *
- * Idempotent for an unchanged config: a baked-in default app is returned
- * as it stands, and a runtime app this process initialized is returned
- * while the stored config still matches the one it was initialized from
- * ([activeRuntimeConfig]). When the stored config has changed since,
- * that runtime app is deleted and replaced from the new values, so
- * editing the config in Settings takes effect without a restart. With
- * no app and no valid stored config, there is nothing to initialize and
- * every caller keeps its absent-Firebase behavior.
+ * Because `FirebaseInitProvider` is removed in `AndroidManifest.xml`,
+ * [FirebaseRuntime] manages the `[DEFAULT]` [FirebaseApp] lifecycle from two
+ * sources: an explicit per-phone runtime config saved in [PushStore], and
+ * the build's baked-in `google-services.json` resources read lazily via
+ * [FirebaseOptions.fromResource].
  *
- * Baked-vs-runtime matters after a config is cleared: a runtime app this
- * process initialized stays in [FirebaseApp.getApps] until the stored
- * config changes or is cleared, so "an app exists" alone cannot mean
- * "Firebase is available" once the stored config is gone. Whether the default app was baked into
- * the build is therefore learned on first probe — before any runtime
- * initialization of ours — and remembered in [bakedDefaultPresent]. The
- * baked path is unaffected by clearing: its availability never depended
- * on the stored config.
+ * A valid stored runtime config overrides any baked-in config so power users
+ * running their own FCM relay can replace a baked Firebase project without a
+ * custom build; clearing the stored runtime config falls back to the baked-in
+ * config (or leaves Firebase uninitialized when the build has none).
  *
  * Nothing here logs: a [Throwable] from Firebase is swallowed because its
  * message is no place for configuration values, and every caller already
@@ -196,74 +188,79 @@ object FirebaseRuntimeConfigParser {
  */
 object FirebaseRuntime {
 
-    /** Whether this build's default app was there before we ever initialized one. */
+    /** The config the currently initialized `[DEFAULT]` app was built from, if any. */
     @Volatile
-    private var bakedDefaultPresent: Boolean? = null
+    private var activeConfig: FirebaseRuntimeConfig? = null
 
-    /** The config the runtime-initialized app was built from, if any. */
-    @Volatile
-    private var activeRuntimeConfig: FirebaseRuntimeConfig? = null
+    /**
+     * Reads the build's baked-in `google-services.json` string resources via
+     * [FirebaseOptions.fromResource], or null when this build has none.
+     * Pure and never initializes Firebase.
+     */
+    fun bakedConfig(context: Context): FirebaseRuntimeConfig? = try {
+        val options = FirebaseOptions.fromResource(context)
+        if (options == null) {
+            null
+        } else {
+            FirebaseRuntimeConfig(
+                apiKey = options.apiKey.orEmpty(),
+                projectId = options.projectId.orEmpty(),
+                gcmSenderId = options.gcmSenderId.orEmpty(),
+                applicationId = options.applicationId.orEmpty(),
+                storageBucket = options.storageBucket,
+            ).normalized().takeIf { it.isValid() }
+        }
+    } catch (_: Throwable) {
+        null
+    }
 
-    /** Whether this process initialized its app from a stored runtime config. */
-    private val runtimeInitialized: Boolean get() = activeRuntimeConfig != null
+    /**
+     * Effective Firebase config: a valid user-stored [storedConfig] takes
+     * precedence over a valid [bakedConfig], else null.
+     */
+    fun effectiveConfig(
+        bakedConfig: FirebaseRuntimeConfig?,
+        storedConfig: FirebaseRuntimeConfig?,
+    ): FirebaseRuntimeConfig? =
+        storedConfig?.normalized()?.takeIf { it.isValid() }
+            ?: bakedConfig?.normalized()?.takeIf { it.isValid() }
 
     /**
      * Availability from the two facts alone, pure so the token and the
      * settings screen agree without initializing anything: a baked-in
-     * default app, or a valid config stored on this phone.
+     * default config, or a valid config stored on this phone.
      */
     fun isAvailable(bakedDefaultPresent: Boolean, storedConfig: FirebaseRuntimeConfig?): Boolean =
         bakedDefaultPresent || storedConfig?.normalized()?.isValid() == true
 
-    /** Whether Firebase is available for [storedConfig] on this device. */
-    fun isAvailable(context: Context, storedConfig: FirebaseRuntimeConfig?): Boolean =
-        isAvailable(hasBakedDefaultApp(context), storedConfig)
-
-    /** Whether the default [FirebaseApp] was baked into this build (not initialized by us). */
-    @Synchronized
-    fun hasBakedDefaultApp(context: Context): Boolean {
-        bakedDefaultPresent?.let { return it }
-        val present = try {
-            FirebaseApp.getApps(context).isNotEmpty() && !runtimeInitialized
-        } catch (t: Throwable) {
-            false
-        }
-        bakedDefaultPresent = present
-        return present
-    }
-
     /**
-     * The default [FirebaseApp]: the baked-in one when this build has one
-     * (never replaced), else the runtime app this process initialized —
-     * replaced when [storedConfig] has changed since — initialized from
-     * a valid [storedConfig] when there is none yet, else null. Never
-     * throws and never logs a configuration value.
+     * The default [FirebaseApp] matching [effectiveConfig] ([storedConfig]
+     * overriding [bakedConfig]), replacing an existing `[DEFAULT]` app when the
+     * effective config changed or deleting it when neither config is present.
+     * Never throws and never logs a configuration value.
      */
     @Synchronized
-    fun ensureInitialized(context: Context, storedConfig: FirebaseRuntimeConfig?): FirebaseApp? {
+    fun ensureInitialized(
+        context: Context,
+        storedConfig: FirebaseRuntimeConfig?,
+        bakedConfig: FirebaseRuntimeConfig? = bakedConfig(context),
+    ): FirebaseApp? {
         return try {
-            val apps = FirebaseApp.getApps(context)
-            val existing =
-                apps.firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME } ?: apps.firstOrNull()
-            if (bakedDefaultPresent == null) {
-                bakedDefaultPresent = existing != null && !runtimeInitialized
+            val desired = effectiveConfig(bakedConfig, storedConfig)
+            val existing = FirebaseApp.getApps(context)
+                .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+            if (desired == null) {
+                existing?.delete()
+                activeConfig = null
+                return null
             }
-            if (bakedDefaultPresent == true) return existing
-            val desired = storedConfig?.normalized()?.takeIf { it.isValid() }
-            if (runtimeInitialized && desired != activeRuntimeConfig) {
-                // The stored config changed (or was cleared) under the app
-                // we initialized: retire that app alone, so a failure fails
-                // closed to null and the next call retries cleanly.
-                if (existing?.name == FirebaseApp.DEFAULT_APP_NAME) existing.delete()
-                activeRuntimeConfig = null
-            } else if (existing != null) {
-                return existing
+            if (existing != null && desired == activeConfig) return existing
+            existing?.delete()
+            activeConfig = null
+            FirebaseApp.initializeApp(context.applicationContext, desired.toFirebaseOptions()).also {
+                activeConfig = desired
             }
-            val config = desired ?: return null
-            FirebaseApp.initializeApp(context.applicationContext, config.toFirebaseOptions()).also {
-                activeRuntimeConfig = config
-            }
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             null
         }
     }

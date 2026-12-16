@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-13. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
+*DRAFT, last updated: 2026-12-16. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -8,9 +8,14 @@ endorsed by Nous Research. It is based on Hermes Conduit for iOS by kaishi00 (MI
 
 ## What the developer collects
 
-Nothing. The developer runs no server that receives your conversations,
-account details or usage data, and the app contains no advertising or analytics
-or crash-reporting service.
+Nothing from your chats, account details, or app usage: the app contains no
+advertising, analytics, or crash-reporting service. Conversations, location,
+and health data go only to the Hermes server you configure. If a release build
+includes the optional built-in Firebase (FCM) push relay and you leave
+notifications on it, that relay handles your anonymous FCM device token,
+installation/gateway pairing IDs, and push delivery timing (see **Notifications**
+below). You can override it with your own relay, or switch to Direct Connection
+or UnifiedPush at any time.
 
 ## Where your data goes
 
@@ -40,13 +45,13 @@ the app to remove everything.
 
 ## Notifications
 
-If you turn on notifications, you pick how they reach the phone in **Settings > Notifications**. There are three ways, and the developer operates none of them and receives nothing from any of them:
+If you turn on notifications, you pick how they reach the phone in **Settings > Notifications**. There are three ways:
 
-- **Firebase (FCM) via your relay.** The app registers an anonymous Firebase Cloud Messaging token with the notification relay you pair it with — your own instance of a relay you run yourself. When pairing encryption is set up, notification contents are encrypted on your Hermes server so that the relay and Google cannot read them; pairings or hosts without that encryption send plaintext notifications, which the relay and Google can read. The relay and Google see that a notification was sent and its timing.
-- **UnifiedPush via a distributor app you choose** (such as ntfy, NextPush or Sunup). You install and pick the distributor, and the app registers the endpoint that distributor issues with your relay — so UnifiedPush delivery also needs a relay URL set; until both the distributor endpoint and a relay URL are ready, Direct Connection covers delivery instead. The distributor sees that endpoint and when pushes are sent to it, and how it handles payloads follows its own privacy policy. When pairing encryption is set up, notification contents are sealed on your Hermes server before they are sent, as with FCM above.
+- **Firebase (FCM) via Conduit's built-in relay or your own relay.** Official release builds may include a built-in FCM push relay and matching Firebase configuration so push notifications work out of the box; you can also override both with your own relay URL and your own `google-services.json` under **Advanced · Push relay**. The app registers an anonymous Firebase Cloud Messaging token with the active relay. When pairing encryption is set up, notification contents are encrypted on your Hermes server so that the relay and Google cannot read them; pairings or hosts without that encryption send plaintext notifications, which the relay and Google can read. The relay and Google see that a notification was sent and its timing.
+- **UnifiedPush via a distributor app you choose** (such as ntfy, NextPush or Sunup). You install and pick the distributor, and the app registers the endpoint that distributor issues with a push relay URL you enter under **Advanced · Push relay** (the built-in relay is for FCM only); until both the distributor endpoint and a relay URL are ready, Direct Connection covers delivery instead. The distributor sees that endpoint and when pushes are sent to it, and how it handles payloads follows its own privacy policy. When pairing encryption is set up, notification contents are sealed on your Hermes server before they are sent, as with FCM above.
 - **Direct Connection straight to your Hermes host.** No relay and no Google services are involved. The app connects directly to your Hermes server: when live background connection is on, a foreground service can keep that connection live in the background (with its persistent notification) so replies, Bot Chat updates, approvals, questions, calls, Pulse and rooms can arrive promptly; the service never starts while the app is already backgrounded, so opening the app may be needed first, and a periodic background poller checks again roughly every 15 minutes if the service is not running. Direct Connection is restored after a reboot or an app update. Everything travels only between your phone and your Hermes server, at the cost of the app working in the background.
 
-The default, **Automatic**, uses FCM only when Firebase is present on the phone *and* you have set a relay URL; otherwise it uses UnifiedPush if you have chosen a distributor; otherwise it uses Direct Connection, so notifications work without a relay or Firebase from day one. Turn notifications off in Settings > Notifications to stop delivery and delete the registration.
+The default, **Automatic**, uses FCM when Firebase is available on the phone *and* an FCM relay is configured (your custom relay URL, or the build's built-in FCM relay when present without a custom Firebase override); otherwise it uses UnifiedPush if you have chosen a distributor; otherwise it uses Direct Connection, so notifications work without a relay or Firebase from day one. Turn notifications off in Settings > Notifications to stop delivery and delete the registration.
 
 ## Permissions
 

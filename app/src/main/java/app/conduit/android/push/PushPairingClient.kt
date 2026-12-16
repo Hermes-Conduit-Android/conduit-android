@@ -177,6 +177,12 @@ interface PushPairingClient {
     /** Whether Firebase Cloud Messaging is configured and available in this build/device. */
     fun isFirebaseAvailable(): Boolean = false
 
+    /** Whether this build carries a baked-in Firebase project (`google-services.json`). */
+    fun hasBuiltInFirebase(): Boolean = false
+
+    /** Whether this build includes a built-in FCM relay paired with its baked-in Firebase project. */
+    fun hasBuiltInFcmRelay(): Boolean = false
+
     /** This phone's own stored runtime Firebase configuration, or null when none is stored. */
     fun firebaseRuntimeConfig(): FirebaseRuntimeConfig? = null
 
@@ -186,6 +192,20 @@ interface PushPairingClient {
      * is present but invalid.
      */
     fun setFirebaseRuntimeConfig(config: FirebaseRuntimeConfig?): Boolean = false
+
+    /**
+     * Stores [config] as this phone's runtime Firebase configuration, retiring
+     * any existing FCM registration and deleting its token while the previous
+     * Firebase app is still active, then reconciling the active transport when
+     * notifications were armed.
+     */
+    suspend fun saveFirebaseRuntimeConfig(config: FirebaseRuntimeConfig): Boolean =
+        if (setFirebaseRuntimeConfig(config)) {
+            if (isRegistered.value) reconcileActiveTransport()
+            true
+        } else {
+            false
+        }
 
     /**
      * Reconciles the armed transport with the resolved one after a

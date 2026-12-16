@@ -286,6 +286,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- FirebaseRuntime initializes the default FirebaseApp from either this
+             phone's custom runtime config or the build's google-services resources,
+             so a user's own google-services.json can cleanly override a baked-in one. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
     </application>
 
 </manifest>

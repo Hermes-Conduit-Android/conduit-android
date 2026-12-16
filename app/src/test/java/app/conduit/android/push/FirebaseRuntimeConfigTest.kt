@@ -264,4 +264,28 @@ class FirebaseRuntimeConfigTest {
         assertTrue(FirebaseRuntime.isAvailable(bakedDefaultPresent = true, storedConfig = null))
         assertTrue(FirebaseRuntime.isAvailable(bakedDefaultPresent = true, storedConfig = fakeConfig))
     }
+
+    @Test
+    fun `effectiveConfig prefers valid stored config over baked and falls back on clear`() {
+        val bakedConfig = FirebaseRuntimeConfig(
+            apiKey = "fake-baked-api-key",
+            projectId = "fake-baked-project",
+            gcmSenderId = "111111111111",
+            applicationId = "1:111111111111:android:fakebaked012345",
+        )
+        assertNull(FirebaseRuntime.effectiveConfig(bakedConfig = null, storedConfig = null))
+        assertEquals(
+            bakedConfig,
+            FirebaseRuntime.effectiveConfig(bakedConfig = bakedConfig, storedConfig = null),
+        )
+        assertEquals(
+            fakeConfig,
+            FirebaseRuntime.effectiveConfig(bakedConfig = bakedConfig, storedConfig = fakeConfig),
+        )
+        val blankStored = FirebaseRuntimeConfig("", "", "", "")
+        assertEquals(
+            bakedConfig,
+            FirebaseRuntime.effectiveConfig(bakedConfig = bakedConfig, storedConfig = blankStored),
+        )
+    }
 }

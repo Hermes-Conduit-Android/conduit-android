@@ -813,6 +813,8 @@ class PairingViewModelTest {
         override val pairedGateways: StateFlow<List<PairedGatewayInfo>> = gateways
 
         var firebaseAvailable = false
+        var builtInFirebase = false
+        var builtInFcmRelay = false
         var storedFirebaseConfig: FirebaseRuntimeConfig? = null
         val firebaseSaves = mutableListOf<FirebaseRuntimeConfig?>()
         var distributorsList: List<UnifiedPushDistributor> = emptyList()
@@ -839,11 +841,14 @@ class PairingViewModelTest {
         val setMainCalls = mutableListOf<Triple<String, String, String?>>()
         val removeCalls = mutableListOf<Triple<String, String, String?>>()
 
+        private fun hasEffectiveFcmRelay(): Boolean =
+            relay.value.isNotBlank() || (builtInFcmRelay && builtInFirebase && storedFirebaseConfig == null)
+
         private fun recomputeActive(): ActivePushTransport {
             val resolved = PushTransportResolver.resolve(
                 preference = transportPref.value,
                 fcmAvailable = firebaseAvailable,
-                hasRelayUrl = relay.value.isNotBlank(),
+                hasRelayUrl = hasEffectiveFcmRelay(),
                 unifiedPushDistributorSelected = !upDistributor.value.isNullOrBlank(),
             )
             activeTransportFlow.value = resolved
@@ -854,13 +859,17 @@ class PairingViewModelTest {
 
         override fun isFirebaseAvailable(): Boolean = firebaseAvailable
 
+        override fun hasBuiltInFirebase(): Boolean = builtInFirebase
+
+        override fun hasBuiltInFcmRelay(): Boolean = builtInFcmRelay && builtInFirebase
+
         override fun firebaseRuntimeConfig(): FirebaseRuntimeConfig? = storedFirebaseConfig
 
         override fun setFirebaseRuntimeConfig(config: FirebaseRuntimeConfig?): Boolean {
             firebaseSaves += config
             if (config != null && !config.isValid()) return false
             storedFirebaseConfig = config?.normalized()
-            firebaseAvailable = storedFirebaseConfig != null
+            firebaseAvailable = builtInFirebase || storedFirebaseConfig != null
             recomputeActive()
             return true
         }
@@ -965,5 +974,54 @@ class PairingViewModelTest {
             }
             return removeResult
         }
+    }
+
+    @Test
+    fun `built-in FCM relay state updates across custom relay and custom Firebase overrides`() = runTest {
+        val fake = FakeClient().apply {
+            builtInFirebase = true
+            builtInFcmRelay = true
+            firebaseAvailable = true
+        }
+        val vm = PairingViewModel(fake, profile)
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.hasBuiltInFirebase)
+        assertTrue(vm.state.value.hasBuiltInFcmRelay)
+        assertTrue(vm.state.value.usingBuiltInFcmRelay)
+        assertTrue(vm.state.value.hasEffectiveFcmRelay)
+        assertEquals(ActivePushTransport.FCM, vm.state.value.activeTransport)
+
+        // Custom relay URL overrides built-in relay.
+        vm.setRelayDraft("https://custom.relay.example")
+        vm.saveRelay()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.usingBuiltInFcmRelay)
+        assertTrue(vm.state.value.hasEffectiveFcmRelay)
+        assertEquals(ActivePushTransport.FCM, vm.state.value.activeTransport)
+
+        // Clearing custom relay URL returns to built-in relay.
+        vm.setRelayDraft("")
+        vm.saveRelay()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.usingBuiltInFcmRelay)
+        assertTrue(vm.state.value.hasEffectiveFcmRelay)
+
+        // Saving custom Firebase settings without a custom relay URL requires a custom relay URL.
+        fillValidFirebaseDrafts(vm)
+        vm.saveFirebaseConfig()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.hasStoredFirebaseConfig)
+        assertFalse(vm.state.value.usingBuiltInFcmRelay)
+        assertFalse(vm.state.value.hasEffectiveFcmRelay)
+        assertEquals(ActivePushTransport.DIRECT, vm.state.value.activeTransport)
+
+        // Clearing custom Firebase settings returns to built-in relay and FCM.
+        vm.clearFirebaseConfig()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.hasStoredFirebaseConfig)
+        assertTrue(vm.state.value.usingBuiltInFcmRelay)
+        assertTrue(vm.state.value.hasEffectiveFcmRelay)
+        assertEquals(ActivePushTransport.FCM, vm.state.value.activeTransport)
     }
 }

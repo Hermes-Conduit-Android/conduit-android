@@ -82,9 +82,11 @@ the permission for v1 (calls then arrive as heads-up notifications).
 
 ## 2. Data safety form
 
-The developer operates no server and collects nothing. Everything below
-goes only to infrastructure the **user** configures (their Hermes server,
-optionally their own notification relay).
+Chats, location, and health data go only to infrastructure the **user**
+configures (their Hermes server). When a release includes the optional
+built-in FCM push relay, enabling FCM notifications registers an anonymous
+FCM token and installation ID with that relay (or with the user's own custom
+relay if overridden).
 
 | Data type | Collected by developer | Shared with user's own server/relay | Encrypted in transit | Optional / user-initiated |
 | --- | --- | --- | --- | --- |
@@ -93,7 +95,7 @@ optionally their own notification relay).
 | Health data (per groups above) | No | Yes — user's Hermes server only, sealed end to end | Yes | Yes — per-group opt-in, off by default |
 | Messages / user-generated content | No | Yes — the user's Hermes server; model providers it is configured with (its own policies apply) | Yes for HTTPS dashboards; `http://` only for private/LAN/Tailscale addresses with an in-app warning | Yes — only when the user sends |
 | Voice recordings | No | Yes — user's Hermes server speech service or phone recognizer, only when the user uses dictation/voice | Yes (same rule) | Yes |
-| Device or other IDs (FCM token) | No | Yes — Google Firebase and the notification relay **the user pairs** (their own instance), only when notifications are turned on | Yes | Yes |
+| Device or other IDs (FCM token) | Yes (App functionality: push delivery via optional built-in FCM relay, only when using built-in FCM) | Yes — Google Firebase and the active FCM relay (built-in or user's own custom relay), only when notifications are turned on | Yes | Yes |
 | Personal info / account | No | Dashboard username/password are sent only to the user's own dashboard for sign-in | Yes (same rule) | Yes |
 
 - **Data deletion:** in-app path — Settings > Help & privacy > Delete

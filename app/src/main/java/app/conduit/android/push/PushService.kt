@@ -66,7 +66,11 @@ class PushService(
     private val onSendLocalTestNotification: () -> Boolean = { false },
     /** The signed-in profile roster when the connection can list it itself; null reads it over the dashboard. */
     private val listProfiles: (suspend () -> List<String>)? = null,
+    /** Optional built-in FCM relay URL baked into the build (`BuildConfig.DEFAULT_PUSH_RELAY_URL`). */
+    defaultRelayUrl: String = "",
 ) : PushPairingClient {
+
+    private val builtInRelayUrl: String = defaultRelayUrl.trim().trimEnd('/')
 
     private val _relayUrl = MutableStateFlow(store.relayUrl)
     override val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
@@ -119,10 +123,18 @@ class PushService(
                 resolveTransport() == ActivePushTransport.UNIFIED_PUSH &&
                 !store.unifiedPushEndpoint.isNullOrBlank())
 
+    private fun customRelayUrl(): String = store.relayUrl.trim().trimEnd('/')
+
+    private fun effectiveFcmRelayUrl(): String = customRelayUrl().ifEmpty {
+        // Only pair the built-in relay with the build's matching Firebase project;
+        // a user's custom Firebase config needs their own relay.
+        if (hasBuiltInFcmRelay() && store.firebaseRuntimeConfig == null) builtInRelayUrl else ""
+    }
+
     private fun resolveTransport(): ActivePushTransport = PushTransportResolver.resolve(
         preference = store.transportPreference,
         fcmAvailable = tokens.isAvailable(),
-        hasRelayUrl = store.relayUrl.trim().isNotEmpty(),
+        hasRelayUrl = effectiveFcmRelayUrl().isNotEmpty(),
         unifiedPushDistributorSelected = !store.unifiedPushDistributor.isNullOrBlank(),
     )
 
@@ -137,6 +149,10 @@ class PushService(
     }
 
     override fun isFirebaseAvailable(): Boolean = tokens.isAvailable()
+
+    override fun hasBuiltInFirebase(): Boolean = tokens.hasBakedConfig()
+
+    override fun hasBuiltInFcmRelay(): Boolean = builtInRelayUrl.isNotEmpty() && tokens.hasBakedConfig()
 
     override fun firebaseRuntimeConfig(): FirebaseRuntimeConfig? = store.firebaseRuntimeConfig
 
@@ -160,17 +176,26 @@ class PushService(
         return true
     }
 
-    override suspend fun clearFirebaseRuntimeConfig(): Boolean {
+    override suspend fun saveFirebaseRuntimeConfig(config: FirebaseRuntimeConfig): Boolean {
+        val clean = config.normalized()
+        if (!clean.isValid()) return false
+        return updateFirebaseRuntimeConfig(clean)
+    }
+
+    override suspend fun clearFirebaseRuntimeConfig(): Boolean =
+        updateFirebaseRuntimeConfig(null)
+
+    private suspend fun updateFirebaseRuntimeConfig(clean: FirebaseRuntimeConfig?): Boolean {
+        val changed = store.firebaseRuntimeConfig != clean
         val wasArmed = store.registration != null || store.directEnabled
         try {
-            // Retire the registration and forget the token while the
-            // Firebase app from the stored config still exists: once the
-            // config is cleared, the token can no longer be deleted.
-            store.registration?.takeUnless { it.isUnifiedPush }?.let { retireRegistration(it) }
+            if (changed) {
+                // Retire any active FCM registration and delete its token while the
+                // previous Firebase app (baked or prior custom) is still active.
+                store.registration?.takeUnless { it.isUnifiedPush }?.let { retireRegistration(it) }
+            }
         } finally {
-            // Even when retiring is cancelled mid-flight, the stored
-            // config still goes: registration and config must never split.
-            store.firebaseRuntimeConfig = null
+            store.firebaseRuntimeConfig = clean
             refreshResolvedState()
         }
         if (wasArmed) reconcileTransport()
@@ -359,33 +384,40 @@ class PushService(
     }
 
     private suspend fun reconcileTransport() {
-        val configured = store.relayUrl.trim().trimEnd('/')
         val registration = store.registration
         when (resolveTransport()) {
-            ActivePushTransport.FCM -> when {
-                tokens.isAvailable() && configured.isNotEmpty() -> when {
-                    registration == null || registration.relayUrl != configured || registration.isUnifiedPush ->
-                        enableFcmRelay()
-                    store.directEnabled -> {
+            ActivePushTransport.FCM -> {
+                val configured = effectiveFcmRelayUrl()
+                when {
+                    tokens.isAvailable() && configured.isNotEmpty() -> when {
+                        registration == null || registration.relayUrl != configured || registration.isUnifiedPush ->
+                            enableFcmRelay()
+                        store.directEnabled -> {
+                            disarmDirectIfActive()
+                            refreshResolvedState()
+                        }
+                    }
+
+                    else -> {
+                        // FCM is resolved but cannot be used: retire a stranded
+                        // registration (any of them when no relay is configured)
+                        // and stop claiming Direct delivery under the FCM label.
+                        if (registration != null && (configured.isEmpty() || !registration.isUnifiedPush)) {
+                            retireRegistration(registration)
+                        }
                         disarmDirectIfActive()
                         refreshResolvedState()
                     }
                 }
-
-                else -> {
-                    // FCM is resolved but cannot be used: retire a stranded
-                    // registration (any of them when no relay is configured)
-                    // and stop claiming Direct delivery under the FCM label.
-                    if (registration != null && (configured.isEmpty() || !registration.isUnifiedPush)) {
-                        retireRegistration(registration)
-                    }
-                    disarmDirectIfActive()
-                    refreshResolvedState()
-                }
             }
 
             ActivePushTransport.DIRECT -> {
-                if (configured.isEmpty() && registration != null) {
+                val configuredForReg = if (registration?.isUnifiedPush == true) {
+                    customRelayUrl()
+                } else {
+                    effectiveFcmRelayUrl()
+                }
+                if (configuredForReg.isEmpty() && registration != null) {
                     // With no relay configured, the old registration is
                     // stale. One kept under DIRECT while a relay is still
                     // set stays for tokenRefreshed, as before.
@@ -405,7 +437,7 @@ class PushService(
     }
 
     private suspend fun enableFcmRelay() {
-        val configured = store.relayUrl.trim().trimEnd('/')
+        val configured = effectiveFcmRelayUrl()
         if (configured.isEmpty()) throw PushException(tr("Set the push relay's address first."))
         val token = tokens.token()
         val existing = store.registration
@@ -441,7 +473,7 @@ class PushService(
             if (!sent) throw PushException(tr("Couldn't register with the UnifiedPush distributor."))
         }
         val endpoint = store.unifiedPushEndpoint?.takeIf { it.isNotBlank() }
-        val configured = store.relayUrl.trim().trimEnd('/')
+        val configured = customRelayUrl()
         if (endpoint != null && configured.isNotEmpty()) {
             registerOrUpdateUnifiedPushRelay(configured, endpoint)
             disarmDirectIfActive()
@@ -954,7 +986,7 @@ class PushService(
         // only register with the relay once notifications are enabled.
         store.unifiedPushEndpoint = valid
         _unifiedPushEndpoint.value = valid
-        val configured = store.relayUrl.trim().trimEnd('/')
+        val configured = customRelayUrl()
         if (store.notificationPreferences.enabled && configured.isNotEmpty() && activeTransport() == ActivePushTransport.UNIFIED_PUSH) {
             registerOrUpdateUnifiedPushRelay(configured, valid)
             disarmDirectIfActive()

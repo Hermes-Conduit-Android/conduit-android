@@ -170,14 +170,13 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
 ## Push transports
 
 `push/PushTransport.kt` (`PushTransportResolver`): explicit preferences (`AUTO`/`DIRECT`/`UNIFIED_PUSH`/`FCM`) override; under
-**Automatic** the app picks **FCM only when Firebase is available AND a relay URL is configured**, else **UnifiedPush when a
-distributor has been chosen**, else **Direct** (so notifications work on day one with no relay URL and no Firebase config). All three
+**Automatic** the app picks **FCM only when Firebase is available AND an effective FCM relay URL is configured** (either the user's custom relay URL, or `BuildConfig.DEFAULT_PUSH_RELAY_URL` when paired with the build's baked-in `google-services.json` and no custom runtime Firebase override), else **UnifiedPush when a distributor has been chosen**, else **Direct** (so notifications work on day one even in builds with no relay URL and no Firebase config). All three
 converge on `PushNotifier.handle` (`push/PushNotifier.kt`), where sealed payloads (`conduit_e2e`, `push/NotificationE2E.kt`) are opened.
 The transport in between sees routing fields only.
 
 - **FCM relay**: Hermes → `relay/` (`relay/src/server.mjs`, `relay/src/fcm.mjs`) → `ConduitMessagingService`
   (`push/ConduitMessagingService.kt`, a `FirebaseMessagingService`) → `PushNotifier`; registration via `push/RelayClient.kt` /
-  `push/TokenProof.kt`. See [`relay/README.md`](../relay/README.md).
+  `push/TokenProof.kt`. See [`relay/README.md`](../relay/README.md). The built-in `BuildConfig.DEFAULT_PUSH_RELAY_URL` (injected at build time from `conduit.defaultPushRelayUrl` / `DEFAULT_PUSH_RELAY_URL`) applies **only to FCM** and only while the phone uses the build's matching baked-in Firebase project; UnifiedPush always requires an explicit user-entered relay URL.
 - **UnifiedPush**: on-device distributor (ntfy, NextPush, Sunup); the relay POSTs to its endpoint (`relay/src/unifiedpush.mjs`) and
   `push/UnifiedPushReceiver.kt` (with `UnifiedPushRaiseService`, the exported AND_3 service letting distributors bind during Doze,
   and `UnifiedPushConnector` managing the selected
@@ -188,10 +187,14 @@ The transport in between sees routing fields only.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
-needs, so the UI never claims FCM while Direct is still armed with no relay registration (or the reverse). Clearing a runtime
-Firebase config deletes the relay registration and the FCM token *before* the stored config is dropped, then reconciles.
-`FirebaseRuntime.ensureInitialized` replaces a runtime-initialized default app when the stored config changes (a baked-in
-default is never replaced), and `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
+needs, so the UI never claims FCM while Direct is still armed with no relay registration (or the reverse). Because
+`com.google.firebase.provider.FirebaseInitProvider` is removed in `AndroidManifest.xml`, `FirebaseRuntime.ensureInitialized`
+owns the `[DEFAULT]` `FirebaseApp` lifecycle: it prefers a user's stored `FirebaseRuntimeConfig` over the build's baked-in
+`google-services.json` resources (`FirebaseOptions.fromResource`), replaces `[DEFAULT]` cleanly when switching between them,
+and falls back to the baked config when the stored override is cleared. `saveFirebaseRuntimeConfig` retires any active FCM
+registration and deletes its token *before* overwriting the config, and `clearFirebaseRuntimeConfig` does the same *before*
+dropping it, then reconciles (reverting to the built-in FCM relay when one is baked in, or Direct otherwise).
+`FirebaseRuntime.isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
 `PushService.reconcileFcmToken()` when the app first comes to the foreground, so a token rotation whose background relay update
 failed is re-sent instead of stranding the relay on the old token; token-proof challenge pushes go out at FCM `HIGH` priority
 (see `relay/src/fcm.mjs`) so Doze cannot defer them past the client's 30-second wait. "Pair all bots" reads the bot roster from

@@ -59,8 +59,8 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
-| `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable and the app says so when notifications are turned on |
+| `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead; optional `conduit.defaultPushRelayUrl=https://...` (also via `-Pconduit.defaultPushRelayUrl` or `DEFAULT_PUSH_RELAY_URL`) for a built-in FCM relay | Gradle/SDK tooling must still find the SDK 36 packages above; `BuildConfig.DEFAULT_PUSH_RELAY_URL` stays empty so builds are relay-free |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable unless the user supplies one at runtime in Settings > Notifications |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the
@@ -483,6 +483,5 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-
 
 

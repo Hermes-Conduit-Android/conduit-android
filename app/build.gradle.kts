@@ -1,3 +1,5 @@
+import java.net.URI
+import java.net.URISyntaxException
 import java.util.Properties
 
 plugins {
@@ -14,6 +16,33 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+// Optional built-in FCM push relay URL (https://...) injected at build time so
+// official builds can offer out-of-the-box FCM without hardcoding an operator
+// endpoint in git. Empty when unset, leaving forks and CI relay-free.
+val defaultPushRelayUrl: String = run {
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val raw = listOf(
+        providers.gradleProperty("conduit.defaultPushRelayUrl").orNull,
+        providers.environmentVariable("DEFAULT_PUSH_RELAY_URL").orNull,
+        localProps.getProperty("conduit.defaultPushRelayUrl"),
+    ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+    raw.trim().trimEnd('/').also { normalized ->
+        if (normalized.isNotEmpty()) {
+            val uri = try {
+                URI(normalized)
+            } catch (_: URISyntaxException) {
+                null
+            }
+            if (uri == null || !uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) {
+                throw GradleException("conduit.defaultPushRelayUrl / DEFAULT_PUSH_RELAY_URL must be a valid https:// URL.")
+            }
+        }
+    }
+}
+
 android {
     namespace = "app.conduit.android"
     compileSdk = 36
@@ -24,6 +53,8 @@ android {
         targetSdk = 36
         versionCode = 18
         versionName = "0.2.12"
+        val escapedRelayUrl = defaultPushRelayUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_PUSH_RELAY_URL", "\"$escapedRelayUrl\"")
     }
 
     // Release signing for Google Play: read from keystore.properties, which is
@@ -64,6 +95,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {

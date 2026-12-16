@@ -118,12 +118,14 @@ class PushServiceTest {
     private class FakeToken(
         var value: String = "fcm:token-1",
         var available: Boolean = true,
+        var bakedConfig: Boolean = false,
     ) : MessagingToken {
         var deleted = false
         var deleteCalls = 0
         var onDelete: (() -> Unit)? = null
         var availableProvider: (() -> Boolean)? = null
         override fun isAvailable(): Boolean = availableProvider?.invoke() ?: available
+        override fun hasBakedConfig(): Boolean = bakedConfig
         override suspend fun token(): String = value
         override suspend fun delete() {
             deleteCalls += 1
@@ -163,6 +165,7 @@ class PushServiceTest {
         onDirectStateChanged: (Boolean) -> Unit = {},
         onSendLocalTestNotification: () -> Boolean = { true },
         listProfiles: (suspend () -> List<String>)? = null,
+        defaultRelayUrl: String = "",
     ) = PushService(
         store = store,
         relay = RelayClient(OkHttpClient()),
@@ -176,6 +179,7 @@ class PushServiceTest {
         onDirectStateChanged = onDirectStateChanged,
         onSendLocalTestNotification = onSendLocalTestNotification,
         listProfiles = listProfiles,
+        defaultRelayUrl = defaultRelayUrl,
     )
 
     private fun str(value: String): JsonPrimitive = JsonPrimitive(value)
@@ -1568,5 +1572,188 @@ class PushServiceTest {
         val failure = result.exceptionOrNull()
         assertTrue(failure is PushException)
         assertTrue(failure!!.cause === cause)
+    }
+
+    // --- Built-in FCM relay & custom override ---
+
+    @Test
+    fun `built-in FCM relay resolves AUTO to FCM and registers automatically without stored relayUrl`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setBody("""{"installation":{"id":"inst-builtin"},"credential":"inst-builtin.secret"}"""),
+        )
+        val store = InMemoryPushStore()
+        val token = FakeToken("fcm:baked-token", available = true, bakedConfig = true)
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            defaultRelayUrl = "${relayUrl()}/",
+        )
+
+        assertTrue(push.hasBuiltInFirebase())
+        assertTrue(push.hasBuiltInFcmRelay())
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+        assertEquals("", store.relayUrl)
+
+        push.enable()
+
+        val recorded = server.takeRequest()
+        assertEquals("/v1/installations", recorded.path)
+        assertEquals(relayUrl(), store.registration?.relayUrl)
+        assertEquals("inst-builtin", store.registration?.installationId)
+        assertEquals("", store.relayUrl)
+        assertFalse(store.directEnabled)
+        assertTrue(push.isRegistered.value)
+    }
+
+    @Test
+    fun `built-in relay is FCM-only and never backs UnifiedPush without a custom relayUrl`() = runBlocking {
+        val store = InMemoryPushStore().apply {
+            transportPreference = PushTransportPreference.UNIFIED_PUSH
+            unifiedPushDistributor = "io.heckel.ntfy"
+            unifiedPushEndpoint = "https://ntfy.sh/up-topic-123"
+        }
+        val token = FakeToken("fcm:baked-token", available = true, bakedConfig = true)
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            unifiedPush = FakeUnifiedPush(),
+            defaultRelayUrl = relayUrl(),
+        )
+
+        push.enable()
+
+        assertEquals(0, server.requestCount)
+        assertNull(store.registration)
+        assertTrue(store.directEnabled)
+
+        push.onUnifiedPushEndpoint("https://ntfy.sh/up-topic-456")
+        assertEquals(0, server.requestCount)
+        assertNull(store.registration)
+    }
+
+    @Test
+    fun `saving custom firebase config without custom relay retires built-in FCM and falls back to Direct`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = InMemoryPushStore().apply {
+            registration = RelayRegistration(relayUrl(), installation, credential, "fcm:baked-token", NotificationPreferences())
+        }
+        var tokenAtDelete: String? = null
+        val token = FakeToken("fcm:baked-token", available = true, bakedConfig = true).apply {
+            onDelete = {
+                // Old token must be deleted before the custom Firebase config replaces the baked one.
+                if (store.firebaseRuntimeConfig == null) tokenAtDelete = "baked"
+            }
+        }
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            defaultRelayUrl = relayUrl(),
+        )
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+
+        assertTrue(push.saveFirebaseRuntimeConfig(fakeFirebaseConfig()))
+        assertEquals("DELETE", server.takeRequest().method)
+        assertEquals("baked", tokenAtDelete)
+        assertEquals(1, token.deleteCalls)
+        assertNull(store.registration)
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+        assertTrue(store.directEnabled)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `clearing when already on built-in FCM leaves healthy registration untouched`() = runBlocking {
+        val store = InMemoryPushStore().apply {
+            registration = RelayRegistration(relayUrl(), installation, credential, "fcm:baked-token", NotificationPreferences())
+        }
+        val token = FakeToken("fcm:baked-token", available = true, bakedConfig = true)
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            defaultRelayUrl = relayUrl(),
+        )
+
+        assertTrue(push.clearFirebaseRuntimeConfig())
+        assertEquals(0, server.requestCount)
+        assertEquals(0, token.deleteCalls)
+        assertEquals(installation, store.registration?.installationId)
+        assertEquals(ActivePushTransport.FCM, push.activeTransport())
+    }
+
+    @Test
+    fun `custom relay and custom firebase override built-in FCM and clearing reverts cleanly`() = runBlocking {
+        val customServer = MockWebServer()
+        customServer.start()
+        try {
+            val customRelay = customServer.url("/").toString().trimEnd('/')
+            customServer.enqueue(
+                MockResponse().setResponseCode(201)
+                    .setBody("""{"installation":{"id":"inst-custom"},"credential":"inst-custom.secret"}"""),
+            )
+            customServer.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(
+                MockResponse().setResponseCode(201)
+                    .setBody("""{"installation":{"id":"inst-reverted"},"credential":"inst-reverted.secret"}"""),
+            )
+
+            val store = InMemoryPushStore().apply {
+                directEnabled = true
+            }
+            val token = FakeToken("fcm:custom-token", available = true, bakedConfig = true)
+            val push = service(
+                store = store,
+                dashboard = FakeDashboard(),
+                tokens = token,
+                defaultRelayUrl = relayUrl(),
+            )
+
+            assertTrue(push.saveFirebaseRuntimeConfig(fakeFirebaseConfig()))
+            push.setRelayUrl(customRelay)
+            assertEquals(ActivePushTransport.FCM, push.activeTransport())
+            push.reconcileActiveTransport()
+
+            assertEquals(1, customServer.requestCount)
+            assertEquals("/v1/installations", customServer.takeRequest().path)
+            assertEquals(customRelay, store.registration?.relayUrl)
+            assertEquals("inst-custom", store.registration?.installationId)
+
+            // Clear custom relay and custom Firebase -> reverts to built-in FCM relay.
+            push.setRelayUrl("")
+            token.value = "fcm:baked-token"
+            assertTrue(push.clearFirebaseRuntimeConfig())
+
+            assertEquals("DELETE", customServer.takeRequest().method)
+            assertEquals("/v1/installations", server.takeRequest().path)
+            assertEquals(relayUrl(), store.registration?.relayUrl)
+            assertEquals("inst-reverted", store.registration?.installationId)
+            assertEquals(ActivePushTransport.FCM, push.activeTransport())
+        } finally {
+            runCatching { customServer.shutdown() }
+        }
+    }
+
+    @Test
+    fun `defaultRelayUrl is ignored when build has no baked Firebase config`() = runBlocking {
+        val store = InMemoryPushStore()
+        val token = FakeToken("fcm:none", available = false, bakedConfig = false)
+        val push = service(
+            store = store,
+            dashboard = FakeDashboard(),
+            tokens = token,
+            defaultRelayUrl = relayUrl(),
+        )
+
+        assertFalse(push.hasBuiltInFirebase())
+        assertFalse(push.hasBuiltInFcmRelay())
+        assertEquals(ActivePushTransport.DIRECT, push.activeTransport())
+
+        push.enable()
+        assertEquals(0, server.requestCount)
+        assertTrue(store.directEnabled)
     }
 }

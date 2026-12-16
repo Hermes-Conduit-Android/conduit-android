@@ -29,11 +29,10 @@ Actions):
 | `KEY_ALIAS` | `conduit-upload` (or your choice — must match your keystore; existing keystores with other aliases stay valid) |
 | `KEY_PASSWORD` | the key password |
 | `GOOGLE_SERVICES_JSON_B64` | optional: `base64 -w0 app/google-services.json` |
+| `DEFAULT_PUSH_RELAY_URL` | optional (variable or secret): HTTPS URL of the built-in FCM push relay (`https://...`) matching `GOOGLE_SERVICES_JSON_B64` |
 
-Without the last one the release build simply has no Firebase config:
-chat works, push registration does not (the app says so when notifications
-are turned on). Add it when the Firebase project for the release signing
-identity exists.
+Without the last two, the release build simply has no built-in Firebase config or default FCM relay:
+chat, Direct Connection, and UnifiedPush work out of the box, and users who want FCM can still add their own `google-services.json` and relay URL in Settings > Notifications. Add both when baking in your release Firebase project and FCM relay.
 
 `conduit-upload.jks` and `keystore.properties` are git-excluded. Never
 commit them, never paste the passwords anywhere but the secret store.

@@ -97,6 +97,10 @@ data class PairingUiState(
     val activeTransport: ActivePushTransport = ActivePushTransport.DIRECT,
     /** Whether Firebase Cloud Messaging is configured in this build/device. */
     val fcmAvailable: Boolean = false,
+    /** Whether this build carries a baked-in Firebase project (`google-services.json`). */
+    val hasBuiltInFirebase: Boolean = false,
+    /** Whether this build includes a built-in FCM relay paired with its baked-in Firebase project. */
+    val hasBuiltInFcmRelay: Boolean = false,
     /** Whether Direct Connection polling is currently armed. */
     val directEnabled: Boolean = false,
     /** Installed UnifiedPush distributors discovered on this device. */
@@ -136,6 +140,14 @@ data class PairingUiState(
 
     val relayDraftUnsaved: Boolean
         get() = relayDraft.trim() != relayUrl.trim()
+
+    /** Whether FCM is using Conduit's built-in relay (no custom URL or custom Firebase override). */
+    val usingBuiltInFcmRelay: Boolean
+        get() = hasBuiltInFcmRelay && relayUrl.isBlank() && !hasStoredFirebaseConfig
+
+    /** Whether FCM has a usable relay URL (custom URL or matching built-in relay). */
+    val hasEffectiveFcmRelay: Boolean
+        get() = relayUrl.isNotBlank() || usingBuiltInFcmRelay
 
     /**
      * The green line after a pairing, for the profile the tap was for and
@@ -178,6 +190,8 @@ class PairingViewModel(
             transportPreference = client.transportPreference.value,
             activeTransport = client.activeTransport(),
             fcmAvailable = client.isFirebaseAvailable(),
+            hasBuiltInFirebase = client.hasBuiltInFirebase(),
+            hasBuiltInFcmRelay = client.hasBuiltInFcmRelay(),
             directEnabled = client.directEnabled.value,
             distributors = client.availableUnifiedPushDistributors(),
             selectedDistributor = client.unifiedPushDistributor.value,
@@ -825,7 +839,6 @@ class PairingViewModel(
     fun saveFirebaseConfig() {
         if (_state.value.working) return
         val state = _state.value
-        val wasRegistered = state.isRegistered
         val config = FirebaseRuntimeConfig(
             apiKey = state.firebaseApiKeyDraft,
             projectId = state.firebaseProjectIdDraft,
@@ -833,7 +846,7 @@ class PairingViewModel(
             applicationId = state.firebaseApplicationIdDraft,
             storageBucket = state.firebaseStorageBucketDraft,
         ).normalized()
-        if (!config.isValid() || !client.setFirebaseRuntimeConfig(config)) {
+        if (!config.isValid()) {
             _state.update {
                 it.copy(
                     firebaseConfigFeedback = NoticeFeedback(
@@ -844,24 +857,43 @@ class PairingViewModel(
             }
             return
         }
-        _state.update {
-            it.copy(
-                firebaseApiKeyDraft = config.apiKey,
-                firebaseProjectIdDraft = config.projectId,
-                firebaseGcmSenderIdDraft = config.gcmSenderId,
-                firebaseApplicationIdDraft = config.applicationId,
-                firebaseStorageBucketDraft = config.storageBucket.orEmpty(),
-                hasStoredFirebaseConfig = true,
-                fcmAvailable = client.isFirebaseAvailable(),
-                activeTransport = client.activeTransport(),
-                firebaseConfigFeedback = NoticeFeedback(
-                    message = tr("Firebase settings saved on this phone."),
-                    isPositive = true,
-                ),
-            )
-        }
-        if (wasRegistered) {
-            switchNotifications { client.reconcileActiveTransport() }
+        _state.update { it.copy(working = true, notificationsError = null, firebaseConfigFeedback = null) }
+        viewModelScope.launch {
+            var saveError: String? = null
+            try {
+                client.saveFirebaseRuntimeConfig(config)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                saveError = t.message
+            }
+            val saved = client.firebaseRuntimeConfig()?.normalized() == config
+            _state.update {
+                it.copy(
+                    working = false,
+                    isRegistered = client.isRegistered.value,
+                    firebaseApiKeyDraft = if (saved) config.apiKey else it.firebaseApiKeyDraft,
+                    firebaseProjectIdDraft = if (saved) config.projectId else it.firebaseProjectIdDraft,
+                    firebaseGcmSenderIdDraft = if (saved) config.gcmSenderId else it.firebaseGcmSenderIdDraft,
+                    firebaseApplicationIdDraft = if (saved) config.applicationId else it.firebaseApplicationIdDraft,
+                    firebaseStorageBucketDraft = if (saved) config.storageBucket.orEmpty() else it.firebaseStorageBucketDraft,
+                    hasStoredFirebaseConfig = client.firebaseRuntimeConfig() != null,
+                    fcmAvailable = client.isFirebaseAvailable(),
+                    activeTransport = client.activeTransport(),
+                    notificationsError = saveError,
+                    firebaseConfigFeedback = if (saved) {
+                        NoticeFeedback(
+                            message = tr("Firebase settings saved on this phone."),
+                            isPositive = true,
+                        )
+                    } else {
+                        NoticeFeedback(
+                            message = tr("Enter the Firebase API key, project ID, sender ID, and app ID, then save."),
+                            isError = true,
+                        )
+                    },
+                )
+            }
         }
     }
 

@@ -65,41 +65,32 @@ The app now ships **three transports** (see `PushTransportPreference` /
 chosen per device with an Automatic default (`PushTransportResolver`):
 
 1. **Firebase (FCM)** — instant, low-power delivery through Firebase Cloud
-   Messaging and a push relay **the user runs themselves** (their own relay
-   fork/instance with their own Firebase project). Automatic mode uses FCM
-   only when Firebase is configured in the build **and** the user has entered
-   a relay URL. Caveat for Play: a build can contain only **one**
-   `google-services.json`, and FCM tokens only work with the Firebase project
-   the app was built with — so FCM in a public build only reaches relays tied
-   to that one project. A Play build without `google-services.json` still
-   compiles; Automatic mode simply never selects FCM (an explicit FCM
-   preference still resolves to FCM).
+   Messaging and either a built-in FCM push relay baked into official builds
+   (`DEFAULT_PUSH_RELAY_URL` + `app/google-services.json`) or a push relay
+   **the user runs themselves** (overriding both the relay URL and
+   `google-services.json` at runtime in Settings > Notifications). Automatic
+   mode uses FCM when Firebase is available **and** either a custom relay URL
+   or the matching built-in FCM relay is configured. Builds without
+   `google-services.json` or `DEFAULT_PUSH_RELAY_URL` still compile cleanly and
+   fall back to UnifiedPush or Direct Connection under Automatic unless the
+   user supplies both at runtime.
 2. **UnifiedPush** — delivery through an installed UnifiedPush distributor
    app (e.g. ntfy, NextPush, Sunup). Needs no Firebase config in the build
-   and no developer-run server, but the endpoint only registers with the
-   user's relay once a relay URL is set; until then Direct Connection
-   covers delivery.
+   and no developer-run server, and the endpoint only registers with a
+   user-entered relay URL (the built-in relay is FCM-only); until a custom
+   relay URL is set, Direct Connection covers delivery.
 3. **Direct Connection** — connects straight to the user's own Hermes host
    for replies, Bot Chat, approvals, questions, calls, Pulse and rooms,
    with **no relay and no Google services needed**. Automatic mode falls
-   back to Direct Connection, so notifications work on day one with zero
-   relay URL and zero Firebase configuration.
+   back to Direct Connection when no FCM relay or UnifiedPush distributor is
+   configured.
 
-This replaces the old plan of "ship without FCM push, notifications only
-while the app is connected": Direct Connection (and UnifiedPush) deliver
-without Firebase, so a Play build does not need a shared developer-hosted
-relay. If you ever host one shared relay anyway, notification payloads are
-still end-to-end encrypted when pairing encryption is set up (pairings
-without it send plaintext), but you then run a service and the privacy
-policy and Data safety form must say so. The draft in `docs/PRIVACY.md`
-must describe whichever transports the Play build enables (today its
-Notifications section covers all three transports: FCM/relay,
-UnifiedPush, and Direct Connection).
-
-Recommendation: ship the three transports as-is. The Automatic default
-(FCM when configured with a relay, else UnifiedPush, else Direct
-Connection) needs no Play-specific push decision; just confirm a build
-without `google-services.json` still delivers via Direct Connection.
+If the Play build bakes in `google-services.json` and `DEFAULT_PUSH_RELAY_URL`,
+notification payloads remain end-to-end encrypted when pairing encryption is
+set up (pairings without it send plaintext), and the privacy policy and Data
+safety form must disclose the built-in FCM relay handling anonymous FCM
+tokens / installation IDs and push timing (already reflected in
+`docs/PRIVACY.md` and `docs/play/DECLARATIONS.md`).
 
 ### 0.3 Naming, artwork and permission from the creator
 
@@ -257,7 +248,7 @@ locks are ignored). Also keep Android Gradle Plugin new enough for API 36
 
 | Question | Suggested answer |
 | --- | --- |
-| Does the app collect or share user data? | The developer collects nothing: there is no developer server. Conversations go from the phone to a server the **user** configures. If the user pairs a notification relay (their own instance), also declare "Device or other IDs" (the FCM token registered with that relay) and note payloads are end-to-end encrypted when pairing encryption is set up (otherwise plaintext). |
+| Does the app collect or share user data? | Conversations, location, and health data go only to the server the **user** configures. If the Play build ships with the built-in FCM push relay, also declare "Device or other IDs" (anonymous FCM token / installation ID) for App functionality (push delivery), encrypted in transit, optional/user-initiated (only when notifications use FCM), and note payloads are end-to-end encrypted when pairing encryption is set up (otherwise plaintext). |
 | Data encrypted in transit | Yes for https; the user may choose plain http on a private network (say so in the policy) |
 | App updates | The in-app update checker (`app/src/main/java/app/conduit/android/update/`) sends HTTPS requests to GitHub (`api.github.com` for the release lookup, `github.com` and `*.githubusercontent.com` hosts for the APK download, for `twbluenaxela/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata such as IP address and app version. Disclosed in `docs/PRIVACY.md` under "App updates (GitHub Releases)"; note the Play build will need to strip this updater before upload (section 3; not yet implemented). |
 | Way to request data deletion | In-app "Delete Saved Chats", sign out removes credentials; uninstall removes everything. Provide the privacy-policy URL as the deletion info. |

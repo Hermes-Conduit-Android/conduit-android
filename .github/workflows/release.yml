@@ -84,6 +84,7 @@ jobs:
           # non-incremental release compile, after debug had compiled fine in
           # the same invocation. The runner has 16GB, so give the daemon 6g.
           GRADLE_OPTS: "-Xmx3g"
+          DEFAULT_PUSH_RELAY_URL: ${{ vars.DEFAULT_PUSH_RELAY_URL || secrets.DEFAULT_PUSH_RELAY_URL }}
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)

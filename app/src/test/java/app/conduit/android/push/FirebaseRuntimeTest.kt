@@ -20,15 +20,13 @@ import org.robolectric.annotation.Config
 
 /**
  * [FirebaseRuntime.ensureInitialized] owns the default [FirebaseApp]'s
- * lifecycle: a runtime app is reused while the stored config is unchanged,
- * deleted and replaced when the stored config changes, and a baked-in
- * default app is never replaced. Values are synthetic fakes, as in
+ * lifecycle: a stored runtime config is reused while unchanged, replaced
+ * when changed, overrides a baked-in config when set, and falls back to the
+ * baked-in config when cleared. Values are synthetic fakes, as in
  * [FirebaseRuntimeConfigTest].
  *
- * [FirebaseRuntime] keeps process-wide state with no reset seam, so each
- * test clears it by reflection (and the Firebase registry with
- * [FirebaseApp.clearInstancesForTest]) to start from a fresh-process
- * state even when Robolectric reuses this sandbox across test classes.
+ * No-baked-config tests pass `bakedConfig = null` explicitly so they remain
+ * deterministic even when a local `app/google-services.json` is on disk.
  *
  * `@Config(sdk = [35], application = Application::class)` as in
  * [FirebaseRuntimeOptionsTest].
@@ -63,12 +61,8 @@ class FirebaseRuntimeTest {
     fun tearDown() = resetFirebaseState()
 
     private fun resetFirebaseState() {
+        FirebaseRuntime.ensureInitialized(context, storedConfig = null, bakedConfig = null)
         FirebaseApp.clearInstancesForTest()
-        val type = FirebaseRuntime::class.java
-        type.getDeclaredField("bakedDefaultPresent").apply { isAccessible = true }
-            .set(FirebaseRuntime, null)
-        type.getDeclaredField("activeRuntimeConfig").apply { isAccessible = true }
-            .set(FirebaseRuntime, null)
     }
 
     private fun assertOptionsMatch(config: FirebaseRuntimeConfig, options: FirebaseOptions) {
@@ -82,8 +76,8 @@ class FirebaseRuntimeTest {
 
     @Test
     fun `the same config re-ensured returns the same app`() {
-        val first = FirebaseRuntime.ensureInitialized(context, configA)
-        val second = FirebaseRuntime.ensureInitialized(context, configA)
+        val first = FirebaseRuntime.ensureInitialized(context, configA, bakedConfig = null)
+        val second = FirebaseRuntime.ensureInitialized(context, configA, bakedConfig = null)
 
         assertNotNull(first)
         assertSame(first, second)
@@ -93,8 +87,8 @@ class FirebaseRuntimeTest {
 
     @Test
     fun `a changed config replaces the runtime app`() {
-        val appA = FirebaseRuntime.ensureInitialized(context, configA)
-        val appB = FirebaseRuntime.ensureInitialized(context, configB)
+        val appA = FirebaseRuntime.ensureInitialized(context, configA, bakedConfig = null)
+        val appB = FirebaseRuntime.ensureInitialized(context, configB, bakedConfig = null)
 
         assertNotNull(appA)
         assertNotNull(appB)
@@ -108,21 +102,21 @@ class FirebaseRuntimeTest {
 
     @Test
     fun `clearing then saving a new config reinitializes from the new config`() {
-        val appA = FirebaseRuntime.ensureInitialized(context, configA)
+        val appA = FirebaseRuntime.ensureInitialized(context, configA, bakedConfig = null)
 
         // Clearing deletes the runtime app and fails closed to null;
         // saving a different config then initializes afresh.
-        assertNull(FirebaseRuntime.ensureInitialized(context, null))
+        assertNull(FirebaseRuntime.ensureInitialized(context, null, bakedConfig = null))
         assertTrue(FirebaseApp.getApps(context).isEmpty())
 
-        val appB = FirebaseRuntime.ensureInitialized(context, configB)
+        val appB = FirebaseRuntime.ensureInitialized(context, configB, bakedConfig = null)
         assertNotNull(appB)
         assertNotSame(appA, appB)
         assertOptionsMatch(configB, appB!!.options)
     }
 
     @Test
-    fun `a baked-in default app is never replaced by a runtime config`() {
+    fun `a runtime config overrides a baked-in config and clearing reverts to baked`() {
         val bakedConfig = FirebaseRuntimeConfig(
             apiKey = "baked-api-key-for-tests",
             projectId = "baked-project-11111",
@@ -130,15 +124,31 @@ class FirebaseRuntimeTest {
             applicationId = "1:111111111111:android:bakedapp0123456789",
             storageBucket = "baked-project-11111.appspot.com",
         )
-        // Standing in for a google-services.json baked into the build: a
-        // default app that exists before FirebaseRuntime ever initializes one.
-        val baked = FirebaseApp.initializeApp(
-            context.applicationContext,
-            bakedConfig.toFirebaseOptions(),
-        )
 
-        assertSame(baked, FirebaseRuntime.ensureInitialized(context, configA))
-        assertSame(baked, FirebaseRuntime.ensureInitialized(context, null))
-        assertOptionsMatch(bakedConfig, baked.options)
+        val baked = FirebaseRuntime.ensureInitialized(context, storedConfig = null, bakedConfig = bakedConfig)
+        assertNotNull(baked)
+        assertOptionsMatch(bakedConfig, baked!!.options)
+        assertSame(baked, FirebaseRuntime.ensureInitialized(context, storedConfig = null, bakedConfig = bakedConfig))
+
+        val overridden = FirebaseRuntime.ensureInitialized(context, storedConfig = configA, bakedConfig = bakedConfig)
+        assertNotNull(overridden)
+        assertNotSame(baked, overridden)
+        assertOptionsMatch(configA, overridden!!.options)
+        assertEquals(1, FirebaseApp.getApps(context).size)
+
+        val reverted = FirebaseRuntime.ensureInitialized(context, storedConfig = null, bakedConfig = bakedConfig)
+        assertNotNull(reverted)
+        assertNotSame(overridden, reverted)
+        assertOptionsMatch(bakedConfig, reverted!!.options)
+        assertEquals(1, FirebaseApp.getApps(context).size)
+    }
+
+    @Test
+    fun `an externally initialized default app is deleted when no effective config exists`() {
+        FirebaseApp.initializeApp(context.applicationContext, configA.toFirebaseOptions())
+        assertEquals(1, FirebaseApp.getApps(context).size)
+
+        assertNull(FirebaseRuntime.ensureInitialized(context, storedConfig = null, bakedConfig = null))
+        assertTrue(FirebaseApp.getApps(context).isEmpty())
     }
 }

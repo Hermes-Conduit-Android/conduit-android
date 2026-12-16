@@ -176,15 +176,15 @@ fun PairingScreen(
 
     var advancedExpanded by rememberSaveable(profile) {
         mutableStateOf(
-            state.transportPreference == PushTransportPreference.FCM ||
+            (state.transportPreference == PushTransportPreference.FCM && !state.hasEffectiveFcmRelay) ||
                 state.relayUrl.isNotBlank() ||
                 state.relayDraft.isNotBlank() ||
                 state.relayDraftInvalid ||
                 state.hasStoredFirebaseConfig,
         )
     }
-    LaunchedEffect(state.transportPreference, state.relayDraftInvalid) {
-        if (state.transportPreference == PushTransportPreference.FCM || state.relayDraftInvalid) {
+    LaunchedEffect(state.transportPreference, state.hasEffectiveFcmRelay, state.relayDraftInvalid) {
+        if ((state.transportPreference == PushTransportPreference.FCM && !state.hasEffectiveFcmRelay) || state.relayDraftInvalid) {
             advancedExpanded = true
         }
     }
@@ -653,7 +653,7 @@ private fun ActiveTransportStatusBlock(
 private fun isTransportReady(state: PairingUiState): Boolean = when (state.activeTransport) {
     ActivePushTransport.DIRECT -> true
     ActivePushTransport.UNIFIED_PUSH -> !state.selectedDistributor.isNullOrBlank()
-    ActivePushTransport.FCM -> state.fcmAvailable && state.relayUrl.isNotBlank()
+    ActivePushTransport.FCM -> state.fcmAvailable && state.hasEffectiveFcmRelay
 }
 
 private fun activeTransportReadinessNote(state: PairingUiState): String = when (state.activeTransport) {
@@ -679,8 +679,10 @@ private fun activeTransportReadinessNote(state: PairingUiState): String = when (
     ActivePushTransport.FCM -> when {
         !state.fcmAvailable ->
             tr("Firebase Cloud Messaging is not configured in this build. Switch to Automatic, Direct Connection, or UnifiedPush.")
-        state.relayUrl.isBlank() ->
+        !state.hasEffectiveFcmRelay ->
             tr("Firebase is available. Enter a Push Relay URL under Advanced below to enable FCM.")
+        state.usingBuiltInFcmRelay ->
+            tr("Firebase Cloud Messaging is ready using Conduit's built-in push relay.")
         else ->
             tr("Firebase Cloud Messaging and your push relay are ready.")
     }
@@ -705,7 +707,7 @@ private fun PushTransportSelectorCardContent(
                 PushTransportPreference.UNIFIED_PUSH -> state.distributors.isNotEmpty()
                 PushTransportPreference.FCM -> state.fcmAvailable
             }
-            val needsRelay = choice == PushTransportPreference.FCM && state.fcmAvailable && state.relayUrl.isBlank()
+            val needsRelay = choice == PushTransportPreference.FCM && state.fcmAvailable && !state.hasEffectiveFcmRelay
 
             Row(
                 modifier = Modifier
@@ -1360,7 +1362,7 @@ private fun AdvancedRelayContent(
                 )
             }
         }
-        if (state.relayUrl.isNotBlank() && state.isRegistered) {
+        if (state.hasEffectiveFcmRelay && state.isRegistered) {
             ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
             Footnote(tr("After pairing with a push relay, run these on your Hermes host to verify delivery:"))
             SetupCommand(step = 1, title = tr("Check pairing status"), command = "hermes conduit-push status")
@@ -1390,8 +1392,15 @@ private fun RelayField(state: PairingUiState, onChange: (String) -> Unit, onSave
             isError = true,
         )
     }
-    if (state.relayUrl.isBlank()) {
-        Footnote(tr("Optional — only needed for Firebase (FCM) or relay-backed UnifiedPush. Direct Connection works without a push relay."))
+    when {
+        state.usingBuiltInFcmRelay ->
+            Footnote(tr("Using Conduit's built-in FCM push relay. Leave blank to keep using it, or enter your own HTTPS relay URL to override."))
+        state.hasBuiltInFcmRelay && state.relayUrl.isBlank() && state.hasStoredFirebaseConfig ->
+            Footnote(tr("Your custom Firebase settings need your own push relay URL. Enter it above, or clear your custom Firebase settings to return to Conduit's built-in relay."))
+        state.hasBuiltInFcmRelay && state.relayUrl.isNotBlank() && !state.hasStoredFirebaseConfig ->
+            Footnote(tr("Using your custom push relay URL. Clear this field and save to return to Conduit's built-in FCM relay."))
+        state.relayUrl.isBlank() ->
+            Footnote(tr("Optional — only needed for Firebase (FCM) or relay-backed UnifiedPush. Direct Connection works without a push relay."))
     }
     if (state.relayDraftUnsaved) {
         ConduitAccentButton(
@@ -1427,10 +1436,15 @@ private fun FirebaseRuntimeConfigContent(
             color = ConduitColors.TextPrimary,
         )
         Footnote(
-            if (state.fcmAvailable) {
-                tr("Firebase is available on this phone.")
-            } else {
-                tr("Firebase is not configured on this phone. Add your own Firebase settings below — only this phone gets them.")
+            when {
+                state.hasStoredFirebaseConfig ->
+                    tr("Using your own Firebase settings on this phone.")
+                state.hasBuiltInFirebase ->
+                    tr("Using Conduit's built-in Firebase configuration. Add your own below only if you run your own FCM push relay.")
+                state.fcmAvailable ->
+                    tr("Firebase is available on this phone.")
+                else ->
+                    tr("Firebase is not configured on this phone. Add your own Firebase settings below — only this phone gets them.")
             },
         )
         ConduitAccentButton(
@@ -1519,7 +1533,13 @@ private fun FirebaseRuntimeConfigContent(
                 isError = feedback.isError,
             )
         }
-        Footnote(tr("These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. They are only needed when this build has no Firebase configuration of its own."))
+        Footnote(
+            if (state.hasBuiltInFirebase) {
+                tr("These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. Clear them anytime to return to this build's built-in Firebase configuration.")
+            } else {
+                tr("These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. They are only needed when this build has no Firebase configuration of its own.")
+            },
+        )
     }
 }
 

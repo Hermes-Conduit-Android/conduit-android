@@ -15,6 +15,9 @@ interface MessagingToken {
     /** Whether this messaging provider (e.g. Firebase) is available in this build/device. */
     fun isAvailable(): Boolean = true
 
+    /** Whether this build carries a baked-in Firebase project (`google-services.json`). */
+    fun hasBakedConfig(): Boolean = false
+
     /** The token this install registers with the relay. */
     suspend fun token(): String
 
@@ -25,24 +28,37 @@ interface MessagingToken {
 /**
  * [MessagingToken] over Firebase Cloud Messaging.
  *
- * A build without `google-services.json` has no baked-in default Firebase
- * app, so asking for a token throws a clear [PushException] instead of
- * crashing: the app still compiles and runs, notifications just can't be
- * turned on. When this phone stores its own runtime Firebase configuration
- * (see [FirebaseRuntimeConfig]), that config initializes the default app
- * instead — and clearing it makes this token unavailable again in the
- * same breath, even though the app this process initialized is still
- * there: [messaging] is gated on the stored config, not on an app merely
- * existing.
+ * A build without `google-services.json` has no baked-in Firebase config, so
+ * asking for a token throws a clear [PushException] instead of crashing: the
+ * app still compiles and runs, notifications just can't use FCM unless the
+ * user supplies a runtime Firebase configuration (see [FirebaseRuntimeConfig]).
+ * When both exist, the stored runtime configuration overrides the baked one,
+ * and clearing it falls back to the baked config in the same process.
  */
 class FirebaseMessagingToken(
     private val context: Context,
+    private val bakedConfigProvider: () -> FirebaseRuntimeConfig?,
     private val runtimeConfigProvider: () -> FirebaseRuntimeConfig? = { null },
 ) : MessagingToken {
 
+    constructor(
+        context: Context,
+        runtimeConfigProvider: () -> FirebaseRuntimeConfig? = { null },
+    ) : this(
+        context = context,
+        bakedConfigProvider = { FirebaseRuntime.bakedConfig(context) },
+        runtimeConfigProvider = runtimeConfigProvider,
+    )
+
+    private val bakedConfig: FirebaseRuntimeConfig? by lazy {
+        runCatching { bakedConfigProvider()?.normalized()?.takeIf { it.isValid() } }.getOrNull()
+    }
+
+    override fun hasBakedConfig(): Boolean = bakedConfig != null
+
     override fun isAvailable(): Boolean = FirebaseRuntime.isAvailable(
-        context,
-        runCatching { runtimeConfigProvider() }.getOrNull(),
+        bakedDefaultPresent = bakedConfig != null,
+        storedConfig = runCatching { runtimeConfigProvider() }.getOrNull(),
     )
 
     override suspend fun token(): String {
@@ -70,22 +86,16 @@ class FirebaseMessagingToken(
 
     /**
      * The default Firebase app's messaging client, or null when neither a
-     * baked-in default app nor a stored runtime config makes Firebase
-     * available on this phone.
+     * baked-in config nor a stored runtime config makes Firebase available on
+     * this phone.
      */
     private fun messaging(): FirebaseMessaging? {
-        val storedConfig = try {
-            runtimeConfigProvider()
-        } catch (t: Throwable) {
-            null
-        }
-        if (!FirebaseRuntime.isAvailable(context, storedConfig)) return null
-        // The runtime config initializes the *default* app, so the
-        // no-arg instance is this phone's messaging client.
-        FirebaseRuntime.ensureInitialized(context, storedConfig) ?: return null
+        val storedConfig = runCatching { runtimeConfigProvider() }.getOrNull()
+        FirebaseRuntime.effectiveConfig(bakedConfig, storedConfig) ?: return null
+        FirebaseRuntime.ensureInitialized(context, storedConfig, bakedConfig) ?: return null
         return try {
             FirebaseMessaging.getInstance()
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             // No default app, a manifest missing the service, or Play services too
             // old: all say the same thing to the person turning this on.
             null
