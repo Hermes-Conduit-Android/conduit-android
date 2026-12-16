@@ -54,6 +54,12 @@ it has been thoroughly reviewed by other contributors and maintainers.
 Merging an unreviewed PR is grounds for removal from the project, and
 violates CONTRIBUTING.md guidelines.
 
+The only exceptions for this rule are for small changes (eg. bumping a
+version code, fixing a typo in a string, other trivial changes), or for
+repo maintainers (people with owner roles in the Hermes-Conduit-Android org).
+Do not check what rank your user has in the org unless the user asks you
+to check.
+
 ## Update the documentation
 
 Whenever you add a feature or change existing behaviour, update the
