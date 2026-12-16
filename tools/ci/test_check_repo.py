@@ -37,8 +37,67 @@ class CheckRepoTest(unittest.TestCase):
         errors = []
         check_repo.check_l10n_resources(errors)
         check_repo.check_manifest_invariants(errors)
+        check_repo.check_workflows(errors)
         check_repo.check_tracked_secrets(errors)
         self.assertEqual(errors, [])
+
+    def test_workflow_shape_rules(self):
+        errors = check_repo._workflow_failures(
+            "w.yml",
+            {
+                "on": {"pull_request": None},
+                "jobs": {
+                    "build": {"runs-on": "ubuntu-latest", "steps": [{"run": "make"}]},
+                },
+            },
+        )
+        self.assertEqual(errors, [])
+
+        missing_runner = check_repo._workflow_failures(
+            "w.yml", {"on": None, "jobs": {"build": {"steps": [{"run": "make"}]}}}
+        )
+        self.assertTrue(any("runs-on" in e for e in missing_runner))
+
+        step_without_run = check_repo._workflow_failures(
+            "w.yml", {"on": None, "jobs": {"build": {"runs-on": "ubuntu-latest", "steps": [{}]}}}
+        )
+        self.assertTrue(any("needs `run` or `uses`" in e for e in step_without_run))
+
+        no_jobs = check_repo._workflow_failures("w.yml", {"on": None})
+        self.assertTrue(any("jobs" in e for e in no_jobs))
+
+        not_a_mapping = check_repo._workflow_failures("w.yml", ["nope"])
+        self.assertTrue(any("mapping" in e for e in not_a_mapping))
+
+    def test_workflow_structural_fallback_catches_tabs_and_duplicates(self):
+        errors = check_repo._structural_failures(
+            "w.yml", "on: push\njobs:\n\tbuild:\n    runs-on: ubuntu-latest\n"
+        )
+        self.assertTrue(any("tab character" in e for e in errors))
+
+        duplicated = check_repo._structural_failures(
+            "w.yml", "on: push\njobs:\n  a:\n    runs-on: x\non: pull_request\n"
+        )
+        self.assertTrue(any("duplicate top level key" in e for e in duplicated))
+
+        missing_keys = check_repo._structural_failures("w.yml", "name: ci\n")
+        self.assertTrue(any("`on:`" in e for e in missing_keys))
+        self.assertTrue(any("`jobs:`" in e for e in missing_keys))
+        self.assertTrue(any("runs-on" in e for e in missing_keys))
+
+    def test_check_workflows_reads_a_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "good.yml"), "w", encoding="utf-8") as fh:
+                fh.write("on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n")
+            errors = []
+            check_repo.check_workflows(errors, directory=tmp)
+            self.assertEqual(errors, [])
+
+            with open(os.path.join(tmp, "bad.yml"), "w", encoding="utf-8") as fh:
+                fh.write("on: push\njobs:\n\tbuild:\n")
+            bad = []
+            check_repo.check_workflows(bad, directory=tmp)
+            self.assertTrue(bad)
 
 
 if __name__ == "__main__":

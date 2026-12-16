@@ -120,12 +120,18 @@ The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`)
 | Changed path | `repo_checks` | `relay` | `android` |
 | --- | --- | --- | --- |
 | `.github/workflows/ci.yml` | yes | yes | yes |
+| `.github/workflows/*` (other workflows) | yes | no | no |
+| `docs/*`, `*.md` | yes | no | no |
 | `relay/*` | no | yes | no |
 | `tools/*`, `*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*keystore.properties`, `*google-services.json`, `*local.properties` | yes | no | no |
 | `app/*`, `gradle/*`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradlew.bat` | yes | no | yes |
-| Anything else (for example `docs/*`, `README.md`) | no | no | no |
+| Anything else | no | no | no |
 
-That is why docs-only, relay-only, and tooling-only PRs skip the Android Gradle build: the
+Workflow and documentation changes are mapped to `repo_checks` on purpose: they run no Gradle
+build, but they must not show a green board that ran nothing. The repo checks parse the workflow
+YAML (group 3 above), which is the only place that happens.
+
+That is why relay-only and tooling-only PRs skip the Android Gradle build: the
 `android` job's `if` condition is false, so the job is skipped, and the single stable `CI` check
 still reports success (it treats `skipped` as passing). Manual `workflow_dispatch` runs (and
 pushes whose `before` SHA is unavailable) set all three outputs to `true` and run everything.
@@ -143,8 +149,9 @@ Results should agree; under memory pressure the builds can still fail differentl
 
 ## Repo Invariant Checks (`tools/ci/check_repo.py`)
 
-`tools/ci/check_repo.py` is a fast, zero-dependency Python check (standard library only). Run it
-and its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
+`tools/ci/check_repo.py` is a fast Python check that uses the standard library only, plus PyYAML
+when it happens to be installed (it turns on full workflow parsing; see group 3 below). Run it and
+its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
 
 ```sh
 python3 tools/ci/check_repo.py
@@ -153,7 +160,7 @@ python3 -m unittest discover -s tools/l10n -p "test_*.py" -v
 ```
 
 On failure it prints every issue to stderr and exits 1; on success it prints a one-line pass
-message. It enforces three groups of invariants:
+message. It enforces four groups of invariants:
 
 ### 1. Localization XML resources
 
@@ -191,14 +198,32 @@ From `app/src/main/AndroidManifest.xml`:
   requires `android.permission.BIND_TELECOM_CONNECTION_SERVICE`, and
   `ViewPermissionUsageActivity` requires `android.permission.START_VIEW_PERMISSION_USAGE`.
 
-### 3. Forbidden tracked files
+### 3. Workflow YAML
+
+Every `.github/workflows/*.yml` must be a workflow, not just a file with that extension:
+
+- it parses (with PyYAML when available; otherwise the structural rules below), with no tab
+  characters anywhere - YAML indents with spaces;
+- it has top-level `on:` and a non-empty `jobs:` mapping, with no duplicate top-level keys;
+- every job declares `runs-on` or `uses`, and every step declares `run` or `uses`.
+
+Without PyYAML the check falls back to the tab, indentation, duplicate-key and required-key rules
+and says so in its pass line (`workflow YAML (structure only ...)`). GitHub-hosted runners ship
+PyYAML, so CI parses for real; a local run without it is the only case that reports the fallback.
+
+This group exists because a docs-only or workflow-only PR used to light up CI green without
+running anything (see the path table below) - a green board that means "nothing ran" is worse than
+a red one.
+
+### 4. Forbidden tracked files
 
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
 `local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
-`git ls-files` itself fails, this one check is silently skipped; the other two groups still run.
+`git ls-files` itself fails, this one check is silently skipped; the other groups still run.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
-XML parsing detects duplicate keys and malformed XML; and a live-repo test asserts all three
+XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a
+runner, a step without `run`/`uses`, and a non-mapping document; and a live-repo test asserts all
 guardrail groups currently pass with zero errors.
 
 ## Testing, Lint & Fixtures
@@ -483,6 +508,5 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-
 
 

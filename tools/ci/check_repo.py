@@ -6,7 +6,9 @@ Validates:
      placeholder parity, locales_config.xml in sync with shipped values-* folders).
   2. AndroidManifest.xml security invariants (allowBackup=false, dataExtractionRules,
      internal components non-exported, permission-gated exported components).
-  3. No sensitive local build/signing/Firebase files tracked in git.
+  3. Workflow YAML under .github/workflows/ parses, and every job has a runner and
+     every step has a run or uses (structure only when PyYAML is unavailable).
+  4. No sensitive local build/signing/Firebase files tracked in git.
 """
 
 from __future__ import annotations
@@ -210,6 +212,110 @@ def check_manifest_invariants(errors: list[str]) -> None:
             )
 
 
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
+
+
+def yaml_parser_available() -> bool:
+    """Whether workflow files can be parsed for real (PyYAML is optional)."""
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _workflow_failures(name: str, document: object) -> list[str]:
+    """Shape rules every workflow in this repo has to satisfy once it parses."""
+    errors: list[str] = []
+    if not isinstance(document, dict):
+        return [f"{name}: top level must be a mapping"]
+    # PyYAML reads a bare `on:` key as the boolean True (YAML 1.1), so accept both.
+    if "on" not in document and True not in document:
+        errors.append(f"{name}: missing a top level `on:` trigger")
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict) or not jobs:
+        errors.append(f"{name}: missing a non-empty `jobs:` mapping")
+        return errors
+    for job_name, job in jobs.items():
+        if not isinstance(job, dict):
+            errors.append(f"{name}: job {job_name!r} must be a mapping")
+            continue
+        if "runs-on" not in job and "uses" not in job:
+            errors.append(f"{name}: job {job_name!r} needs `runs-on` or `uses`")
+        steps = job.get("steps")
+        if steps is None:
+            continue
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"{name}: job {job_name!r} has an empty or non-list `steps:`")
+            continue
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                errors.append(f"{name}: job {job_name!r} step {index} must be a mapping")
+            elif "run" not in step and "uses" not in step:
+                errors.append(f"{name}: job {job_name!r} step {index} needs `run` or `uses`")
+    return errors
+
+
+def _structural_failures(name: str, text: str) -> list[str]:
+    """Fallback checks when PyYAML is missing: the mistakes that actually break a workflow."""
+    errors: list[str] = []
+    top_level: set[str] = set()
+    has_runs_on = False
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if "\t" in line:
+            errors.append(f"{name}:{lineno}: tab character (YAML indents with spaces)")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent % 2 != 0:
+            errors.append(f"{name}:{lineno}: indentation is not a multiple of two spaces")
+        if indent == 0 and ":" in stripped:
+            key = stripped.split(":", 1)[0].strip()
+            if key in top_level:
+                errors.append(f"{name}:{lineno}: duplicate top level key {key!r}")
+            top_level.add(key)
+        if stripped.startswith("runs-on:"):
+            has_runs_on = True
+    for required in ("on", "jobs"):
+        if required not in top_level:
+            errors.append(f"{name}: missing a top level `{required}:` key")
+    if not has_runs_on:
+        errors.append(f"{name}: no job declares `runs-on:`")
+    return errors
+
+
+def check_workflows(errors: list[str], directory: str = WORKFLOWS) -> None:
+    """Every .github/workflows/*.yml must parse, and must look like a workflow."""
+    paths = sorted(
+        glob.glob(os.path.join(directory, "*.yml")) + glob.glob(os.path.join(directory, "*.yaml"))
+    )
+    if not paths:
+        return
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    for path in paths:
+        name = os.path.relpath(path, ROOT) if os.path.abspath(path).startswith(ROOT) else path
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as exc:
+            errors.append(f"{name}: cannot read ({exc})")
+            continue
+        if yaml is None:
+            errors.extend(_structural_failures(name, text))
+            continue
+        try:
+            document = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
+            errors.append(f"{name}: not valid YAML ({first_line})")
+            continue
+        errors.extend(_workflow_failures(name, document))
+
+
 def check_tracked_secrets(errors: list[str]) -> None:
     proc = subprocess.run(
         ["git", "ls-files"],
@@ -231,6 +337,7 @@ def main() -> int:
     errors: list[str] = []
     check_l10n_resources(errors)
     check_manifest_invariants(errors)
+    check_workflows(errors)
     check_tracked_secrets(errors)
 
     if errors:
@@ -239,7 +346,11 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print("Repo checks passed: l10n XML resources, AndroidManifest invariants, tracked-secret guard.")
+    parser = "parsed" if yaml_parser_available() else "structure only (PyYAML unavailable)"
+    print(
+        "Repo checks passed: l10n XML resources, AndroidManifest invariants, "
+        f"workflow YAML ({parser}), tracked-secret guard."
+    )
     return 0
 
 
