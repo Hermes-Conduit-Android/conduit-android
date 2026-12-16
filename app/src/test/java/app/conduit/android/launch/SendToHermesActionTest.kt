@@ -69,7 +69,8 @@ class SendToHermesActionTest {
     @Test
     fun shortcutsXmlDeclaresCreateMessageCapabilityAndParameters() {
         val parser = context.resources.getXml(R.xml.shortcuts)
-        var capability: String? = null
+        var capabilityFound = false
+        var inCapability = false
         var action: String? = null
         var targetPackage: String? = null
         var targetClass: String? = null
@@ -80,21 +81,26 @@ class SendToHermesActionTest {
             if (event == XmlPullParser.START_TAG) {
                 val name = parser.getAttributeValue(ANDROID_NS, "name")
                 when (parser.name) {
-                    "capability" -> capability = name
-                    "intent" -> {
+                    "capability" -> {
+                        inCapability = name == "actions.intent.CREATE_MESSAGE"
+                        if (inCapability) capabilityFound = true
+                    }
+                    "intent" -> if (inCapability) {
                         action = parser.getAttributeValue(ANDROID_NS, "action")
                         targetPackage = parser.getAttributeValue(ANDROID_NS, "targetPackage")
                         targetClass = parser.getAttributeValue(ANDROID_NS, "targetClass")
                     }
-                    "parameter" -> {
+                    "parameter" -> if (inCapability) {
                         name?.let(parameterNames::add)
                         parser.getAttributeValue(ANDROID_NS, "key")?.let(parameterKeys::add)
                     }
                 }
+            } else if (event == XmlPullParser.END_TAG && parser.name == "capability") {
+                inCapability = false
             }
             event = parser.next()
         }
-        assertEquals("actions.intent.CREATE_MESSAGE", capability)
+        assertTrue("shortcuts.xml must declare an actions.intent.CREATE_MESSAGE capability", capabilityFound)
         assertEquals(SendToHermesAction.ACTION_SEND_TO_HERMES, action)
         assertEquals(context.packageName, targetPackage)
         assertEquals(ConduitActionActivity::class.java.name, targetClass)
