@@ -149,6 +149,26 @@
                 <data android:mimeType="application/*" />
                 <data android:mimeType="text/*" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Send to Hermes App Action and external action entry point. Always
+             exported for Assistant/other apps, but never sends silently: it
+             shows a confirmation and respects App Lock first. -->
+        <activity
+            android:name=".launch.ConduitActionActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Conduit"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="app.conduit.android.action.SEND_TO_HERMES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->

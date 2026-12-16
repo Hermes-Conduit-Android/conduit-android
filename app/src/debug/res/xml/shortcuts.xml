@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Debug build's application id is app.conduit.android.debug. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <capability android:name="actions.intent.GET_THING">
         <intent
@@ -8,6 +9,20 @@
             <parameter
                 android:name="thing.name"
                 android:key="thingName" />
+        </intent>
+    </capability>
+    <capability android:name="actions.intent.CREATE_MESSAGE">
+        <intent
+            android:action="app.conduit.android.action.SEND_TO_HERMES"
+            android:targetPackage="app.conduit.android.debug"
+            android:targetClass="app.conduit.android.launch.ConduitActionActivity">
+            <parameter
+                android:name="message.text"
+                android:key="android.intent.extra.TEXT" />
+            <parameter
+                android:name="message.recipient.name"
+                android:key="recipient"
+                android:required="false" />
         </intent>
     </capability>
 </shortcuts>

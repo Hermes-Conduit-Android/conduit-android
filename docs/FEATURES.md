@@ -159,7 +159,7 @@ unreadable are skipped, and the reasons are shown once in the chat.
 Picking an existing chat to share into is not built yet, so every share
 lands in a new chat.
 
-### App shortcuts, home-screen widget, and Quick Settings tile
+### App shortcuts, App Actions, home-screen widget, and Quick Settings tile
 
 Long-pressing the Conduit icon always offers just **New Chat** and **Talk**
 (published at startup, with labels in the app language). There are no
@@ -201,9 +201,22 @@ Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot launcher,
 not an on/off toggle: tapping it unlocks the phone if needed and opens a
 new chat through the same `newChat` link. Current limits: the widget shows
 no workspace or profile labels, no resume-last-chat title, and no chats
-list; there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS
-Siri-style shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about
-the screen) are not ported yet; they need Assistant App Actions.
+list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
+
+**Send to Hermes** is available as an App Action (`CREATE_MESSAGE` in
+`res/xml/shortcuts.xml`) and an external action entry point
+(`app.conduit.android.action.SEND_TO_HERMES`). It accepts message text,
+an optional chat name, profile, new-chat title, wait-for-answer flag, and
+dashboard id. External invocations always open a confirmation screen
+showing the target and a message preview before anything is sent; no app
+can send silently. If App Lock is set, the saved sign-in must be unlocked
+first. The sender trims and caps text at 20,000 characters, can wait up to
+25 seconds for a reply, reuses named chats (including case-insensitively,
+up to 40 remembered per profile), and recovers from dropped connections
+and reaped runtimes without duplicating a prompt. The result extras carry
+the full reply text, a shortened spoken form, and the outcome. The other
+iOS Siri-style shortcuts (Log to Hermes, Call a bot, Ask about the screen)
+are not ported yet.
 
 ### QR pairing scanner
 
