@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -747,6 +748,12 @@ private fun InstallConnectorDialog(entry: ConnectorCatalogEntry, onDismiss: () -
 
 // ---------------------------------------------------------------- Plugins
 
+internal fun installedPluginKey(index: Int, plugin: AgentPluginRow): String =
+    "i-$index-${plugin.name}"
+
+internal fun availablePluginKey(index: Int, entry: PluginCatalogEntry): String =
+    "a-$index-${entry.name}"
+
 /**
  * Settings > Skills & tools > Plugins, after iOS `CapabilityPluginsTab`:
  * installed agent plugins (switch, Update, Remove) and the curated catalog's
@@ -822,7 +829,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
                 if (needsRestart) item { Footnote(tr("Restart Hermes' gateway for this change to take effect.")) }
                 notice?.let { msg -> item { Text(msg, color = ConduitColors.Attention, fontSize = 13.sp) } }
                 if (installed.isNotEmpty()) item { SectionTitle(tr("Installed")) }
-                items(installed, key = { "i-" + it.name }) { plugin ->
+                itemsIndexed(installed, key = { index, plugin -> installedPluginKey(index, plugin) }) { _, plugin ->
                     PluginRow(
                         plugin = plugin,
                         canChange = canChange && busy[plugin.name] != true,
@@ -843,7 +850,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
                     )
                 }
                 if (available.isNotEmpty()) item { SectionTitle(tr("Available")) }
-                items(available, key = { "a-" + it.name }) { entry ->
+                itemsIndexed(available, key = { index, entry -> availablePluginKey(index, entry) }) { _, entry ->
                     ExtraRow(
                         title = entry.displayName,
                         pills = listOf(
