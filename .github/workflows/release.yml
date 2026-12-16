@@ -56,6 +56,15 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
+      # Run debug unit tests before writing app/google-services.json: debug builds
+      # use the .debug applicationIdSuffix, whereas the release Firebase config only
+      # registers app.conduit.android.
+      - name: Unit tests
+        env:
+          GRADLE_OPTS: "-Xmx3g"
+        run: |
+          ./gradlew :app:testDebugUnitTest --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
+
       - name: Firebase config (optional)
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
@@ -66,7 +75,7 @@ jobs:
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
           fi
 
-      - name: Test and build signed release
+      - name: Build signed release
         env:
           # The repo's gradle.properties heap is tuned for a small local PC;
           # the runner needs more for the Kotlin daemon (cold compile OOM).
@@ -76,7 +85,7 @@ jobs:
           # the same invocation. The runner has 16GB, so give the daemon 6g.
           GRADLE_OPTS: "-Xmx3g"
         run: |
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
+          ./gradlew :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           # Branch names contain '/'; left in, it becomes a nonexistent
           # subdirectory in the output filename. Tags (vX.Y.Z) unaffected.
