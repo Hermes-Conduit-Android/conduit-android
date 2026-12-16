@@ -34,10 +34,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## App entry and lifecycle
 
 - **App entry** (`ConduitApp.kt`, `MainActivity.kt`, both in `app.conduit.android`). `ConduitApp` (`Application`) is the process wiring
-  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes the base launcher
-  shortcuts (`AppShortcuts.publish`) and refreshes the launcher widget. As the active dashboard's profiles load (via
-  `Connection.onProfilesLoaded` and the bot roster callback) it republishes per-profile Talk shortcuts, and resets to the base
-  pair on sign-out or a dashboard change. It builds **one shared OkHttp client** for both REST and WebSockets
+  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes the launcher
+  shortcuts (`AppShortcuts.publish`) and refreshes the launcher widget. It builds **one shared OkHttp client** for both REST and WebSockets
   (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
   `CloudflareAccessInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
   (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
@@ -106,7 +104,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
   app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
-- **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and bounded per-profile Talk shortcuts),
+- **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk),
   `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService` (one-shot Quick Settings tile opening New Chat),
   `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with profile/dashboard ids, backing `VoiceLaunch`),
   `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link parsers/buses
@@ -116,7 +114,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
-  switch a widget/shortcut link's saved dashboard and profile, respecting saved credentials and the biometric lock), screens
+  switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
+  parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `TasksScreen`, `WorkspaceScreen`,
   `ArtifactsScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`, `SignInViewModel`, …),
   `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at `ui/ConduitTheme.kt`, not in

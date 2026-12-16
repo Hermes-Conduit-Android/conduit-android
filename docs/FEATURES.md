@@ -138,10 +138,10 @@ half-applied. Scheme and host matching is case-insensitive for the
   names the workspace, and `resume` additionally requires `kind`
   (`dashboard` or `bot`), `scope`, `session`, and `unverified`
   (`true`/`false`), plus `bot` for bot-kind references. Duplicated or
-  unknown parameters invalidate the link. The widget and Quick Settings
-  tile (below) emit the unscoped `open`, `newChat`, and `talk` forms; the
-  launcher shortcuts' base entries are unscoped, while each per-profile
-  Talk shortcut carries its saved `dashboard` UUID and `profile`.
+  unknown parameters invalidate the link. The widget, launcher shortcuts,
+  and Quick Settings tile (below) emit the unscoped `open`, `newChat`, and
+  `talk` forms; a profile-scoped `newChat` or `talk` link may name a saved
+  `dashboard` UUID and `profile`.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 
@@ -161,14 +161,12 @@ lands in a new chat.
 
 ### App shortcuts, home-screen widget, and Quick Settings tile
 
-Long-pressing the Conduit icon always offers **New Chat** and **Talk**
-(published at startup, with labels in the app language). While the active
-dashboard's profiles are loaded, it also offers a **`Talk with <profile>`**
-shortcut per profile, bounded by the launcher's shortcut limit. Each holds
-only the profile's display label and the saved dashboard/profile ids, never
-chat or message contents. Loading or refreshing the profiles updates them;
-signing out or switching dashboards resets the shortcuts to New Chat and
-Talk so profiles from the previous dashboard do not linger.
+Long-pressing the Conduit icon always offers just **New Chat** and **Talk**
+(published at startup, with labels in the app language). There are no
+per-profile launcher shortcuts, matching iOS, where the profile is an
+optional parameter on the voice intent rather than an app-icon item.
+Per-profile voice launch stays reachable through a profile-scoped link or
+widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`).
 
 A **Talk** or **New Chat** shortcut, widget tap, or link that names a saved
 dashboard and profile switches there first: to a saved dashboard only when
@@ -188,9 +186,8 @@ not an on/off toggle: tapping it unlocks the phone if needed and opens a
 new chat through the same `newChat` link. Current limits: the widget shows
 no workspace or profile labels, no resume-last-chat title, and no chats
 list; there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS
-Siri-style
-shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about the screen)
-are not ported yet; they need Assistant App Actions.
+Siri-style shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about
+the screen) are not ported yet; they need Assistant App Actions.
 
 ### QR pairing scanner
 

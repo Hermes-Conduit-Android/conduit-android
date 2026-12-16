@@ -53,12 +53,10 @@ import app.conduit.android.push.UnifiedPushConnector
 import app.conduit.android.push.directPollIntervalMs
 import app.conduit.android.push.directRingsPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
-import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
 import app.conduit.android.ui.VoiceLaunch
-import app.conduit.android.ui.profileDisplayName
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -439,12 +437,6 @@ class ConduitApp : Application() {
                 ?: emptySet()
         }
         val isSignedIn = { connection.savedCredentials() != null || credentialStore.load() != null }
-        val refreshProfileShortcuts = { profiles: List<String> ->
-            val dashboardId = if (isSignedIn()) dashboardRegistry.activeId()?.takeIf { it.isNotBlank() } else null
-            AppShortcuts.publish(this, profiles, dashboardId, displayLabel = { p ->
-                readProfileName(p)?.takeIf { it.isNotBlank() } ?: profileDisplayName(p)
-            })
-        }
         val directPollMemory = DirectPollMemory(pushStore)
         pushNotifier = PushNotifier(
             context = this,
@@ -503,7 +495,6 @@ class ConduitApp : Application() {
                 }
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
-            if (names.isNotEmpty()) refreshProfileShortcuts(names)
         }
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -613,7 +604,6 @@ class ConduitApp : Application() {
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
             listProfiles = { connection.profilesForBackground() },
         )
-        connection.onProfilesLoaded = refreshProfileShortcuts
         connection.onSignedOut = {
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
@@ -621,7 +611,6 @@ class ConduitApp : Application() {
             botWorkCache.wipeAll()
             needsYouStore.reset()
             clearDashboardNotificationCaches()
-            AppShortcuts.publish(this)
             VoiceLaunch.clear()
             syncDirectNotificationRuntime()
         }
@@ -631,7 +620,6 @@ class ConduitApp : Application() {
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
-            AppShortcuts.publish(this)
             VoiceLaunch.clear()
             directPushWatcher.clearReplyCursors()
             syncDirectNotificationRuntime(checkNow = true)
