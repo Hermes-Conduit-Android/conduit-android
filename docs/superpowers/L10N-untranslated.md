@@ -22,7 +22,6 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `data/Connectors.kt`
 - 401|unauthori[sz]ed|forbidden|invalid token|authentication|oauth
-- Hermes installs plugins for the host's default profile. Switch to it to change them.
 
 ### `data/Cron.kt`
 - EEE, MMM d, y

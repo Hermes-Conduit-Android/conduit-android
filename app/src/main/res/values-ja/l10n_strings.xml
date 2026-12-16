@@ -148,6 +148,7 @@
     <string name="l_114f63780c16" formatted="false">"保留（実行しない）"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermesがイベントの追加を求めています"</string>
     <string name="l_117df3eb57c3" formatted="false">"%sにメッセージを送信…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes はホストのデフォルトプロファイルにプラグインをインストールします。変更するにはそのプロファイルに切り替えてください。"</string>
     <string name="l_119524ae47dc" formatted="false">"設定から MCP サーバーを再読み込み"</string>
     <string name="l_11dba096349b" formatted="false">"Pulseが学んだこと"</string>
     <string name="l_11fc14203dd0" formatted="false">"次のステップ"</string>

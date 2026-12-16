@@ -150,6 +150,7 @@
     <string name="l_114f63780c16" formatted="false">"Geparkt (läuft nicht)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes möchte ein Ereignis hinzufügen"</string>
     <string name="l_117df3eb57c3" formatted="false">"Nachricht an %s …"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes installiert Plugins für das Standardprofil des Hosts. Wechsle dorthin, um sie zu ändern."</string>
     <string name="l_119524ae47dc" formatted="false">"MCP-Server aus der Konfiguration neu laden"</string>
     <string name="l_11dba096349b" formatted="false">"Was Pulse gelernt hat"</string>
     <string name="l_11fc14203dd0" formatted="false">"Nächste Schritte"</string>

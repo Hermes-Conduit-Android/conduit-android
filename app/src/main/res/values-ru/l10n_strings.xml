@@ -154,6 +154,7 @@
     <string name="l_114f63780c16" formatted="false">"Отложено (не запускается)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes хочет добавить событие"</string>
     <string name="l_117df3eb57c3" formatted="false">"Сообщение для %s…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes устанавливает плагины для профиля хоста по умолчанию. Переключитесь на него, чтобы изменить их."</string>
     <string name="l_119524ae47dc" formatted="false">"Перезагрузить MCP-серверы из конфигурации"</string>
     <string name="l_11dba096349b" formatted="false">"Чему научился Pulse"</string>
     <string name="l_11fc14203dd0" formatted="false">"Следующие шаги"</string>

@@ -154,6 +154,7 @@
     <string name="l_114f63780c16" formatted="false">"Odłożone (nie zostanie uruchomione)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes chce dodać wydarzenie"</string>
     <string name="l_117df3eb57c3" formatted="false">"Wiadomość do %s…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes instaluje wtyczki dla domyślnego profilu hosta. Przełącz się na niego, aby je zmienić."</string>
     <string name="l_119524ae47dc" formatted="false">"Wczytaj ponownie serwery MCP z konfiguracji"</string>
     <string name="l_11dba096349b" formatted="false">"Czego nauczył się Pulse"</string>
     <string name="l_11fc14203dd0" formatted="false">"Następne kroki"</string>

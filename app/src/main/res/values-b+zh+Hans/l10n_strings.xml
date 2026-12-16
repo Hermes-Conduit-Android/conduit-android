@@ -203,6 +203,7 @@
     <string name="l_117a6845cda3" formatted="false">"使用生物识别"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes 想添加一个日程"</string>
     <string name="l_117df3eb57c3" formatted="false">"给 %s 发消息…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes 会为主机的默认档案安装插件。切换到默认档案即可更改。"</string>
     <string name="l_119524ae47dc" formatted="false">"从配置重新加载 MCP 服务器"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse 学到的"</string>
     <string name="l_11fc14203dd0" formatted="false">"下一步"</string>

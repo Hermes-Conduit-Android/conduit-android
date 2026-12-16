@@ -152,6 +152,7 @@
     <string name="l_114f63780c16" formatted="false">"En espera (no se ejecutará)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes quiere añadir un evento"</string>
     <string name="l_117df3eb57c3" formatted="false">"Mensaje para %s…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes instala los plugins para el perfil predeterminado del host. Cambia a él para modificarlos."</string>
     <string name="l_119524ae47dc" formatted="false">"Recargar los servidores MCP desde la configuración"</string>
     <string name="l_11dba096349b" formatted="false">"Lo que aprendió Pulse"</string>
     <string name="l_11fc14203dd0" formatted="false">"Siguientes pasos"</string>

@@ -209,6 +209,7 @@
     <string name="l_117a6845cda3" formatted="false">"Use biometrics"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes wants to add an event"</string>
     <string name="l_117df3eb57c3" formatted="false">"Message %s…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes installs plugins for the host's default profile. Switch to it to change them."</string>
     <string name="l_119524ae47dc" formatted="false">"Reload MCP servers from config"</string>
     <string name="l_11dba096349b" formatted="false">"What Pulse learned"</string>
     <string name="l_11fc14203dd0" formatted="false">"Next steps"</string>

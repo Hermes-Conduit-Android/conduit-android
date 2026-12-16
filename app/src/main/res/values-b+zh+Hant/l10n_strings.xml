@@ -203,6 +203,7 @@
     <string name="l_117a6845cda3" formatted="false">"使用生物辨識"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes 想加入一個行程"</string>
     <string name="l_117df3eb57c3" formatted="false">"傳送訊息給 %s…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes 會為主機的預設設定檔安裝外掛。切換到預設設定檔即可更改。"</string>
     <string name="l_119524ae47dc" formatted="false">"從設定重新載入 MCP 伺服器"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse 學到的"</string>
     <string name="l_11fc14203dd0" formatted="false">"下一步"</string>

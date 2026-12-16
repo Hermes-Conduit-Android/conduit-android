@@ -148,6 +148,7 @@
     <string name="l_114f63780c16" formatted="false">"보류(실행 안 함)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes가 이벤트를 추가하려고 해요"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s에게 메시지…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes는 호스트의 기본 프로필에 플러그인을 설치합니다. 변경하려면 기본 프로필로 전환하세요."</string>
     <string name="l_119524ae47dc" formatted="false">"설정에서 MCP 서버 다시 불러오기"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse가 배운 것"</string>
     <string name="l_11fc14203dd0" formatted="false">"다음 단계"</string>

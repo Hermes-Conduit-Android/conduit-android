@@ -150,6 +150,7 @@
     <string name="l_114f63780c16" formatted="false">"Beklemede (çalışmaz)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes bir etkinlik eklemek istiyor"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s için mesaj…"</string>
+    <string name="l_11817d484e51" formatted="false">"Hermes eklentileri ana makinenin varsayılan profiline yükler. Değiştirmek için o profile geçin."</string>
     <string name="l_119524ae47dc" formatted="false">"MCP sunucularını yapılandırmadan yeniden yükle"</string>
     <string name="l_11dba096349b" formatted="false">"Pulse'un öğrendikleri"</string>
     <string name="l_11fc14203dd0" formatted="false">"Sonraki adımlar"</string>
