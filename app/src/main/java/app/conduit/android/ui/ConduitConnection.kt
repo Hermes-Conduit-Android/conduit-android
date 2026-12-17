@@ -6,6 +6,7 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.HermesInboxListResponse
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.ProfileConfigOptions
@@ -330,6 +331,16 @@ interface ConduitConnection {
 
     /** The dashboard's scheduled-job routes, for the Tasks tab; null when there is no dashboard. */
     fun cronApi(): app.conduit.android.data.CronApi? = null
+
+    /** True when the current gateway socket advertised `change_events: true` on `gateway.ready`. */
+    val sendsChangeEvents: Boolean get() = false
+
+    /** Profile-scoped scheduled-job Inbox listing (`inbox.list`). */
+    suspend fun inboxList(limit: Int = HermesInboxListResponse.DEFAULT_LIMIT): HermesInboxListResponse =
+        HermesInboxListResponse(emptyList(), 0)
+
+    /** Marks one scheduled-job Inbox item read or unread (`inbox.read`); returns the server's `unread` flag. */
+    suspend fun inboxMarkRead(sessionId: String, read: Boolean = true): Boolean = !read
 
     /** The dashboard Pulse routes, for the Pulse screen; null when there is no dashboard. */
     fun pulseApi(): app.conduit.android.data.PulseApi? = null
@@ -698,4 +709,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     ) = inner.setHelperModelForProfile(profile, setting, confirmed)
 
     override fun durableIdFor(id: String): String? = inner.durableIdFor(id)
+    override val sendsChangeEvents: Boolean get() = inner.sendsChangeEvents
+    override suspend fun inboxList(limit: Int) = inner.inboxList(limit)
+    override suspend fun inboxMarkRead(sessionId: String, read: Boolean): Boolean = inner.inboxMarkRead(sessionId, read)
 }

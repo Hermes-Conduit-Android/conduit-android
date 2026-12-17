@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.CronApi
 import app.conduit.android.data.CronBlueprint
 import app.conduit.android.data.CronDeliveryTarget
@@ -91,6 +92,8 @@ import app.conduit.android.data.CronPins
 import app.conduit.android.data.CronRun
 import app.conduit.android.data.CronScheduleDraft
 import app.conduit.android.data.CronScheduleText
+import app.conduit.android.data.HermesInboxAvailability
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
@@ -122,6 +125,7 @@ internal class ScheduledController(
     private val api: CronApi?,
     private val profile: String,
     private val context: android.content.Context,
+    val hermesInboxStore: HermesInboxStore? = null,
 ) {
     var jobs by mutableStateOf<List<CronJob>>(emptyList())
     var loaded by mutableStateOf(false)
@@ -259,12 +263,26 @@ internal class ScheduledController(
 
     suspend fun loadTargets() {
         val api = api ?: return
-        targets = try {
+        if (hermesInboxStore?.state?.value?.availability == HermesInboxAvailability.UNKNOWN) hermesInboxStore.refresh()
+        val raw = try {
             api.deliveryTargets(profile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emptyList()
+            null
+        }
+        val availability = hermesInboxStore?.state?.value?.availability ?: HermesInboxAvailability.UNKNOWN
+        targets = if (raw == null) {
+            CronDeliveryTarget.whenInboxAnswers(emptyList(), availability)
+        } else {
+            CronDeliveryTarget.withInbox(raw, available = availability == HermesInboxAvailability.AVAILABLE)
+        }
+    }
+
+    suspend fun observeInboxAvailability() {
+        hermesInboxStore?.state?.collect { state ->
+            val updated = CronDeliveryTarget.whenInboxAnswers(targets, state.availability)
+            if (updated != targets) targets = updated
         }
     }
 
@@ -305,11 +323,17 @@ fun ScheduledJobsScreen(
     blueprintTrigger: Int = 0,
     refreshTrigger: Int = 0,
     onActiveCountChanged: ((Int) -> Unit)? = null,
+    hermesInboxStore: HermesInboxStore? = null,
 ) {
     val context = LocalContext.current
+    val effectiveInboxStore = remember(hermesInboxStore, context) {
+        hermesInboxStore ?: (context.applicationContext as? ConduitApp)?.hermesInboxStore
+    }
     val api = remember(connection) { connection.cronApi() }
     val profile = remember(connection) { connection.savedCredentials()?.profile ?: "default" }
-    val controller = remember(api, profile, context) { ScheduledController(api, profile, context) }
+    val controller = remember(api, profile, context, effectiveInboxStore) {
+        ScheduledController(api, profile, context, effectiveInboxStore)
+    }
     val scope = rememberCoroutineScope()
     val pinKeys by CronPins.keys.collectAsStateWithLifecycle()
     val bottomChrome = LocalShellBottomChrome.current
@@ -869,7 +893,7 @@ private fun JobDetailSheet(
                     MetricLine(tr("Schedule"), CronScheduleText.describe(job) ?: "—")
                     MetricLine(tr("Next run"), if (job.isFinished) "—" else runTime(job.nextRunAt))
                     MetricLine(tr("Last run"), runTime(job.lastRunAt))
-                    MetricLine(tr("Delivery"), job.deliver ?: tr("Local"))
+                    MetricLine(tr("Delivery"), CronDeliveryTarget.titleForDeliver(job.deliver))
                     job.model?.takeIf { it.isNotBlank() }?.let { model ->
                         val provider = job.provider?.takeIf { it.isNotBlank() }
                         MetricLine(tr("Model"), listOfNotNull(model, provider).joinToString(" · "))
@@ -1035,6 +1059,7 @@ private fun JobEditorSheet(
         supportsAdvancedRun = controller.supportsAdvancedRun()
         loadSkills()
     }
+    LaunchedEffect(controller) { controller.observeInboxAvailability() }
 
     fun setSchedule(change: (CronScheduleDraft) -> CronScheduleDraft) {
         draft = draft.copy(schedule = change(draft.schedule))
@@ -1241,7 +1266,7 @@ private fun JobEditorSheet(
                     }
                 }
                 ScheduledSection(tr("Delivery"), Icons.AutoMirrored.Rounded.Send, ConduitColors.Success) {
-                    val choices = CronDeliveryTarget.choices(controller.targets, draft.deliver)
+                    val choices = CronDeliveryTarget.choices(controller.targets, draft.deliver, runsAgent = draft.runsAgent)
                     val current = choices.firstOrNull { it.id == draft.deliver }
                     DeliveryPicker(
                         choices = choices,

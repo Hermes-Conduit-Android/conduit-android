@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.CronDeliveryTarget
 import app.conduit.android.data.CronJobDraft
 import app.conduit.android.data.CronMonitorMode
 import app.conduit.android.data.tr
@@ -108,7 +109,9 @@ internal fun CronAdvancedCard(
                     false to tr("Script only"),
                 ),
                 enabled = enabled,
-                onSelect = { runsAgent -> onChange(draft.copy(runsAgent = runsAgent)) },
+                onSelect = { runsAgent ->
+                    onChange(draft.copy(runsAgent = runsAgent, deliver = CronDeliveryTarget.deliverForRunMode(draft.deliver, runsAgent)))
+                },
             )
             OutlinedTextField(
                 value = draft.script,
