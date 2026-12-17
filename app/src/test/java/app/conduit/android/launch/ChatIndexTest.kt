@@ -1,5 +1,8 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.Credentials
+import app.conduit.android.data.SavedDashboardEntry
+import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.BotCanonicalSession
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.SessionSummary
@@ -87,9 +90,78 @@ class ChatIndexTest {
     @Test
     fun capRespectsLimitKeepingPinnedAndRecentFirst() {
         val rows = (1..5).map { session("s$it", "Chat $it") }
-        val entries = ChatIndex.build(context, rows, listOf("s4"), listOf(bot("hermes")), limit = 3)
-        assertEquals(3, entries.size)
-        assertEquals(listOf("Chat 4", "Chat 1", "Chat 2"), entries.map { it.shortLabel })
+        val withoutBots = ChatIndex.build(context, rows, listOf("s4"), emptyList(), limit = 3)
+        assertEquals(listOf("Chat 4", "Chat 1", "Chat 2"), withoutBots.map { it.shortLabel })
+
+        val withBot = ChatIndex.build(context, rows, listOf("s4"), listOf(bot("hermes")), limit = 3)
+        assertEquals(listOf("Chat 4", "Chat 1", "Hermes"), withBot.map { it.shortLabel })
+    }
+
+    @Test
+    fun botsReserveSlotsSoHighChatVolumeDoesNotCrowdThemOut() {
+        val rows = (1..12).map { session("s$it", "Chat $it") }
+        val bots = listOf(
+            BotProfile(name = "hidden", botTitle = "Hidden", isHiddenByMeta = true, isPinned = true),
+            BotProfile(name = "quiet", botTitle = "Quiet", lastActive = 1.0),
+            BotProfile(name = "active", botTitle = "Active", lastActive = 10.0),
+            BotProfile(name = "pinned", botTitle = "Pinned Bot", isPinned = true, lastActive = 2.0),
+        )
+
+        val capped = ChatIndex.build(context, rows, listOf("s11", "s12"), bots, limit = 10)
+        assertEquals(10, capped.size)
+        assertEquals(8, capped.count { it.kind == WidgetConversationKind.Dashboard })
+        assertEquals(listOf("Pinned Bot", "Active"), capped.filter { it.kind == WidgetConversationKind.Bot }.map { it.shortLabel })
+        assertEquals(listOf("Chat 11", "Chat 12"), capped.take(2).map { it.shortLabel })
+
+        // Hidden bots do not steal slots from sessions when fewer eligible bots exist than reserved.
+        val oneEligibleBot = ChatIndex.build(
+            context,
+            rows,
+            emptyList(),
+            listOf(
+                BotProfile(name = "hidden", botTitle = "Hidden", isHiddenByMeta = true),
+                bot("hermes", title = "Hermes"),
+            ),
+            limit = 10,
+        )
+        assertEquals(10, oneEligibleBot.size)
+        assertEquals(9, oneEligibleBot.count { it.kind == WidgetConversationKind.Dashboard })
+        assertEquals(listOf("Hermes"), oneEligibleBot.filter { it.kind == WidgetConversationKind.Bot }.map { it.shortLabel })
+
+        // Unused session slots spill over to bots.
+        val fewSessions = ChatIndex.build(context, rows.take(2), emptyList(), bots, limit = 10)
+        assertEquals(5, fewSessions.size)
+        assertEquals(listOf("Chat 1", "Chat 2", "Pinned Bot", "Active", "Quiet"), fewSessions.map { it.shortLabel })
+
+        // A 1-slot cap keeps the top chat when chats exist, or the top bot when none do.
+        assertEquals(listOf("Chat 1"), ChatIndex.build(context, rows, emptyList(), bots, limit = 1).map { it.shortLabel })
+        assertEquals(listOf("Pinned Bot"), ChatIndex.build(context, emptyList(), emptyList(), bots, limit = 1).map { it.shortLabel })
+    }
+
+    @Test
+    fun contextForSkipsBiometricLockedAndSignedOutSignIns() {
+        val creds = Credentials(
+            baseUrl = "https://hermes.example",
+            profile = "work",
+            mode = AuthMode.Token("tok"),
+            requireBiometric = false,
+        )
+        val entry = SavedDashboardEntry(id = dashboardId, baseUrl = "https://hermes.example", name = "Home")
+
+        assertNull(ChatIndex.contextFor(null, entry))
+        assertNull(ChatIndex.contextFor(creds.copy(requireBiometric = true), entry))
+        assertTrue(
+            ChatIndex.build(
+                ChatIndex.contextFor(creds.copy(requireBiometric = true), entry),
+                sessions = listOf(session("s1", "Private Chat")),
+                bots = listOf(bot("hermes")),
+            ).isEmpty(),
+        )
+        assertEquals(ChatIndexContext(dashboardId, "Home", "work"), ChatIndex.contextFor(creds, entry))
+        assertEquals(
+            ChatIndexContext("https://hermes.example", "hermes.example", "work"),
+            ChatIndex.contextFor(creds, null),
+        )
     }
 
     @Test

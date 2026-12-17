@@ -29,9 +29,9 @@ import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
-import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.launch.AppShortcuts
+import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ChatIndexContext
 import app.conduit.android.launch.ChatShortcutIndexer
 import app.conduit.android.net.CloudflareAccessHolder
@@ -845,15 +845,9 @@ class ConduitApp : Application() {
         }
     }
 
-    /** Signed-in dashboard and profile labels for the chat index, or null when signed out. */
-    private fun chatIndexContext(): ChatIndexContext? {
-        val credentials = connection.savedCredentials() ?: credentialStore.load() ?: return null
-        val entry = dashboardRegistry.active()
-        val baseUrl = credentials.baseUrl.ifBlank { entry?.baseUrl.orEmpty() }
-        val dashboardId = entry?.id?.trim()?.ifEmpty { null } ?: baseUrl
-        val label = entry?.displayName?.trim()?.ifEmpty { null } ?: SavedDashboardEntry.hostOf(baseUrl)
-        return ChatIndexContext(dashboardId, label, credentials.profile)
-    }
+    /** Signed-in dashboard and profile labels for the chat index, or null when signed out or biometric-locked. */
+    private fun chatIndexContext(): ChatIndexContext? =
+        ChatIndex.contextFor(connection.savedCredentials() ?: credentialStore.load(), dashboardRegistry.active())
 
     private fun clearDashboardNotificationCaches() {
         pushStore.directKnownProfiles = emptyList()

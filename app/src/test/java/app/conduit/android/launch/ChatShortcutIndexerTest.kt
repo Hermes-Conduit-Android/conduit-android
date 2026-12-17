@@ -102,4 +102,39 @@ class ChatShortcutIndexerTest {
         runCurrent()
         assertTrue(published.last().isEmpty())
     }
+
+    @Test
+    fun refreshClearsImmediatelyWhenContextDisappearsAndRepublishesWhenRestored() = runTest {
+        var currentContext: ChatIndexContext? = context
+        val published = mutableListOf<List<ChatShortcutEntry>>()
+        val indexer = ChatShortcutIndexer(
+            scope = this,
+            contextProvider = { currentContext },
+            publish = { published += it },
+            debounceMs = 2_000L,
+        )
+
+        indexer.updateSessions(listOf(session("s1", "Trip")), emptyList())
+        indexer.updateBots(listOf(BotProfile(name = "hermes", botTitle = "Hermes")))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(setOf("Trip", "Hermes"), published.last().map { it.shortLabel }.toSet())
+
+        // Enabling biometric lock clears immediately and cancels any pending debounce.
+        indexer.updateSessions(listOf(session("s1", "Trip"), session("s2", "Notes")), emptyList())
+        currentContext = null
+        indexer.refresh()
+        assertTrue(published.last().isEmpty())
+        val countAfterLock = published.size
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(countAfterLock, published.size)
+
+        // Disabling biometric lock republishes cached chats and bots after debounce.
+        currentContext = context
+        indexer.refresh()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(setOf("Trip", "Notes", "Hermes"), published.last().map { it.shortLabel }.toSet())
+    }
 }

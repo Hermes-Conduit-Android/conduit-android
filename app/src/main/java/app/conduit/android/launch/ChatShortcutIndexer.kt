@@ -1,5 +1,7 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.Credentials
+import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.SessionSummary
@@ -26,13 +28,24 @@ data class ChatShortcutEntry(
 )
 
 /**
- * Pure chat-title index: pinned chats first, then recent chats, then bots.
+ * Pure chat-title index: pinned chats first, then recent chats, with up to two
+ * slots reserved for bots so high chat volume does not crowd them out.
  * Excludes archived, cron, blank and unroutable rows; never reads message previews.
  */
 object ChatIndex {
     private const val SHORT_MAX = 30
     private const val LONG_MAX = 120
+    private const val RESERVED_BOT_SLOTS = 2
     private val WHITESPACE = Regex("\\s+")
+
+    /** Signed-in dashboard and profile labels for the chat index, or null when signed out or biometric-locked. */
+    fun contextFor(credentials: Credentials?, entry: SavedDashboardEntry?): ChatIndexContext? {
+        if (credentials == null || credentials.requireBiometric) return null
+        val baseUrl = credentials.baseUrl.ifBlank { entry?.baseUrl.orEmpty() }
+        val dashboardId = entry?.id?.trim()?.ifEmpty { null } ?: baseUrl
+        val label = entry?.displayName?.trim()?.ifEmpty { null } ?: SavedDashboardEntry.hostOf(baseUrl)
+        return ChatIndexContext(dashboardId, label, credentials.profile)
+    }
 
     /** Deterministic `chat_<hash>` id over dashboard, kind, profile and session identity. */
     fun shortcutId(dashboardId: String, kind: WidgetConversationKind, profile: String, sessionId: String): String =
@@ -51,7 +64,6 @@ object ChatIndex {
         if (context == null || dashboardId.isEmpty() || limit <= 0) return emptyList()
         val workspace = WidgetWorkspaceId(dashboardId, context.profile.trim().ifEmpty { "default" })
         val dashboardLabel = clean(context.dashboardLabel)
-        val entries = ArrayList<ChatShortcutEntry>()
         val seen = HashSet<String>()
 
         fun widgetUri(kind: WidgetConversationKind, profile: String, sessionId: String): String? {
@@ -63,39 +75,49 @@ object ChatIndex {
             return link.url.takeIf { WidgetLaunchLink.parse(it)?.reference?.sessionId == sessionId }
         }
 
-        fun add(kind: WidgetConversationKind, profile: String, sessionId: String, rawTitle: String, uri: String?) {
-            if (entries.size >= limit || uri == null) return
-            val title = clean(rawTitle).ifEmpty { return }
+        fun entry(kind: WidgetConversationKind, profile: String, sessionId: String, rawTitle: String, uri: String?): ChatShortcutEntry? {
+            if (uri == null) return null
+            val title = clean(rawTitle).ifEmpty { return null }
             val id = shortcutId(dashboardId, kind, profile, sessionId.ifEmpty { "bot" })
-            if (!seen.add(id)) return
+            if (!seen.add(id)) return null
             val dashPart = if (dashboardLabel.isNotEmpty()) " · $dashboardLabel" else ""
             val profPart = clean(profile).let { if (it.isNotEmpty()) " — $it" else "" }
             val longLabel = clip("$title$dashPart$profPart", LONG_MAX)
-            entries += ChatShortcutEntry(
+            return ChatShortcutEntry(
                 id, kind, profile, sessionId, clip(title, SHORT_MAX), longLabel, clip(title, LONG_MAX), uri,
             )
         }
 
-        fun addSession(row: SessionSummary?) {
-            if (row == null || !isSafeRouteId(row.id) || row.title.isBlank() || row.archived || SessionManagement.isCron(row)) return
+        fun sessionEntry(row: SessionSummary?): ChatShortcutEntry? {
+            if (row == null || !isSafeRouteId(row.id) || row.title.isBlank() || row.archived || SessionManagement.isCron(row)) return null
             val profile = row.profile?.trim()?.ifEmpty { null } ?: workspace.profile
             val uri = widgetUri(WidgetConversationKind.Dashboard, profile, row.id)
                 ?: sessionLinkUri(row.id, profile, dashboardId)
-            add(WidgetConversationKind.Dashboard, profile, row.id, row.title, uri)
+            return entry(WidgetConversationKind.Dashboard, profile, row.id, row.title, uri)
         }
 
         val byId = sessions.associateBy { it.id }
-        for (id in pinnedIds) addSession(byId[id])
-        for (row in sessions) addSession(row)
-        for (bot in BotProfile.displayOrder(bots)) {
-            if (bot.isHiddenByMeta) continue
-            val profile = bot.name.trim().ifEmpty { continue }
-            val sessionId = bot.canonicalSessionId.orEmpty()
-            val uri = sessionId.takeIf { it.isNotBlank() }?.let { widgetUri(WidgetConversationKind.Bot, profile, it) }
-                ?: "conduit://bot/${enc(profile)}".takeIf { ConduitBotLink.parse(it)?.profile == profile }
-            add(WidgetConversationKind.Bot, profile, sessionId, bot.displayLabel.ifBlank { profile }, uri)
-        }
-        return entries
+        val sessionEntries = (pinnedIds.asSequence().mapNotNull { byId[it] } + sessions.asSequence())
+            .mapNotNull(::sessionEntry)
+            .take(limit)
+            .toList()
+
+        val botEntries = BotProfile.displayOrder(bots).asSequence()
+            .filterNot { it.isHiddenByMeta }
+            .mapNotNull { bot ->
+                val profile = bot.name.trim().ifEmpty { return@mapNotNull null }
+                val sessionId = bot.canonicalSessionId.orEmpty()
+                val uri = sessionId.takeIf { it.isNotBlank() }?.let { widgetUri(WidgetConversationKind.Bot, profile, it) }
+                    ?: "conduit://bot/${enc(profile)}".takeIf { ConduitBotLink.parse(it)?.profile == profile }
+                entry(WidgetConversationKind.Bot, profile, sessionId, bot.displayLabel.ifBlank { profile }, uri)
+            }
+            .take(limit)
+            .toList()
+
+        val reservedBots = minOf(botEntries.size, (limit / 2).coerceAtMost(RESERVED_BOT_SLOTS))
+        val keptSessions = sessionEntries.take(limit - reservedBots)
+        val keptBots = botEntries.take(limit - keptSessions.size)
+        return keptSessions + keptBots
     }
 
     private fun sessionLinkUri(sessionId: String, profile: String, dashboardId: String): String? {
@@ -138,11 +160,24 @@ class ChatShortcutIndexer(
 
     fun updateBots(roster: List<BotProfile>) = update { bots = roster }
 
-    /** Cancels any pending debounce and clears published chat shortcuts immediately. */
+    /** Cancels any pending debounce and clears cached inputs and published chat shortcuts immediately. */
     fun clear() = synchronized(lock) {
         sessions = emptyList()
         pinnedIds = emptyList()
         bots = emptyList()
+        cancelAndClearLocked()
+    }
+
+    /** Re-checks context availability: clears shortcuts immediately if unavailable, else schedules a debounced publish. */
+    fun refresh() {
+        if (contextProvider() == null) {
+            synchronized(lock) { cancelAndClearLocked() }
+        } else {
+            update {}
+        }
+    }
+
+    private fun cancelAndClearLocked() {
         generation++
         job?.cancel()
         job = null

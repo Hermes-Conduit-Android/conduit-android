@@ -169,10 +169,14 @@ Per-profile voice launch stays reachable through a profile-scoped link or
 widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`).
 
 It also offers indexed chat shortcuts for pinned chats, recent chats, and
-bot chats. The index updates on a 2-second debounce as pins, titles, bot
-rosters, sign-ins, or dashboards change, and stale entries are removed when
-chats are deleted or archived or the dashboard/sign-in changes. Indexed
-chats publish as long-lived dynamic shortcuts bound to the
+bot chats. The index reserves up to two slots for bots (one on a three-slot
+launcher) so high chat volume does not crowd them out, updates on a
+2-second debounce as pins, titles, bot rosters, sign-ins, or dashboards
+change, and removes stale entries when chats are deleted or archived or the
+dashboard/sign-in changes. When the active saved sign-in requires
+biometrics (App Lock), chat indexing is skipped and any previously indexed
+chat shortcuts are cleared so chat titles do not appear on the launcher.
+Indexed chats publish as long-lived dynamic shortcuts bound to the
 `actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
 and are capped so **New Chat** and **Talk** always remain. They carry only
 chat/bot titles and dashboard and profile labels — never message previews

@@ -438,6 +438,7 @@ fun AppNav(
                     // A fresh Sessions on the dashboard just signed in to,
                     // whether sign-in was the root or sat above the previous
                     // session (a cancelled-or-completed Add Dashboard, #149).
+                    app.chatShortcuts.refresh()
                     nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
                 },
                 onCancelToExistingSession = if (canReturnToExistingSession) {
@@ -478,6 +479,7 @@ fun AppNav(
                                 )
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
+                            onBiometricLockChanged = { app.chatShortcuts.refresh() },
                         )
                     }
                 },

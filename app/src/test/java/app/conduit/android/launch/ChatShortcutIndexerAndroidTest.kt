@@ -217,6 +217,34 @@ class ChatShortcutIndexerAndroidTest {
     }
 
     @Test
+    fun lowCapLauncherKeepsBaseShortcutsChatsAndReservedBot() {
+        shadowOf(manager).setMaxShortcutCountPerActivity(5)
+        val ctx = ChatIndexContext(dashboardId, "Home", "default")
+        val rows = (1..6).map { i ->
+            SessionSummary(
+                id = "s$i",
+                title = "Chat $i",
+                preview = null,
+                updatedAt = 1.0,
+                profile = "default",
+                archived = false,
+            )
+        }
+        val bots = listOf(
+            BotProfile(name = "hermes", botTitle = "Hermes", isPinned = true),
+            BotProfile(name = "helper", botTitle = "Helper"),
+        )
+        val entries = ChatIndex.build(ctx, sessions = rows, bots = bots, limit = AppShortcuts.maxChatShortcuts(context))
+        AppShortcuts.publishChatShortcuts(context, entries)
+
+        val dynamic = ShortcutManagerCompat.getDynamicShortcuts(context)
+        assertEquals(5, dynamic.size)
+        assertEquals(listOf("new_chat", "talk"), dynamic.filter { !it.id.startsWith("chat_") }.sortedBy { it.rank }.map { it.id })
+        val chatLabels = dynamic.filter { it.id.startsWith("chat_") }.sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("Chat 1", "Chat 2", "Hermes"), chatLabels)
+    }
+
+    @Test
     fun publishPreservesExistingChatShortcutsAndRankOrder() {
         val ctx = ChatIndexContext(dashboardId, "Home", "default")
         val entries = ChatIndex.build(
