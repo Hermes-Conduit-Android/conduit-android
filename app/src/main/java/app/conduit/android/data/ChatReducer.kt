@@ -29,17 +29,17 @@ data class ChatIds(val live: String?, val stored: String)
  *
  * @param streaming true while an assistant message is being built (a turn is
  *   in progress); message.start / first delta / tool event sets it, and
- *   message.complete / interrupted clear it. Events arriving while NOT
- *   streaming (e.g. user opens a chat mid-reply or app reconnects mid-reply)
- *   start a new assistant message instead of dropping text or merging into a
- *   previous finished reply.
+ *   message.complete / interrupted / error / busy(false) / running(false) clear it.
+ *   Events arriving while NOT streaming (e.g. user opens a chat mid-reply or app
+ *   reconnects mid-reply) start a new assistant message instead of dropping text
+ *   or merging into a previous finished reply.
  */
 data class ChatState(
     val messages: List<ChatMessage> = emptyList(),
     /**
      * A turn is in progress: the composer offers Stop. `message.complete`,
-     * an interruption and the gateway's own `session.info` `running` flag end
-     * it; a resume's `running` is the truth across a reconnect.
+     * `interrupted`, `error`, `busy(false)`, and `session.info` `running(false)`
+     * end it; a resume's `running` is the truth across a reconnect.
      */
     val busy: Boolean = false,
     val approval: Approval? = null,
@@ -48,7 +48,8 @@ data class ChatState(
     /**
      * The agent turn the live assistant message belongs to (`message.start`'s
      * `turn_id`). Hermes sends one id for every segment of a turn, so a tool
-     * step does not start a bubble of its own. Cleared by the next user send.
+     * step does not start a bubble of its own. Cleared on turn-settling events
+     * (`interrupted`, `error`, `busy(false)`, `running(false)`) and user sends.
      */
     val turnId: String? = null,
     /** Where the current segment's streamed words begin in the turn's message. */
@@ -102,23 +103,14 @@ object ChatReducer {
                     s.copy(approval = e.approval)
                 }
             is StreamEvent.ApprovalWithdrawn -> withdrawApproval(s, e.requestId, e.reason)
-            is StreamEvent.Busy ->
-                if (e.busy) {
-                    s.copy(busy = true)
-                } else {
-                    s.copy(busy = false, streaming = false, segmentBase = 0)
-                }
+            is StreamEvent.Busy -> if (e.busy) s.copy(busy = true) else settleTurn(s)
             is StreamEvent.Running ->
                 // The gateway's word on the turn outranks a local latch: a
                 // resumed chat it no longer runs is idle, and a chat it holds
                 // (a compaction) is busy until it says otherwise.
-                if (e.running) {
-                    s.copy(busy = true)
-                } else {
-                    s.copy(busy = false, streaming = false, segmentBase = 0)
-                }
-            is StreamEvent.Interrupted -> s.copy(streaming = false, busy = false, segmentBase = 0, turnId = null)
-            is StreamEvent.Error -> s.copy(error = e.message, streaming = false, busy = false, segmentBase = 0, turnId = null)
+                if (e.running) s.copy(busy = true) else settleTurn(s)
+            is StreamEvent.Interrupted -> settleTurn(s, clearApproval = true)
+            is StreamEvent.Error -> settleTurn(s, error = e.message, clearApproval = true)
             is StreamEvent.TitleChanged -> s
             is StreamEvent.SessionsChanged -> s
             is StreamEvent.MessageReaction -> agentReaction(s, e)
@@ -512,6 +504,40 @@ object ChatReducer {
 
     private fun matches(ids: ChatIds, sessionId: String): Boolean =
         sessionId == ids.live || sessionId == ids.stored
+
+    private fun ChatMessage.isEmptyAssistantShell(): Boolean =
+        role == Role.Assistant &&
+            text.isEmpty() &&
+            reasoning.isNullOrEmpty() &&
+            tools.isEmpty() &&
+            clarify == null &&
+            attachments.isEmpty() &&
+            reactions.isEmpty() &&
+            rowId == null
+
+    private fun settleTurn(
+        s: ChatState,
+        error: String? = s.error,
+        clearApproval: Boolean = false,
+    ): ChatState {
+        val last = s.messages.lastOrNull()
+        val settledMessages = when {
+            last == null || last.role != Role.Assistant -> s.messages
+            last.isEmptyAssistantShell() -> s.messages.dropLast(1)
+            last.tools.any { !it.done } -> s.messages.dropLast(1) +
+                last.copy(tools = last.tools.map { if (it.done) it else it.copy(done = true) })
+            else -> s.messages
+        }
+        return s.copy(
+            messages = settledMessages,
+            busy = false,
+            streaming = false,
+            error = error,
+            approval = if (clearApproval) null else s.approval,
+            segmentBase = 0,
+            turnId = null,
+        )
+    }
 
     // --- message streaming ---
 
