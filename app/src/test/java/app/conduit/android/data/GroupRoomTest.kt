@@ -156,6 +156,34 @@ class GroupRoomTest {
     }
 
     @Test
+    fun `mentions after CJK prose and full-width punctuation are recognised`() {
+        val local = members + listOf(
+            GroupMember("mira", "mira", "mira", "Mira"),
+            GroupMember("piko", "piko", "piko", "Piko"),
+        )
+        fun assertSpans(text: String, vararg ranges: IntRange) {
+            val spans = GroupMentions.spans(text, local)
+            assertEquals(ranges.size, spans.size)
+            for ((i, range) in ranges.withIndex()) assertEquals(range, spans[i].first)
+        }
+        assertSpans("你好，@mira 你看", 3..7)
+        assertSpans("所以@mira 是對的", 2..6)
+        assertSpans("（@mira）", 1..5)
+        assertSpans("@mira.", 0..4)
+        assertSpans("@mira..", 0..4)
+        assertSpans("@mira.你看", 0..4)
+        assertSpans("@mira:")
+        assertSpans("@mira:.")
+        assertSpans("@mira-", 0..5)
+        assertSpans("@mira_", 0..5)
+        assertSpans("x.com/@mira")
+        assertSpans("a@all")
+        assertSpans("ok @mira、@piko", 3..7, 9..13)
+        assertTrue(GroupMentions.suggestions("中文@m", local).contains("mira"))
+        assertEquals("中文@mira ", GroupMentions.completing("中文@m", "mira"))
+    }
+
+    @Test
     fun `the composer offers member tags after a trailing at and completes them`() {
         assertEquals(listOf("ann", "all"), GroupMentions.suggestions("hey @a", members))
         assertEquals(emptyList<String>(), GroupMentions.suggestions("hey @ann", members))

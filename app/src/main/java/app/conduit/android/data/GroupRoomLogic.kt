@@ -216,8 +216,12 @@ object GroupTranscript {
  * `BotMentions.roomHandles`).
  */
 object GroupMentions {
-    /** `(?<!\S)@([a-z0-9][a-z0-9._:-]*)`: a tag starts the text or follows whitespace. */
-    private val scan = Regex("(?<!\\S)@([a-z0-9][a-z0-9._:-]*)", RegexOption.IGNORE_CASE)
+    /**
+     * `(?<![A-Za-z0-9._:/-])@([a-z0-9][a-z0-9._:-]*)`: a tag starts the text or
+     * follows something that is not an ASCII word character, dot, colon, slash
+     * or hyphen, so CJK prose and full-width punctuation do not block it.
+     */
+    private val scan = Regex("(?<![A-Za-z0-9._:/-])@([a-z0-9][a-z0-9._:-]*)", RegexOption.IGNORE_CASE)
 
     private val reserved = setOf("all", "everyone", "user", "default", "hermes")
 
@@ -295,7 +299,14 @@ object GroupMentions {
         val code = codeRanges(text)
         return scan.findAll(text).mapNotNull { m ->
             if (code.any { m.range.first in it }) return@mapNotNull null
-            classify(m.groupValues[1], members)?.let { m.range to it }
+            val token = m.groupValues[1]
+            // Only a period is trimmed: '-' and '_' are legal handle characters, and the
+            // colon is deliberately left in so `@mira:` stays unrecognised (a highlight must
+            // not promise routing the gateway does not do).
+            val name = token.trimEnd('.')
+            if (name.isEmpty()) return@mapNotNull null
+            val kind = classify(name, members) ?: return@mapNotNull null
+            (m.range.first until (m.range.first + 1 + name.length)) to kind
         }.toList()
     }
 
@@ -308,7 +319,7 @@ object GroupMentions {
 
     /** Member tags the composer offers after a trailing `@part`; empty when none is being typed. */
     fun suggestions(draft: String, members: List<GroupMember>): List<String> {
-        val m = Regex("(?<!\\S)@([a-z0-9._:-]*)$", RegexOption.IGNORE_CASE).find(draft) ?: return emptyList()
+        val m = Regex("(?<![A-Za-z0-9._:/-])@([a-z0-9._:-]*)$", RegexOption.IGNORE_CASE).find(draft) ?: return emptyList()
         val part = m.groupValues[1].lowercase()
         val tags = members.mapNotNull { it.handle?.takeIf(String::isNotBlank) ?: it.profile } + listOf("all")
         return tags.distinct().filter { it.lowercase().startsWith(part) && it.lowercase() != part }
@@ -316,7 +327,7 @@ object GroupMentions {
 
     /** [draft] with its trailing `@part` completed to [tag]. */
     fun completing(draft: String, tag: String): String =
-        Regex("(?<!\\S)@[a-z0-9._:-]*$", RegexOption.IGNORE_CASE).replace(draft, "@$tag ")
+        Regex("(?<![A-Za-z0-9._:/-])@[a-z0-9._:-]*$", RegexOption.IGNORE_CASE).replace(draft, "@$tag ")
 
     fun canCreate(count: Int) = count in GroupRoomLimits.MIN_MEMBERS..GroupRoomLimits.MAX_MEMBERS
 }
