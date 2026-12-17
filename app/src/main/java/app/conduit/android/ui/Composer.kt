@@ -113,8 +113,10 @@ import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ComposerAction
 import app.conduit.android.data.ComposerSendChoice
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.PastedText
 import app.conduit.android.data.StageResult
+import app.conduit.android.data.attachmentSizeClass
 import app.conduit.android.data.composerSendChoices
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -643,9 +645,18 @@ private fun rememberAttachmentPickers(
 
     fun report(result: StageResult) {
         when (result) {
-            is StageResult.Staged -> onAttachmentAdded(result.attachment)
-            is StageResult.TooLarge -> onAttachmentFailed(result.message)
-            is StageResult.Failed -> onAttachmentFailed(result.message)
+            is StageResult.Staged -> {
+                DiagLog.record("attach", "Staged ${attachmentSizeClass(result.attachment.byteCount)}")
+                onAttachmentAdded(result.attachment)
+            }
+            is StageResult.TooLarge -> {
+                DiagLog.record("attach", "TooLarge >=8MB")
+                onAttachmentFailed(result.message)
+            }
+            is StageResult.Failed -> {
+                DiagLog.record("attach", "Failed unknown")
+                onAttachmentFailed(result.message)
+            }
         }
     }
 

@@ -42,6 +42,7 @@ import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
@@ -138,6 +139,7 @@ fun AppNav(
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
         val tap = pendingTap ?: return@LaunchedEffect
         if (currentRoute?.destination?.route == null || currentRoute?.destination?.route == ROUTE_SIGNIN) return@LaunchedEffect
+        DiagLog.record("push", "tap surface=${pushTapSurface(tap)}")
         // A Reply's words outlive the tap: the chat's screen takes them once,
         // after it opens (iOS hands them to the chat its route opened).
         tap.reply?.let { ChatReplyHandoff.put(tap.sessionId, it) }
@@ -1355,6 +1357,18 @@ private fun botScreenRoute(profile: String): String =
 
 private fun groupChatsRoute(roomId: String? = null): String =
     "groups?$ARG_ROOM=${Uri.encode(roomId.orEmpty())}"
+
+/**
+ * The surface a notification tap opens, for the diagnostics log: a group
+ * room, a top-level surface (Pulse, room invite, feed report, no chat), or a
+ * chat session.
+ */
+private fun pushTapSurface(tap: PushTap): String = when {
+    tap.type != "room.invite" && !tap.roomId.isNullOrBlank() -> "room"
+    NotificationActions.isPulseType(tap.type) || tap.type == "room.invite" || tap.type == "feed.report" -> "home"
+    tap.sessionId == NotificationActions.SURFACE_SESSION_ID -> "home"
+    else -> "session"
+}
 
 /**
  * The group-room route a notification tap should open, or null when it should

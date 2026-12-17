@@ -6,7 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.StageResult
+import app.conduit.android.data.attachmentSizeClass
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 
@@ -49,9 +51,18 @@ object ShareIntentReader {
         val limitMegabytes = ChatDeviceSettings.attachmentLimitMegabytes()
         for (uri in content.uris) {
             when (val result = AttachmentStaging.stage(context, Uri.parse(uri), limitMegabytes)) {
-                is StageResult.Staged -> staged += result.attachment
-                is StageResult.TooLarge -> problems += result.message
-                is StageResult.Failed -> problems += result.message
+                is StageResult.Staged -> {
+                    DiagLog.record("attach", "Staged ${attachmentSizeClass(result.attachment.byteCount)}")
+                    staged += result.attachment
+                }
+                is StageResult.TooLarge -> {
+                    DiagLog.record("attach", "TooLarge >=8MB")
+                    problems += result.message
+                }
+                is StageResult.Failed -> {
+                    DiagLog.record("attach", "Failed unknown")
+                    problems += result.message
+                }
             }
         }
         if (content.droppedFiles > 0) {
