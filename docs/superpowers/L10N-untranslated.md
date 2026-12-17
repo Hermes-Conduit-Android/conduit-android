@@ -238,4 +238,5 @@ reach them. Wrap them where they are drawn (`Text(tr(item.title))`) or turn the 
 - Tasks
 - Pulse
 - Artifacts
+- Inbox
 - Settings

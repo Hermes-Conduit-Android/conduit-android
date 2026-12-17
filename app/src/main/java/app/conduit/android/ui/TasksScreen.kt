@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.KanbanApi
 import app.conduit.android.data.KanbanBoard
 import app.conduit.android.data.KanbanBoardInfo
@@ -240,7 +241,10 @@ private fun kanbanLaneStyle(rawStatus: String): KanbanLaneStyle = when (rawStatu
  * `304.dp` `ConduitSettingsCard` Kanban lanes with quick-move, subtask progress, and meta pills.
  */
 @Composable
-fun TasksScreen(connection: ConduitConnection) {
+fun TasksScreen(
+    connection: ConduitConnection,
+    hermesInboxStore: HermesInboxStore? = null,
+) {
     val api = remember(connection) { connection.kanbanApi() }
     val boardSlugState = rememberSaveable { mutableStateOf<String?>(null) }
     val controller = remember(api) { TasksController(api, boardSlugState) }
@@ -483,6 +487,7 @@ fun TasksScreen(connection: ConduitConnection) {
                     blueprintTrigger = cronBlueprintTrigger,
                     refreshTrigger = cronRefreshTrigger,
                     onActiveCountChanged = { activeCronCount = it },
+                    hermesInboxStore = hermesInboxStore,
                 )
 
                 TasksWorkspace.KANBAN -> KanbanWorkspaceBody(

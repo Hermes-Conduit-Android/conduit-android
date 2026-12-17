@@ -318,4 +318,75 @@ class CronTest {
         )
         assertNull(scriptOnly.createFollowUpUpdates())
     }
+
+    // Scheduled-job Inbox delivery target helpers
+
+    @Test
+    fun `CronDeliveryTarget injects Inbox after local when available`() {
+        val base = listOf(
+            CronDeliveryTarget("local", "local"),
+            CronDeliveryTarget("telegram", "Telegram"),
+        )
+        assertEquals(
+            listOf("local", "inbox", "telegram"),
+            CronDeliveryTarget.withInbox(base, available = true).map { it.id },
+        )
+        // No-op when unavailable or already present.
+        assertEquals(base, CronDeliveryTarget.withInbox(base, available = false))
+        val withInbox = CronDeliveryTarget.withInbox(base, available = true)
+        assertEquals(withInbox, CronDeliveryTarget.withInbox(withInbox, available = true))
+        // Appends when local is absent.
+        assertEquals(
+            listOf("telegram", "inbox"),
+            CronDeliveryTarget.withInbox(listOf(CronDeliveryTarget("telegram", "Telegram")), available = true).map { it.id },
+        )
+    }
+
+    @Test
+    fun `CronDeliveryTarget whenInboxAnswers seeds local and inbox when targets were empty`() {
+        assertEquals(
+            listOf("local", "inbox"),
+            CronDeliveryTarget.whenInboxAnswers(emptyList(), HermesInboxAvailability.AVAILABLE).map { it.id },
+        )
+        // Choices built from fallback targets keep "Save only" (local) first even for non-local/script-only jobs.
+        val fallback = CronDeliveryTarget.whenInboxAnswers(emptyList(), HermesInboxAvailability.AVAILABLE)
+        assertEquals(
+            listOf("local", "telegram"),
+            CronDeliveryTarget.choices(fallback, current = "telegram", runsAgent = false).map { it.id },
+        )
+        assertTrue(CronDeliveryTarget.whenInboxAnswers(emptyList(), HermesInboxAvailability.UNKNOWN).isEmpty())
+        assertTrue(CronDeliveryTarget.whenInboxAnswers(emptyList(), HermesInboxAvailability.UNSUPPORTED).isEmpty())
+    }
+
+    @Test
+    fun `CronDeliveryTarget hides and strips inbox for script-only jobs`() {
+        val targets = listOf(
+            CronDeliveryTarget("local", "local"),
+            CronDeliveryTarget("inbox", "inbox"),
+            CronDeliveryTarget("telegram", "Telegram"),
+        )
+        assertEquals(
+            listOf("local", "telegram"),
+            CronDeliveryTarget.choices(targets, current = "local", runsAgent = false).map { it.id },
+        )
+        // Keeps inbox if the job currently uses it.
+        assertEquals(
+            listOf("local", "inbox", "telegram"),
+            CronDeliveryTarget.choices(targets, current = "inbox", runsAgent = false).map { it.id },
+        )
+        assertEquals("local", CronDeliveryTarget.deliverForRunMode("inbox", runsAgent = false))
+        assertEquals("telegram", CronDeliveryTarget.deliverForRunMode("inbox,telegram", runsAgent = false))
+        assertEquals("inbox", CronDeliveryTarget.deliverForRunMode("inbox", runsAgent = true))
+    }
+
+    @Test
+    fun `CronDeliveryTarget formats Inbox, Save only, Home channel, and multi-target strings`() {
+        assertEquals("Inbox", CronDeliveryTarget.title("inbox"))
+        assertEquals("Save only", CronDeliveryTarget.title("local"))
+        assertEquals("Home channel", CronDeliveryTarget.title("origin"))
+        assertEquals("Save only", CronDeliveryTarget.titleForDeliver(null))
+        assertEquals("Inbox", CronDeliveryTarget.titleForDeliver("inbox"))
+        assertEquals("Home channel", CronDeliveryTarget.titleForDeliver("origin"))
+        assertEquals("Inbox, telegram", CronDeliveryTarget.titleForDeliver("inbox,telegram"))
+    }
 }

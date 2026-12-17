@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Archive
@@ -51,7 +50,6 @@ import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.ui.theme.ConduitColors
-import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 // Chat management UI shared by the Chats list and a chat's ⋯ menu

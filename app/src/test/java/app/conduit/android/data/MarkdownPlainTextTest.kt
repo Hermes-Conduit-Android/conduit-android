@@ -1,0 +1,74 @@
+package app.conduit.android.data
+
+import app.conduit.android.voice.SpokenText
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MarkdownPlainTextTest {
+
+    @Test
+    fun `forCopy strips emphasis, headings, nested quotes, and list markers while keeping blank lines`() {
+        assertEquals(
+            "bold italic strike code",
+            MarkdownPlainText.forCopy("**bold** *italic* ~~strike~~ `code`"),
+        )
+        assertEquals(
+            "bold italic and nested code",
+            MarkdownPlainText.forCopy("***bold italic*** and **nested `code`**"),
+        )
+        val md = "Intro\n\n# Title\n\n> > ## Nested\n> - item one\n* item two\n+ item three"
+        assertEquals(
+            "Intro\n\nTitle\n\nNested\nitem one\nitem two\nitem three",
+            MarkdownPlainText.forCopy(md),
+        )
+    }
+
+    @Test
+    fun `forCopy handles links, balanced parens, dedup, and malformed links without backtracking`() {
+        assertEquals(
+            "See the docs (https://example.com/a__b*c) now",
+            MarkdownPlainText.forCopy("See [**the docs**](https://example.com/a__b*c \"Title\") now"),
+        )
+        assertEquals(
+            "Kotlin (https://en.wikipedia.org/wiki/Kotlin_(programming_language))",
+            MarkdownPlainText.forCopy("[Kotlin](https://en.wikipedia.org/wiki/Kotlin_(programming_language))"),
+        )
+        assertEquals("https://example.com", MarkdownPlainText.forCopy("[https://example.com](https://example.com)"))
+        assertEquals("https://example.com", MarkdownPlainText.forCopy("[](https://example.com)"))
+        assertEquals("label only", MarkdownPlainText.forCopy("[label only]()"))
+        assertEquals("[https://example.com]", MarkdownPlainText.forCopy("[https://example.com]"))
+
+        val evil = "[a](" + "a".repeat(20_000)
+        assertEquals(evil, MarkdownPlainText.forCopy(evil))
+    }
+
+    @Test
+    fun `forCopy preserves fenced code indentation and syntax across backtick and tilde fences`() {
+        val py = "before\n```python\n# keep comment\ndef __init__(self):\n    return 2 * 3\n```\nafter"
+        assertEquals(
+            "before\n# keep comment\ndef __init__(self):\n    return 2 * 3\nafter",
+            MarkdownPlainText.forCopy(py),
+        )
+        val tilde = "~~~sh\n  -v --flag\n~~~"
+        assertEquals("  -v --flag", MarkdownPlainText.forCopy(tilde))
+        val fourTicks = "````md\n```\ninside\n```\n````"
+        assertEquals("```\ninside\n```", MarkdownPlainText.forCopy(fourTicks))
+        // Inline triple-backtick code span on a prose line is not a fence opener.
+        assertEquals("foo bar", MarkdownPlainText.forCopy("```foo``` bar"))
+    }
+
+    @Test
+    fun `forCopy leaves plain text and empty strings clean`() {
+        assertEquals("plain text", MarkdownPlainText.forCopy("plain text"))
+        assertEquals("", MarkdownPlainText.forCopy(""))
+        assertEquals("", MarkdownPlainText.forCopy("   \n\n  "))
+    }
+
+    @Test
+    fun `forSpeech and SpokenText plainMarkdown still drop link URLs`() {
+        val md = "See [the docs](https://example.com/a_b) and **bold** text"
+        assertEquals("See the docs and bold text", MarkdownPlainText.forSpeech(md))
+        assertEquals("See the docs and bold text", SpokenText.plainMarkdown(md))
+        assertEquals("See the docs and bold text", SpokenText.forDevice(md))
+    }
+}

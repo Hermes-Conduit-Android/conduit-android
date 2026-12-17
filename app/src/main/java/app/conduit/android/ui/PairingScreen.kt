@@ -629,6 +629,13 @@ private fun ActiveTransportStatusBlock(
             style = MaterialTheme.typography.bodySmall,
             color = ConduitColors.TextSecondary,
         )
+        if (state.activeTransport == ActivePushTransport.DIRECT && state.isRegistered) {
+            Text(
+                text = tr("Direct Connection also covers approvals, questions, Pulse, workstream waits and finished replies. It checks your Hermes host periodically, so a finished reply found in the background can take a few minutes to appear."),
+                style = MaterialTheme.typography.bodySmall,
+                color = ConduitColors.TextSecondary,
+            )
+        }
         state.notificationsError?.let { message ->
             SettingsNoticeBanner(message = message, isError = true)
         }

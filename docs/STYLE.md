@@ -349,11 +349,11 @@ Tab icons and titles (the one deliberate naming split):
 | Tasks | Tasks / `checklist` | Tasks / `TaskAlt` |
 | Pulse | Pulse / `waveform.path.ecg` | Pulse / `Bolt` |
 | Artifacts | Artifacts / `square.grid.2x2` | Artifacts / `FolderOpen` |
+| Inbox | Inbox / `tray.full` | Inbox / `Inbox` |
 | Settings | Settings / `slider.horizontal.3` | Settings / `Settings` |
 
-iOS also has Inbox (`tray.full`) and Live Pages (`macwindow`) tabs;
-Android does not. Do not add a tab to one platform alone without
-recording the gap here.
+iOS also has a Live Pages (`macwindow`) tab; Android does not. Do not add a
+tab to one platform alone without recording the gap here.
 
 ## Components
 
@@ -563,7 +563,7 @@ in the same change.
 
 | Area | iOS | Android |
 | --- | --- | --- |
-| Tabs | 8 tabs (+ Inbox, Live Pages); "Sessions" | 6 tabs; "Chats", `Forum` icon |
+| Tabs | 8 tabs (+ Live Pages); "Sessions" | 7 tabs (`V2Tab.INBOX` registered as optional); "Chats", `Forum` icon |
 | Chat typefaces | SF standard/rounded/serif/mono | System/Serif/Mono + sans-medium "Rounded" |
 | Window background | Picture/solid/gradient picks | Glow only |
 | Glass | System Liquid Glass, material fallback | Translucent fill + specular rim (no blur) |
