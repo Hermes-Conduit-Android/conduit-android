@@ -27,6 +27,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -379,6 +380,64 @@ class ShortcutInboxLocalState {
 
     fun noteKey(storageId: String, keyed: Boolean) =
         _snapshot.update { s -> if (s.keyed[storageId] == keyed) s else s.copy(keyed = s.keyed + (storageId to keyed)) }
+}
+
+/**
+ * Per-install token gating exported [LogToHermesReceiver] broadcasts.
+ * The gate defaults to ON so arbitrary installed apps cannot inject events;
+ * users can copy, regenerate, or turn off the gate in Settings > Shortcuts inbox.
+ */
+class ShortcutBroadcastAuth(
+    private val storage: ShortcutInboxStorage,
+    private val random: SecureRandom = SecureRandom(),
+) {
+    fun isTokenRequired(): Boolean = synchronized(storage) {
+        runCatching { storage.get(REQUIRE_TOKEN_KEY) }.getOrNull() != "false"
+    }
+
+    fun setTokenRequired(required: Boolean): Boolean = synchronized(storage) {
+        runCatching { storage.put(REQUIRE_TOKEN_KEY, if (required) "true" else "false") }.isSuccess
+    }
+
+    fun existingToken(): String? = synchronized(storage) {
+        runCatching { storage.get(TOKEN_KEY) }.getOrNull()?.takeIf(String::isNotBlank)
+    }
+
+    /** Returns this install's token, generating and persisting one on first access. */
+    fun token(): String? = synchronized(storage) {
+        existingToken() ?: generateAndSave()
+    }
+
+    /** Replaces this install's token with a new random value. */
+    fun regenerateToken(): String? = synchronized(storage) {
+        generateAndSave()
+    }
+
+    fun isAuthorized(supplied: String?): Boolean {
+        if (!isTokenRequired()) return true
+        val expected = existingToken() ?: return false
+        val actual = supplied?.trim()?.takeIf(String::isNotEmpty) ?: return false
+        return constantTimeEquals(expected, actual)
+    }
+
+    private fun generateAndSave(): String? {
+        val bytes = ByteArray(TOKEN_BYTES)
+        random.nextBytes(bytes)
+        val created = NotificationE2E.base64Url(bytes)
+        return created.takeIf { runCatching { storage.put(TOKEN_KEY, created) }.isSuccess }
+    }
+
+    companion object {
+        private const val TOKEN_KEY = "broadcast_token"
+        private const val REQUIRE_TOKEN_KEY = "broadcast_token_required"
+        private const val TOKEN_BYTES = 32
+
+        internal fun constantTimeEquals(expected: String, actual: String): Boolean =
+            MessageDigest.isEqual(
+                expected.toByteArray(Charsets.UTF_8),
+                actual.toByteArray(Charsets.UTF_8),
+            )
+    }
 }
 
 /** One inbox operation at a time (sends, key agreements, lists and deletes). */

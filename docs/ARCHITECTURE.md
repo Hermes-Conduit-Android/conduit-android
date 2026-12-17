@@ -49,8 +49,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`LocationController`, `HealthController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
   and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
   dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported
-  `launch.LogToHermesReceiver` for `app.conduit.android.action.LOG_TO_HERMES`; it parses known extras, does background work
-  with `goAsync()` on `appScope`, and never opens UI or a chat.
+  `launch.LogToHermesReceiver` for `app.conduit.android.action.LOG_TO_HERMES`; it verifies the per-install broadcast token
+  (on by default), marks caller-supplied `source` as unverified (pairing Android 14+'s `sentFromPackage` when available),
+  enqueues with `goAsync()` and returns a fixed result enum immediately, triggers background drain on `appScope`, and never
+  opens UI or a chat.
 - **`MainActivity`** (`singleTop` in `AndroidManifest.xml`) is the single-activity Compose host. It calls `enableEdgeToEdge()`, then
   `setContent { ConduitTheme { … } }`: while `AppLock.locked` is set it shows the biometric **`LockScreen`** (`ui/LockScreen.kt`,
   prompt via `ui/BiometricAuth.kt`; unlock resumes the saved sign-in, sign-out clears it), otherwise it hosts **`AppNav`**
@@ -134,10 +136,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
   parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
   `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`),
-  and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutEvent`, the OTP/magic-link filter,
-  `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store, `ShortcutInboxLocalState`,
-  `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`; `ShortcutInboxController.kt` for lifecycle/error
-  mapping; `LogToHermesReceiver.kt` for the broadcast action).
+  and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutBroadcastAuth`, `ShortcutEvent`, the
+  OTP/magic-link filter, `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store,
+  `ShortcutInboxLocalState`, `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`;
+  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
@@ -315,11 +317,14 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   sign-in codes and magic links on the phone; `ShortcutInboxQueue` stores at most 50 events per scope for 30 days in
   `AndroidShortcutInboxStorage` (`EncryptedSharedPreferences` with keystore-reset fallback); `ShortcutInboxKeyStore` stores
   the agreed key there too; `ShortcutInboxLocalState` mirrors waiting/key state for Settings without disk reads during
-  composition; `ShortcutInboxGate` (`Mutex`) serializes sends, key agreements, lists, and deletes.
-  `ShortcutInboxController` performs the `shortcut-inbox` capability check (one refresh when unknown), offline queueing,
-  deadline-bounded sends/drains, 404/409 error mapping, and `forgetDashboard`; `LogToHermesReceiver` handles
-  `app.conduit.android.action.LOG_TO_HERMES`; `ShortcutInboxBrowser` backs `ui/ShortcutInboxScreen.kt`. Requests go through
-  `Connection.dashboardPluginRequest` with `profile`/`conduit_profile` selected by `usesConduitProfileParam`.
+  composition; `ShortcutInboxGate` (`Mutex`) serializes sends, key agreements, lists, and deletes; `ShortcutBroadcastAuth`
+  holds the per-install broadcast token and default-on gate checked in constant time with `MessageDigest.isEqual`.
+  `ShortcutInboxController` performs the `shortcut-inbox` capability check (one bounded refresh when unknown and unkeyed),
+  fast enqueue (`enqueueShortcutEvent`), background drains (`drainShortcutInbox`), 404/409 error mapping, and
+  `forgetDashboard`; `LogToHermesReceiver` handles `app.conduit.android.action.LOG_TO_HERMES`, returning a fixed result enum
+  (`logged`/`queued`/`skipped_code`/`error`) right after enqueue; `ShortcutInboxBrowser` backs `ui/ShortcutInboxScreen.kt`.
+  Requests go through `Connection.dashboardPluginRequest` with `profile`/`conduit_profile` selected by
+  `usesConduitProfileParam`.
 - **`launch/` and `update/`**: `launch/` handles shortcuts, the Send to Hermes App Action (`res/xml/shortcuts.xml`,
   `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), Call a Bot (`res/xml/shortcuts.xml` and `CallBotAction`), widget,
   Quick Settings tile, share sheet, deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,

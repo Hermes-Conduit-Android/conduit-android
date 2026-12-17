@@ -270,8 +270,9 @@
 
         <!-- Log to Hermes: automation apps broadcast app.conduit.android.action.LOG_TO_HERMES
              with an event's details. Exported so automation apps can send it; the receiver
-             validates known extras, never opens UI or starts a chat, and fails closed without
-             a signed-in dashboard. -->
+             requires a per-install broadcast token by default (configurable in Settings >
+             Shortcuts inbox), treats caller-supplied source as unverified, never opens UI or
+             starts a chat, and fails closed without a signed-in dashboard. -->
         <receiver
             android:name=".launch.LogToHermesReceiver"
             android:exported="true"

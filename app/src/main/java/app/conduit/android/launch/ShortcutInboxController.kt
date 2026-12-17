@@ -17,6 +17,9 @@ sealed interface ShortcutLogOutcome {
     /** Sent, with this many events in all (the ones that waited included). */
     data class Logged(val sent: Int) : ShortcutLogOutcome
 
+    /** Persisted to the encrypted queue for background delivery. */
+    data object Queued : ShortcutLogOutcome
+
     /** It looked like a sign-in code, so it never left the phone. */
     data object SkippedCode : ShortcutLogOutcome
 }
@@ -51,6 +54,7 @@ class ShortcutInboxController(
 ) {
     val localState = ShortcutInboxLocalState()
     val gate = ShortcutInboxGate()
+    val broadcastAuth = ShortcutBroadcastAuth(storage)
 
     fun activeScope(): ShortcutInboxScope? = scope()
     fun queue(scope: ShortcutInboxScope): ShortcutInboxQueue = ShortcutInboxQueue(storage, scope, localState, now)
@@ -64,9 +68,13 @@ class ShortcutInboxController(
 
     fun forgetDashboard(dashboardId: String) = ShortcutInboxQueue.forgetDashboard(dashboardId, storage, localState)
 
-    suspend fun logShortcutEvent(
+    /**
+     * Validates, checks capability or an existing inbox key, and persists [event]
+     * into the encrypted queue without waiting on network delivery.
+     */
+    suspend fun enqueueShortcutEvent(
         event: ShortcutEvent,
-        deadlineMs: Long = now() + RUN_TIME_MS,
+        deadlineMs: Long = now() + RECEIVER_TIMEOUT_MS,
     ): ShortcutLogOutcome {
         if (!event.carriesSomething) throw ShortcutLogError.Empty
         if (event.atEpochMs < now() - ShortcutInboxQueue.KEEP_MS) throw ShortcutLogError.TooOld
@@ -75,12 +83,21 @@ class ShortcutInboxController(
         val keys = keys(current)
         // Kept only where the host keeps events, or this inbox already agreed a key there.
         ensureSupported(deadlineMs, keys)
-        val queue = queue(current)
-        if (!queue.add(event)) throw ShortcutLogError.NotStored
+        if (!queue(current).add(event)) throw ShortcutLogError.NotStored
+        return ShortcutLogOutcome.Queued
+    }
+
+    suspend fun logShortcutEvent(
+        event: ShortcutEvent,
+        deadlineMs: Long = now() + DRAIN_MS,
+    ): ShortcutLogOutcome {
+        val queued = enqueueShortcutEvent(event, deadlineMs)
+        if (queued != ShortcutLogOutcome.Queued) return queued
+        val current = scope() ?: throw ShortcutLogError.NotConnected
         val request = requestForScope(current, deadlineMs) ?: throw ShortcutLogError.NotConnected
         val remaining = deadlineMs - now()
         if (remaining <= 0) throw ShortcutLogError.NotConnected
-        val sender = ShortcutInboxSender(queue, keys, deviceName())
+        val sender = ShortcutInboxSender(queue(current), keys(current), deviceName())
         return try {
             val sent = withTimeoutOrNull(remaining) { gate.run { sender.send(request) } }
                 ?: throw ShortcutLogError.NotConnected
@@ -106,10 +123,14 @@ class ShortcutInboxController(
         withTimeoutOrNull(DRAIN_MS) {
             val current = scope() ?: return@withTimeoutOrNull
             loadLocalState(current)
-            if (!capabilities().servesShortcutInbox) return@withTimeoutOrNull
-            val request = requestForScope(current, now() + DRAIN_MS) ?: return@withTimeoutOrNull
             val queue = queue(current)
             if (queue.pending().isEmpty()) return@withTimeoutOrNull
+            var caps = capabilities()
+            if (caps.state is NotifierPluginCapabilities.State.Unknown) {
+                caps = refreshCapabilitiesBounded(now() + CAPABILITY_TIMEOUT_MS, caps)
+            }
+            if (!caps.servesShortcutInbox) return@withTimeoutOrNull
+            val request = requestForScope(current, now() + DRAIN_MS) ?: return@withTimeoutOrNull
             try {
                 gate.run { ShortcutInboxSender(queue, keys(current), deviceName()).send(request) }
             } catch (e: CancellationException) {
@@ -122,17 +143,8 @@ class ShortcutInboxController(
 
     private suspend fun ensureSupported(deadlineMs: Long, keys: ShortcutInboxKeyStore) {
         var caps = capabilities()
-        if (caps.state is NotifierPluginCapabilities.State.Unknown) {
-            val remaining = deadlineMs - now()
-            if (remaining > 0) {
-                caps = try {
-                    withTimeoutOrNull(remaining.coerceAtMost(CAPABILITY_TIMEOUT_MS)) { refreshCapabilities() } ?: caps
-                } catch (e: CancellationException) {
-                    if (e is TimeoutCancellationException) caps else throw e
-                } catch (_: Throwable) {
-                    caps
-                }
-            }
+        if (caps.state is NotifierPluginCapabilities.State.Unknown && keys.load() == null) {
+            caps = refreshCapabilitiesBounded(deadlineMs, caps)
         }
         when (caps.state) {
             is NotifierPluginCapabilities.State.Reported ->
@@ -142,8 +154,23 @@ class ShortcutInboxController(
         }
     }
 
+    private suspend fun refreshCapabilitiesBounded(
+        deadlineMs: Long,
+        fallback: NotifierPluginCapabilities,
+    ): NotifierPluginCapabilities {
+        val remaining = deadlineMs - now()
+        if (remaining <= 0) return fallback
+        return try {
+            withTimeoutOrNull(remaining.coerceAtMost(CAPABILITY_TIMEOUT_MS)) { refreshCapabilities() } ?: fallback
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) fallback else throw e
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
     companion object {
-        const val RUN_TIME_MS = 25_000L
+        const val RECEIVER_TIMEOUT_MS = 5_000L
         const val DRAIN_MS = 10_000L
         private const val CAPABILITY_TIMEOUT_MS = 5_000L
     }

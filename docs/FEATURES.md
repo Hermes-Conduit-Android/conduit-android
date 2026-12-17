@@ -676,35 +676,45 @@ Android automation apps (Tasker, MacroDroid, or your own) can log one event
 at a time for Hermes to look up later without opening a chat, replying, or
 sending a push. Broadcast the action
 `app.conduit.android.action.LOG_TO_HERMES` to Conduit with extras:
-`extra_kind` or `kind` (`notification`, `message`, `email`, `transaction`,
-`nfc`, `sound`, `other`; default `other`), `extra_details` / `extra_text` /
-`Intent.EXTRA_TEXT`, `extra_source` / `source`, `extra_title` /
-`extra_subject` / `Intent.EXTRA_SUBJECT` / `Intent.EXTRA_TITLE`,
-`extra_amount` / `amount`, and `extra_at` / `at` (epoch milliseconds or an
-ISO-8601 string; default now). Text is trimmed and capped, and an ordered
-broadcast receives a result code and message for logged, looked-like-a-code,
-or error outcomes.
+`extra_token` or `token` (the per-install broadcast token from **Settings >
+Shortcuts inbox**; required by default and compared in constant time, with a
+toggle in Settings to disable the check for legacy tasks), `extra_kind` or
+`kind` (`notification`, `message`, `email`, `transaction`, `nfc`, `sound`,
+`other`; default `other`), `extra_details` / `extra_text` /
+`Intent.EXTRA_TEXT`, `extra_source` / `source` (caller-declared, labeled
+`unverified:` and paired with Android 14+'s verified sender package when
+available), `extra_title` / `extra_subject` / `Intent.EXTRA_SUBJECT` /
+`Intent.EXTRA_TITLE`, `extra_amount` / `amount`, and `extra_at` / `at` (epoch
+milliseconds or an ISO-8601 string; default now). Text is trimmed and capped,
+and an ordered broadcast receives one of a fixed result set (`RESULT_QUEUED`
+/ `"queued"`, `RESULT_LOGGED` / `"logged"`, `RESULT_SKIPPED_CODE` /
+`"skipped_code"`, or `RESULT_ERROR` / `"error"`) with no event counts or
+exception text.
 
 An event that looks like a sign-in code, one-time password, or magic
 sign-in link never leaves the phone: the same words and digit rules the
-host checks are applied to the source, title, text, and amount first. Every
-other event is sealed end to end to the active dashboard's plugin inbox
-(X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305) and sent over the
-signed-in dashboard connection, never through the push relay. Events that
-can't go yet wait encrypted on the phone, at most 50 per dashboard and
-profile and never older than 30 days, and go on the next event, on connect,
-or when the host plugin reports the `shortcut-inbox` capability. Removing a
-saved dashboard forgets its waiting events and keys. The plugin reports a
-missing or old inbox as an update message, and a profile that turned the
-plugin off gets the host's own remedy.
+host checks are applied to the source, title, text, and amount first. Once the
+active dashboard's plugin reports `shortcut-inbox` (or this phone has already
+agreed an inbox key with it), every other event is persisted into the
+encrypted queue on the phone (at most 50 per dashboard and profile, never
+older than 30 days) and the receiver returns `"queued"` right away; delivery
+runs asynchronously in the background, sealing batches end to end to the
+plugin inbox (X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305) over the
+signed-in dashboard connection, never through the push relay. Queued events
+drain immediately after enqueue, on connect, or when capabilities refresh. If
+the host plugin explicitly does not support `shortcut-inbox`, or the phone is
+offline without an agreed inbox key, the event is rejected rather than queued.
+Removing a saved dashboard forgets its waiting events and keys.
 
 **Settings > Shortcuts inbox** (in **Settings > On this device**, shown once
 the plugin reports `shortcut-inbox` or this phone has a key or waiting
-events) reads back only this phone's logged events sealed for it alone. It
-shows waiting events, the latest 50 events per page with **Load More**,
-per-event delete, and **Delete Everything From This Phone** (which clears
-waiting events first and then the host's copy and key). The page never opens
-a chat and lists only the current dashboard and profile's inbox.
+events) manages the **Require broadcast token** toggle (with copy and
+regenerate controls) and reads back only this phone's logged events sealed
+for it alone. It shows waiting events, the latest 50 events per page with
+**Load More**, per-event delete, and **Delete Everything From This Phone**
+(which clears waiting events first and then the host's copy and key). The
+page never opens a chat and lists only the current dashboard and profile's
+inbox.
 
 ## In-App Updates
 

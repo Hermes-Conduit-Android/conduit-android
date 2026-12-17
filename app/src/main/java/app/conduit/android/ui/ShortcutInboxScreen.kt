@@ -1,5 +1,11 @@
 package app.conduit.android.ui
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,15 +13,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,9 +40,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +64,7 @@ import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitHairlineDivider
+import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
@@ -58,15 +72,20 @@ import app.conduit.android.ui.theme.ConfirmationDialog
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsStatusPill
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
+import app.conduit.android.ui.theme.SettingsToggleRow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
 /** Settings > Shortcuts inbox: reads back and deletes what this phone logged. */
 @Composable
 fun ShortcutInboxScreen(onBack: () -> Unit) {
-    val controller = (LocalContext.current.applicationContext as ConduitApp).shortcutInbox
+    val context = LocalContext.current
+    val controller = (context.applicationContext as ConduitApp).shortcutInbox
     val snapshot by controller.localState.snapshot.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
@@ -78,6 +97,11 @@ fun ShortcutInboxScreen(onBack: () -> Unit) {
     var isWorking by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showsDeleteAll by remember { mutableStateOf(false) }
+    var tokenLoaded by remember { mutableStateOf(false) }
+    var requireToken by remember { mutableStateOf(true) }
+    var broadcastToken by remember { mutableStateOf<String?>(null) }
+    var tokenCopied by remember { mutableStateOf(false) }
+    var showsRegenerateToken by remember { mutableStateOf(false) }
     val waitingCount = scope?.let { snapshot.waiting[it.storageId] } ?: 0
 
     fun runTask(isDelete: Boolean = false, markLoaded: Boolean = false, block: suspend () -> Unit) {
@@ -132,7 +156,56 @@ fun ShortcutInboxScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { if (!loaded) load(null) }
+    fun setRequireToken(required: Boolean) {
+        coroutineScope.launch {
+            val (saved, token) = withContext(Dispatchers.IO) {
+                val ok = controller.broadcastAuth.setTokenRequired(required)
+                val currentToken = if (required) controller.broadcastAuth.token() else broadcastToken
+                ok to currentToken
+            }
+            if (saved) requireToken = required
+            if (token != null) broadcastToken = token
+        }
+    }
+
+    fun regenerateToken() {
+        coroutineScope.launch {
+            val fresh = withContext(Dispatchers.IO) { controller.broadcastAuth.regenerateToken() }
+            if (fresh != null) {
+                broadcastToken = fresh
+                tokenCopied = false
+            }
+        }
+    }
+
+    fun copyToken(token: String) {
+        val clip = ClipData.newPlainText(tr("Broadcast token"), token)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        tokenCopied = true
+    }
+
+    LaunchedEffect(Unit) {
+        val (required, token) = withContext(Dispatchers.IO) {
+            val req = controller.broadcastAuth.isTokenRequired()
+            req to (if (req) controller.broadcastAuth.token() else controller.broadcastAuth.existingToken())
+        }
+        requireToken = required
+        broadcastToken = token
+        tokenLoaded = true
+        if (!loaded) load(null)
+    }
+
+    LaunchedEffect(tokenCopied) {
+        if (tokenCopied) {
+            delay(1_500)
+            tokenCopied = false
+        }
+    }
 
     SettingsSubpageScaffold(title = tr("Shortcuts inbox"), onBack = onBack) {
         item(key = "shortcuts-overview-header") { ConduitSectionHeader(title = tr("Shortcuts inbox"), horizontalPadding = 0.dp) }
@@ -146,6 +219,65 @@ fun ShortcutInboxScreen(onBack: () -> Unit) {
                     )
                     if (waitingCount > 0) {
                         SettingsStatusPill(trf("%s waiting on this phone for the next run", waitingCount), ConduitColors.Attention)
+                    }
+                }
+            }
+        }
+
+        item(key = "shortcuts-broadcast-header") { ConduitSectionHeader(title = tr("Broadcast access"), horizontalPadding = 0.dp) }
+        item(key = "shortcuts-broadcast") {
+            ConduitSettingsCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsToggleRow(
+                        title = tr("Require broadcast token"),
+                        subtitle = if (requireToken) {
+                            tr("Pass this token in the extra_token extra when sending Log to Hermes broadcasts.")
+                        } else {
+                            tr("Any app on this phone can send Log to Hermes broadcasts without a token.")
+                        },
+                        checked = requireToken,
+                        onCheckedChange = ::setRequireToken,
+                        icon = Icons.Rounded.Key,
+                        iconTint = if (requireToken) ConduitColors.Accent else ConduitColors.Attention,
+                        enabled = tokenLoaded,
+                    )
+                    val token = broadcastToken
+                    if (requireToken && token != null) {
+                        ConduitHairlineDivider(insetStart = ConduitSpacing.MD, insetEnd = ConduitSpacing.MD)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(ConduitSpacing.MD),
+                            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+                        ) {
+                            Text(
+                                text = token,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = ConduitColors.TextPrimary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(ConduitRadius.RowHighlight))
+                                    .background(ConduitColors.TextPrimary.copy(alpha = 0.06f))
+                                    .padding(ConduitSpacing.SM),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+                            ) {
+                                ConduitAccentButton(
+                                    label = if (tokenCopied) tr("Copied") else tr("Copy"),
+                                    onClick = { copyToken(token) },
+                                    modifier = Modifier.weight(1f),
+                                    style = AccentButtonStyle.TONAL,
+                                    icon = if (tokenCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                )
+                                ConduitAccentButton(
+                                    label = tr("Regenerate"),
+                                    onClick = { showsRegenerateToken = true },
+                                    modifier = Modifier.weight(1f),
+                                    style = AccentButtonStyle.TONAL,
+                                    icon = Icons.Rounded.Refresh,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -222,6 +354,17 @@ fun ShortcutInboxScreen(onBack: () -> Unit) {
             confirmLabel = tr("Delete Everything"),
             onConfirm = { showsDeleteAll = false; deleteAll() },
             onDismiss = { showsDeleteAll = false },
+            isDestructive = true,
+        )
+    }
+
+    if (showsRegenerateToken) {
+        ConfirmationDialog(
+            title = tr("Regenerate broadcast token?"),
+            message = tr("Automations using the old token will fail until you update them."),
+            confirmLabel = tr("Regenerate"),
+            onConfirm = { showsRegenerateToken = false; regenerateToken() },
+            onDismiss = { showsRegenerateToken = false },
             isDestructive = true,
         )
     }

@@ -815,6 +815,107 @@ class ShortcutInboxTest {
         assertTrue(controller.queue(scope).pending(now = NOW).isEmpty())
         assertEquals(2, host.batches.single().let { (it["events"] as JsonArray).size })
     }
+
+    @Test
+    fun `broadcast auth gates on by default, uses constant-time compare, rotates, and fails closed`() {
+        val storage = InMemoryShortcutInboxStorage()
+        val auth = ShortcutBroadcastAuth(storage)
+
+        assertTrue("Token gate defaults to ON", auth.isTokenRequired())
+        assertNull(auth.existingToken())
+        assertFalse("Rejects before a token exists", auth.isAuthorized(null))
+        assertFalse("Rejects arbitrary token before generation", auth.isAuthorized("anything"))
+
+        val first = auth.token()!!
+        assertTrue(first.length >= 32)
+        assertEquals(first, auth.token())
+        assertTrue(auth.isAuthorized(first))
+        assertTrue(auth.isAuthorized("  $first\n"))
+        assertFalse(auth.isAuthorized(null))
+        assertFalse(auth.isAuthorized(""))
+        assertFalse(auth.isAuthorized(first.dropLast(1) + if (first.last() == 'a') 'b' else 'a'))
+        assertFalse(auth.isAuthorized(first + "x"))
+
+        // Constant-time equality helper checks exact UTF-8 byte equality via MessageDigest.isEqual.
+        assertTrue(ShortcutBroadcastAuth.constantTimeEquals("abc-123", "abc-123"))
+        assertFalse(ShortcutBroadcastAuth.constantTimeEquals("abc-123", "abc-124"))
+        assertFalse(ShortcutBroadcastAuth.constantTimeEquals("abc-123", "abc-12"))
+        val inboxSource = listOf(
+            java.io.File("src/main/java/app/conduit/android/launch/ShortcutInbox.kt"),
+            java.io.File("app/src/main/java/app/conduit/android/launch/ShortcutInbox.kt"),
+        ).first { it.isFile }.readText()
+        assertTrue("Must compare broadcast tokens with MessageDigest.isEqual", inboxSource.contains("MessageDigest.isEqual"))
+
+        // Rotation invalidates the old token and accepts the new one.
+        val second = auth.regenerateToken()!!
+        assertTrue(first != second)
+        assertFalse(auth.isAuthorized(first))
+        assertTrue(auth.isAuthorized(second))
+
+        // User can disable the gate so legacy Tasker tasks keep working, then re-enable it.
+        assertTrue(auth.setTokenRequired(false))
+        assertFalse(auth.isTokenRequired())
+        assertTrue(auth.isAuthorized(null))
+        assertTrue(auth.isAuthorized("wrong"))
+        assertTrue(auth.setTokenRequired(true))
+        assertFalse(auth.isAuthorized(null))
+        assertTrue(auth.isAuthorized(second))
+
+        // Removing a dashboard does not clear the per-install broadcast token.
+        ShortcutInboxQueue.forgetDashboard("dash-1", storage)
+        assertEquals(second, auth.existingToken())
+        assertTrue(auth.isTokenRequired())
+
+        // Broken storage fails closed.
+        val failingStorage = object : ShortcutInboxStorage {
+            override fun get(key: String): String? = throw IllegalStateException("keystore gone")
+            override fun put(key: String, value: String) = throw IllegalStateException("keystore gone")
+            override fun remove(key: String) = throw IllegalStateException("keystore gone")
+        }
+        val failingAuth = ShortcutBroadcastAuth(failingStorage)
+        assertTrue(failingAuth.isTokenRequired())
+        assertFalse(failingAuth.isAuthorized(second))
+    }
+
+    @Test
+    fun `enqueue persists immediately without network wait and drain delivers asynchronously`() = runBlocking {
+        val storage = InMemoryShortcutInboxStorage()
+        val scope = ShortcutInboxScope("dash-1", "default")
+        var caps = NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_SHORTCUT_INBOX))
+        var requestCalls = 0
+        val host = FakeHost()
+        val controller = ShortcutInboxController(
+            storage = storage,
+            scope = { scope },
+            capabilities = { caps },
+            refreshCapabilities = {
+                caps = NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_SHORTCUT_INBOX))
+                caps
+            },
+            requestForScope = { _, _ ->
+                requestCalls++
+                host.request
+            },
+            deviceName = { "Pixel" },
+            now = { NOW },
+        )
+        assertTrue("Receiver timeout stays inside goAsync foreground budget", ShortcutInboxController.RECEIVER_TIMEOUT_MS <= 10_000L)
+
+        val outcome = controller.enqueueShortcutEvent(
+            ShortcutEvent(id = "q1", kind = ShortcutEvent.Kind.Message, atEpochMs = NOW, text = "hello"),
+            NOW + ShortcutInboxController.RECEIVER_TIMEOUT_MS,
+        )
+        assertEquals(ShortcutLogOutcome.Queued, outcome)
+        assertEquals("Enqueue must not wait on network delivery", 0, requestCalls)
+        assertEquals(listOf("q1"), controller.queue(scope).pending(now = NOW).map { it.id })
+
+        // Even if capabilities start Unknown after cold start, drain refreshes and delivers.
+        caps = NotifierPluginCapabilities(state = NotifierPluginCapabilities.State.Unknown)
+        controller.drainShortcutInbox()
+        assertEquals(1, requestCalls)
+        assertTrue(controller.queue(scope).pending(now = NOW).isEmpty())
+        assertEquals(1, host.batches.size)
+    }
 }
 
 private fun testAnswerBody(plain: String, answer: ByteArray, kid: String, deviceId: String, requestId: String): JsonObject =
@@ -852,7 +953,7 @@ class LogToHermesReceiverTest {
     }
 
     @Test
-    fun `receiver parses all known extras and falls back to intent extras`() {
+    fun `receiver parses all known extras, marks caller source unverified, and uses verified sender package`() {
         val full = Intent(LogToHermesReceiver.ACTION).apply {
             putExtra("extra_kind", "transaction")
             putExtra("extra_details", "Coffee")
@@ -864,10 +965,31 @@ class LogToHermesReceiverTest {
         val event = LogToHermesReceiver.parseEvent(full, now = 123L)
         assertEquals(ShortcutEvent.Kind.Transaction, event.kind)
         assertEquals("Coffee", event.text)
-        assertEquals("Café Olimpico", event.source)
+        assertEquals("unverified: Café Olimpico", event.source)
         assertEquals("Receipt", event.title)
         assertEquals("4,50 \$", event.amount)
         assertEquals(NOW, event.atEpochMs)
+
+        // When Android 14+ provides sentFromPackage, pair it with the caller-declared source.
+        val withSender = LogToHermesReceiver.parseEvent(full, now = 123L, sentFromPackage = "net.dinglisch.android.taskerm")
+        assertEquals("net.dinglisch.android.taskerm (unverified: Café Olimpico)", withSender.source)
+
+        // With sentFromPackage and no caller-declared source, use the verified sender package directly.
+        val verifiedOnly = LogToHermesReceiver.parseEvent(
+            Intent(LogToHermesReceiver.ACTION).putExtra("extra_details", "Arrived home"),
+            now = 123L,
+            sentFromPackage = "net.dinglisch.android.taskerm",
+        )
+        assertEquals("net.dinglisch.android.taskerm", verifiedOnly.source)
+
+        // Truncation at MAX_SOURCE cannot strip the unverified prefix.
+        val oversized = LogToHermesReceiver.parseEvent(
+            Intent(LogToHermesReceiver.ACTION).putExtra("extra_source", "Bank " + "x".repeat(200)),
+            now = 123L,
+        )
+        val oversizedSource = oversized.source!!
+        assertTrue(oversizedSource.startsWith("unverified: "))
+        assertEquals(ShortcutEvent.MAX_SOURCE, oversizedSource.codePointCount(0, oversizedSource.length))
 
         val fallback = Intent(LogToHermesReceiver.ACTION).apply {
             putExtra("kind", "message")
@@ -880,15 +1002,100 @@ class LogToHermesReceiverTest {
         val fallbackEvent = LogToHermesReceiver.parseEvent(fallback, now = 123L)
         assertEquals(ShortcutEvent.Kind.Message, fallbackEvent.kind)
         assertEquals("Hello", fallbackEvent.text)
-        assertEquals("Messages", fallbackEvent.source)
+        assertEquals("unverified: Messages", fallbackEvent.source)
         assertEquals("Chat", fallbackEvent.title)
         assertEquals("12.50", fallbackEvent.amount)
         assertEquals(NOW, fallbackEvent.atEpochMs)
 
-        val defaults = LogToHermesReceiver.parseEvent(Intent(LogToHermesReceiver.ACTION), now = 456L)
+        // Empty broadcast stays empty even when sentFromPackage is known.
+        val defaults = LogToHermesReceiver.parseEvent(
+            Intent(LogToHermesReceiver.ACTION),
+            now = 456L,
+            sentFromPackage = "com.example.empty",
+        )
         assertEquals(ShortcutEvent.Kind.Other, defaults.kind)
         assertEquals(456L, defaults.atEpochMs)
+        assertNull(defaults.source)
         assertFalse(defaults.carriesSomething)
+    }
+
+    @Test
+    fun `receiver enforces token gate and returns fixed enum without counts or exception text`() = runBlocking {
+        val storage = InMemoryShortcutInboxStorage()
+        val scope = ShortcutInboxScope("dash-1", "default")
+        var throwHostError = false
+        val controller = ShortcutInboxController(
+            storage = storage,
+            scope = {
+                if (throwHostError) throw IllegalStateException("https://private-hermes.tailnet.ts.net:8443 failed")
+                scope
+            },
+            capabilities = { NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_SHORTCUT_INBOX)) },
+            refreshCapabilities = { NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_SHORTCUT_INBOX)) },
+            requestForScope = { _, _ -> throw AssertionError("Receiver should enqueue without waiting on network") },
+            now = { NOW },
+        )
+        val token = controller.broadcastAuth.token()!!
+
+        // Fixed enum values carry no counts or exception detail.
+        assertEquals(LogToHermesReceiver.BroadcastResult.LOGGED, LogToHermesReceiver.outcomeToResult(ShortcutLogOutcome.Logged(7)))
+        assertEquals("logged", LogToHermesReceiver.BroadcastResult.LOGGED.wire)
+        assertEquals("queued", LogToHermesReceiver.BroadcastResult.QUEUED.wire)
+        assertEquals("skipped_code", LogToHermesReceiver.BroadcastResult.SKIPPED_CODE.wire)
+        assertEquals("error", LogToHermesReceiver.BroadcastResult.ERROR.wire)
+
+        // Gate ON by default: missing or wrong token returns error (and never probes code filter or queue).
+        val noToken = Intent(LogToHermesReceiver.ACTION).putExtra("extra_details", "Your code is 123456")
+        assertEquals(
+            LogToHermesReceiver.BroadcastResult.ERROR,
+            LogToHermesReceiver.processIntent(controller, noToken, now = NOW),
+        )
+        val wrongToken = Intent(LogToHermesReceiver.ACTION)
+            .putExtra(LogToHermesReceiver.EXTRA_TOKEN, "wrong-token")
+            .putExtra("extra_details", "Coffee")
+        assertEquals(
+            LogToHermesReceiver.BroadcastResult.ERROR,
+            LogToHermesReceiver.processIntent(controller, wrongToken, now = NOW),
+        )
+        assertTrue(controller.queue(scope).pending(now = NOW).isEmpty())
+
+        // Valid token queues immediately and returns fixed "queued" enum.
+        val valid = Intent(LogToHermesReceiver.ACTION)
+            .putExtra(LogToHermesReceiver.EXTRA_TOKEN, token)
+            .putExtra("extra_details", "Coffee")
+            .putExtra("extra_source", "Bank")
+        val queued = LogToHermesReceiver.processIntent(controller, valid, sentFromPackage = "net.dinglisch.android.taskerm", now = NOW)
+        assertEquals(LogToHermesReceiver.BroadcastResult.QUEUED, queued)
+        assertEquals(LogToHermesReceiver.RESULT_QUEUED, queued.code)
+        assertEquals("queued", queued.wire)
+        val stored = controller.queue(scope).pending(now = NOW).single()
+        assertEquals("net.dinglisch.android.taskerm (unverified: Bank)", stored.source)
+
+        // OTP with valid token returns "skipped_code" without enqueueing.
+        val otp = Intent(LogToHermesReceiver.ACTION)
+            .putExtra("token", token)
+            .putExtra("extra_details", "Your verification code is 482913")
+        val skipped = LogToHermesReceiver.processIntent(controller, otp, now = NOW)
+        assertEquals(LogToHermesReceiver.BroadcastResult.SKIPPED_CODE, skipped)
+        assertEquals("skipped_code", skipped.wire)
+        assertEquals(1, controller.queue(scope).pending(now = NOW).size)
+
+        // Exceptions containing hostnames never leak into BroadcastResult.
+        throwHostError = true
+        val failed = LogToHermesReceiver.processIntent(controller, valid, now = NOW)
+        assertEquals(LogToHermesReceiver.BroadcastResult.ERROR, failed)
+        assertEquals("error", failed.wire)
+        assertFalse(failed.wire.contains("tailnet"))
+        throwHostError = false
+
+        // Gate disabled allows legacy unauthenticated broadcasts.
+        controller.broadcastAuth.setTokenRequired(false)
+        val legacy = Intent(LogToHermesReceiver.ACTION).putExtra("extra_details", "Legacy Tasker event")
+        assertEquals(
+            LogToHermesReceiver.BroadcastResult.QUEUED,
+            LogToHermesReceiver.processIntent(controller, legacy, now = NOW),
+        )
+        assertEquals(2, controller.queue(scope).pending(now = NOW).size)
     }
 
     @Test
