@@ -111,6 +111,7 @@
     <string name="l_0a915a5987c7" formatted="false">"%s entsperren"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Ausgabe des letzten Laufs verwenden"</string>
     <string name="l_0aa701170603" formatted="false">"Deine vorhandene HTTPS-Domain verwenden"</string>
+    <string name="l_0b09326eddde" formatted="false">"Ein Anruf läuft, daher ist der Screenshot in diesem Profil und nicht in dem, das der Kurzbefehl wollte."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit hatte keine Zeit mehr, das zu senden. Es wurde nichts gesendet; versuch es noch einmal."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Wird vorbereitet …"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Workstreams fragen nach Freigaben wie die Chats dieses Bots in Hermes."</string>
@@ -244,6 +245,7 @@
     <string name="l_191cf102e73e" formatted="false">"Diese Unterhaltung konnte nicht archiviert werden: %s"</string>
     <string name="l_19221935e180" formatted="false">"Beitreten nicht möglich: %s"</string>
     <string name="l_192daf174210" formatted="false">"Du kennst die lokale IP-Adresse des Hermes-Rechners."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Frage zu diesem Bildschirmfoto"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Morgen"</string>
     <string name="l_1993488e3b46" formatted="false">"Lauter"</string>
     <string name="l_19adc47be34b" formatted="false">"Ordner"</string>
@@ -685,6 +687,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Bots"</string>
     <string name="l_4ca981da138c" formatted="false">"Umgebungsvariablen durchreichen"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Mit %s chatten"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes konnte keinen Chat für das Bildschirmfoto starten. Es bleibt erhalten und wird angehängt, sobald Hermes bereit ist."</string>
     <string name="l_4cd5be38c664" formatted="false">"Anmeldung"</string>
     <string name="l_4cead28b31d2" formatted="false">"Hermes liest Ereignisse der letzten Woche und des gewählten Zeitraums, kann aber keine hinzufügen, ändern oder löschen. Gut für Kalender, die du mit anderen teilst."</string>
     <string name="l_4d064726954a" formatted="false">"Erweitert"</string>
@@ -854,6 +857,7 @@
     <string name="l_6085227ed009" formatted="false">"Was Pulse ausgelassen hat"</string>
     <string name="l_60907e38f7ac" formatted="false">"Code scannen"</string>
     <string name="l_60b8cd047274" formatted="false">"Leer lassen, um das Projektverzeichnis des Boards zu übernehmen: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Bildschirmfoto"</string>
     <string name="l_60c6319ba596" formatted="false">"Namen und Chats durchsuchen"</string>
     <string name="l_610a8c46f488" formatted="false">"Erzeugt Audio"</string>
     <string name="l_611a74dfa63a" formatted="false">"Bots werden geladen …"</string>
@@ -890,6 +894,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Verbindung"</string>
     <string name="l_654efd2f9fa8" formatted="false">"API-Wiederholungen"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Philosoph"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes konnte keinen neuen Chat starten, daher ist das Bildschirmfoto noch in diesem."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes konnte diesen Skill nicht prüfen, daher lässt er sich hier nicht installieren."</string>
     <string name="l_660cb8155d48" formatted="false">"Anmeldung nötig"</string>
     <string name="l_66639f7d455d" formatted="false">"Binär"</string>
@@ -916,6 +921,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s Fragen"</string>
     <string name="l_69782a569bf4" formatted="false">"Angehängtes Bild"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Neu verbinden"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit konnte das vom Kurzbefehl angeforderte Profil nicht öffnen, daher ist das Bildschirmfoto in diesem."</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"Der Kurzbefehl wurde mit einem Fehler beendet: %s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"Grenze %s"</string>
     <string name="l_6a6fee240369" formatted="false">"Die Antwort des Hosts konnte nicht gelesen werden. Aktualisiere das Conduit-Plugin und versuche es erneut."</string>
@@ -1970,6 +1976,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Koordinierende Delegierte"</string>
     <string name="l_deaba4404b37" formatted="false">"Einrichtung für deinen Agenten kopieren"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Freigaben"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Verschiebt das Bildschirmfoto in einen neuen Chat."</string>
     <string name="l_dec1fccaba73" formatted="false">"Wissen"</string>
     <string name="l_df06982d09d2" formatted="false">"Wenn Hermes sich aus einer App aktualisiert: lokale Quelltextänderungen behalten oder verwerfen. Updates im Terminal fragen immer nach."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Petrol"</string>
@@ -2178,12 +2185,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes möchte einen Kontakt ändern"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Aktuellen Sitzungsstatus anzeigen"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit ist gerade nicht mit Hermes verbunden. Die Verbindung wird automatisch wiederhergestellt – versuche es gleich noch einmal."</string>
+    <string name="l_f9197b55df13" formatted="false">"Frage zu diesem Foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit installiert oder konfiguriert Tailscale nie und geht von keiner Adresse und keinem Port aus – Hermes sagt dir, was du verwenden sollst."</string>
     <string name="l_f9312169efb2" formatted="false">"Angeheftet"</string>
     <string name="l_f94225dae379" formatted="false">"Ausweisdokumente"</string>
     <string name="l_f9442961fd8c" formatted="false">"Chats archivieren, die eine Weile niemand angefasst hat. Angeheftete Chats bleiben, und nichts wird gelöscht."</string>
     <string name="l_f9504a1a3370" formatted="false">"Neuer Bot"</string>
     <string name="l_f9765235a857" formatted="false">"Wie im Bot-Chat"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit konnte dieses Bild nicht lesen. „Hermes zum Bildschirm fragen“ benötigt ein Bildschirmfoto oder ein anderes Bild."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Keine Sitzungen"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Hermes deine HTTPS-Adresse bestätigen lassen"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Dateien, Seiten und Links aus diesem Chat erscheinen hier, sobald Hermes ihn gespeichert hat."</string>

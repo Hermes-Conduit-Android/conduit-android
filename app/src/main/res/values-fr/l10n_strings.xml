@@ -113,6 +113,7 @@
     <string name="l_0a915a5987c7" formatted="false">"Déverrouiller %s"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Utiliser la sortie de l'exécution précédente"</string>
     <string name="l_0aa701170603" formatted="false">"Utiliser votre domaine HTTPS existant"</string>
+    <string name="l_0b09326eddde" formatted="false">"Un appel est en cours, la capture est donc dans ce profil, pas dans celui demandé par le raccourci."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit a manqué de temps avant de pouvoir l’envoyer. Rien n’a été envoyé ; réessayez."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Préparation…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Les flux de travail demandent une approbation comme les discussions de ce bot dans Hermes."</string>
@@ -248,6 +249,7 @@
     <string name="l_191cf102e73e" formatted="false">"Impossible d'archiver cette conversation : %s"</string>
     <string name="l_19221935e180" formatted="false">"Impossible de rejoindre : %s"</string>
     <string name="l_192daf174210" formatted="false">"Vous connaissez l'adresse IP locale de la machine Hermes."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Question sur cette capture d'écran"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Demain"</string>
     <string name="l_1993488e3b46" formatted="false">"Plus présent"</string>
     <string name="l_19adc47be34b" formatted="false">"Dossiers"</string>
@@ -699,6 +701,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Bots"</string>
     <string name="l_4ca981da138c" formatted="false">"Transmission des variables d'environnement"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Discuter avec %s"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes n'a pas pu démarrer de discussion pour la capture d'écran. Elle est conservée et sera jointe dès qu'Hermes sera prêt."</string>
     <string name="l_4cd5be38c664" formatted="false">"Connexion"</string>
     <string name="l_4cead28b31d2" formatted="false">"Hermes lit les événements de la semaine passée et de la période choisie, mais ne peut pas en ajouter, modifier ni supprimer. Idéal pour les calendriers partagés avec d'autres personnes."</string>
     <string name="l_4d064726954a" formatted="false">"Avancé"</string>
@@ -870,6 +873,7 @@
     <string name="l_6085227ed009" formatted="false">"Ce que Pulse a écarté"</string>
     <string name="l_60907e38f7ac" formatted="false">"Scanner un code"</string>
     <string name="l_60b8cd047274" formatted="false">"Laissez vide pour hériter du dossier de projet du tableau : %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Capture d'écran"</string>
     <string name="l_60c6319ba596" formatted="false">"Rechercher des noms et des conversations"</string>
     <string name="l_610a8c46f488" formatted="false">"Génère de l’audio"</string>
     <string name="l_611a74dfa63a" formatted="false">"Chargement des bots…"</string>
@@ -906,6 +910,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Connexion"</string>
     <string name="l_654efd2f9fa8" formatted="false">"Nouvelles tentatives API"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Philosophe"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes n'a pas pu démarrer de nouvelle discussion ; la capture d'écran reste donc dans celle-ci."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes n'a pas pu analyser cette compétence, elle ne peut donc pas être installée d'ici."</string>
     <string name="l_660cb8155d48" formatted="false">"Connexion requise"</string>
     <string name="l_66639f7d455d" formatted="false">"Binaire"</string>
@@ -933,6 +938,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s questions"</string>
     <string name="l_69782a569bf4" formatted="false">"Image jointe"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Se reconnecter"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit n'a pas pu ouvrir le profil demandé par le raccourci ; la capture d'écran se trouve donc dans celui-ci."</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"Le raccourci s'est arrêté sur une erreur : %s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"Limite %s"</string>
     <string name="l_6a6fee240369" formatted="false">"La réponse de l'hôte est illisible. Mets à jour le plugin Conduit et réessaie."</string>
@@ -2000,6 +2006,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Délégués coordinateurs"</string>
     <string name="l_deaba4404b37" formatted="false">"Copier la configuration pour votre agent"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Approbations"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Déplace la capture d'écran vers une nouvelle discussion."</string>
     <string name="l_dec1fccaba73" formatted="false">"Connaissances"</string>
     <string name="l_df06982d09d2" formatted="false">"Quand Hermes se met à jour depuis une app, conserver ou jeter les modifications locales du code. Les mises à jour depuis le terminal demandent toujours."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Bleu canard"</string>
@@ -2209,12 +2216,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes veut modifier un contact"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Afficher l'état de la session actuelle"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit n'est pas connecté à Hermes pour le moment. Il se reconnecte tout seul : réessayez dans un instant."</string>
+    <string name="l_f9197b55df13" formatted="false">"Question sur cette photo"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit n'installe ni ne configure jamais Tailscale, et ne suppose aucune adresse ni aucun port : Hermes vous indique quoi utiliser."</string>
     <string name="l_f9312169efb2" formatted="false">"Épinglés"</string>
     <string name="l_f94225dae379" formatted="false">"Pièces d’identité"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archive les discussions auxquelles personne n'a touché depuis un moment. Les discussions épinglées restent, et rien n'est supprimé."</string>
     <string name="l_f9504a1a3370" formatted="false">"Nouveau bot"</string>
     <string name="l_f9765235a857" formatted="false">"Comme le chat du bot"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit n'a pas pu lire cette image. Interroger Hermes sur l'écran nécessite une capture d'écran ou une autre image."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Aucune session"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Demander à Hermes de confirmer votre adresse HTTPS"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Les fichiers, pages et liens de cette conversation apparaissent ici une fois qu’Hermes l’a enregistrée."</string>

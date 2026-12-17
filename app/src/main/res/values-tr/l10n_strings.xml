@@ -111,6 +111,7 @@
     <string name="l_0a915a5987c7" formatted="false">"%s kilidini aç"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Önceki çalıştırmanın çıktısını kullan"</string>
     <string name="l_0aa701170603" formatted="false">"Mevcut HTTPS alan adınızı kullanın"</string>
+    <string name="l_0b09326eddde" formatted="false">"Bir arama sürüyor, bu yüzden ekran görüntüsü kestirmenin istediği profilde değil, bu profilde."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit bunu göndermeden önce süresi doldu. Hiçbir şey gönderilmedi; tekrar deneyin."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Hazırlanıyor…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"İş akışları, bu botun Hermes’teki sohbetleri gibi onay ister."</string>
@@ -244,6 +245,7 @@
     <string name="l_191cf102e73e" formatted="false">"Bu konuşma arşivlenemedi: %s"</string>
     <string name="l_19221935e180" formatted="false">"Katılınamadı: %s"</string>
     <string name="l_192daf174210" formatted="false">"Hermes makinesinin yerel IP adresini biliyorsunuz."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Bu ekran görüntüsü hakkında soruluyor"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Yarın"</string>
     <string name="l_1993488e3b46" formatted="false">"Daha belirgin"</string>
     <string name="l_19adc47be34b" formatted="false">"Klasörler"</string>
@@ -685,6 +687,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Botlar"</string>
     <string name="l_4ca981da138c" formatted="false">"Ortam değişkeni aktarımı"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"%s ile sohbet et"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes, ekran görüntüsü için bir sohbet başlatamadı. Görüntü saklanıyor ve Hermes hazır olduğunda eklenecek."</string>
     <string name="l_4cd5be38c664" formatted="false">"Oturum açma"</string>
     <string name="l_4cead28b31d2" formatted="false">"Hermes geçen haftanın ve seçtiğiniz dönemin etkinliklerini okur ancak ekleyemez, değiştiremez veya silemez. Başkalarıyla paylaştığınız takvimler için uygundur."</string>
     <string name="l_4d064726954a" formatted="false">"Gelişmiş"</string>
@@ -854,6 +857,7 @@
     <string name="l_6085227ed009" formatted="false">"Pulse'un dışarıda bıraktıkları"</string>
     <string name="l_60907e38f7ac" formatted="false">"Kodu tara"</string>
     <string name="l_60b8cd047274" formatted="false">"Panonun proje dizinini devralmak için boş bırakın: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Ekran Görüntüsü"</string>
     <string name="l_60c6319ba596" formatted="false">"Adlarda ve sohbetlerde ara"</string>
     <string name="l_610a8c46f488" formatted="false">"Ses oluşturuyor"</string>
     <string name="l_611a74dfa63a" formatted="false">"Botlar yükleniyor…"</string>
@@ -890,6 +894,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Bağlantı"</string>
     <string name="l_654efd2f9fa8" formatted="false">"API yeniden denemeleri"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Filozof"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes yeni bir sohbet başlatamadı; bu nedenle ekran görüntüsü hâlâ bu sohbette."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes bu beceriyi tarayamadı, bu yüzden buradan yüklenemiyor."</string>
     <string name="l_660cb8155d48" formatted="false">"Oturum açma gerekli"</string>
     <string name="l_66639f7d455d" formatted="false">"İkili"</string>
@@ -916,6 +921,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s soru"</string>
     <string name="l_69782a569bf4" formatted="false">"Ekli görüntü"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Yeniden Bağlan"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit, kestirmenin istediği profili açamadı; bu nedenle ekran görüntüsü bu profilde."</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"Kestirme bir hatayla durdu: %s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"Sınır %s"</string>
     <string name="l_6a6fee240369" formatted="false">"Ana makinenin yanıtı okunamadı. Conduit eklentisini güncelleyip tekrar dene."</string>
@@ -1970,6 +1976,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Koordine eden devredilen ajanlar"</string>
     <string name="l_deaba4404b37" formatted="false">"Kurulumu aracınız için kopyala"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Onaylar"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Ekran görüntüsünü yeni bir sohbete taşır."</string>
     <string name="l_dec1fccaba73" formatted="false">"Bilgi"</string>
     <string name="l_df06982d09d2" formatted="false">"Hermes kendini bir uygulamadan güncellediğinde yerel kaynak değişikliklerini koru ya da at. Terminal güncellemeleri her zaman sorar."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Camgöbeği"</string>
@@ -2178,12 +2185,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes bir kişiyi değiştirmek istiyor"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Geçerli oturum durumunu göster"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit şu anda Hermes'e bağlı değil. Kendiliğinden yeniden bağlanır; biraz sonra yeniden deneyin."</string>
+    <string name="l_f9197b55df13" formatted="false">"Bu fotoğraf hakkında soruluyor"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit, Tailscale'i asla yüklemez veya yapılandırmaz ve bir adres ya da bağlantı noktası varsaymaz — ne kullanacağınızı Hermes söyler."</string>
     <string name="l_f9312169efb2" formatted="false">"Sabitlenmiş"</string>
     <string name="l_f94225dae379" formatted="false">"Kimlik belgeleri"</string>
     <string name="l_f9442961fd8c" formatted="false">"Bir süredir kimsenin dokunmadığı sohbetleri arşivler. Sabitlenmiş sohbetler kalır ve hiçbir şey silinmez."</string>
     <string name="l_f9504a1a3370" formatted="false">"Yeni Bot"</string>
     <string name="l_f9765235a857" formatted="false">"Bot Sohbetiyle Aynı"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit bu görüntüyü okuyamadı. Hermes'e Ekranı Sor için bir ekran görüntüsü veya başka bir görüntü gerekir."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Oturum Yok"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Hermes'ten HTTPS adresinizi doğrulamasını isteyin"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Bu sohbetteki dosyalar, sayfalar ve bağlantılar Hermes sohbeti kaydettiğinde burada görünür."</string>

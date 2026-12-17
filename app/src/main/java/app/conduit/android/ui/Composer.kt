@@ -70,6 +70,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -89,6 +92,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -294,9 +298,25 @@ fun Composer(
     modelName: String? = null,
     /** Tapping the ModelChip opens the model & reasoning picker; null disables the chip. */
     onOpenModelPicker: (() -> Unit)? = null,
+    /** Pending screenshot waiting for this chat's next turn (Ask Hermes About Screen). */
+    pendingScreenshot: Attachment? = null,
+    /** Discards [pendingScreenshot] and deletes its staged file. */
+    onRemovePendingScreenshot: (() -> Unit)? = null,
+    /** Non-null when the chat has messages or a running turn: moves [pendingScreenshot] to a new chat. */
+    onMoveScreenshotToNewChat: (() -> Unit)? = null,
+    /** Incremented to request keyboard focus on the composer field. */
+    focusRequestNonce: Int = 0,
 ) {
     var focused by remember { mutableStateOf(false) }
     var fullEditorOpen by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusRequestNonce) {
+        if (focusRequestNonce > 0) {
+            runCatching { focusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
@@ -317,13 +337,14 @@ fun Composer(
         onError = onAttachmentFailed,
     )
     val dictationHoldsSlot = ComposerDictation.holdsSendSlot(dictation.service.isDictating, dictation.service.isStarting)
+    val hasAnyAttachments = attachments.isNotEmpty() || pendingScreenshot != null
     val rests = ComposerLayoutPolicy.rests(
         isDictating = dictationHoldsSlot || dictation.service.isTranscribing,
-        hasText = text.isNotBlank() || attachments.isNotEmpty(),
+        hasText = text.isNotBlank() || hasAnyAttachments,
         hasFocus = focused,
         hasReply = replyReference != null,
         action = action,
-        hasAttachments = attachments.isNotEmpty(),
+        hasAttachments = hasAnyAttachments,
     )
     val showExpandEditorIcon = text.length >= 180 || text.count { it == '\n' } >= 3
 
@@ -370,7 +391,9 @@ fun Composer(
                     }
                 }
             },
-            modifier = fieldModifier.onFocusChanged { focused = it.isFocused },
+            modifier = fieldModifier
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused },
             textStyle = TextStyle(
                 color = ConduitColors.TextPrimary,
                 fontSize = 16.sp,
@@ -435,11 +458,14 @@ fun Composer(
                         modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp),
                     )
                 }
-                if (attachments.isNotEmpty()) {
+                if (hasAnyAttachments) {
                     AttachmentStrip(
                         attachments = attachments,
                         onRemove = onAttachmentRemoved,
                         onOpen = onOpenAttachment,
+                        pendingScreenshot = pendingScreenshot,
+                        onRemovePendingScreenshot = onRemovePendingScreenshot,
+                        onMoveScreenshotToNewChat = onMoveScreenshotToNewChat,
                     )
                 }
             }
@@ -616,7 +642,7 @@ fun Composer(
     if (fullEditorOpen) {
         FullScreenComposerDialog(
             text = text,
-            canSend = text.isNotBlank() || attachments.isNotEmpty(),
+            canSend = text.isNotBlank() || hasAnyAttachments,
             onTextChange = onTextChange,
             onSend = {
                 fullEditorOpen = false
@@ -747,6 +773,9 @@ private fun AttachmentStrip(
     attachments: List<Attachment>,
     onRemove: (String) -> Unit,
     onOpen: (Attachment) -> Unit,
+    pendingScreenshot: Attachment? = null,
+    onRemovePendingScreenshot: (() -> Unit)? = null,
+    onMoveScreenshotToNewChat: (() -> Unit)? = null,
 ) {
     Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(ConduitRadius.Composer))) {
         Row(
@@ -754,7 +783,18 @@ private fun AttachmentStrip(
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (pendingScreenshot != null) {
+                ComposerAttachmentChip(
+                    attachment = pendingScreenshot,
+                    onRemove = { onRemovePendingScreenshot?.invoke() },
+                    onOpen = { onOpen(pendingScreenshot) },
+                )
+                if (onMoveScreenshotToNewChat != null) {
+                    ScreenshotNewChatButton(onClick = onMoveScreenshotToNewChat)
+                }
+            }
             attachments.forEach { attachment ->
                 ComposerAttachmentChip(
                     attachment = attachment,

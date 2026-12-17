@@ -96,3 +96,15 @@ object CallBotBus {
         }
     }
 }
+
+/** A `GET_THING` `thingName` fallback from Assistant when no shortcut URI was attached. */
+object ThingLookupBus {
+    private val _pending = MutableStateFlow<String?>(null)
+    val pending: StateFlow<String?> = _pending.asStateFlow()
+
+    fun set(thingName: String) {
+        thingName.trim().takeIf { it.isNotEmpty() }?.let { _pending.value = it }
+    }
+
+    fun consume() { _pending.value = null }
+}

@@ -158,7 +158,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutBroadcastAuth`, `ShortcutEvent`, the
   OTP/magic-link filter, `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store,
   `ShortcutInboxLocalState`, `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`;
-  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action).
+  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action),
+  `ThingLookupBus` (`LaunchRequests.kt`) for the `GET_THING` `thingName` fallback when Assistant launches without a shortcut URI,
+  and `ScreenQuestion.kt` (`ScreenQuestionPolicy`, `ScreenQuestionStore`, `PendingScreenshot`, `ScreenQuestionRequest`,
+  `ParkedScreenQuestion`, owned by `ConduitApp.screenQuestions`, paired with lossless `AttachmentStaging.stageScreenshot`,
+  `ui/ScreenQuestionViews.kt`, composer/voice pending-screenshot bridging, and live-voice `ask_thread` instructions).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.

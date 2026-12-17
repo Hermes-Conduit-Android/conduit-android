@@ -31,6 +31,9 @@ import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.Resumed
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SilenceMarkerStreamFilter
+import app.conduit.android.launch.PendingScreenshot
+import app.conduit.android.launch.ScreenQuestionChatHandoff
+import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.RpcError
@@ -179,6 +182,8 @@ class ChatViewModel(
     private val cacheDashboard: String? = null,
     private val cacheProfile: String? = null,
     private val onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+    private val screenQuestions: ScreenQuestionStore? = null,
+    private val dashboardIdProvider: () -> String? = { null },
     private val hermesInboxStore: HermesInboxStore? = null,
 ) : ViewModel() {
 
@@ -813,6 +818,64 @@ class ChatViewModel(
         applyImmediate { it.copy(error = message) }
     }
 
+    /** Discards this chat's pending screenshot and deletes its staged file. */
+    fun discardPendingScreenshot() {
+        screenQuestions?.discardPending(trackedSessionIds(), dashboardIdProvider())
+    }
+
+    /**
+     * Moves this chat's pending screenshot (and any typed [carryingText]) to a brand-new chat.
+     * Restores the screenshot and reports an error if creating the new chat fails.
+     */
+    suspend fun moveComposerScreenshotToNewChat(
+        carryingText: String = _composer.value,
+        onCreated: ((String) -> Unit)? = null,
+    ): Boolean {
+        val store = screenQuestions ?: return false
+        val newId = moveVoiceScreenshotToNewChat() ?: return false
+        if (carryingText.isNotEmpty()) setComposer("")
+        store.requestHandoff(
+            ScreenQuestionChatHandoff(
+                sessionId = newId,
+                prefillText = carryingText.takeIf { it.isNotEmpty() },
+                focusComposer = true,
+            ),
+        )
+        if (onCreated != null) onCreated(newId) else _openChat.tryEmit(newId)
+        return true
+    }
+
+    /**
+     * Moves this chat's pending screenshot to a brand-new chat; returns the new session id
+     * on success, or null after restoring the screenshot and setting an error on failure.
+     */
+    suspend fun moveVoiceScreenshotToNewChat(): String? {
+        val store = screenQuestions ?: return null
+        val errorMsg = tr("Hermes could not start a new chat, so the screenshot is still in this one.")
+        if (connection.state.value != SocketState.Open) {
+            applyImmediate { it.copy(error = errorMsg) }
+            return null
+        }
+        val previousIds = trackedSessionIds()
+        val entry = store.takePendingEntry(previousIds, dashboardIdProvider()) ?: return null
+        val created = try {
+            connection.createSession()
+        } catch (t: CancellationException) {
+            store.restorePending(entry, previousIds)
+            throw t
+        } catch (_: Throwable) {
+            null
+        }
+        val newId = created?.stored?.ifBlank { created.live.orEmpty() }.orEmpty()
+        if (newId.isEmpty()) {
+            store.restorePending(entry, previousIds)
+            applyImmediate { it.copy(error = errorMsg) }
+            return null
+        }
+        store.setPending(entry.attachment, newId, entry.dashboardId, entry.kind, listOfNotNull(created?.live, created?.stored))
+        return newId
+    }
+
     private fun referenceFor(
         draft: String,
         hasAttachments: Boolean = _attachments.value.isNotEmpty(),
@@ -824,32 +887,35 @@ class ChatViewModel(
     /**
      * A typed message. A slash command runs on Hermes (`slash.exec`); any
      * other text is sent, or held locally while the socket is down, carrying
-     * the attached reply when there is one.
+     * the attached reply and any pending screenshot when present.
      *
      * `ChatReducer.userSent`, clear composer immediately, then
      * `connection.send(ids.live ?: ids.stored, text)`. On failure set
      * `state.error` and keep the text in the composer.
      */
     fun send(text: String) {
-        val attachments = _attachments.value
-        if (text.isBlank() && attachments.isEmpty()) return
-        // Location while talking to Hermes (Settings > Location): a fix goes along when it is on.
-        app.conduit.android.location.LocationHooks.messageSent?.invoke()
         val slash = Parse.parseSlashCommand(text)
         if (slash != null) {
-            // A slash command runs as typed: the reply stays attached. As iOS,
-            // a submitted draft's staged files do not go with it.
+            // A slash command runs as typed: the reply and any pending screenshot stay waiting.
+            // As iOS, a submitted draft's staged files do not go with it.
+            app.conduit.android.location.LocationHooks.messageSent?.invoke()
             _attachments.value.forEach { AttachmentStaging.delete(it) }
             _attachments.value = emptyList()
             runSlash(slash)
             return
         }
-        val reference = referenceFor(text)
+        val composerAttachments = _attachments.value
+        val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
+        val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
+        if (text.isBlank() && allAttachments.isEmpty()) return
+        // Location while talking to Hermes (Settings > Location): a fix goes along when it is on.
+        app.conduit.android.location.LocationHooks.messageSent?.invoke()
+        val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        val outbound = reference?.outboundText(mentioned, attachments.isNotEmpty()) ?: mentioned
-        if (attachments.isNotEmpty()) {
-            sendWithAttachments(text, outbound, HeldSendMode.Send, reference, attachments)
+        val outbound = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        if (allAttachments.isNotEmpty()) {
+            sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry)
             return
         }
         sendOrHold(text, outbound, HeldSendMode.Send, reference)
@@ -1186,12 +1252,14 @@ class ChatViewModel(
 
     /** Queue while a turn runs: `prompt.submit` with `queued: true` (the next turn). */
     fun queue(text: String) {
-        val attachments = _attachments.value
-        if (text.isBlank() && attachments.isEmpty()) return
-        val reference = referenceFor(text)
-        val outbound = reference?.outboundText(text, attachments.isNotEmpty()) ?: text
-        if (attachments.isNotEmpty()) {
-            sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, attachments)
+        val composerAttachments = _attachments.value
+        val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
+        val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
+        if (text.isBlank() && allAttachments.isEmpty()) return
+        val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
+        val outbound = reference?.outboundText(text, allAttachments.isNotEmpty()) ?: text
+        if (allAttachments.isNotEmpty()) {
+            sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry)
             return
         }
         sendOrHold(text, outbound, HeldSendMode.Queue, reference)
@@ -1204,12 +1272,14 @@ class ChatViewModel(
      * redirect the gateway answered is never replayed blindly.
      */
     fun steer(text: String) {
-        if (text.isBlank()) return
-        val attachments = _attachments.value
-        if (attachments.isNotEmpty()) {
-            val reference = referenceFor(text)
+        val composerAttachments = _attachments.value
+        val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
+        val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
+        if (text.isBlank() && allAttachments.isEmpty()) return
+        if (allAttachments.isNotEmpty()) {
+            val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(text, true) ?: text
-            sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, attachments)
+            sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
@@ -1304,12 +1374,14 @@ class ChatViewModel(
 
     /** iOS Interrupt (`AppState+Steering.swift:91`): stop the running turn, then send. */
     private fun interruptAndSend(text: String) {
-        if (text.isBlank()) return
-        val attachments = _attachments.value
-        if (attachments.isNotEmpty()) {
-            val reference = referenceFor(text)
+        val composerAttachments = _attachments.value
+        val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
+        val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
+        if (text.isBlank() && allAttachments.isEmpty()) return
+        if (allAttachments.isNotEmpty()) {
+            val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(text, true) ?: text
-            sendWithAttachments(text, outbound, HeldSendMode.Interrupt, reference, attachments)
+            sendWithAttachments(text, outbound, HeldSendMode.Interrupt, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
@@ -1394,13 +1466,24 @@ class ChatViewModel(
         mode: HeldSendMode,
         reference: ComposerReplyReference?,
         attachments: List<Attachment>,
+        pendingScreenshot: PendingScreenshot? = null,
         bypassRunningGuard: Boolean = false,
     ) {
         if (!bypassRunningGuard && guardRunningInboxSession(mode) {
-                sendWithAttachments(draft, outbound, mode, reference, attachments, bypassRunningGuard = true)
+                val retryPending = if (pendingScreenshot != null) {
+                    screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
+                } else {
+                    null
+                }
+                sendWithAttachments(draft, outbound, mode, reference, attachments, retryPending, bypassRunningGuard = true)
             }
-        ) return
+        ) {
+            pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
+            return
+        }
+        val allAttachments = listOfNotNull(pendingScreenshot?.attachment) + attachments
         if (mustHold) {
+            pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
             applyImmediate {
                 it.copy(error = trf("Attachment failed: %s", tr("Gateway connection is unavailable.")))
             }
@@ -1408,7 +1491,7 @@ class ChatViewModel(
         }
         val wasBusy = _source.value.busy
         applyImmediate {
-            ChatReducer.userSent(it, outbound, attachments = attachments)
+            ChatReducer.userSent(it, outbound, attachments = allAttachments)
         }
         val localId = _source.value.messages.last().id
         _composer.value = ""
@@ -1421,7 +1504,7 @@ class ChatViewModel(
             try {
                 // Reading and re-encoding a file is disk and bitmap work, not
                 // the main thread's (iOS does the same detached).
-                val staged = withContext(ioDispatcher) { stageUploads(target, attachments) }
+                val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
                 deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences))
             } catch (t: Throwable) {
@@ -1437,7 +1520,9 @@ class ChatViewModel(
                 _composer.value = draft
                 _replyReference.value = reference
                 _attachments.value = attachments
+                pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
                 refreshSuggestions(draft)
+                if (t is CancellationException) throw t
             }
         }
     }
@@ -3045,6 +3130,8 @@ class ChatViewModel(
             profile: String? = null,
             alternateSessionIds: List<String> = emptyList(),
             onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+            screenQuestions: ScreenQuestionStore? = null,
+            dashboardIdProvider: () -> String? = { null },
             hermesInboxStore: HermesInboxStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
@@ -3072,6 +3159,8 @@ class ChatViewModel(
                 cacheDashboard = dashboard,
                 cacheProfile = dashboardProfile,
                 onNotificationEvent = onNotificationEvent,
+                screenQuestions = screenQuestions,
+                dashboardIdProvider = dashboardIdProvider,
                 hermesInboxStore = hermesInboxStore,
             )
         }
@@ -3083,6 +3172,8 @@ class ChatViewModel(
             profile: String? = null,
             cache: ChatCache? = null,
             onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+            screenQuestions: ScreenQuestionStore? = null,
+            dashboardIdProvider: () -> String? = { null },
             hermesInboxStore: HermesInboxStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
@@ -3096,6 +3187,8 @@ class ChatViewModel(
                 cacheDashboard = credentials?.baseUrl,
                 cacheProfile = credentials?.profile,
                 onNotificationEvent = onNotificationEvent,
+                screenQuestions = screenQuestions,
+                dashboardIdProvider = dashboardIdProvider,
                 hermesInboxStore = hermesInboxStore,
             )
         }

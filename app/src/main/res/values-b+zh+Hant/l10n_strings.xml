@@ -147,6 +147,7 @@
     <string name="l_0aa701170603" formatted="false">"使用你現有的 HTTPS 網域"</string>
     <string name="l_0af9d1d9d310" formatted="false">"%s 位於 %s"</string>
     <string name="l_0b081a8ef476" formatted="false">"免費使用"</string>
+    <string name="l_0b09326eddde" formatted="false">"正在通話，所以截圖在目前的設定檔中，而不是捷徑要求的那個。"</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit 在傳送前已逾時。未傳送任何內容，請再試一次。"</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"正在準備…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"工作流程會像這個機器人在 Hermes 中的聊天一樣要求核准。"</string>
@@ -320,6 +321,7 @@
     <string name="l_191cf102e73e" formatted="false">"無法封存此對話：%s"</string>
     <string name="l_19221935e180" formatted="false">"無法加入：%s"</string>
     <string name="l_192daf174210" formatted="false">"你知道 Hermes 電腦的區域網路 IP 位址。"</string>
+    <string name="l_192f0e0c6036" formatted="false">"詢問這張截圖"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"明天"</string>
     <string name="l_1993488e3b46" formatted="false">"更顯眼"</string>
     <string name="l_19adc47be34b" formatted="false">"資料夾"</string>
@@ -916,6 +918,7 @@
     <string name="l_4ca981da138c" formatted="false">"環境變數傳遞"</string>
     <string name="l_4cb4a9e29a76" formatted="false">"這會永久刪除「%s」，且無法復原。"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"與%s聊天"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes 無法為截圖開始聊天。截圖已保留，Hermes 就緒後會附加上去。"</string>
     <string name="l_4cd5be38c664" formatted="false">"登入"</string>
     <string name="l_4ce8f3f21380" formatted="false">"無法安裝連接器：%s"</string>
     <string name="l_4cead28b31d2" formatted="false">"Hermes 會讀取過去一週及你所選時段內的行程，但無法加入、更改或刪除。適合與他人共享的行事曆。"</string>
@@ -1142,6 +1145,7 @@
     <string name="l_6085227ed009" formatted="false">"Pulse 略過的"</string>
     <string name="l_60907e38f7ac" formatted="false">"掃描代碼"</string>
     <string name="l_60b8cd047274" formatted="false">"留空即可沿用看板的專案目錄：%s"</string>
+    <string name="l_60c152d92dff" formatted="false">"截圖"</string>
     <string name="l_60c6319ba596" formatted="false">"搜尋名稱和聊天"</string>
     <string name="l_610a8c46f488" formatted="false">"正在產生音訊"</string>
     <string name="l_611a74dfa63a" formatted="false">"正在載入機器人…"</string>
@@ -1191,6 +1195,7 @@
     <string name="l_654efd2f9fa8" formatted="false">"API 重試次數"</string>
     <string name="l_655ae9d9ce38" formatted="false">"哲學家"</string>
     <string name="l_6570c8c7f65e" formatted="false">"找不到此設定檔已配對的閘道器。"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes 無法開始新聊天，因此截圖仍在這個聊天中。"</string>
     <string name="l_65a4970ce856" formatted="false">"參與其中"</string>
     <string name="l_65bfc9cee585" formatted="false">"已提出"</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes 無法掃描此技能，因此無法從這裡安裝。"</string>
@@ -1227,6 +1232,7 @@
     <string name="l_69782a569bf4" formatted="false">"附加的影像"</string>
     <string name="l_6988b16a8fd2" formatted="false">"重新連線"</string>
     <string name="l_6990f01ad9d2" formatted="false">"使用中"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit 無法打開捷徑指定的設定檔，因此截圖在目前這個設定檔中。"</string>
     <string name="l_6a0e66a55b9c" formatted="false">"主機會立即撥打電話來電要響的那支手機，不開聊天室、不用模型，並會說明撥打結果。"</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"捷徑因錯誤而停止：%s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"上限 %s"</string>
@@ -2638,6 +2644,7 @@
     <string name="l_deaba4404b37" formatted="false">"複製給你的代理程式的設定"</string>
     <string name="l_deb65dccb4cb" formatted="false">"主題、強調色與頭像形狀"</string>
     <string name="l_deb9d03cf06d" formatted="false">"核准"</string>
+    <string name="l_debe2cfa1146" formatted="false">"將截圖移到新聊天。"</string>
     <string name="l_dec1fccaba73" formatted="false">"知識"</string>
     <string name="l_dedf4871ad71" formatted="false">"Gemini Live 目前需要在 Hermes 伺服器上設定 GEMINI_API_KEY 或 GOOGLE_API_KEY。conduit_push 外掛尚未能從 Google AI Ultra OAuth 登入鑄造 Live 權杖。"</string>
     <string name="l_df06982d09d2" formatted="false">"Hermes 從應用程式自我更新時，保留或捨棄本機原始碼變更。從終端機更新時一律會詢問。"</string>
@@ -2920,6 +2927,7 @@
     <string name="l_f8dfaad6cf91" formatted="false">"伺服器錯誤（HTTP %s）"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"顯示目前工作階段的狀態"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit 目前未連線到 Hermes。它會自動重新連線，請稍後再試。"</string>
+    <string name="l_f9197b55df13" formatted="false">"詢問這張照片"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit 絕不會安裝或設定 Tailscale，也不會預設位址或連接埠：Hermes 會告訴你該用什麼。"</string>
     <string name="l_f92c73b039e7" formatted="false">"排程工作執行時，其報告會出現在該聊天室中。"</string>
     <string name="l_f9312169efb2" formatted="false">"已釘選"</string>
@@ -2929,6 +2937,7 @@
     <string name="l_f9547866358e" formatted="false">"請在下方選擇 UnifiedPush 分發器（ntfy、NextPush 或 Sunup），接收自架推播。"</string>
     <string name="l_f971209e2e1b" formatted="false">"不在其中的有：%s"</string>
     <string name="l_f9765235a857" formatted="false">"與機器人聊天相同"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit 無法讀取該影像。「向 Hermes 詢問畫面內容」需要截圖或其他影像。"</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"沒有工作階段"</string>
     <string name="l_f9a4440fa3c1" formatted="false">"仍要連線"</string>
     <string name="l_f9b1f400d23f" formatted="false">"私人地點"</string>
