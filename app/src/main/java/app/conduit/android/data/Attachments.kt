@@ -50,16 +50,24 @@ data class Attachment(
 
 /**
  * The largest file Conduit stages for upload. Device-only preference, like
- * Hermes Desktop's: 16 MB by default, raisable up to what the Hermes host
- * accepts (`ComposerAttachments.swift:16-31`).
+ * Hermes Desktop's: 8 or 16 MB, matching the largest file the phone can send.
  */
 object AttachmentSizeLimit {
     const val DEFAULT_MEGABYTES = 16
+
+    /** `Connection.attachFile`/`attachImage` inline the bytes as base64 in one JSON-RPC frame. */
+    const val INLINE_MAXIMUM_MEGABYTES = 16
+
+    /**
+     * Hermes Desktop's ceiling. Android's transport cannot reach it: every
+     * attachment goes inline in one JSON-RPC frame, capped at
+     * [INLINE_MAXIMUM_MEGABYTES].
+     */
     const val HOST_MAXIMUM_MEGABYTES = 256
-    val CHOICES = listOf(8, 16, 32, 64, 128, 256)
+    val CHOICES = listOf(8, 16)
 
     fun clampedMegabytes(value: Int): Int =
-        if (value <= 0) DEFAULT_MEGABYTES else minOf(value, HOST_MAXIMUM_MEGABYTES)
+        if (value <= 0) DEFAULT_MEGABYTES else minOf(value, INLINE_MAXIMUM_MEGABYTES)
 
     fun byteLimit(megabytes: Int = DEFAULT_MEGABYTES): Long =
         clampedMegabytes(megabytes).toLong() * 1024L * 1024L
@@ -67,7 +75,7 @@ object AttachmentSizeLimit {
     fun allows(byteCount: Long, megabytes: Int = DEFAULT_MEGABYTES): Boolean =
         byteCount <= byteLimit(megabytes)
 
-    /** Above Desktop's default the settings screen warns about memory. */
+    /** Kept for its callers; no selectable limit is above the default. */
     fun isRisky(megabytes: Int): Boolean = clampedMegabytes(megabytes) > DEFAULT_MEGABYTES
 
     /** Binary, like the limit, so a file at exactly 16 MB reads "16 MB". */
@@ -104,6 +112,20 @@ object AttachmentSizeLimit {
         }
         val list = names.joinToString(", ")
         return trf("These files are larger than the %s MB attachment limit: %s. You can raise the limit in Settings › Chat.", limit, list)
+    }
+
+    /**
+     * Words for a file past what one Conduit message can carry: the ceiling
+     * is the transport's, so there is no setting to raise.
+     */
+    fun inlineTooLargeMessage(names: List<String>, megabytes: Int = DEFAULT_MEGABYTES): String {
+        val limit = clampedMegabytes(megabytes).toString()
+        if (names.size == 1) {
+            val name = names.first()
+            return trf("%s is larger than the %s MB Conduit can send. Conduit sends attachments inside one message, so larger files can't be attached yet.", name, limit)
+        }
+        val list = names.joinToString(", ")
+        return trf("These files are larger than the %s MB Conduit can send: %s. Conduit sends attachments inside one message, so larger files can't be attached yet.", limit, list)
     }
 
     /** iOS `AttachmentError.unreadableFile` (`AttachmentHelper.swift:76-83`). */
@@ -1049,12 +1071,15 @@ object AttachmentStaging {
      */
     data class UploadFile(val bytes: ByteArray, val name: String, val mimeType: String)
 
-    fun preparePicture(attachment: Attachment): UploadFile? {
+    fun preparePicture(
+        attachment: Attachment,
+        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+    ): UploadFile? {
         val file = fileOf(attachment) ?: return null
         if (!file.exists()) return null
         // An animation (a GIF) goes as it is: re-encoding would keep one frame.
         if (attachment.mimeType.equals("image/gif", ignoreCase = true)) {
-            val bytes = readBytes(attachment) ?: return null
+            val bytes = readBytes(attachment, limitMegabytes) ?: return null
             return UploadFile(bytes, attachment.name, "image/gif")
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1062,7 +1087,7 @@ object AttachmentStaging {
         val needsWork = bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
             PictureUpload.shouldResize(bounds.outWidth, bounds.outHeight)
         if (!needsWork) {
-            val bytes = readBytes(attachment) ?: return null
+            val bytes = readBytes(attachment, limitMegabytes) ?: return null
             return UploadFile(bytes, attachment.name, AttachmentTypePolicy.mimeType(attachment.mimeType))
         }
         val temp = File(file.parentFile ?: return null, "upload-" + UUID.randomUUID())

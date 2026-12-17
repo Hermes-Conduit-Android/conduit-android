@@ -141,11 +141,13 @@ class ChatDeviceSettingsTest {
     @Test
     fun `the attachment limit clamps to what the composer accepts`() {
         assertEquals(AttachmentSizeLimit.CHOICES, ChatAttachmentLimitPolicy.CHOICES)
+        assertEquals(listOf(8, 16), AttachmentSizeLimit.CHOICES)
         assertEquals(16, ChatAttachmentLimitPolicy.fromStored(null))
         assertEquals(16, ChatAttachmentLimitPolicy.fromStored(0))
-        assertEquals(32, ChatAttachmentLimitPolicy.fromStored(32))
-        assertEquals(256, ChatAttachmentLimitPolicy.fromStored(1_000))
-        assertTrue(ChatAttachmentLimitPolicy.isRisky(32))
+        assertEquals(8, ChatAttachmentLimitPolicy.fromStored(8))
+        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(32))
+        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(1_000))
+        assertFalse(ChatAttachmentLimitPolicy.isRisky(32))
         assertFalse(ChatAttachmentLimitPolicy.isRisky(16))
     }
 
@@ -274,7 +276,7 @@ class ChatDeviceSettingsTest {
             autocorrect = false,
             collapseLongReplies = true,
             longReplyLines = 15,
-            attachmentLimitMegabytes = 64,
+            attachmentLimitMegabytes = 8,
             stepSummary = "Hidden",
             cronReports = false,
             haptics = false,
@@ -285,7 +287,7 @@ class ChatDeviceSettingsTest {
         assertFalse(values.autocorrect)
         assertTrue(values.collapseLongReplies)
         assertEquals(15, values.longReplyLines)
-        assertEquals(64, values.attachmentLimitMegabytes)
+        assertEquals(8, values.attachmentLimitMegabytes)
         assertEquals(ChatStepSummary.Hidden, values.stepSummary)
         assertFalse(values.cronReports)
         assertFalse(values.haptics)
