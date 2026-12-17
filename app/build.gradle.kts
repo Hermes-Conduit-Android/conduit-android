@@ -79,16 +79,14 @@ android {
         // Robolectric (src/test ...ChannelsTest): the merged manifest and
         // resources on the unit-test classpath, as Robolectric requires.
         unitTests.isIncludeAndroidResources = true
-        // Every unit test used to share one JVM. Robolectric sandboxes and Compose
-        // test environments never give that heap back, so by the time the Compose UI
-        // tests run the default 512 MB heap is gone and the Recomposer coroutine dies
-        // with OutOfMemoryError -- which surfaces as kotlinx.coroutines.test
-        // .UncaughtExceptionsBeforeTest on the next compose test, not as an OOM. Give
-        // the test JVM room (CI only sized the Gradle daemon, never this) and restart
-        // it every 16 classes so the retained heap cannot grow without bound.
+        // The old single shared 512 MB test JVM heap caused Robolectric/Compose tests
+        // to die with OutOfMemoryError -- which surfaces as kotlinx.coroutines.test
+        // .UncaughtExceptionsBeforeTest on the next test, not as an OOM. Forking
+        // every 16 classes made CI re-pay Robolectric sandbox startup and blew the
+        // 20-minute job timeout, so we only raise the heap (CI sized the Gradle
+        // daemon, never this).
         unitTests.all {
-            it.maxHeapSize = "1536m"
-            it.forkEvery = 16
+            it.maxHeapSize = "2g"
         }
     }
 
