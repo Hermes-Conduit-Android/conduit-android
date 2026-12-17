@@ -23,6 +23,7 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.RegistryCredentialStore
@@ -156,6 +157,10 @@ class ConduitApp : Application() {
 
     /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
     val needsYouStore: NeedsYouStore = NeedsYouStore()
+
+    /** App-scoped store for Hermes scheduled-job Inbox (`inbox.list` / `inbox.read`). */
+    lateinit var hermesInboxStore: HermesInboxStore
+        private set
 
     @Volatile
     private var lastKnownBotProfiles: List<String> = emptyList()
@@ -430,6 +435,13 @@ class ConduitApp : Application() {
 
         conduitConnection = ConnectionAdapter(connection)
         screenQuestions = ScreenQuestionStore.create(this)
+        hermesInboxStore = HermesInboxStore(
+            connection = conduitConnection,
+            scope = appScope,
+            dashboardScope = { activeWorkDashboardScope() },
+            activeProfile = { connection.savedCredentials()?.profile ?: credentialStore.load()?.profile ?: "default" },
+            isForeground = { hasForegroundActivity() },
+        )
         chatShortcuts = ChatShortcutIndexer(
             scope = appScope,
             contextProvider = ::chatIndexContext,
@@ -722,8 +734,10 @@ class ConduitApp : Application() {
             botWorkStore.switchDashboard()
             botWorkCache.wipeAll()
             needsYouStore.reset()
+            hermesInboxStore.resetForSignOut()
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
+            DiagLog.beginChat()
             chatShortcuts.clear()
             screenQuestions.discardAll()
             ThingLookupBus.consume()
@@ -734,8 +748,10 @@ class ConduitApp : Application() {
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
+            hermesInboxStore.resetForDashboardSwitch(activeWorkDashboardScope())
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
+            DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()
             screenQuestions.discardAll()
@@ -744,6 +760,7 @@ class ConduitApp : Application() {
             primeBotRosterIfEmpty(currentDashboardScope)
             appScope.launch { shortcutInbox.drainShortcutInbox() }
         }
+        connection.onProfileChanged = hermesInboxStore::onProfileChanged
         syncDirectNotificationRuntime()
 
         // Staged files outlive their drafts (a sent bubble previews from
@@ -844,6 +861,7 @@ class ConduitApp : Application() {
                 if (startedActivities == 1) {
                     appUpdater.setAppInForeground(true)
                     appUpdater.onAppOpened()
+                    hermesInboxStore.onForegroundChanged(true)
                     // A config change recreates the sole activity (stop to
                     // 0, start to 1) without the phone leaving foreground:
                     // its token already reconciled, so skip the relaunch.
@@ -877,6 +895,7 @@ class ConduitApp : Application() {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {
                     appUpdater.setAppInForeground(false)
+                    hermesInboxStore.onForegroundChanged(false)
                     chatOnScreenSync.clear()
                     syncDirectNotificationRuntime()
                 }

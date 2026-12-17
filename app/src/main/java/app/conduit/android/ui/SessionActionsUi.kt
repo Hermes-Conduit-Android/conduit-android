@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Archive
@@ -61,6 +64,11 @@ sealed interface SessionAction {
     data object ReorderPinned : SessionAction
     data object MarkDone : SessionAction
     data object MarkNotDone : SessionAction
+    data object Unmute : SessionAction
+    data object MuteFifteenMinutes : SessionAction
+    data object MuteOneHour : SessionAction
+    data object MuteOneDay : SessionAction
+    data object MuteUntilUnmuted : SessionAction
     data object Archive : SessionAction
     data object Delete : SessionAction
 }
@@ -226,8 +234,18 @@ fun ReorderPinnedSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ConduitColors.Background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
             Text(
                 text = tr("Reorder pinned chats"),
                 color = ConduitColors.TextPrimary,

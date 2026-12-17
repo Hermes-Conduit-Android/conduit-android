@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -263,8 +264,12 @@ fun BotsScreen(
     onOpenPulse: (() -> Unit)? = null,
     /** Optional Artifacts shortcut callback (wired when shell provides it). */
     onOpenArtifacts: (() -> Unit)? = null,
+    /** Optional Inbox shortcut callback (non-null only when the server supports Inbox). */
+    onOpenInbox: (() -> Unit)? = null,
     /** Unseen Pulse badge count for the Pulse shortcut pill dot. */
     pulseUnseenCount: Int = 0,
+    /** Unread scheduled-job Inbox count for the Inbox shortcut pill dot. */
+    inboxUnreadCount: Int = 0,
     /** Optional callback to open a specific group room directly by roomId; falls back to [onOpenGroups]. */
     onOpenRoom: ((String) -> Unit)? = null,
     /** Optional connection for loading hosted group rooms inline; defaults to app connection. */
@@ -639,9 +644,11 @@ fun BotsScreen(
                 searchOpen = false
             },
             pulseUnseenCount = pulseUnseenCount,
+            inboxUnreadCount = inboxUnreadCount,
             onNewBot = onNewBot,
             onOpenPulse = onOpenPulse,
             onOpenArtifacts = onOpenArtifacts,
+            onOpenInbox = onOpenInbox,
         )
 
         state.notice?.let { message ->
@@ -1224,9 +1231,11 @@ private fun BotsHomeHeader(
     onOpenSearch: () -> Unit,
     onCancelSearch: () -> Unit,
     pulseUnseenCount: Int,
+    inboxUnreadCount: Int,
     onNewBot: (() -> Unit)?,
     onOpenPulse: (() -> Unit)?,
     onOpenArtifacts: (() -> Unit)?,
+    onOpenInbox: (() -> Unit)?,
 ) {
     val view = LocalView.current
     Column(
@@ -1301,7 +1310,7 @@ private fun BotsHomeHeader(
                 onQueryChange = onQueryChange,
                 onCancel = onCancelSearch,
             )
-        } else if (onOpenPulse != null || onOpenArtifacts != null) {
+        } else if (onOpenPulse != null || onOpenArtifacts != null || onOpenInbox != null) {
             ClampedFontScale(maxFontScale = 1.35f) {
                 Row(
                     modifier = Modifier
@@ -1332,6 +1341,19 @@ private fun BotsHomeHeader(
                             onClick = {
                                 Haptics.tap(view)
                                 onOpenArtifacts()
+                            },
+                        )
+                    }
+                    if (onOpenInbox != null) {
+                        BotsHomeShortcutPill(
+                            label = tr("Inbox"),
+                            icon = Icons.Rounded.Inbox,
+                            iconTint = ConduitColors.Accent,
+                            showDot = inboxUnreadCount > 0,
+                            contentDescriptionOverride = inboxContentDescription(inboxUnreadCount),
+                            onClick = {
+                                Haptics.tap(view)
+                                onOpenInbox()
                             },
                         )
                     }
@@ -1412,8 +1434,12 @@ private fun BotsHomeShortcutPill(
     icon: ImageVector,
     iconTint: Color,
     showDot: Boolean,
+    contentDescriptionOverride: String? = null,
     onClick: () -> Unit,
 ) {
+    val pillModifier = Modifier.defaultMinSize(minHeight = 32.dp).let { base ->
+        contentDescriptionOverride?.let { desc -> base.semantics(mergeDescendants = true) { contentDescription = desc } } ?: base
+    }
     Box(
         modifier = Modifier.heightIn(min = 44.dp),
         contentAlignment = Alignment.Center,
@@ -1421,7 +1447,7 @@ private fun BotsHomeShortcutPill(
         ConduitGlassControl(
             cornerRadius = 16.dp,
             onClick = onClick,
-            modifier = Modifier.defaultMinSize(minHeight = 32.dp),
+            modifier = pillModifier,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1439,6 +1465,7 @@ private fun BotsHomeShortcutPill(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = ConduitColors.TextPrimary,
                     maxLines = 1,
+                    modifier = if (contentDescriptionOverride != null) Modifier.clearAndSetSemantics {} else Modifier,
                 )
                 if (showDot) {
                     Box(

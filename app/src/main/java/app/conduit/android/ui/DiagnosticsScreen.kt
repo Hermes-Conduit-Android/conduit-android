@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +50,10 @@ import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings > Diagnostics: what the app did recently, in an explicit redacted
@@ -57,13 +62,15 @@ import kotlinx.coroutines.delay
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val entries by DiagLog.entries.collectAsStateWithLifecycle()
+    val chatStatus by DiagLog.chatStatus.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticePositive by remember { mutableStateOf(false) }
-    var pendingSave by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(chatStatus.lastHostEventAt != null) {
+        if (chatStatus.lastHostEventAt == null) return@LaunchedEffect
         while (true) {
             now = System.currentTimeMillis()
             delay(1000)
@@ -78,31 +85,40 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val savePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
-        val text = pendingSave
-        pendingSave = null
-        if (uri != null && text != null) {
-            val written = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                    ?: error("no output stream")
-            }.isSuccess
-            report(if (written) tr("Diagnostics saved.") else tr("Couldn't save diagnostics."), written)
+        if (uri != null) {
+            scope.launch {
+                val written = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val text = DiagLog.snapshotText(context)
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                            ?: error("no output stream")
+                    }.isSuccess
+                }
+                report(if (written) tr("Diagnostics saved.") else tr("Couldn't save diagnostics."), written)
+            }
         }
     }
 
     fun share() {
-        val text = DiagLog.snapshotText(context)
-        val shared = runCatching {
-            val folder = File(context.cacheDir, "diagnostics").apply { mkdirs() }
-            val file = File(folder, "conduit-diagnostics.txt").apply { writeText(text) }
-            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = DiagLog.snapshotText(context)
+                    val folder = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+                    val file = File(folder, "conduit-diagnostics.txt").apply { writeText(text) }
+                    FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                }.getOrNull()
             }
-            context.startActivity(Intent.createChooser(send, tr("Share")))
-        }.isSuccess
-        if (!shared) report(tr("Couldn't share diagnostics."), false)
+            val shared = uri != null && runCatching {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, tr("Share")))
+            }.isSuccess
+            if (!shared) report(tr("Couldn't share diagnostics."), false)
+        }
     }
 
     BackHandler(onBack = onBack)
@@ -126,10 +142,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 ConduitCapsuleIconButton(
                     icon = Icons.Rounded.Save,
                     contentDescription = tr("Save to file"),
-                    onClick = {
-                        pendingSave = DiagLog.snapshotText(context)
-                        savePicker.launch("conduit-diagnostics.txt")
-                    },
+                    onClick = { savePicker.launch("conduit-diagnostics.txt") },
                 )
                 ConduitCapsuleIconButton(
                     icon = Icons.Rounded.Share,
@@ -149,11 +162,14 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         },
     ) {
         item(key = "diagnostics-readouts") {
-            val newest = entries.lastOrNull()
-            val running = hostRunning(entries)
-            val lastEvent = newest?.let {
-                trf("Last event: %ss ago", ((now - it.at).coerceAtLeast(0L) / 1000).toString())
-            } ?: tr("Last event: —")
+            val running = when (chatStatus.hostRunning) {
+                true -> tr("yes")
+                false -> tr("no")
+                null -> tr("unknown")
+            }
+            val lastHostEvent = chatStatus.lastHostEventAt?.let { at ->
+                trf("Last host event: %ss ago", ((now - at).coerceAtLeast(0L) / 1000L).toString())
+            } ?: tr("Last host event: —")
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -168,8 +184,8 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                         color = ConduitColors.TextPrimary,
                     )
                     Text(
-                        text = lastEvent,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = lastHostEvent,
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                         color = ConduitColors.TextSecondary,
                     )
                 }
@@ -210,15 +226,6 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     }
 }
 
-private fun hostRunning(entries: List<DiagEntry>): String {
-    val message = entries.lastOrNull { it.tag == "turn" && it.message.contains("running=") }?.message ?: return tr("unknown")
-    return when {
-        message.contains("running=true") -> tr("yes")
-        message.contains("running=false") -> tr("no")
-        else -> tr("unknown")
-    }
-}
-
 @Composable
 private fun EntryRow(entry: DiagEntry) {
     Row(
@@ -230,9 +237,9 @@ private fun EntryRow(entry: DiagEntry) {
         Text(
             text = entry.tag,
             style = MaterialTheme.typography.labelSmall,
-            color = ConduitColors.TextTertiary,
+            color = ConduitColors.TextSecondary,
             maxLines = 1,
-            modifier = Modifier.width(44.dp),
+            modifier = Modifier.widthIn(min = 44.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(

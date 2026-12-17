@@ -552,6 +552,31 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return makeFolderResult
     }
 
+    // scheduled-job Inbox RPCs
+    var sendsChangeEventsOverride: Boolean = false
+    override val sendsChangeEvents: Boolean get() = sendsChangeEventsOverride
+    val inboxListCalls = mutableListOf<Int>()
+    var inboxListHandler: (suspend (Int) -> app.conduit.android.data.HermesInboxListResponse)? = null
+    var inboxListResult = app.conduit.android.data.HermesInboxListResponse(emptyList(), 0)
+    var inboxListError: Throwable? = null
+    val inboxMarkReadCalls = mutableListOf<Pair<String, Boolean>>()
+    var inboxMarkReadHandler: (suspend (String, Boolean) -> Boolean)? = null
+    var inboxMarkReadError: Throwable? = null
+
+    override suspend fun inboxList(limit: Int): app.conduit.android.data.HermesInboxListResponse {
+        inboxListCalls += limit
+        inboxListHandler?.let { return it(limit) }
+        inboxListError?.let { throw it }
+        return inboxListResult
+    }
+
+    override suspend fun inboxMarkRead(sessionId: String, read: Boolean): Boolean {
+        inboxMarkReadCalls += sessionId to read
+        inboxMarkReadHandler?.let { return it(sessionId, read) }
+        inboxMarkReadError?.let { throw it }
+        return !read
+    }
+
     // test helpers
     fun tryEmitEvent(e: StreamEvent): Boolean = events.tryEmit(e)
     suspend fun emitEvent(e: StreamEvent) = events.emit(e)

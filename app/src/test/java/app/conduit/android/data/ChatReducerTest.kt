@@ -9,6 +9,7 @@ import app.conduit.android.proto.NoticeLevel
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.proto.ToolStep
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -297,9 +298,89 @@ class ChatReducerTest {
     }
 
     @Test
-    fun `error event sets error`() {
-        val s = reduce(empty, StreamEvent.Error(LIVE, "boom"))
-        assertEquals("boom", s.error)
+    fun `error and interrupted clear working state approval unfinished tools and segmentBase`() {
+        val approval = Approval(sessionId = LIVE, requestId = "r1", command = "rm -rf /", description = "danger")
+        val active = ChatState(
+            messages = listOf(
+                ChatMessage(
+                    id = "a1",
+                    role = Role.Assistant,
+                    text = "partial",
+                    tools = listOf(ToolStep(id = "t1", name = "terminal", input = "ls", output = null, done = false)),
+                ),
+            ),
+            busy = true,
+            streaming = true,
+            approval = approval,
+            turnId = "t1",
+            segmentBase = 7,
+        )
+
+        val errored = reduce(active, StreamEvent.Error(LIVE, "boom"))
+        assertEquals("boom", errored.error)
+        assertFalse(errored.busy)
+        assertFalse(errored.streaming)
+        assertNull(errored.approval)
+        assertEquals(0, errored.segmentBase)
+        assertNull(errored.turnId)
+        assertTrue(errored.messages.single().tools.single().done)
+
+        val interrupted = reduce(active, StreamEvent.Interrupted(LIVE))
+        assertNull(interrupted.error)
+        assertFalse(interrupted.busy)
+        assertFalse(interrupted.streaming)
+        assertNull(interrupted.approval)
+        assertEquals(0, interrupted.segmentBase)
+        assertNull(interrupted.turnId)
+        assertTrue(interrupted.messages.single().tools.single().done)
+    }
+
+    @Test
+    fun `busy and running false clear working state turnId segmentBase and unfinished tools`() {
+        val active = ChatState(
+            messages = listOf(
+                ChatMessage(
+                    id = "a1",
+                    role = Role.Assistant,
+                    text = "partial",
+                    tools = listOf(ToolStep(id = "t1", name = "terminal", input = "ls", output = null, done = false)),
+                ),
+            ),
+            busy = true,
+            streaming = true,
+            turnId = "t1",
+            segmentBase = 7,
+        )
+
+        assertTrue(reduce(empty, StreamEvent.Busy(LIVE, busy = true)).busy)
+
+        for (event in listOf(StreamEvent.Busy(LIVE, busy = false), StreamEvent.Running(LIVE, running = false))) {
+            val idle = reduce(active, event)
+            assertFalse(idle.busy)
+            assertFalse(idle.streaming)
+            assertEquals(0, idle.segmentBase)
+            assertNull(idle.turnId)
+            assertTrue(idle.messages.single().tools.single().done)
+        }
+    }
+
+    @Test
+    fun `turn-settling events prune an empty trailing assistant shell`() {
+        val user = ChatMessage(id = "u1", role = Role.User, text = "hi")
+        val shell = ChatMessage(id = "a1", role = Role.Assistant, text = "")
+        val active = ChatState(messages = listOf(user, shell), busy = true, streaming = true, turnId = "t1", segmentBase = 3)
+
+        for (
+            event in listOf(
+                StreamEvent.Error(LIVE, "boom"),
+                StreamEvent.Interrupted(LIVE),
+                StreamEvent.Busy(LIVE, busy = false),
+                StreamEvent.Running(LIVE, running = false),
+            )
+        ) {
+            val settled = reduce(active, event)
+            assertEquals(listOf(user), settled.messages)
+        }
     }
 
     // --- resumeAfterDropReplacesPartialStream ---

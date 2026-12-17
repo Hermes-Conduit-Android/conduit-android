@@ -12,7 +12,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | Package | Responsibility | Key files / classes |
 |---|---|---|
 | app entry (`app.conduit.android`) | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
-| `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `LocalChatNoteStore.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
+| `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `LocalChatNoteStore.kt`, `DiagLog.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
 | `proto/` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt`, `Cards*` (`BoardCards.kt`, `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) |
 | `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt` |
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
@@ -34,7 +34,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## App entry and lifecycle
 
 - **App entry** (`ConduitApp.kt`, `MainActivity.kt`, both in `app.conduit.android`). `ConduitApp` (`Application`) is the process wiring
-  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes launcher shortcuts
+  point. In `onCreate` it installs the redacted crash handler (`DiagLog.installCrashHandler`), then runs `AppLanguageController.init`, loads `AppearanceSettings`, publishes launcher shortcuts
   (`AppShortcuts.publish`), refreshes the launcher widget, and wires the debounced `ChatShortcutIndexer` (fed by
   `SessionsViewModel`, `BotsViewModel`, `connection.onBotRosterLoaded`, cleared on `onSignedOut`, `onDashboardChanged`, and biometric-locked sign-ins). It builds **one shared OkHttp client** for both REST and WebSockets
   (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
@@ -64,7 +64,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`launch/ShareIntentReader.kt` copies the files into a composer draft at once while the sender's read permission lasts),
   push-notification taps (`PushTapBus`, including answered-call extras that open the chat's voice), and answered-call notification
   dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
-  `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `chat/new`,
+  `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `inbox`, `chat/new`,
   `chat/{stored}?profile={profile}`, `project-chat?cwd={cwd}&profile={profile}`, `workspace?path={path}&profile={profile}`,
   `artifacts?sessions={sessions}&folder={folder}&profile={profile}`, `bot-editor/{profile}`,
   `bot-work-settings/{profile}?name={name}`, `bot-work-watch-model/{profile}`, `bot-screen/{profile}`, `groups?room={room}`.
@@ -83,7 +83,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
-  keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `CredentialStore`/`DashboardRegistry`
+  keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `DiagLog` (`data/DiagLog.kt`) keeps the
+  in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
+  crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
   (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
@@ -91,7 +93,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
   Connectors (`Connectors.kt`), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
   (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
-  `GET /api/plugins/conduit_push/waiting`), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
+  `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
+  `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
+  `sessions.changed` coalescing), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
@@ -150,7 +154,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
-  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `TasksScreen`, `WorkspaceScreen`,
+  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `TasksScreen`, `WorkspaceScreen`,
   `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).

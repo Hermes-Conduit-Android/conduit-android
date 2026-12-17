@@ -369,14 +369,45 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   the everyday form stays short; its summary line stays visible because
   what can hold a job back matters. **Pins** are kept on this phone only
   (Hermes has no pin for a job): pinned jobs sort first, in the order you
-  pinned them, and a deleted job's pin goes with it.
+  pinned them, and a deleted job's pin goes with it. When the connected Hermes
+  supports the scheduled-job Inbox, **Delivery** also offers **Inbox**
+  (`deliver: inbox`), which is hidden and stripped automatically if a job is
+  switched to **Script only**.
+
+### Scheduled-job Inbox
+
+Scheduled jobs delivered with `--deliver inbox` appear in a profile- and
+dashboard-scoped **Inbox** (`inbox.list` / `inbox.read` JSON-RPC) rather than
+cluttering Bot Chat, sharing the server's `last_read_at` read/unread state with
+Hermes Desktop and Web:
+
+- **Entry points & unread badge:** When the connected Hermes supports Inbox,
+  an **Inbox** shortcut pill appears under the Bots Home title and an Inbox
+  button appears in the Chats top bar, both showing an accent dot while unread
+  runs exist (`V2Tab.INBOX` is also registered as an optional page tab). Older
+  servers answering `-32601` hide these entry points and stop background
+  polling until sign-out or dashboard switch.
+- **Reading & replying:** Rows list newest-first with unread dot, relative
+  delivery time, 2-line preview, and a **Running** pill while a run is still
+  executing. Tapping a row opens the run's chat session and marks it read;
+  swiping right or long-pressing toggles **Mark as Read** / **Mark as Unread**
+  optimistically with rollback on failure. Replying to a finished run converts
+  it into an interactive chat; if the run is still executing, the composer
+  re-checks `inbox.list` first and blocks submission while preserving your
+  draft until the run finishes.
+- **Freshness:** Refreshes coalesce `sessions.changed` events (1.5 s debounce),
+  re-read on reconnect, profile/dashboard switches, and foreground return, and
+  run a backstop poll (60 s normally, 300 s when `gateway.ready` advertises
+  `change_events: true`).
 
 ### Groups and rooms
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded
-from Bots Home and from chat links (gateway `groups.*` calls). A room has a
-lead bot that routes turns (shown with a crown in the status strip),
-turn limits that pause the discussion until you continue it, and room
+from Bots Home and from chat links (gateway `groups.*` calls). Room bubbles
+support whole-message text selection and plain-text copy (via the quiet action
+menu beside each message). A room has a lead bot that routes turns (shown with
+a crown in the status strip), turn limits that pause the discussion until you
+continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
 line: up to 50 MB per file, or 16 MB in a linked room whose agents belong
@@ -755,3 +786,27 @@ prerelease.
   updates off entirely while it is enabled, whatever the toggle says; the
   toggle otherwise defaults to on. When the policy defers, the update
   still shows as available, with the reason named.
+
+## Diagnostics
+
+**Settings > About > Diagnostics** (also reachable while signed out under
+**Need help connecting?** on the sign-in screen) shows a 500-entry redacted
+event log for troubleshooting without ADB, with **Copy**, **Save to file**,
+**Share**, and **Clear**.
+
+- **Allow-list with redaction.** Only five explicit event sources are recorded:
+  connection state transitions, host turn-running state changes, attachment
+  staging outcomes (coarse size buckets, never file names or contents),
+  notification tap surfaces, and uncaught crashes. Every message is redacted
+  before storage (stripping URL credentials, query strings, and fragments;
+  `Authorization`/`Bearer`/`Basic` headers; token/password/secret/API-key
+  fields; JWTs; base64 data URIs; and 100+ character base64 runs).
+- **Live turn read-outs.** The top card shows **Host reports running**
+  (`yes` / `no` / `unknown`, updated from chat resumes and live turn-state
+  events for the active chat) and **Last host event** (seconds since the host
+  last sent a stream event for that chat, updated without filling the ring
+  buffer). Both read-outs are included as lines in the exported snapshot.
+- **Crash persistence.** The in-memory ring clears on process restart, except
+  that an uncaught crash is written redacted to app-private storage before
+  delegating to the system handler and loaded back on the next launch until
+  cleared.

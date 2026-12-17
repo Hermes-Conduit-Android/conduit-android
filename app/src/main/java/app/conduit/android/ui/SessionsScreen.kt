@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pending
 import androidx.compose.material.icons.rounded.PhoneInTalk
@@ -155,6 +157,9 @@ import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatListSections
+import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.HermesInboxState
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
@@ -226,6 +231,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
+
 /** Local UI refinement over [SessionsFilter] for Pinned and Unread slices without altering the ViewModel. */
 private enum class LocalChatFilter(private val labelEn: String) {
     None(""),
@@ -252,6 +259,7 @@ fun SessionsScreen(
     onProjects: () -> Unit = {},
     onPulse: () -> Unit = {},
     onPulseSettings: () -> Unit = onPulse,
+    onOpenInbox: () -> Unit = {},
     socketState: SocketState = SocketState.Open,
     dashboardUrl: String = "",
     pushClient: PushPairingClient? = null,
@@ -266,6 +274,8 @@ fun SessionsScreen(
     botWorkStore: BotWorkStore? = null,
     /** App-scoped waiting/needs-you store; defaults to [ConduitApp.needsYouStore]. */
     needsYouStore: NeedsYouStore? = null,
+    /** App-scoped scheduled-job Inbox store; defaults to [ConduitApp.hermesInboxStore]. */
+    hermesInboxStore: HermesInboxStore? = null,
     /** Explicit override for `bot-workstreams` plugin capability; null derives from [ConduitConnection.pluginCapabilities]. */
     servesBotWorkstreams: Boolean? = null,
     /** Opens a workstream session directly (no approval-card scroll); falls back to [onOpenChat]. */
@@ -343,6 +353,15 @@ fun SessionsScreen(
     }
     val effectiveNeedsYouStore = remember(needsYouStore, appInstance) {
         needsYouStore ?: appInstance?.needsYouStore
+    }
+    val effectiveInboxStore = remember(hermesInboxStore, appInstance) {
+        hermesInboxStore ?: appInstance?.let { app -> runCatching { app.hermesInboxStore }.getOrNull() }
+    }
+    val inboxState by (effectiveInboxStore?.state ?: EMPTY_INBOX_STATE_FLOW).collectAsStateWithLifecycle()
+    LaunchedEffect(selectedTab, inboxState.unsupported) {
+        if (selectedTab == V2Tab.INBOX && inboxState.unsupported) {
+            selectedTabToken = V2Tab.BOTS.token
+        }
     }
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val shortcutInbox = remember(appInstance) {
@@ -537,6 +556,11 @@ fun SessionsScreen(
             SessionAction.ReorderPinned -> reorderOpen = true
             SessionAction.MarkDone -> viewModel.setDone(session, done = true)
             SessionAction.MarkNotDone -> viewModel.setDone(session, done = false)
+            SessionAction.Unmute -> viewModel.setChatMute(listOf(session), null)
+            SessionAction.MuteFifteenMinutes -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.FIFTEEN_MINUTES)
+            SessionAction.MuteOneHour -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_HOUR)
+            SessionAction.MuteOneDay -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_DAY)
+            SessionAction.MuteUntilUnmuted -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.UNTIL_UNMUTED)
             SessionAction.Archive -> viewModel.archive(session)
             SessionAction.Delete -> deleteTarget = session
         }
@@ -663,7 +687,10 @@ fun SessionsScreen(
                             onBack = { openScheduledJobs = false },
                         )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            ScheduledJobsScreen(connection = connection)
+                            ScheduledJobsScreen(
+                                connection = connection,
+                                hermesInboxStore = effectiveInboxStore,
+                            )
                         }
                     }
                 }
@@ -811,6 +838,7 @@ fun SessionsScreen(
                                 tabs = V2Tab.standardOrder,
                                 selected = selectedTab,
                                 actionMode = actionMode,
+                                inboxHasUnread = inboxState.unreadCount > 0,
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
@@ -847,6 +875,8 @@ fun SessionsScreen(
                                             artifactsProfile = null
                                             openArtifacts = true
                                         },
+                                        onOpenInbox = if (inboxState.available) onOpenInbox else null,
+                                        inboxUnreadCount = inboxState.unreadCount,
                                         onOpenRoom = onOpenGroupRoom,
                                         connection = connection,
                                         botWorkStore = effectiveWorkStore,
@@ -901,6 +931,8 @@ fun SessionsScreen(
                                             searchExpanded = searchExpanded,
                                             localFilter = localFilter,
                                             needsYouCount = totalNeedsYou,
+                                            inboxAvailable = inboxState.available,
+                                            inboxUnreadCount = inboxState.unreadCount,
                                             collapsedSections = collapsedSections.value,
                                             onPickProfile = { profile ->
                                                 if (profile == state.currentProfile) {
@@ -921,6 +953,7 @@ fun SessionsScreen(
                                             },
                                             onSearchChange = { searchQuery = it },
                                             onOpenNeedsYou = { needsYouSheetOpen = true },
+                                            onOpenInbox = onOpenInbox,
                                             onOpenGroups = { openGroups = true },
                                             onNewChat = onNewChat,
                                             onPulse = onPulse,
@@ -945,7 +978,7 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.TASKS -> {
-                                    TasksScreen(connection)
+                                    TasksScreen(connection, hermesInboxStore = effectiveInboxStore)
                                 }
 
                                 V2Tab.PULSE -> {
@@ -971,6 +1004,18 @@ fun SessionsScreen(
                                         },
                                         chatScoped = false,
                                     )
+                                }
+
+                                V2Tab.INBOX -> {
+                                    effectiveInboxStore?.let { store ->
+                                        InboxScreen(
+                                            store = store,
+                                            connected = socketState == SocketState.Open,
+                                            onOpenChat = onOpenChat,
+                                            onBack = { selectedTabToken = V2Tab.BOTS.token },
+                                            showBackButton = false,
+                                        )
+                                    }
                                 }
 
                                 V2Tab.SETTINGS -> {
@@ -1031,6 +1076,7 @@ fun SessionsScreen(
             ModalBottomSheet(
                 onDismissRequest = { profileSheetOpen = false },
                 sheetState = profileSheetState,
+                containerColor = ConduitColors.Background,
                 shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1112,6 +1158,7 @@ fun SessionsScreen(
             ModalBottomSheet(
                 onDismissRequest = { needsYouSheetOpen = false },
                 sheetState = needsYouSheetState,
+                containerColor = ConduitColors.Background,
                 shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1394,6 +1441,8 @@ private fun V2ChatsTab(
     searchExpanded: Boolean,
     localFilter: LocalChatFilter,
     needsYouCount: Int,
+    inboxAvailable: Boolean,
+    inboxUnreadCount: Int,
     collapsedSections: Set<String>,
     onPickProfile: (String) -> Unit,
     onOpenProfiles: () -> Unit,
@@ -1402,6 +1451,7 @@ private fun V2ChatsTab(
     onToggleSearch: () -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenNeedsYou: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenGroups: () -> Unit,
     onNewChat: () -> Unit,
     onPulse: () -> Unit,
@@ -1445,6 +1495,8 @@ private fun V2ChatsTab(
             searchExpanded = searchExpanded,
             searchQuery = searchQuery,
             needsYouCount = needsYouCount,
+            inboxAvailable = inboxAvailable,
+            inboxUnreadCount = inboxUnreadCount,
             canReorderPinned = state.pinnedAll.size > 1,
             onPickProfile = onPickProfile,
             onOpenProfiles = onOpenProfiles,
@@ -1452,6 +1504,7 @@ private fun V2ChatsTab(
             onSelectFilter = onSelectFilter,
             onToggleSearch = onToggleSearch,
             onOpenNeedsYou = onOpenNeedsYou,
+            onOpenInbox = onOpenInbox,
             onOpenGroups = onOpenGroups,
             onNewChat = onNewChat,
             onPulse = onPulse,
@@ -1571,6 +1624,10 @@ private fun V2ChatsTab(
                     .flatMap { it.sessionIds }
                     .toSet()
             }
+            val nowMs = System.currentTimeMillis()
+            val isMuted: (SessionSummary) -> Boolean = { session ->
+                state.mutes.muteFor(listOf(session.id), state.currentProfile, nowMs) != null
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -1681,6 +1738,7 @@ private fun V2ChatsTab(
                                     session = session,
                                     pinned = true,
                                     done = session.id in state.doneIds,
+                                    muted = isMuted(session),
                                     isRunning = activeProfileRunning && session.unread == true,
                                     needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                     subtitle = SessionSubtitle.derive(
@@ -1702,6 +1760,7 @@ private fun V2ChatsTab(
                                 session = session,
                                 pinned = session.id in state.pinnedIds || session.pinned,
                                 done = session.id in state.doneIds,
+                                muted = isMuted(session),
                                 isRunning = activeProfileRunning && session.unread == true,
                                 needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                 subtitle = SessionSubtitle.derive(
@@ -1732,6 +1791,7 @@ private fun V2ChatsTab(
                                         session = session,
                                         pinned = false,
                                         done = session.id in state.doneIds,
+                                        muted = isMuted(session),
                                         isRunning = activeProfileRunning && session.unread == true,
                                         needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                         subtitle = SessionSubtitle.derive(
@@ -1770,6 +1830,8 @@ private fun V2ChatsTopBar(
     searchExpanded: Boolean,
     searchQuery: String,
     needsYouCount: Int,
+    inboxAvailable: Boolean,
+    inboxUnreadCount: Int,
     canReorderPinned: Boolean,
     onPickProfile: (String) -> Unit,
     onOpenProfiles: () -> Unit,
@@ -1777,6 +1839,7 @@ private fun V2ChatsTopBar(
     onSelectFilter: (SessionsFilter, LocalChatFilter) -> Unit,
     onToggleSearch: () -> Unit,
     onOpenNeedsYou: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenGroups: () -> Unit,
     onNewChat: () -> Unit,
     onPulse: () -> Unit,
@@ -1920,6 +1983,14 @@ private fun V2ChatsTopBar(
                             dotColor = if (needsYouCount > 0) ConduitColors.Attention else null,
                             onClick = onOpenNeedsYou,
                         )
+                        if (inboxAvailable) {
+                            ConduitCapsuleIconButton(
+                                icon = Icons.Rounded.Inbox,
+                                contentDescription = inboxContentDescription(inboxUnreadCount),
+                                dotColor = if (inboxUnreadCount > 0) ConduitColors.Accent else null,
+                                onClick = onOpenInbox,
+                            )
+                        }
                         ConduitCapsuleIconButton(
                             icon = Icons.Rounded.Groups,
                             contentDescription = tr("Group Chats"),
@@ -2350,6 +2421,7 @@ private fun SessionRowWithMenu(
     session: SessionSummary,
     pinned: Boolean,
     done: Boolean,
+    muted: Boolean,
     isRunning: Boolean,
     needsApproval: Boolean,
     subtitle: String? = null,
@@ -2358,6 +2430,7 @@ private fun SessionRowWithMenu(
     onAction: (SessionAction) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var muteMenuOpen by remember { mutableStateOf(false) }
     val view = LocalView.current
     Box {
         SessionRow(
@@ -2369,6 +2442,7 @@ private fun SessionRowWithMenu(
                 menuOpen = true
             },
             pinned = pinned,
+            muted = muted,
             isRunning = isRunning,
             needsApproval = needsApproval,
             subtitle = subtitle,
@@ -2378,6 +2452,39 @@ private fun SessionRowWithMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
+            if (muted) {
+                DropdownMenuItem(
+                    text = { Text(tr("Unmute")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onAction(SessionAction.Unmute)
+                    },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text(tr("Mute…")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = null,
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        muteMenuOpen = true
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (pinned) tr("Unpin") else tr("Pin")) },
                 leadingIcon = {
@@ -2471,6 +2578,25 @@ private fun SessionRowWithMenu(
                 },
             )
         }
+        ConduitDropdownMenu(
+            expanded = muteMenuOpen,
+            onDismissRequest = { muteMenuOpen = false },
+        ) {
+            listOf(
+                tr("For 15 minutes") to SessionAction.MuteFifteenMinutes,
+                tr("For 1 hour") to SessionAction.MuteOneHour,
+                tr("For 1 day") to SessionAction.MuteOneDay,
+                tr("Until I unmute it") to SessionAction.MuteUntilUnmuted,
+            ).forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        muteMenuOpen = false
+                        onAction(action)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -2493,6 +2619,7 @@ internal fun SessionRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     pinned: Boolean = session.pinned,
+    muted: Boolean = false,
     isRunning: Boolean = false,
     needsApproval: Boolean = false,
     /**
@@ -2584,6 +2711,14 @@ internal fun SessionRow(
                             contentDescription = tr("Pinned"),
                             tint = ConduitColors.Accent,
                             modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (muted) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = tr("Muted"),
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                     if (done) {

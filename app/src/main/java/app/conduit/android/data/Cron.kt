@@ -287,25 +287,56 @@ object CronParse {
     }
 }
 
-/** Where a job's output goes: `local` (saved only) or a connected platform's home channel. */
+/** Where a job's output goes: `local` (saved only), `inbox`, or a connected platform's home channel. */
 data class CronDeliveryTarget(val id: String, val name: String, val homeTargetSet: Boolean = true) {
     companion object {
-        /**
-         * The picker's choices: the targets Hermes lists, with the job's
-         * current one kept when Hermes doesn't list it ("origin", a chat id).
-         */
-        fun choices(targets: List<CronDeliveryTarget>, current: String): List<CronDeliveryTarget> {
-            val listed = targets.ifEmpty { listOf(CronDeliveryTarget("local", "local")) }
-            if (current.isEmpty() || listed.any { it.id == current }) return listed
-            return listed + CronDeliveryTarget(current, current)
+        const val INBOX_ID = "inbox"
+        private val DEFAULT_LOCAL = listOf(CronDeliveryTarget("local", "local"))
+
+        /** Inserts `inbox` right after `local` (or at the end) when the server supports Inbox. */
+        fun withInbox(targets: List<CronDeliveryTarget>, available: Boolean): List<CronDeliveryTarget> {
+            if (!available || targets.any { it.id == INBOX_ID }) return targets
+            val afterLocal = targets.indexOfFirst { it.id == "local" }.let { if (it >= 0) it + 1 else targets.size }
+            return targets.toMutableList().apply { add(afterLocal, CronDeliveryTarget(INBOX_ID, INBOX_ID)) }
+        }
+
+        /** Updates an open sheet's targets once Inbox availability resolves to [HermesInboxAvailability.AVAILABLE]. */
+        fun whenInboxAnswers(targets: List<CronDeliveryTarget>, availability: HermesInboxAvailability): List<CronDeliveryTarget> =
+            if (availability == HermesInboxAvailability.AVAILABLE) withInbox(targets.ifEmpty { DEFAULT_LOCAL }, available = true) else targets
+
+        /** Picker choices: Hermes' targets plus [current] when unlisted; script-only jobs omit `inbox` unless already selected. */
+        fun choices(targets: List<CronDeliveryTarget>, current: String, runsAgent: Boolean = true): List<CronDeliveryTarget> {
+            val base = targets.ifEmpty { DEFAULT_LOCAL }
+            val listed = if (runsAgent) base else base.filterNot { it.id == INBOX_ID && it.id != current }
+            return if (current.isEmpty() || listed.any { it.id == current }) listed else listed + CronDeliveryTarget(current, current)
+        }
+
+        /** Strips `inbox` when switching a job to script-only, preserving other comma-separated targets. */
+        fun deliverForRunMode(deliver: String, runsAgent: Boolean): String {
+            if (runsAgent) return deliver
+            val parts = deliver.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.none { it.equals(INBOX_ID, ignoreCase = true) }) return deliver
+            return parts.filterNot { it.equals(INBOX_ID, ignoreCase = true) }.joinToString(",").ifEmpty { "local" }
         }
 
         /** A target's name in the pickers (iOS `title(id:name:)`). */
         fun title(id: String, name: String? = null): String = when (id) {
             "local" -> tr("Save only")
             "origin" -> tr("Home channel")
+            INBOX_ID -> tr("Inbox")
             else -> if (!name.isNullOrEmpty() && name != id) name else id.replaceFirstChar { it.uppercase() }
         }
+
+        /** Formats a job's `deliver` string for the detail view (matching iOS `CronDeliveryTarget.title(deliver:)`). */
+        fun titleForDeliver(deliver: String?): String = deliver.orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(", ") { token ->
+                val lower = token.lowercase()
+                if (lower == "local" || lower == "origin" || lower == INBOX_ID) title(lower) else token
+            }
+            .ifEmpty { title("local") }
     }
 }
 

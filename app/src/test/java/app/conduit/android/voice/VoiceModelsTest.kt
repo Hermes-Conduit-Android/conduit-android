@@ -75,6 +75,25 @@ class VoiceModelsTest {
         assertEquals("before\nx = 1\nafter", SpokenText.forDevice("before\n```kotlin\nx = 1\n```\nafter"))
     }
 
+    @Test fun copyMarkdownStripsFormattingWhilePreservingCodeBlocksAndUrls() {
+        assertEquals("bold", SpokenText.copyMarkdown("**bold**"))
+        assertEquals("Heading\nquoted\none\ntwo", SpokenText.copyMarkdown("# Heading\n> quoted\n- one\n* two"))
+        assertEquals("plain message", SpokenText.copyMarkdown("plain message   "))
+        assertEquals("", SpokenText.copyMarkdown(""))
+        assertEquals(
+            "See the docs (https://example.com/a__b*c) now",
+            SpokenText.copyMarkdown("See [**the docs**](https://example.com/a__b*c \"Title\") now"),
+        )
+        assertEquals("https://example.com", SpokenText.copyMarkdown("[](https://example.com)"))
+        assertEquals("label", SpokenText.copyMarkdown("[label]()"))
+        assertEquals("https://example.com", SpokenText.copyMarkdown("[https://example.com](https://example.com)"))
+        assertEquals(
+            "before\n# keep\n  def __init__(self):\n      return 2 * 3\nafter",
+            SpokenText.copyMarkdown("before\n```python\n# keep\n  def __init__(self):\n      return 2 * 3\n```\nafter"),
+        )
+        assertEquals("  -v --flag", SpokenText.copyMarkdown("~~~sh\n  -v --flag\n~~~"))
+    }
+
     @Test fun titleIsTheFirstSpokenLine() {
         assertEquals("Hello world", SpokenText.title("\n## **Hello** world\nmore"))
         val long = "word ".repeat(40)

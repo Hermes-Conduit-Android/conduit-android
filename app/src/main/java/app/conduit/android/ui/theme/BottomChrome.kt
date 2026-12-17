@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -104,6 +105,7 @@ enum class V2Tab(
     TASKS("tasks", "Tasks", Icons.Rounded.TaskAlt),
     PULSE("pulse", "Pulse", Icons.Rounded.Bolt),
     ARTIFACTS("artifacts", "Artifacts", Icons.Rounded.FolderOpen),
+    INBOX("inbox", "Inbox", Icons.Rounded.Inbox),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
     ;
 
@@ -111,17 +113,17 @@ enum class V2Tab(
     val title: String get() = tr(titleEn)
 
     /** A page made a tab: a chat opened from it is pushed over it and Back returns there. */
-    val isPage: Boolean get() = this == PULSE || this == ARTIFACTS
+    val isPage: Boolean get() = this == PULSE || this == ARTIFACTS || this == INBOX
 
     companion object {
         /** Bots first: picking a bot and talking to it is Conduit's home. */
         val standardOrder: List<V2Tab> = listOf(BOTS, CHATS, TASKS, SETTINGS)
 
         /** Pages that can be pinned as tabs when turned on in Settings > Appearance. */
-        val optional: List<V2Tab> = listOf(PULSE, ARTIFACTS)
+        val optional: List<V2Tab> = listOf(PULSE, ARTIFACTS, INBOX)
 
         /** Every tab in default display order: optional tabs wait before Settings. */
-        val allTabs: List<V2Tab> = listOf(BOTS, CHATS, TASKS, PULSE, ARTIFACTS, SETTINGS)
+        val allTabs: List<V2Tab> = listOf(BOTS, CHATS, TASKS, PULSE, ARTIFACTS, INBOX, SETTINGS)
 
         /** Five labelled items are what fit comfortably beside the main action button on phones. */
         const val MAX_SHOWN: Int = 5
@@ -230,6 +232,7 @@ fun V2CapsuleTabBar(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
     pulseHasUnseen: Boolean = false,
+    inboxHasUnread: Boolean = false,
     settingsHasUpdate: Boolean = false,
     showActionButton: Boolean = true,
     actionAvailable: Boolean = true,
@@ -311,7 +314,7 @@ fun V2CapsuleTabBar(
                                         tint = tint,
                                         modifier = Modifier.size(20.dp),
                                     )
-                                    if (tab == V2Tab.PULSE && pulseHasUnseen) {
+                                    if ((tab == V2Tab.PULSE && pulseHasUnseen) || (tab == V2Tab.INBOX && inboxHasUnread)) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)

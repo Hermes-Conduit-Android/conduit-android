@@ -4,6 +4,10 @@ import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.DiagLog
+import app.conduit.android.data.HermesInboxItem
+import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
 import app.conduit.android.data.ProfileModelDefaults
@@ -43,6 +47,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,8 +65,10 @@ class ChatViewModelTest {
         Dispatchers.setMain(dispatcher)
         HeldSends.clear()
         WaitingApprovalHandoff.clear()
+        DiagLog.clear()
     }
     @After fun tearDown() {
+        DiagLog.clear()
         WaitingApprovalHandoff.clear()
         Dispatchers.resetMain()
     }
@@ -2059,5 +2066,175 @@ class ChatViewModelTest {
         advanceUntilIdle()
         val removed = events.last() as ChatNotificationEvent.ChatRemoved
         assertTrue(stored in removed.sessionIds)
+    }
+
+    @Test
+    fun `diagnostics tracks live host running and host event age for the active chat`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeRunning = false
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // An event for another chat does not touch this chat's diagnostics read-outs.
+        conn.events.emit(StreamEvent.Running(sessionId = "other-chat", running = true))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Live turn events update hostRunning and lastHostEventAt without flooding the ring.
+        val liveId = vm.ids.live!!
+        conn.events.emit(StreamEvent.MessageStart(sessionId = liveId, turnId = "t1"))
+        conn.events.emit(StreamEvent.MessageDelta(sessionId = liveId, text = "hello", turnId = "t1"))
+        conn.events.emit(StreamEvent.MessageDelta(sessionId = liveId, text = " world", turnId = "t1"))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+        assertNotNull(DiagLog.chatStatus.value.lastHostEventAt)
+        assertEquals(2, DiagLog.entries.value.count { it.tag == "turn" })
+
+        conn.events.emit(StreamEvent.MessageComplete(sessionId = liveId, messageId = "m1", content = "hello world"))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Busy(sessionId = liveId, busy = true))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Busy(sessionId = liveId, busy = false))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Running(sessionId = liveId, running = true))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Interrupted(sessionId = liveId))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        // Mid-reply ToolStart/MessageDelta without MessageStart also marks hostRunning = true.
+        conn.events.emit(StreamEvent.ToolStart(sessionId = liveId, name = "bash", input = null, toolId = "tool-1"))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        // Opening a second chat claims ownership; background events on the first must not clobber it.
+        vm.setOnScreen(false)
+        val second = ChatViewModel.forNew(conn)
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        conn.events.emit(StreamEvent.MessageComplete(sessionId = liveId, messageId = "m2", content = "done"))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Returning to the first chat restores its own up-to-date read-outs.
+        second.setOnScreen(false)
+        vm.setOnScreen(true)
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNotNull(DiagLog.chatStatus.value.lastHostEventAt)
+    }
+
+    @Test
+    fun `still-running Inbox session guard rechecks inbox before blocking or sending`() = runTest(dispatcher) {
+        val conn = FakeConnection()
+        val runningItem = HermesInboxItem(
+            sessionId = stored,
+            jobId = "job-1",
+            jobName = "Nightly",
+            deliveredAtSeconds = 1_765_000_000.0,
+            preview = "Working...",
+            unread = true,
+            running = true,
+        )
+        conn.inboxListResult = HermesInboxListResponse(listOf(runningItem), unreadCount = 1)
+        val storeScope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        try {
+            val inboxStore = HermesInboxStore(
+                connection = conn,
+                scope = storeScope,
+                dashboardScope = { "dash-1" },
+                activeProfile = { "default" },
+                isForeground = { false },
+            )
+            inboxStore.refresh()
+            val callsBeforeSend = conn.inboxListCalls.size
+
+            val vm = ChatViewModel(conn, ids, hermesInboxStore = inboxStore)
+            vm.onComposerChange("Follow up")
+            vm.send("Follow up")
+            advanceUntilIdle()
+
+            // Re-checked inbox.list, saw still running: blocked send and kept composer draft.
+            assertEquals(callsBeforeSend + 1, conn.inboxListCalls.size)
+            assertTrue(conn.sendCalls.isEmpty())
+            assertEquals("Follow up", vm.composer.value)
+            assertEquals(
+                "This scheduled run is still in progress. You can reply once it finishes.",
+                vm.state.value.error,
+            )
+
+            // Once the server reports running = false on the re-check, send proceeds normally.
+            conn.inboxListResult = HermesInboxListResponse(listOf(runningItem.copy(running = false)), unreadCount = 1)
+            vm.send("Follow up")
+            advanceUntilIdle()
+
+            assertEquals(callsBeforeSend + 2, conn.inboxListCalls.size)
+            assertEquals(listOf(live to "Follow up"), conn.sendCalls)
+            assertEquals("", vm.composer.value)
+        } finally {
+            storeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    @Test
+    fun `still-running Inbox guard covers queue, suppresses duplicate taps, and cancels on draft edit`() = runTest(dispatcher) {
+        val conn = FakeConnection()
+        val runningItem = HermesInboxItem(
+            sessionId = stored,
+            jobId = "job-1",
+            jobName = "Nightly",
+            deliveredAtSeconds = 1_765_000_000.0,
+            preview = "Working...",
+            unread = true,
+            running = true,
+        )
+        conn.inboxListResult = HermesInboxListResponse(listOf(runningItem), unreadCount = 1)
+        val storeScope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        try {
+            val inboxStore = HermesInboxStore(
+                connection = conn,
+                scope = storeScope,
+                dashboardScope = { "dash-1" },
+                activeProfile = { "default" },
+                isForeground = { false },
+            )
+            inboxStore.refresh()
+            val vm = ChatViewModel(conn, ids, hermesInboxStore = inboxStore)
+
+            // Queue also checks inbox.list and blocks while still running.
+            vm.onComposerChange("Queued follow up")
+            vm.queue("Queued follow up")
+            advanceUntilIdle()
+            assertTrue(conn.queuedSendCalls.isEmpty())
+            assertEquals("Queued follow up", vm.composer.value)
+
+            // Editing the composer while inbox.list is suspended cancels the stale send.
+            val gate = kotlinx.coroutines.CompletableDeferred<HermesInboxListResponse>()
+            conn.inboxListHandler = { gate.await() }
+            vm.send("Old draft")
+            // Duplicate tap while check is active is suppressed.
+            vm.send("Old draft")
+            vm.onComposerChange("Edited draft")
+            gate.complete(HermesInboxListResponse(listOf(runningItem.copy(running = false)), unreadCount = 1))
+            advanceUntilIdle()
+            assertTrue(conn.sendCalls.isEmpty())
+            assertEquals("Edited draft", vm.composer.value)
+        } finally {
+            storeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 }

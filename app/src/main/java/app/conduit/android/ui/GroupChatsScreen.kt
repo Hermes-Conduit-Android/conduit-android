@@ -1,9 +1,12 @@
 package app.conduit.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,12 +43,14 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -131,6 +138,8 @@ import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.conduitMenuItemColors
+import app.conduit.android.voice.SpokenText
 import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
@@ -1276,7 +1285,7 @@ private fun RoomMessage(
 ) {
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     when (row) {
-        is GroupRow.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        is GroupRow.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             val userBubbleMod = if (row.scheduled) {
                 Modifier
                     .clip(bubbleShape)
@@ -1291,29 +1300,37 @@ private fun RoomMessage(
                     )
             }
             Column(userBubbleMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (row.scheduled) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = ConduitColors.Scheduled,
-                            modifier = Modifier.size(12.dp),
+                SelectionContainer {
+                    Column {
+                        if (row.scheduled) {
+                            DisableSelection {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = ConduitColors.Scheduled,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        MarkdownContent(
+                            content = row.text,
+                            mentionMembers = members,
+                            mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                            usesAccentSurface = true,
+                            textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                            selectable = false,
                         )
-                        Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                MarkdownContent(
-                    content = row.text,
-                    mentionMembers = members,
-                    mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
-                    usesAccentSurface = true,
-                    textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
-                )
             }
+            RoomMessageActionTrigger(rowKey = row.key, text = row.text)
         }
         is GroupRow.Member -> {
             val member = memberOf(row, members)
@@ -1326,6 +1343,7 @@ private fun RoomMessage(
                 if (bot != null) BotPictureFace(bot, size = 30.dp, pictures = pictures) else InitialFace(row.author, 30.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -1343,15 +1361,20 @@ private fun RoomMessage(
                                 modifier = Modifier.size(13.dp),
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        RoomMessageActionTrigger(rowKey = row.key, text = row.text)
                     }
                     ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
-                        MarkdownContent(
-                            content = row.text,
-                            mentionMembers = members,
-                            mentionColor = ConduitColors.Accent,
-                            textColor = ConduitColors.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
+                        SelectionContainer {
+                            MarkdownContent(
+                                content = row.text,
+                                mentionMembers = members,
+                                mentionColor = ConduitColors.Accent,
+                                textColor = ConduitColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                selectable = false,
+                            )
+                        }
                     }
                 }
             }
@@ -1385,6 +1408,51 @@ private fun RoomMessage(
                     .background(ConduitColors.CardFill, CircleShape)
                     .border(0.5.dp, ConduitColors.CardStroke, CircleShape)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomMessageActionTrigger(rowKey: String, text: String) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    var menuOpen by remember(rowKey) { mutableStateOf(false) }
+    Box {
+        Box(
+            modifier = Modifier
+                .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) {
+                    Haptics.tap(view)
+                    menuOpen = true
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = tr("More"),
+                tint = ConduitColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(tr("Copy")) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                colors = conduitMenuItemColors(),
+                onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", SpokenText.copyMarkdown(text)))
+                    Haptics.success(view)
+                    menuOpen = false
+                },
             )
         }
     }

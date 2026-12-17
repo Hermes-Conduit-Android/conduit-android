@@ -1,5 +1,7 @@
 package app.conduit.android.voice
 
+import app.conduit.android.data.MarkdownPlainText
+
 import java.util.Base64 as JavaBase64
 
 /**
@@ -204,23 +206,11 @@ object SpokenText {
         else -> false
     }
 
-    private val fence = Regex("""(?m)^[ \t]*```[^\n]*\n?""")
-    private val link = Regex("""!?\[([^\]]*)]\([^)\s]*(?:\s+"[^"]*")?\)""")
-    private val heading = Regex("""(?m)^\s{0,3}#{1,6}\s+""")
-    private val quote = Regex("""(?m)^\s{0,3}>\s?""")
-    private val bullet = Regex("""(?m)^\s*[-*+]\s+""")
-    private val emphasis = Regex("""(\*\*|__|\*|~~|`)""")
-
     /** Markdown marks are written, not said: "**Québec**" reads "Québec". */
-    fun plainMarkdown(text: String): String {
-        var t = fence.replace(text, "")
-        t = link.replace(t, "$1")
-        t = heading.replace(t, "")
-        t = quote.replace(t, "")
-        t = bullet.replace(t, "")
-        t = emphasis.replace(t, "")
-        return t.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
-    }
+    fun plainMarkdown(text: String): String = MarkdownPlainText.forSpeech(text)
+
+    /** Copy policy: markdown marks are removed, but a link keeps its target (`label (url)`). */
+    fun copyMarkdown(text: String): String = MarkdownPlainText.forCopy(text)
 
     const val MAXIMUM_TITLE_LENGTH = 80
 
