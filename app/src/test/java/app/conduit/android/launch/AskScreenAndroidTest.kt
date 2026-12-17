@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.NotificationManager
@@ -13,8 +14,11 @@ import android.content.pm.PackageManager.ResolveInfoFlags
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.view.WindowManager
+import app.conduit.android.MainActivity
 import app.conduit.android.R
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.Attachment
@@ -37,8 +41,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.lang.reflect.Proxy
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -56,6 +63,8 @@ class AskScreenAndroidTest {
     fun resetHooks() {
         AppStrings.resolver = null
         ScreenCaptureActivity.signedInOverride = null
+        ScreenCaptureActivity.stageContentUriOverride = null
+        ScreenCaptureService.clearHandoffStateForTest()
     }
 
     @Test
@@ -79,6 +88,7 @@ class AskScreenAndroidTest {
         val plainResolved = resolveActivity(Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN))
         assertNotNull("ScreenCaptureActivity must resolve plain ASK_ABOUT_SCREEN", plainResolved)
         assertTrue("ScreenCaptureActivity must be exported", plainResolved!!.exported)
+        assertEquals("ScreenCaptureActivity must use translucent theme, not NoDisplay", R.style.Theme_Conduit_Translucent, plainResolved.theme)
         assertNotNull("ScreenCaptureActivity must resolve image/* ASK_ABOUT_SCREEN", resolveActivity(Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).setType("image/png")))
     }
 
@@ -310,6 +320,117 @@ class AskScreenAndroidTest {
             .get()
         assertFalse(recreated.isFinishing)
         assertNull("Recreated consent activity must not launch a duplicate consent intent", shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun screenCaptureActivityConfiguresMinimalWindowAndLaunchesMainFromForegroundOnCompletion() {
+        ScreenCaptureActivity.signedInOverride = true
+        val saved = Bundle().apply {
+            putBoolean("consent_launched", true)
+            putString("awaiting_capture_id", "cap-123")
+        }
+        val controller = Robolectric.buildActivity(ScreenCaptureActivity::class.java, AskScreenIntent.captureIntent(app))
+            .create(saved)
+            .start()
+            .resume()
+        val activity = controller.get()
+
+        val attrs = activity.window.attributes
+        assertEquals(1, attrs.width)
+        assertEquals(1, attrs.height)
+        assertTrue(attrs.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        assertTrue(attrs.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertFalse(activity.isFinishing)
+
+        ScreenCaptureService.completeCapture(app, "cap-123", ready = true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val launched = shadowOf(activity).nextStartedActivity
+        assertNotNull("Foreground ScreenCaptureActivity must launch MainActivity directly", launched)
+        assertEquals(ComponentName(app, MainActivity::class.java), launched.component)
+        assertTrue("ScreenCaptureActivity must finish after handing off to MainActivity", activity.isFinishing)
+    }
+
+    @Test
+    fun screenCaptureServicePostsClickableFallbackNotificationWhenActivityAbsentOrBackgrounded() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        ScreenCaptureService.completeCapture(app, "orphan-capture", ready = true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val posted = shadowOf(manager).getNotification(ScreenCaptureService.FALLBACK_NOTIFICATION_ID)
+        assertNotNull("Fallback notification must be posted when no foreground Activity claims handoff", posted)
+        assertNotNull(posted!!.contentIntent)
+        val pi = shadowOf(posted.contentIntent)
+        assertTrue(pi.isImmutable)
+        assertEquals(ComponentName(app, MainActivity::class.java), pi.savedIntent.component)
+
+        // Backgrounded Activity (stopped before capture completes) must also fall back to notification.
+        manager.cancel(ScreenCaptureService.FALLBACK_NOTIFICATION_ID)
+        ScreenCaptureActivity.signedInOverride = true
+        val saved = Bundle().apply {
+            putBoolean("consent_launched", true)
+            putString("awaiting_capture_id", "bg-capture")
+        }
+        val bgController = Robolectric.buildActivity(ScreenCaptureActivity::class.java, AskScreenIntent.captureIntent(app))
+            .create(saved)
+            .start()
+            .resume()
+            .pause()
+            .stop()
+        ScreenCaptureService.completeCapture(app, "bg-capture", ready = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Backgrounded ScreenCaptureActivity must finish", bgController.get().isFinishing)
+        assertNull("Backgrounded ScreenCaptureActivity must not attempt BAL startActivity", shadowOf(bgController.get()).nextStartedActivity)
+        assertNotNull("Backgrounded handoff must post clickable fallback notification", shadowOf(manager).getNotification(ScreenCaptureService.FALLBACK_NOTIFICATION_ID))
+
+        // Failed capture finishes waiting Activity without launching MainActivity or posting fallback notification.
+        manager.cancel(ScreenCaptureService.FALLBACK_NOTIFICATION_ID)
+        val failSaved = Bundle().apply {
+            putBoolean("consent_launched", true)
+            putString("awaiting_capture_id", "fail-capture")
+        }
+        val failController = Robolectric.buildActivity(ScreenCaptureActivity::class.java, AskScreenIntent.captureIntent(app))
+            .create(failSaved)
+            .start()
+            .resume()
+        ScreenCaptureService.completeCapture(app, "fail-capture", ready = false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(failController.get().isFinishing)
+        assertNull(shadowOf(failController.get()).nextStartedActivity)
+        assertNull(shadowOf(manager).getNotification(ScreenCaptureService.FALLBACK_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun screenCaptureActivityDeletesStagedFileWhenCancelledDuringContentUriStaging() {
+        ScreenCaptureActivity.signedInOverride = true
+        val tempStaged = File(app.cacheDir.apply { mkdirs() }, "cancel-leak-check.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val enteredIo = CountDownLatch(1)
+        val allowFinish = CountDownLatch(1)
+        ScreenCaptureActivity.stageContentUriOverride = { _, _ ->
+            enteredIo.countDown()
+            allowFinish.await(5, TimeUnit.SECONDS)
+            StageResult.Staged(Attachment("cancel-id", tempStaged.name, Uri.fromFile(tempStaged).toString(), "image/png", AttachmentKind.Image))
+        }
+
+        val intent = Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).putExtra(
+            Intent.EXTRA_STREAM,
+            Uri.parse("content://com.example.provider/slow.png"),
+        )
+        val controller = Robolectric.buildActivity(ScreenCaptureActivity::class.java, intent).create().start().resume()
+        assertTrue("IO staging must start", enteredIo.await(5, TimeUnit.SECONDS))
+
+        // Destroy the activity while IO staging is still in flight, then let IO return StageResult.Staged.
+        controller.pause().stop().destroy()
+        allowFinish.countDown()
+
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (tempStaged.exists() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        assertFalse("Staged file must be deleted when Activity lifecycle cancels mid-IO", tempStaged.exists())
     }
 
     @Test

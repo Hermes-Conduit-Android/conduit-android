@@ -3,4 +3,13 @@
     <style name="Theme.Conduit" parent="android:Theme.Material.NoActionBar" />
     <!-- ReplyActivity shows nothing: it only reads the notification's words. -->
     <style name="Theme.Conduit.NoDisplay" parent="android:Theme.Translucent.NoTitleBar" />
+    <!-- ScreenCaptureActivity stays alive transparently across consent and single-frame capture. -->
+    <style name="Theme.Conduit.Translucent" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

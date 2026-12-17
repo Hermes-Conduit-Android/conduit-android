@@ -1,12 +1,15 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -24,7 +27,9 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.graphics.createBitmap
 import app.conduit.android.ConduitApp
@@ -43,7 +48,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Short-lived `mediaProjection` foreground service that captures a single RGBA frame,
  * encodes a lossless PNG, immediately releases `ImageReader` / `VirtualDisplay` /
  * `MediaProjection`, stages via [AttachmentStaging.stageScreenshot], enqueues into
- * [ConduitApp.screenQuestions], and launches [MainActivity].
+ * [ConduitApp.screenQuestions], and hands off launch of [MainActivity] to the live
+ * foreground [ScreenCaptureActivity] (with a clickable notification fallback when
+ * backgrounded so Android 10–15 BAL never strands the screenshot).
  *
  * Projection tokens are single-use and never cached. `FLAG_SECURE` windows render
  * black by OS design; Conduit never attempts to work around it.
@@ -52,8 +59,10 @@ class ScreenCaptureService : Service() {
 
     private val frameCaptured = AtomicBoolean(false)
     private val serviceFinished = AtomicBoolean(false)
+    private val completionSignaled = AtomicBoolean(false)
     private val imageLock = Any()
     private var capturing = false
+    private var activeCaptureId: String? = null
 
     private var handlerThread: HandlerThread? = null
     private var handler: Handler? = null
@@ -87,14 +96,19 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
+        val captureId = intent?.getStringExtra(EXTRA_CAPTURE_ID)?.takeIf { it.isNotBlank() }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val resultData = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_RESULT_DATA, Intent::class.java) }
         if (resultCode != Activity.RESULT_OK || resultData == null) {
-            if (!capturing) finishService()
+            if (!capturing) {
+                activeCaptureId = captureId
+                finishService()
+            }
             return START_NOT_STICKY
         }
         if (capturing) return START_NOT_STICKY
         capturing = true
+        activeCaptureId = captureId
 
         val options = CaptureOptions(
             preferVoice = intent.getBooleanExtra(EXTRA_PREFER_VOICE, false),
@@ -220,12 +234,22 @@ class ScreenCaptureService : Service() {
                 }
             }.onFailure { Log.w(TAG, "Screen PNG encode failed: ${it.javaClass.simpleName}") }.getOrNull()
         }
+        var delivered = false
         if (pngBytes != null) {
             when (val result = AttachmentStaging.stageScreenshot(this, pngBytes, "screenshot.png", ChatDeviceSettings.attachmentLimitMegabytes())) {
-                is StageResult.Staged -> enqueueAndOpenConduit(this, result.attachment, options)
+                is StageResult.Staged -> {
+                    enqueueScreenshot(this, result.attachment, options)
+                    if (completionSignaled.compareAndSet(false, true)) {
+                        completeCapture(this, activeCaptureId, ready = true)
+                    }
+                    delivered = true
+                }
                 is StageResult.TooLarge -> Handler(Looper.getMainLooper()).post { Toast.makeText(applicationContext, result.message, Toast.LENGTH_LONG).show() }
                 is StageResult.Failed -> Handler(Looper.getMainLooper()).post { Toast.makeText(applicationContext, result.message, Toast.LENGTH_LONG).show() }
             }
+        }
+        if (!delivered && completionSignaled.compareAndSet(false, true)) {
+            completeCapture(this, activeCaptureId, ready = false)
         }
         finishService()
     }
@@ -269,6 +293,9 @@ class ScreenCaptureService : Service() {
 
     private fun finishService() {
         if (!serviceFinished.compareAndSet(false, true)) return
+        if (completionSignaled.compareAndSet(false, true)) {
+            completeCapture(this, activeCaptureId, ready = false)
+        }
         val h: Handler?
         val thread: HandlerThread?
         synchronized(this) {
@@ -297,12 +324,14 @@ class ScreenCaptureService : Service() {
     companion object {
         const val CHANNEL_SCREEN_CAPTURE = "screen_capture"
         const val NOTIFICATION_ID = 42210
+        const val FALLBACK_NOTIFICATION_ID = 42211
         private const val TAG = "ConduitScreenCapture"
         private const val DISPLAY_NAME = "ConduitScreenCapture"
         private const val RGBA_PIXEL_STRIDE = 4
         private const val CAPTURE_SETTLE_DELAY_MS = 250L
         private const val CAPTURE_TIMEOUT_MS = 4_000L
 
+        internal const val EXTRA_CAPTURE_ID = "capture_id"
         internal const val EXTRA_RESULT_CODE = "result_code"
         internal const val EXTRA_RESULT_DATA = "result_data"
         internal const val EXTRA_PREFER_VOICE = "prefer_voice"
@@ -310,15 +339,103 @@ class ScreenCaptureService : Service() {
         internal const val EXTRA_QUESTION = "question"
         internal const val EXTRA_UNTRUSTED_EXTERNAL = "untrusted_external"
 
-        fun startIntent(context: Context, resultCode: Int, resultData: Intent, parsed: ParsedAskScreenIntent): Intent =
-            Intent(context, ScreenCaptureService::class.java).apply {
-                putExtra(EXTRA_RESULT_CODE, resultCode)
-                putExtra(EXTRA_RESULT_DATA, resultData)
-                putExtra(EXTRA_PREFER_VOICE, parsed.preferVoice)
-                putExtra(EXTRA_STARTS_NEW_CHAT, parsed.startsNewChat)
-                putExtra(EXTRA_UNTRUSTED_EXTERNAL, !parsed.trustedInternal)
-                parsed.question?.let { putExtra(EXTRA_QUESTION, it) }
+        /**
+         * Coordinates capture completion with a live foreground [ScreenCaptureActivity] so
+         * [MainActivity] launches from the foreground Activity (BAL-safe on Android 10–16).
+         * Falls back to a clickable notification if the Activity is gone or backgrounded.
+         */
+        private val handoffLock = Any()
+        private var waiterCaptureId: String? = null
+        private var waiterCallback: ((Boolean) -> Boolean)? = null
+        private var completedCaptureId: String? = null
+        private var completedReady: Boolean = false
+
+        internal fun registerCaptureWaiter(captureId: String, onComplete: (ready: Boolean) -> Boolean) {
+            val replay: Boolean? = synchronized(handoffLock) {
+                if (completedCaptureId == captureId) {
+                    val ready = completedReady
+                    completedCaptureId = null
+                    completedReady = false
+                    ready
+                } else {
+                    waiterCaptureId = captureId
+                    waiterCallback = onComplete
+                    null
+                }
             }
+            if (replay != null) {
+                runOnMain { onComplete(replay) }
+            }
+        }
+
+        internal fun unregisterCaptureWaiter(captureId: String) {
+            synchronized(handoffLock) {
+                if (waiterCaptureId == captureId) {
+                    waiterCaptureId = null
+                    waiterCallback = null
+                }
+            }
+        }
+
+        internal fun clearHandoffStateForTest() {
+            synchronized(handoffLock) {
+                waiterCaptureId = null
+                waiterCallback = null
+                completedCaptureId = null
+                completedReady = false
+            }
+        }
+
+        internal fun completeCapture(context: Context, captureId: String?, ready: Boolean) {
+            val callback: ((Boolean) -> Boolean)? = synchronized(handoffLock) {
+                if (captureId != null && waiterCaptureId == captureId) {
+                    val cb = waiterCallback
+                    waiterCaptureId = null
+                    waiterCallback = null
+                    cb
+                } else {
+                    if (captureId != null) {
+                        completedCaptureId = captureId
+                        completedReady = ready
+                    }
+                    null
+                }
+            }
+            if (callback != null) {
+                val appCtx = context.applicationContext
+                runOnMain {
+                    val launched = runCatching { callback(ready) }.getOrDefault(false)
+                    if (ready && !launched) postReadyNotification(appCtx)
+                }
+            } else if (ready) {
+                postReadyNotification(context.applicationContext)
+            }
+        }
+
+        private fun runOnMain(block: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) block() else Handler(Looper.getMainLooper()).post(block)
+        }
+
+        fun mainActivityIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+
+        fun startIntent(
+            context: Context,
+            resultCode: Int,
+            resultData: Intent,
+            parsed: ParsedAskScreenIntent,
+            captureId: String? = null,
+        ): Intent = Intent(context, ScreenCaptureService::class.java).apply {
+            captureId?.let { putExtra(EXTRA_CAPTURE_ID, it) }
+            putExtra(EXTRA_RESULT_CODE, resultCode)
+            putExtra(EXTRA_RESULT_DATA, resultData)
+            putExtra(EXTRA_PREFER_VOICE, parsed.preferVoice)
+            putExtra(EXTRA_STARTS_NEW_CHAT, parsed.startsNewChat)
+            putExtra(EXTRA_UNTRUSTED_EXTERNAL, !parsed.trustedInternal)
+            parsed.question?.let { putExtra(EXTRA_QUESTION, it) }
+        }
 
         internal fun buildRequest(
             attachment: Attachment,
@@ -336,7 +453,7 @@ class ScreenCaptureService : Service() {
             untrustedExternal = options.untrustedExternal,
         )
 
-        internal fun enqueueAndOpenConduit(
+        internal fun enqueueScreenshot(
             context: Context,
             attachment: Attachment,
             options: CaptureOptions,
@@ -345,11 +462,30 @@ class ScreenCaptureService : Service() {
             val app = context.applicationContext as? ConduitApp ?: return
             app.screenQuestions.recordUse(nowMs)
             app.screenQuestions.enqueue(buildRequest(attachment, options, app.dashboardRegistry.activeId(), nowMs))
-            context.startActivity(
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                },
-            )
+        }
+
+        internal fun cancelReadyNotification(context: Context) {
+            runCatching { NotificationManagerCompat.from(context).cancel(FALLBACK_NOTIFICATION_ID) }
+        }
+
+        internal fun postReadyNotification(context: Context) {
+            ensureChannel(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val pi = PendingIntent.getActivity(context, FALLBACK_NOTIFICATION_ID, mainActivityIntent(context), flags)
+            val notification = NotificationCompat.Builder(context, CHANNEL_SCREEN_CAPTURE)
+                .setSmallIcon(R.drawable.ic_stat_conduit)
+                .setContentTitle(tr("Ask Hermes About Screen"))
+                .setContentText(tr("Tap to open Conduit with your screenshot."))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(FALLBACK_NOTIFICATION_ID, notification) }
         }
 
         fun ensureChannel(context: Context) {

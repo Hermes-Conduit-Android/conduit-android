@@ -8,13 +8,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentCopy
 import app.conduit.android.data.AttachmentSizeLimit
 import app.conduit.android.data.AttachmentStaging
@@ -24,11 +28,12 @@ import app.conduit.android.data.StageResult
 import app.conduit.android.data.tr
 import app.conduit.android.ui.AppLanguageController
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Sanitized intent payload for [ScreenCaptureActivity] and `ASK_ABOUT_SCREEN`.
@@ -152,38 +157,59 @@ object AskScreenIntent {
 }
 
 /**
- * Transparent trampoline activity for Ask Hermes About Screen:
- * stages an external `content://` image URI on `Dispatchers.IO`, or requests one-shot
- * `MediaProjection` consent and hands the result to [ScreenCaptureService].
+ * Minimal `1x1` transparent non-touchable/non-focusable trampoline activity for Ask Hermes About Screen:
+ * - Stages an external `content://` image URI on `Dispatchers.IO` and opens `MainActivity` from
+ *   the foreground Activity (cleaning up staged files if destroyed/cancelled mid-flight).
+ * - Otherwise requests one-shot `MediaProjection` consent, starts [ScreenCaptureService], and stays
+ *   alive until capture completes so `MainActivity` launches from the foreground Activity without
+ *   hitting Android 10–15 Background Activity Launch (BAL) restrictions.
  */
 class ScreenCaptureActivity : ComponentActivity() {
 
     private var consentLaunched = false
+    private var awaitingCaptureId: String? = null
 
     private val captureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            runCatching {
+            val captureId = UUID.randomUUID().toString()
+            awaitingCaptureId = captureId
+            waitForCapture(captureId)
+            val started = runCatching {
                 ContextCompat.startForegroundService(
                     this,
-                    ScreenCaptureService.startIntent(this, result.resultCode, data, AskScreenIntent.parse(intent)),
+                    ScreenCaptureService.startIntent(this, result.resultCode, data, AskScreenIntent.parse(intent), captureId),
                 )
+            }.isSuccess
+            if (!started) {
+                ScreenCaptureService.unregisterCaptureWaiter(captureId)
+                awaitingCaptureId = null
+                finishNoAnimation()
             }
+        } else {
+            finishNoAnimation()
         }
-        finishNoAnimation()
     }
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguageController.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureMinimalTransparentWindow()
         consentLaunched = savedInstanceState?.getBoolean(STATE_CONSENT_LAUNCHED) == true
+        awaitingCaptureId = savedInstanceState?.getString(STATE_AWAITING_CAPTURE_ID)
 
         val app = application as? ConduitApp
         val signedIn = signedInOverride ?: (app != null && (app.connection.savedCredentials() != null || app.credentialStore.load() != null))
         if (!signedIn) {
             Toast.makeText(applicationContext, tr("Conduit isn't signed in. Sign in to Conduit first, then try again."), Toast.LENGTH_LONG).show()
             return finishNoAnimation()
+        }
+
+        val pendingCapture = awaitingCaptureId
+        if (pendingCapture != null) {
+            waitForCapture(pendingCapture)
+            return
         }
 
         val parsed = AskScreenIntent.parse(intent)
@@ -196,26 +222,37 @@ class ScreenCaptureActivity : ComponentActivity() {
         if (uri != null) {
             val appCtx = applicationContext
             lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) { AskScreenIntent.stageContentUri(appCtx, uri) }
-                if (!isActive) {
-                    if (result is StageResult.Staged) AttachmentStaging.delete(result.attachment)
-                    return@launch
+                val stagedRef = AtomicReference<Attachment?>(null)
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        (stageContentUriOverride?.invoke(appCtx, uri)
+                            ?: AskScreenIntent.stageContentUri(appCtx, uri)).also { res ->
+                            if (res is StageResult.Staged) stagedRef.set(res.attachment)
+                        }
+                    }
+                    when (result) {
+                        is StageResult.Staged -> {
+                            val attachment = stagedRef.getAndSet(null) ?: result.attachment
+                            ScreenCaptureService.enqueueScreenshot(
+                                appCtx,
+                                attachment,
+                                ScreenCaptureService.CaptureOptions(
+                                    preferVoice = false,
+                                    startsNewChat = parsed.startsNewChat,
+                                    question = parsed.question,
+                                    untrustedExternal = true,
+                                ),
+                            )
+                            launchMainOrNotify()
+                        }
+                        is StageResult.TooLarge -> Toast.makeText(appCtx, result.message, Toast.LENGTH_LONG).show()
+                        is StageResult.Failed -> Toast.makeText(appCtx, result.message, Toast.LENGTH_LONG).show()
+                    }
+                    finishNoAnimation()
+                } finally {
+                    // Guarantees cleanup if lifecycleScope cancels during IO or before enqueue.
+                    stagedRef.getAndSet(null)?.let(AttachmentStaging::delete)
                 }
-                when (result) {
-                    is StageResult.Staged -> ScreenCaptureService.enqueueAndOpenConduit(
-                        appCtx,
-                        result.attachment,
-                        ScreenCaptureService.CaptureOptions(
-                            preferVoice = false,
-                            startsNewChat = parsed.startsNewChat,
-                            question = parsed.question,
-                            untrustedExternal = true,
-                        ),
-                    )
-                    is StageResult.TooLarge -> Toast.makeText(appCtx, result.message, Toast.LENGTH_LONG).show()
-                    is StageResult.Failed -> Toast.makeText(appCtx, result.message, Toast.LENGTH_LONG).show()
-                }
-                finishNoAnimation()
             }
             return
         }
@@ -230,9 +267,62 @@ class ScreenCaptureActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_CONSENT_LAUNCHED, consentLaunched)
+        awaitingCaptureId?.let { outState.putString(STATE_AWAITING_CAPTURE_ID, it) }
+    }
+
+    override fun onDestroy() {
+        awaitingCaptureId?.let(ScreenCaptureService::unregisterCaptureWaiter)
+        super.onDestroy()
+    }
+
+    private fun configureMinimalTransparentWindow() {
+        window?.apply {
+            val flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            setFlags(flags, flags)
+            setLayout(1, 1)
+            attributes = attributes.apply {
+                gravity = Gravity.TOP or Gravity.START
+                width = 1
+                height = 1
+                alpha = 0f
+                dimAmount = 0f
+            }
+        }
+    }
+
+    private fun waitForCapture(captureId: String) {
+        ScreenCaptureService.registerCaptureWaiter(captureId) { ready ->
+            awaitingCaptureId = null
+            val launched = if (ready) launchMainIfForeground() else false
+            finishNoAnimation()
+            launched
+        }
+        // Safety bound so the invisible window never lingers if the OS kills the service unexpectedly.
+        lifecycleScope.launch {
+            delay(CAPTURE_WAIT_TIMEOUT_MS)
+            if (awaitingCaptureId == captureId) {
+                ScreenCaptureService.unregisterCaptureWaiter(captureId)
+                awaitingCaptureId = null
+                finishNoAnimation()
+            }
+        }
+    }
+
+    private fun launchMainIfForeground(): Boolean {
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
+        return runCatching {
+            ScreenCaptureService.cancelReadyNotification(applicationContext)
+            startActivity(ScreenCaptureService.mainActivityIntent(this))
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun launchMainOrNotify() {
+        if (!launchMainIfForeground()) ScreenCaptureService.postReadyNotification(applicationContext)
     }
 
     private fun finishNoAnimation() {
+        if (isFinishing) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
             finish()
@@ -245,8 +335,13 @@ class ScreenCaptureActivity : ComponentActivity() {
 
     companion object {
         private const val STATE_CONSENT_LAUNCHED = "consent_launched"
+        private const val STATE_AWAITING_CAPTURE_ID = "awaiting_capture_id"
+        private const val CAPTURE_WAIT_TIMEOUT_MS = 6_000L
 
         @Volatile
         internal var signedInOverride: Boolean? = null
+
+        @Volatile
+        internal var stageContentUriOverride: ((Context, Uri) -> StageResult)? = null
     }
 }

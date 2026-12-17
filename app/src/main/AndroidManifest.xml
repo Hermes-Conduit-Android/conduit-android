@@ -202,7 +202,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.Conduit.NoDisplay">
+            android:theme="@style/Theme.Conduit.Translucent">
             <intent-filter>
                 <action android:name="app.conduit.android.action.ASK_ABOUT_SCREEN" />
                 <category android:name="android.intent.category.DEFAULT" />
