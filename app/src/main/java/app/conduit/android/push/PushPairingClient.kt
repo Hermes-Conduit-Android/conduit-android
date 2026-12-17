@@ -147,6 +147,10 @@ interface PushPairingClient {
     val liveBackgroundEnabled: StateFlow<Boolean>
         get() = MutableStateFlow(true)
 
+    /** Whether ongoing turn-progress notifications show while Hermes works on a sent turn. */
+    val liveTurnProgressEnabled: StateFlow<Boolean>
+        get() = MutableStateFlow(true)
+
     /** Updates per-type notification preferences locally and syncs to the relay when registered. */
     suspend fun setNotificationPreferences(preferences: NotificationPreferences) {}
 
@@ -155,6 +159,9 @@ interface PushPairingClient {
 
     /** Toggles persistent live background Direct Connection delivery. */
     fun setLiveBackgroundEnabled(enabled: Boolean) {}
+
+    /** Toggles ongoing turn-progress notifications for running replies. */
+    fun setLiveTurnProgressEnabled(enabled: Boolean) {}
 
     /** Resolves and returns the active push transport right now. */
     fun activeTransport(): ActivePushTransport = activeTransportState.value

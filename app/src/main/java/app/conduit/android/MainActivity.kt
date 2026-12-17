@@ -136,6 +136,7 @@ class MainActivity : FragmentActivity() {
         if (enteredBackground) {
             enteredBackground = false
             connection.returnedFromBackground()
+            app.liveTurnController.recheckActiveProfiles()
         }
         connection.foregrounded()
         app.appUpdater.onAppResumed()
@@ -148,7 +149,9 @@ class MainActivity : FragmentActivity() {
         enteredBackground = true
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
-        (application as ConduitApp).connection.enteredBackground()
+        val app = application as ConduitApp
+        app.connection.enteredBackground()
+        app.liveTurnController.flushHeld()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -198,6 +201,7 @@ class MainActivity : FragmentActivity() {
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
             (application as? ConduitApp)?.pushNotifier?.tracker?.remove(tappedId)
+            (application as? ConduitApp)?.liveTurnController?.onNotificationTapped(tappedId)
         }
         // A notification's tap names the chat it opens (iOS routes it to the
         // same conversation); AppNav opens it once signed in. An answered call

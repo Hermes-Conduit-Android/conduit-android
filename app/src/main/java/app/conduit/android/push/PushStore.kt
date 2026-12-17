@@ -237,6 +237,9 @@ interface PushStore {
      */
     var liveBackgroundEnabled: Boolean
 
+    /** Whether ongoing turn-progress notifications show while Hermes works on a sent turn. */
+    var liveTurnProgressEnabled: Boolean
+
     /**
      * This phone's own runtime Firebase configuration (Settings >
      * Notifications > Advanced), or null when none is stored. Encrypted
@@ -282,6 +285,7 @@ class InMemoryPushStore : PushStore {
     @Volatile override var notificationPreferences: NotificationPreferences = NotificationPreferences()
     @Volatile override var badgeMode: NotificationBadgeMode = NotificationBadgeMode.Chats
     @Volatile override var liveBackgroundEnabled: Boolean = true
+    @Volatile override var liveTurnProgressEnabled: Boolean = true
     @Volatile override var firebaseRuntimeConfig: FirebaseRuntimeConfig? = null
 
     private val keys = ConcurrentHashMap<String, NotificationE2E.KeyRecord>()
@@ -548,6 +552,12 @@ class EncryptedPushStore(context: Context) : PushStore {
             prefs.edit { putBoolean(KEY_LIVE_BACKGROUND_ENABLED, value) }
         }
 
+    override var liveTurnProgressEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_TURN_PROGRESS_ENABLED, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_LIVE_TURN_PROGRESS_ENABLED, value) }
+        }
+
     @get:Synchronized
     @set:Synchronized
     override var firebaseRuntimeConfig: FirebaseRuntimeConfig?
@@ -675,6 +685,7 @@ class EncryptedPushStore(context: Context) : PushStore {
         private const val KEY_NOTIFICATION_PREFS = "notification_preferences"
         private const val KEY_BADGE_MODE = "notification_badge_mode"
         private const val KEY_LIVE_BACKGROUND_ENABLED = "live_background_enabled"
+        private const val KEY_LIVE_TURN_PROGRESS_ENABLED = "live_turn_progress_enabled"
         private const val KEY_FIREBASE_RUNTIME_CONFIG = "firebase_runtime_config"
         private const val MAX_DIRECT_REPLY_CURSORS = 128
     }

@@ -2536,8 +2536,17 @@ class Connection(
         }
     }
 
+    /** Invoked whenever `session.active_list` succeeds with that profile's live (non-idle) session IDs. */
+    @Volatile
+    var onActiveSessionsLoaded: ((profile: String, liveSessionIds: Set<String>) -> Unit)? = null
+
     suspend fun activeSessions(profile: String): JsonElement =
-        socket.call("session.active_list", buildJsonObject { put("profile", profile) }, timeoutMs = 8_000, scoped = false)
+        socket.call("session.active_list", buildJsonObject { put("profile", profile) }, timeoutMs = 8_000, scoped = false).also { result ->
+            onActiveSessionsLoaded?.invoke(
+                profile,
+                app.conduit.android.push.LiveTurnProgressReducer.liveSessionIds(BotLiveStatus.rows(result)),
+            )
+        }
 
     /**
      * One page of a chat's persisted transcript through the dashboard's
