@@ -172,7 +172,7 @@ class ClarifyParseTest {
             jsonParse(
                 """
                 {"type":"request.cancel","session_id":"e7d5f071",
-                 "payload":{"id":"req-1","method":"sudo"}}
+                 "payload":{"id":"req-1","method":"terminal.read"}}
                 """,
             ),
         )

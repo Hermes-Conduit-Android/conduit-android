@@ -85,12 +85,15 @@
     <string name="l_091bd72f5876" formatted="false">"Fristen"</string>
     <string name="l_092f99ea11a3" formatted="false">"Minuten"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
+    <string name="l_094f6a59348a" formatted="false">"E-Mail oder Benutzername"</string>
+    <string name="l_0998613233b9" formatted="false">"Hermes ist auf dieser Anmeldeseite und hat keine Anmeldung dafür. Sie wird verschlüsselt dort gespeichert, wo Hermes läuft, und in die Seite eingetragen; das Modell sieht das Passwort nie."</string>
     <string name="l_09c1caa32452" formatted="false">"Trotzdem verwenden"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Teilen"</string>
     <string name="l_09e871c98fef" formatted="false">"Bilder"</string>
     <string name="l_09edfd2b9d28" formatted="false">"Nur Skript"</string>
     <string name="l_09fef5d8d9a3" formatted="false">"Fehlgeschlagen"</string>
     <string name="l_0a0008b468d8" formatted="false">"Beliebiger eigener Port."</string>
+    <string name="l_0a11d16ba760" formatted="false">"WIRD GESENDET"</string>
     <string name="l_0a13ff090ad0" formatted="false">"Neue Unterhaltung in %s"</string>
     <string name="l_0a19cf658fc6" formatted="false">"MCP-Sampling"</string>
     <string name="l_0a710f8725aa" formatted="false">"Die Optionen konnten nicht geladen werden."</string>
@@ -98,6 +101,7 @@
     <string name="l_0a858c95bc97" formatted="false">"Regen"</string>
     <string name="l_0a8adac9d6d5" formatted="false">"Zeitplan"</string>
     <string name="l_0a8dd6adce7a" formatted="false">"7 Tage"</string>
+    <string name="l_0a915a5987c7" formatted="false">"%s entsperren"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Ausgabe des letzten Laufs verwenden"</string>
     <string name="l_0aa701170603" formatted="false">"Deine vorhandene HTTPS-Domain verwenden"</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Wird vorbereitet …"</string>
@@ -145,6 +149,7 @@
     <string name="l_108a32206d82" formatted="false">"Dieser Chat nutzt den Bildschirm"</string>
     <string name="l_1090fce74261" formatted="false">"Pausiert nach deinem Daumen runter"</string>
     <string name="l_1097b553dcf8" formatted="false">"Nacht"</string>
+    <string name="l_10acb33bac57" formatted="false">"Entsperre deinen Passwortmanager"</string>
     <string name="l_10c52c8afbcb" formatted="false">"Pulse hat mich erinnert: %s\n\nLeg jetzt damit los."</string>
     <string name="l_10e0ab4c7b68" formatted="false">"· braucht Freigabe"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Das kam in meinem Chat „%1$s“ auf (Sitzung %2$s). Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde."</string>
@@ -335,6 +340,7 @@
     <string name="l_280576578484" formatted="false">"Wieder mit Hermes verbunden."</string>
     <string name="l_283aec408bab" formatted="false">"Starte ihn mit zwei Pipelines, damit er gleichzeitig zuhören und sprechen kann."</string>
     <string name="l_283fd3e5c97f" formatted="false">"Pulse-Karten allgemein"</string>
+    <string name="l_28504de0ea9d" formatted="false">"Speichern &amp; anmelden"</string>
     <string name="l_2851198f8525" formatted="false">"Was geteilt wird"</string>
     <string name="l_28554bae942f" formatted="false">"Hermes hat eine Änderung für dich"</string>
     <string name="l_28788cf97eea" formatted="false">"Kontextkomprimierung"</string>
@@ -441,6 +447,7 @@
     <string name="l_330f79070cbd" formatted="false">"%s geschlossen"</string>
     <string name="l_3313a2dbc6ff" formatted="false">"BRAUCHT DEINE EINGABE"</string>
     <string name="l_333c63a50210" formatted="false">"Letzte Ausführung"</string>
+    <string name="l_33acdbd634b2" formatted="false">"Master-Passwort"</string>
     <string name="l_33af23349835" formatted="false">"Spricht mit"</string>
     <string name="l_33ce417454bf" formatted="false">"Wird geladen …"</string>
     <string name="l_33d30632848d" formatted="false">"Wartet"</string>
@@ -546,6 +553,7 @@
     <string name="l_41884b286657" formatted="false">"Verpasster Anruf von %s"</string>
     <string name="l_419d0f553154" formatted="false">"%s schließen"</string>
     <string name="l_41def7a0febe" formatted="false">"Erscheinungsbild"</string>
+    <string name="l_41e0b5da2f05" formatted="false">"Nicht speichern"</string>
     <string name="l_41fc0860886a" formatted="false">"Technisch"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"Die Installation wurde nicht abgeschlossen."</string>
     <string name="l_43182644bba4" formatted="false">"Zu %s aufgefallen"</string>
@@ -620,6 +628,7 @@
     <string name="l_4a8dc9fead8f" formatted="false">"Alles hier"</string>
     <string name="l_4ac7d9f9346f" formatted="false">"Sekunden, die eine Freigabeanfrage wartet, bevor sie abläuft."</string>
     <string name="l_4af767dffcac" formatted="false">"Aus einem Gruppenchat"</string>
+    <string name="l_4b090138d1e1" formatted="false">"Diese Anfrage ist nicht mehr aktiv – Hermes hat aufgehört zu warten und weitergemacht."</string>
     <string name="l_4b1e9501b987" formatted="false">"Konnektoren"</string>
     <string name="l_4b27b5ba416f" formatted="false">"Job bearbeiten"</string>
     <string name="l_4b32d990747e" formatted="false">"Hermes möchte ein Foto sehen"</string>
@@ -661,6 +670,7 @@
     <string name="l_4e91e5320e58" formatted="false">"Noch keine Ordner hinzugefügt."</string>
     <string name="l_4ebd9dc99218" formatted="false">"%s ist bei deiner Anfrage auf ein Problem gestoßen."</string>
     <string name="l_4ec86e4f1150" formatted="false">"Testanruf ausprobieren"</string>
+    <string name="l_4efc357b9a88" formatted="false">"Hermes benötigt dein sudo-Passwort"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"Gestartet %s"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse hat das angesprochen: %s\n\nFinde heraus, was nicht stimmt, und behebe es."</string>
     <string name="l_4fa8cc860c52" formatted="false">"Tools"</string>
@@ -673,12 +683,14 @@
     <string name="l_502b0d6570a8" formatted="false">"Skills durchsuchen"</string>
     <string name="l_504c14f93148" formatted="false">"Bildschirm starten"</string>
     <string name="l_5064ab725bb6" formatted="false">"Wort oder Namen hinzufügen"</string>
+    <string name="l_5073a5bb6726" formatted="false">"ÜBERSPRUNGEN"</string>
     <string name="l_50a279de829f" formatted="false">"Alle anzeigen"</string>
     <string name="l_50ab7825aae3" formatted="false">"Lokale Änderungen beim Update"</string>
     <string name="l_50be3afcff74" formatted="false">"Unterbrochen"</string>
     <string name="l_50c8d7e397c4" formatted="false">"Archivieren nach (Tagen)"</string>
     <string name="l_50e19fda0d5b" formatted="false">"Bild"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"Pausiert: Der Host hat die Gesundheitsdaten abgelehnt (%s)."</string>
+    <string name="l_50fbacc038cd" formatted="false">"Geheimer Wert"</string>
     <string name="l_511a6780b180" formatted="false">"Ungültiges Qwen Live-Ereignis."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: Keine Mitteilungen am Morgen"</string>
     <string name="l_513e5c5423b6" formatted="false">"Diese Antwort anheften"</string>
@@ -757,6 +769,7 @@
     <string name="l_5a7834eab78f" formatted="false">"%s entfernen"</string>
     <string name="l_5aba73ef0c37" formatted="false">"Conduit speichert deine Chat-Listen, letzten Unterhaltungen und das, was jeder Bildschirm zuletzt gezeigt hat, auf diesem Gerät, damit sie beim Verbinden sofort da sind. Jedes Dashboard behält seine eigenen, bis du dich davon abmeldest oder es entfernst."</string>
     <string name="l_5ad07a022c15" formatted="false">"Was in der halben Stunde davor auf der Übersicht von %s stand."</string>
+    <string name="l_5ad0cd68ae2d" formatted="false">"GESENDET"</string>
     <string name="l_5aff0e6b6979" formatted="false">"Aus deinen Erinnerungen entfernt"</string>
     <string name="l_5b0821a484df" formatted="false">"Skill-Hub durchsuchen"</string>
     <string name="l_5b524389015a" formatted="false">"%s klingelt. Anrufe dieses Profils gehen an dieses Gerät."</string>
@@ -888,6 +901,7 @@
     <string name="l_6d80c1036e80" formatted="false">"Mein echtes Browserprofil verwenden"</string>
     <string name="l_6d8ec2c4fdbc" formatted="false">"Noch keine Artefakte"</string>
     <string name="l_6da0f9eafd47" formatted="false">"Diese Antwort lösen"</string>
+    <string name="l_6da4e91f92e0" formatted="false">"sudo-Passwort"</string>
     <string name="l_6da744e70b08" formatted="false">"Du oder Hermes kümmert euch schon darum"</string>
     <string name="l_6e157c5da441" formatted="false">"Erstellen"</string>
     <string name="l_6e2496aa7832" formatted="false">"%s fragt"</string>
@@ -987,6 +1001,7 @@
     <string name="l_784bef0f509d" formatted="false">"Regel löschen"</string>
     <string name="l_7860d7b827dd" formatted="false">"Hermes-Befehl"</string>
     <string name="l_78755bc618b6" formatted="false">"Ordner werden geladen …"</string>
+    <string name="l_78a141951624" formatted="false">"Bestätigungscode für %s"</string>
     <string name="l_78b7c9f6d6d7" formatted="false">"Auswählen"</string>
     <string name="l_78eb2fef8aef" formatted="false">"Aktivierungsphrasen"</string>
     <string name="l_78f67cdb0192" formatted="false">"Eine Nebenfrage zu diesem Chat stellen"</string>
@@ -1016,6 +1031,7 @@
     <string name="l_7d0483eb76dc" formatted="false">"Höchstzahl an Tool-Schritten, bevor Hermes einen Lauf stoppt. 0 bedeutet kein Limit."</string>
     <string name="l_7d4278a87590" formatted="false">"30 Tage"</string>
     <string name="l_7d44bc449c2a" formatted="false">"Blau"</string>
+    <string name="l_7d75fdeb771d" formatted="false">"Die Website fragt nach einem Einmalcode aus einer SMS, E-Mail oder Authenticator-App. Hermes tippt ihn in die Seite ein; das Modell sieht ihn nie."</string>
     <string name="l_7e6160179e9f" formatted="false">"Die Leitung wählt aus, wer eine Nachricht übernimmt, die niemanden nennt. @Erwähnungen und @everyone gehen weiter direkt an diese Mitglieder."</string>
     <string name="l_7e6d839fa4bf" formatted="false">"Die Local-Live-Verbindung konnte nicht geöffnet werden."</string>
     <string name="l_7e810393319b" formatted="false">"Bei %s anmelden?"</string>
@@ -1041,6 +1057,7 @@
     <string name="l_80c557e536b8" formatted="false">"Alle antworten"</string>
     <string name="l_80d7dc789e70" formatted="false">"Durchgang fehlgeschlagen"</string>
     <string name="l_80e5b63db804" formatted="false">"Gesundheitsdaten für Hermes"</string>
+    <string name="l_80f2f2980f48" formatted="false">"Bestätigungscode"</string>
     <string name="l_80ff2ee99a22" formatted="false">"Grok Live hat die Verbindung abgelehnt: %s"</string>
     <string name="l_8109e6b03ffd" formatted="false">"Wenn das an ist, wartet Hermes länger mit dem Anruf, bis zu 10 Minuten, während du mit ihm in Hermes Desktop, im Dashboard oder in einem Terminal sprichst oder den Chat in Conduit geöffnet hast, und eine fehlgeschlagene Anfrage sendet dort nur eine Mitteilung."</string>
     <string name="l_8137f9f0343b" formatted="false">"Schreibt die Beschreibung eines Profils."</string>
@@ -1130,6 +1147,7 @@
     <string name="l_8c484472950f" formatted="false">"Singularity-Image"</string>
     <string name="l_8c4cd1ca2a7f" formatted="false">"Nicht markiert"</string>
     <string name="l_8cd9373697bb" formatted="false">"Symptome"</string>
+    <string name="l_8cf63898826c" formatted="false">"Deine Anmeldung für %s speichern?"</string>
     <string name="l_8d029cd15e79" formatted="false">"Pulse hat das angesprochen: %s\n\nSchauen wir uns das an."</string>
     <string name="l_8d27882331d1" formatted="false">"Wird installiert…"</string>
     <string name="l_8d28c19b50b8" formatted="false">"%s braucht dein OK."</string>
@@ -1160,6 +1178,7 @@
     <string name="l_8f8dde3b2fd6" formatted="false">"Frage %s…"</string>
     <string name="l_8f937028824a" formatted="false">"Grok Live ist auf diesem Hermes-Server nicht verfügbar: %s"</string>
     <string name="l_8fe4468cfeca" formatted="false">"⚠️ Alias-Ziel fehlgeschlagen: %s"</string>
+    <string name="l_90104a2d3d6c" formatted="false">"Hermes hat diese Antwort nicht erhalten."</string>
     <string name="l_9062621a7a2a" formatted="false">"· fehlgeschlagen"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s in Arbeit"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s in Arbeit"</string>
@@ -1300,6 +1319,7 @@
     <string name="l_9fd4c6e4bc77" formatted="false">"Senden fehlgeschlagen: %s"</string>
     <string name="l_a0cd77418402" formatted="false">"Limit für Terminalausgabe"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Zweck"</string>
+    <string name="l_a0fe89f445e4" formatted="false">"EINGABE NÖTIG"</string>
     <string name="l_a108153b5fe2" formatted="false">"Starkregen"</string>
     <string name="l_a124947cbd2d" formatted="false">"Niedrig"</string>
     <string name="l_a126722ec044" formatted="false">"Bitte prüfen"</string>
@@ -1356,6 +1376,7 @@
     <string name="l_a70f57b89079" formatted="false">"Ich bin mir nicht sicher"</string>
     <string name="l_a711cca9a4a9" formatted="false">"Minimal"</string>
     <string name="l_a717fec6e9b1" formatted="false">"Ortszeit des Servers"</string>
+    <string name="l_a7307a5b4751" formatted="false">"Hermes benötigt einen geheimen Wert"</string>
     <string name="l_a733b809d2f1" formatted="false">"Aktiv"</string>
     <string name="l_a752a7dc056f" formatted="false">"Pulse konnte nicht gelesen werden"</string>
     <string name="l_a771fe660534" formatted="false">"Spricht"</string>
@@ -1389,6 +1410,7 @@
     <string name="l_aafb854cab98" formatted="false">"Der Bildschirm ist aus"</string>
     <string name="l_ab22b8aef18e" formatted="false">"Erst prüfen"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
+    <string name="l_ab45ae5b415e" formatted="false">"Code eingeben"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s hat geantwortet."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
     <string name="l_ab78174927e6" formatted="false">"Tool-Zugriff auf URLs im privaten Netzwerk erlauben."</string>
@@ -1813,6 +1835,7 @@
     <string name="l_db274b368e21" formatted="false">"Landet in"</string>
     <string name="l_db2c45d55793" formatted="false">"Nicht begonnen"</string>
     <string name="l_db62f1e4e22d" formatted="false">"Unterhaltungsoptionen"</string>
+    <string name="l_db66af722037" formatted="false">"Diese Anfrage wurde an anderer Stelle beantwortet."</string>
     <string name="l_db6e7e410412" formatted="false">"Sicherheit"</string>
     <string name="l_db7f158f6928" formatted="false">"Sonstiges"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"Jeder Lauf wird außerdem als eigene Unterhaltung gespeichert."</string>
@@ -1857,6 +1880,7 @@
     <string name="l_e04b3b7089b5" formatted="false">"Ausführungen geplanter Jobs konnten nicht geladen werden: %s"</string>
     <string name="l_e09212c7d3ea" formatted="false">"Skills"</string>
     <string name="l_e0a5da8d7ac3" formatted="false">"Bei Live-Anrufen antwortet das eigene Modell dieses Servers, und bei allen anderen Anrufen führt das Conduit-Plugin die Runden darauf aus, dort ist also nichts einzurichten."</string>
+    <string name="l_e0aa7b10d29c" formatted="false">"Diese Anfrage ist nicht mehr aktiv."</string>
     <string name="l_e0aafffa028c" formatted="false">"Beantwortet"</string>
     <string name="l_e0bc10747e6a" formatted="false">"Pulse hat das angesprochen: %s\n\nHilf mir, mich darauf vorzubereiten."</string>
     <string name="l_e0c17e0bd907" formatted="false">"Delegierte behalten Konnektoren"</string>

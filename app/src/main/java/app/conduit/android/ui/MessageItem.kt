@@ -307,7 +307,7 @@ fun MessageItem(
                 SystemMessage(message.text, modifier)
             }
         }
-        Role.Clarify -> Unit
+        Role.Clarify, Role.InputPrompt -> Unit
     }
 }
 

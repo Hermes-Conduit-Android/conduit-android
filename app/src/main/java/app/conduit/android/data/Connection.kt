@@ -26,6 +26,7 @@ import app.conduit.android.proto.ReplySpeeds
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.InputPromptActivity
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ContextParse
 import app.conduit.android.proto.ContextReading
@@ -112,6 +113,8 @@ data class Resumed(
      * (`AppState+StreamEvents.swift:779-781`).
      */
     val pendingClarify: ClarifyActivity? = null,
+    /** Unanswered `sudo` / `secret` / `vault.*` requests re-announced in `open_requests`. */
+    val pendingInputPrompts: List<InputPromptActivity> = emptyList(),
     /**
      * The resume snapshot's context window (`info.context_*`, else
      * `info.usage.*`), so the composer's ring is full before the first
@@ -1172,6 +1175,7 @@ class Connection(
             running = running,
             approval = approval,
             pendingClarify = pendingClarify,
+            pendingInputPrompts = InputPromptActivity.pendingFromOpenRequests(obj["open_requests"]),
             context = context,
             promptCacheWarmUntil = promptCacheWarmUntil,
             cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
@@ -1567,8 +1571,18 @@ class Connection(
                     StreamEvent.ApprovalRequest(sessionId = approval.sessionId, approval = approval),
                 )
             }
-            else -> false
+            else -> {
+                val activity = InputPromptActivity.fromServerRequest(id, method, params) ?: return false
+                serverEvents.tryEmit(StreamEvent.InputPromptRequest(activity.sessionId, activity))
+            }
         }
+
+    /** Answers a `sudo` / `secret` / `vault.*` server request with `{value}` (`""` = skip). Never logs [value]. */
+    fun respondToInputPrompt(requestId: String, value: String) {
+        if (!socket.respondToServerRequest(requestId, buildJsonObject { put("value", value) })) {
+            throw RpcSocketClosedException("socket is not open")
+        }
+    }
 
     /** `client.capabilities {server_requests: true}`, once per connection (iOS `HermesClient.swift:2288`). */
     private suspend fun advertiseServerRequests() {

@@ -46,7 +46,7 @@ data class SessionMutationResult(
 )
 
 /** One transcript message role. */
-enum class Role { User, Assistant, System, Clarify }
+enum class Role { User, Assistant, System, Clarify, InputPrompt }
 
 /** One tool invocation inside an assistant message. */
 data class ToolStep(
@@ -111,6 +111,8 @@ data class ChatMessage(
      * was asked (iOS' `.clarify` row, `AppState+Clarify.swift:808-814`).
      */
     val clarify: ClarifyActivity? = null,
+    /** Live-only private-input prompt (`sudo`, `secret`, `vault.*`), never written to disk cache. */
+    val inputPrompt: InputPromptActivity? = null,
     /**
      * The files this message carried when it was sent from this phone. iOS
      * `ChatMessage.attachments` (`Models.swift`), drawn under the bubble's

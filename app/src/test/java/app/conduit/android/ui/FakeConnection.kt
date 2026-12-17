@@ -139,6 +139,11 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     /** The (sessionId, executionGeneration) each answer named, in call order. */
     val clarifyAuthority = mutableListOf<Pair<String?, Long?>>()
 
+    // private-input prompts (sudo / secret / vault.*)
+    val inputPromptCalls = mutableListOf<Pair<String, String>>()   // (requestId, value)
+    var inputPromptError: Throwable? = null
+    var inputPromptDuringCall: (suspend () -> Unit)? = null
+
     // sessions / profiles
     var sessionsResult: List<SessionSummary> = emptyList()
     var profilesResult: List<String> = listOf("default")
@@ -327,6 +332,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         if (clarifyErrors.isNotEmpty()) clarifyErrors.removeAt(0)?.let { throw it }
         clarifyError?.let { throw it }
         return clarifyOutcome
+    }
+
+    override suspend fun respondToInputPrompt(requestId: String, value: String) {
+        inputPromptCalls += requestId to value
+        inputPromptDuringCall?.invoke()
+        inputPromptError?.let { throw it }
     }
 
     override suspend fun renameSession(sessionId: String, title: String): String {

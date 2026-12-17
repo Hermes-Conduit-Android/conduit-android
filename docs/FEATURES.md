@@ -239,6 +239,22 @@ dismissed only when you view or act on the specific thread they belong to:
   opening **Pulse** clears delivered Pulse notifications while leaving chat
   and workstream notifications untouched.
 
+### In-chat private-input cards (passwords, logins, and codes)
+
+When Hermes needs a `sudo` password, a skill/setup secret (`secret`), a
+password-manager master password (`vault.unlock_prompt`), a website login
+(`vault.save_login`), or a one-time verification code (`vault.code`), Conduit
+renders an inline private-input card in the chat transcript matching iOS
+`InputPromptCard` and answers the server→client request directly on the socket
+(`{value}`, or `""` when skipped/declined).
+
+- Typed values live strictly in local card UI state, are cleared as soon as the
+  card settles or expires, and are never written to the transcript cache or
+  logs.
+- Open requests are restored from `session.resume`'s `open_requests` when
+  reopening or reconnecting to a chat, expired on `request.cancel`, and
+  reachable via the chat's waiting jump button.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,

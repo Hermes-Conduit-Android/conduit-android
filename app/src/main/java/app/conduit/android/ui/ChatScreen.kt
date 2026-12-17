@@ -880,15 +880,18 @@ fun ChatScreen(
         }
     }
 
-    val pendingClarifyIndex = remember(displayMessages) {
-        displayMessages.indexOfLast { it.role == Role.Clarify && it.clarify?.needsAnswer == true }
+    val pendingWaitingIndex = remember(displayMessages) {
+        displayMessages.indexOfLast {
+            (it.role == Role.Clarify && it.clarify?.needsAnswer == true) ||
+                (it.role == Role.InputPrompt && it.inputPrompt?.isAnswerable == true)
+        }
     }
-    val waitingClarifyVisible by remember(pendingClarifyIndex) {
+    val waitingPromptVisible by remember(pendingWaitingIndex) {
         derivedStateOf {
-            if (pendingClarifyIndex < 0) {
+            if (pendingWaitingIndex < 0) {
                 true
             } else {
-                listState.layoutInfo.visibleItemsInfo.any { it.index == pendingClarifyIndex }
+                listState.layoutInfo.visibleItemsInfo.any { it.index == pendingWaitingIndex }
             }
         }
     }
@@ -1411,6 +1414,14 @@ fun ChatScreen(
                                                 onSkipAll = { viewModel.skipRemainingClarify(clarify.requestId) },
                                             )
                                         }
+                                    } else if (msg.role == Role.InputPrompt) {
+                                        msg.inputPrompt?.let { prompt ->
+                                            InputPromptCard(
+                                                prompt = prompt,
+                                                onSubmit = { viewModel.respondToInputPrompt(prompt.requestId, it) },
+                                                onSkip = { viewModel.respondToInputPrompt(prompt.requestId, value = null) },
+                                            )
+                                        }
                                     } else {
                                         ProvideCardActions(cardActions) {
                                             MessageItem(
@@ -1481,7 +1492,7 @@ fun ChatScreen(
                     }
 
                     // Floating Jump-to-Waiting or Jump-to-Bottom glass pill
-                    val showWaitingJump = pendingClarifyIndex >= 0 && !waitingClarifyVisible
+                    val showWaitingJump = pendingWaitingIndex >= 0 && !waitingPromptVisible
                     val showBottomJump = !showWaitingJump && !isNearBottom && displayMessages.isNotEmpty()
 
                     androidx.compose.animation.AnimatedVisibility(
@@ -1498,9 +1509,9 @@ fun ChatScreen(
                                 tint = ConduitColors.Attention.copy(alpha = 0.18f),
                                 onClick = {
                                     Haptics.tap(view)
-                                    if (pendingClarifyIndex in displayMessages.indices) {
+                                    if (pendingWaitingIndex in displayMessages.indices) {
                                         follow = TranscriptFollow(followsNewest = false)
-                                        scope.launch { listState.animateScrollToItem(pendingClarifyIndex) }
+                                        scope.launch { listState.animateScrollToItem(pendingWaitingIndex) }
                                     }
                                 },
                             ) {

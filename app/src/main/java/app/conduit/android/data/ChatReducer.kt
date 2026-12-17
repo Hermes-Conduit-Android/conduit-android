@@ -8,6 +8,8 @@ import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
 import app.conduit.android.proto.HermesNotice
+import app.conduit.android.proto.InputPromptActivity
+import app.conduit.android.proto.InputPromptStatus
 import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionResult
@@ -62,6 +64,10 @@ data class ChatState(
      */
     val clarifies: List<ClarifyActivity>
         get() = messages.mapNotNull { it.clarify }
+
+    /** Live-only private-input prompt cards in this chat, in transcript order. */
+    val inputPrompts: List<InputPromptActivity>
+        get() = messages.mapNotNull { it.inputPrompt }
 
     companion object {
         val EMPTY = ChatState()
@@ -119,6 +125,8 @@ object ChatReducer {
             is StreamEvent.MessageReaction -> agentReaction(s, e)
             is StreamEvent.ClarifyRequest -> upsertClarify(s, e.activity)
             is StreamEvent.ClarifyExpired -> expireClarify(s, e.requestId, e.reason)
+            is StreamEvent.InputPromptRequest -> upsertInputPrompt(s, e.activity)
+            is StreamEvent.InputPromptExpired -> expireInputPrompt(s, e.requestId, e.reason)
             is StreamEvent.Notice -> {
                 val chatId = ids.stored.ifBlank { ids.live.orEmpty() }
                 if (chatId.isEmpty()) s else upsertNotice(s, chatId, e.notice).first
@@ -501,6 +509,55 @@ object ChatReducer {
         f: (ClarifyQuestion) -> ClarifyQuestion,
     ): ChatState = updateClarify(s, requestId) { activity ->
         activity.copy(questions = activity.questions.map { if (it.id == questionId) f(it) else it })
+    }
+
+    // --- private-input prompts (sudo / secret / vault.*) ---
+
+    /** Upserts a live-only private-input card; never re-arms settled or active-submitting cards. */
+    fun upsertInputPrompt(
+        s: ChatState,
+        activity: InputPromptActivity,
+        authoritative: Boolean = false,
+        activeSubmissions: Set<String> = emptySet(),
+    ): ChatState {
+        val index = s.messages.indexOfFirst { it.inputPrompt?.requestId == activity.requestId }
+        if (index >= 0) {
+            val cur = s.messages[index].inputPrompt ?: return s
+            val orphaned = authoritative && cur.status == InputPromptStatus.Submitting && activity.requestId !in activeSubmissions
+            return if (cur.isAnswerable || orphaned) replaceMessage(s, index, s.messages[index].copy(text = activity.title, inputPrompt = activity)) else s
+        }
+        val entry = if (activity.requestId in activeSubmissions) activity.copy(status = InputPromptStatus.Submitting, error = null) else activity
+        val row = ChatMessage("input-prompt-${activity.requestId}", Role.InputPrompt, entry.title, timestamp = System.currentTimeMillis() / 1000.0, inputPrompt = entry)
+        return s.copy(messages = s.messages + row, streaming = false, segmentBase = 0)
+    }
+
+    fun beginInputPromptAnswer(s: ChatState, requestId: String): ChatState =
+        transitionInputPrompt(s, requestId, InputPromptStatus.Submitting, null) { it.isAnswerable }
+
+    fun settleInputPromptAnswer(s: ChatState, requestId: String, skipped: Boolean): ChatState =
+        transitionInputPrompt(s, requestId, if (skipped) InputPromptStatus.Skipped else InputPromptStatus.Submitted, null) {
+            it.status == InputPromptStatus.Submitting
+        }
+
+    fun failInputPromptAnswer(s: ChatState, requestId: String, message: String): ChatState =
+        transitionInputPrompt(s, requestId, InputPromptStatus.Error, message) { it.status == InputPromptStatus.Submitting }
+
+    fun expireInputPrompt(s: ChatState, requestId: String, reason: String?, forceSubmitting: Boolean = false): ChatState =
+        transitionInputPrompt(s, requestId, InputPromptStatus.Expired, InputPromptActivity.withdrawnNotice(reason)) {
+            it.isAnswerable || (forceSubmitting && it.status == InputPromptStatus.Submitting)
+        }
+
+    private fun transitionInputPrompt(
+        s: ChatState,
+        requestId: String,
+        status: InputPromptStatus,
+        error: String?,
+        whenCurrent: (InputPromptActivity) -> Boolean,
+    ): ChatState {
+        val index = s.messages.indexOfFirst { it.inputPrompt?.requestId == requestId }
+        val current = s.messages.getOrNull(index)?.inputPrompt?.takeIf(whenCurrent) ?: return s
+        val next = current.copy(status = status, error = error)
+        return replaceMessage(s, index, s.messages[index].copy(text = next.title, inputPrompt = next))
     }
 
     // --- event matching ---
