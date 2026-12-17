@@ -598,6 +598,7 @@
     <string name="l_32b8d54a489f" formatted="false">"主機未傳回金鑰。"</string>
     <string name="l_32c1432c0c3e" formatted="false">"儲存中繼器網址"</string>
     <string name="l_32c83a5cf104" formatted="false">"請至少使用兩個字詞，例如「%s」。如果 Conduit 聽錯名稱，可以再加入一種拼法。"</string>
+    <string name="l_32c996ba80ec" formatted="false">"1 小時"</string>
     <string name="l_32d7fe4cc820" formatted="false">"打開群組聊天"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes 正在加入行程"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"我已有連線詳細資料"</string>
@@ -2130,6 +2131,7 @@
     <string name="l_b9b9df485b8c" formatted="false">"已儲存的主控台"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"工作目錄、核准與隱私權"</string>
     <string name="l_b9db1d79e357" formatted="false">"此設定會將 Hermes 說話聲音設為預設設定檔的聲音。其他機器人維持各自的設定。"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"已靜音"</string>
     <string name="l_b9ea461e6c64" formatted="false">"這些 Firebase 值只會留在此手機上，存放在與配對設定相同的加密儲存空間中。只有在此組建沒有自己的 Firebase 設定時才需要它們。"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"通話光球動畫"</string>
     <string name="l_ba164282ffe9" formatted="false">"無法連線到你的語音伺服器。"</string>

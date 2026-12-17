@@ -625,6 +625,7 @@
     <string name="l_32b8d54a489f" formatted="false">"The host didn't return a key."</string>
     <string name="l_32c1432c0c3e" formatted="false">"Save Relay URL"</string>
     <string name="l_32c83a5cf104" formatted="false">"Use at least two words, such as \"%s\". Add a second spelling if Conduit mishears a name."</string>
+    <string name="l_32c996ba80ec" formatted="false">"For 1 hour"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Open the group chat"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes is adding an event"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"I have the connection details"</string>
@@ -2208,6 +2209,7 @@
     <string name="l_b9b9df485b8c" formatted="false">"Saved dashboards"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Working directory, approvals, and privacy"</string>
     <string name="l_b9db1d79e357" formatted="false">"This sets the Hermes speaking voice for the default profile. Other bots keep their own."</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Muted"</string>
     <string name="l_b9ea461e6c64" formatted="false">"These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. They are only needed when this build has no Firebase configuration of its own."</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animate the call orb"</string>
     <string name="l_ba164282ffe9" formatted="false">"Could not reach your speech server."</string>

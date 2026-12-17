@@ -467,6 +467,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s удалил(а) ваших агентов"</string>
     <string name="l_32b8d54a489f" formatted="false">"Хост не вернул ключ."</string>
     <string name="l_32c83a5cf104" formatted="false">"Используйте не менее двух слов, например «%s». Добавьте второе написание, если Conduit неправильно распознаёт имя."</string>
+    <string name="l_32c996ba80ec" formatted="false">"На 1 час"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Открыть групповой чат"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes добавляет событие"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"У меня есть данные для подключения"</string>
@@ -1637,6 +1638,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Подключитесь к Hermes, чтобы проверить."</string>
     <string name="l_b9b741b4956c" formatted="false">"Удаление не завершилось."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Рабочий каталог, разрешения и конфиденциальность"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Приглушено"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Анимировать сферу звонка"</string>
     <string name="l_ba164282ffe9" formatted="false">"Не удалось связаться с вашим речевым сервером."</string>
     <string name="l_ba20f294bc39" formatted="false">"Отреагировать на этот ответ"</string>

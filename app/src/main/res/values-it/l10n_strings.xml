@@ -458,6 +458,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s ha rimosso i tuoi agenti"</string>
     <string name="l_32b8d54a489f" formatted="false">"L'host non ha restituito una chiave."</string>
     <string name="l_32c83a5cf104" formatted="false">"Usa almeno due parole, come “%s”. Aggiungi una seconda grafia se Conduit capisce male un nome."</string>
+    <string name="l_32c996ba80ec" formatted="false">"Per 1 ora"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Apri la chat di gruppo"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes sta aggiungendo un evento"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"Ho i dati di connessione"</string>
@@ -1611,6 +1612,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Connettiti a Hermes per verificare."</string>
     <string name="l_b9b741b4956c" formatted="false">"La rimozione non è terminata."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Directory di lavoro, approvazioni e privacy"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Silenziato"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Anima la sfera della chiamata"</string>
     <string name="l_ba164282ffe9" formatted="false">"Impossibile raggiungere il tuo server vocale."</string>
     <string name="l_ba20f294bc39" formatted="false">"Reagisci a questa risposta"</string>

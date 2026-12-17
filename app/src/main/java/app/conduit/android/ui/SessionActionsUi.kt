@@ -66,6 +66,11 @@ sealed interface SessionAction {
     data object ReorderPinned : SessionAction
     data object MarkDone : SessionAction
     data object MarkNotDone : SessionAction
+    data object Unmute : SessionAction
+    data object MuteFifteenMinutes : SessionAction
+    data object MuteOneHour : SessionAction
+    data object MuteOneDay : SessionAction
+    data object MuteUntilUnmuted : SessionAction
     data object Archive : SessionAction
     data object Delete : SessionAction
 }

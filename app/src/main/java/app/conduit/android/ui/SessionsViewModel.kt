@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.SessionManagement
@@ -57,6 +59,8 @@ data class SessionsUiState(
      * [ChatCache]'s in-memory snippets, so drawing a row is a map lookup.
      */
     val chatPreviews: Map<String, String> = emptyMap(),
+    /** Muted chats, per profile, as the notifier plugin keeps them (iOS `ChatMutes`). */
+    val mutes: ChatMutes = ChatMutes(),
 )
 
 /**
@@ -89,6 +93,8 @@ class SessionsViewModel(
     private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
     /** Called when the active sign-in's biometric lock setting toggles. */
     private val onBiometricLockChanged: (() -> Unit)? = null,
+    /** Muted chats route; null = feature off, tests and hosts without the plugin keep working. */
+    private val mutesApi: ChatMutesApi? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -232,6 +238,20 @@ class SessionsViewModel(
                 // A host without the plugin keeps the marks this screen has.
                 _state.value.doneIds
             }
+            val now = nowMs()
+            val hostMutes = if (mutesApi != null) {
+                try {
+                    mutesApi.read(now)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    // A host without the plugin keeps the mutes this screen has.
+                    null
+                }
+            } else {
+                null
+            }
+            val dashboardId = activeDashboardId()
             val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds)
             // Pulse's home chat (iOS `rememberPulseHome`): learned from the
             // feed so its row can stay out of the list. Pulse is gateway-wide,
@@ -260,6 +280,9 @@ class SessionsViewModel(
                     profiles = orderedProfiles,
                     currentProfile = current,
                     loading = false,
+                    mutes = hostMutes?.let { list ->
+                        it.mutes.droppingEnded(now).replacing(list, current, dashboardId)
+                    } ?: it.mutes,
                 )
             }
             publish(order = order, done = done)
@@ -494,6 +517,38 @@ class SessionsViewModel(
             } catch (t: Throwable) {
                 publish(done = previous)
                 reloadInternal(clearError = false)
+            }
+        }
+    }
+
+    // --- mutes ---
+
+    /**
+     * Mute the chats for [duration] (null unmutes them): shown at once, then
+     * on the host, whose answer replaces what this showed. A failed write puts
+     * back the previous mutes without a notice, as iOS re-reads them silently.
+     */
+    fun setChatMute(sessions: List<SessionSummary>, duration: ChatMutes.Duration?) {
+        val api = mutesApi ?: return
+        val ids = sessions.flatMap { ChatMutes.idsFor(it) }.distinct().take(ChatMutes.MAX_IDS)
+        if (ids.isEmpty()) return
+        val profile = _state.value.currentProfile
+        val now = nowMs()
+        val previous = _state.value.mutes
+        _state.update { it.copy(mutes = previous.setting(ids, duration, profile, now)) }
+        viewModelScope.launch {
+            try {
+                val answered = api.set(ids, duration, now)
+                if (answered != null) {
+                    val dashboardId = activeDashboardId()
+                    _state.update { it.copy(mutes = it.mutes.replacing(answered, profile, dashboardId)) }
+                } else {
+                    _state.update { it.copy(mutes = previous) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _state.update { it.copy(mutes = previous) }
             }
         }
     }

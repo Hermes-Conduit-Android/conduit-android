@@ -440,6 +440,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s이(가) 내 에이전트를 내보냈어요"</string>
     <string name="l_32b8d54a489f" formatted="false">"호스트가 키를 반환하지 않았어요."</string>
     <string name="l_32c83a5cf104" formatted="false">"“%s”처럼 두 단어 이상을 사용하세요. Conduit이 이름을 잘못 알아들으면 다른 철자를 추가하세요."</string>
+    <string name="l_32c996ba80ec" formatted="false">"1시간 동안"</string>
     <string name="l_32d7fe4cc820" formatted="false">"그룹 채팅 열기"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes가 이벤트를 추가하고 있어요"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"연결 정보가 있어요"</string>
@@ -1559,6 +1560,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"확인하려면 Hermes에 연결하세요."</string>
     <string name="l_b9b741b4956c" formatted="false">"삭제가 완료되지 않았습니다."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"작업 디렉터리, 승인, 개인정보 보호"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"음소거됨"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"통화 오브 애니메이션"</string>
     <string name="l_ba164282ffe9" formatted="false">"음성 서버에 연결할 수 없어요."</string>
     <string name="l_ba20f294bc39" formatted="false">"이 응답에 반응 남기기"</string>

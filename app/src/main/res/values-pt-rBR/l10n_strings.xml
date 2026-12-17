@@ -458,6 +458,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s tirou seus agentes"</string>
     <string name="l_32b8d54a489f" formatted="false">"O host não retornou uma chave."</string>
     <string name="l_32c83a5cf104" formatted="false">"Use pelo menos duas palavras, como “%s”. Adicione uma segunda grafia se o Conduit entender um nome errado."</string>
+    <string name="l_32c996ba80ec" formatted="false">"Por 1 hora"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Abrir o chat em grupo"</string>
     <string name="l_32e973b03be0" formatted="false">"O Hermes está adicionando um evento"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"Tenho os dados de conexão"</string>
@@ -1611,6 +1612,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Conecte-se ao Hermes para verificar."</string>
     <string name="l_b9b741b4956c" formatted="false">"A remoção não terminou."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Diretório de trabalho, aprovações e privacidade"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Silenciado"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animar o orbe da chamada"</string>
     <string name="l_ba164282ffe9" formatted="false">"Não foi possível acessar seu servidor de voz."</string>
     <string name="l_ba20f294bc39" formatted="false">"Reagir a esta resposta"</string>

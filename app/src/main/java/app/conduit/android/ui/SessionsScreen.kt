@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pending
 import androidx.compose.material.icons.rounded.PhoneInTalk
@@ -155,6 +156,7 @@ import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatListSections
+import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
@@ -537,6 +539,11 @@ fun SessionsScreen(
             SessionAction.ReorderPinned -> reorderOpen = true
             SessionAction.MarkDone -> viewModel.setDone(session, done = true)
             SessionAction.MarkNotDone -> viewModel.setDone(session, done = false)
+            SessionAction.Unmute -> viewModel.setChatMute(listOf(session), null)
+            SessionAction.MuteFifteenMinutes -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.FIFTEEN_MINUTES)
+            SessionAction.MuteOneHour -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_HOUR)
+            SessionAction.MuteOneDay -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_DAY)
+            SessionAction.MuteUntilUnmuted -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.UNTIL_UNMUTED)
             SessionAction.Archive -> viewModel.archive(session)
             SessionAction.Delete -> deleteTarget = session
         }
@@ -1573,6 +1580,10 @@ private fun V2ChatsTab(
                     .flatMap { it.sessionIds }
                     .toSet()
             }
+            val nowMs = System.currentTimeMillis()
+            val isMuted: (SessionSummary) -> Boolean = { session ->
+                state.mutes.muteFor(listOf(session.id), state.currentProfile, nowMs) != null
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -1683,6 +1694,7 @@ private fun V2ChatsTab(
                                     session = session,
                                     pinned = true,
                                     done = session.id in state.doneIds,
+                                    muted = isMuted(session),
                                     isRunning = activeProfileRunning && session.unread == true,
                                     needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                     subtitle = SessionSubtitle.derive(
@@ -1704,6 +1716,7 @@ private fun V2ChatsTab(
                                 session = session,
                                 pinned = session.id in state.pinnedIds || session.pinned,
                                 done = session.id in state.doneIds,
+                                muted = isMuted(session),
                                 isRunning = activeProfileRunning && session.unread == true,
                                 needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                 subtitle = SessionSubtitle.derive(
@@ -1734,6 +1747,7 @@ private fun V2ChatsTab(
                                         session = session,
                                         pinned = false,
                                         done = session.id in state.doneIds,
+                                        muted = isMuted(session),
                                         isRunning = activeProfileRunning && session.unread == true,
                                         needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
                                         subtitle = SessionSubtitle.derive(
@@ -2352,6 +2366,7 @@ private fun SessionRowWithMenu(
     session: SessionSummary,
     pinned: Boolean,
     done: Boolean,
+    muted: Boolean,
     isRunning: Boolean,
     needsApproval: Boolean,
     subtitle: String? = null,
@@ -2360,6 +2375,7 @@ private fun SessionRowWithMenu(
     onAction: (SessionAction) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var muteMenuOpen by remember { mutableStateOf(false) }
     val view = LocalView.current
     Box {
         SessionRow(
@@ -2371,6 +2387,7 @@ private fun SessionRowWithMenu(
                 menuOpen = true
             },
             pinned = pinned,
+            muted = muted,
             isRunning = isRunning,
             needsApproval = needsApproval,
             subtitle = subtitle,
@@ -2380,6 +2397,39 @@ private fun SessionRowWithMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
+            if (muted) {
+                DropdownMenuItem(
+                    text = { Text(tr("Unmute")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onAction(SessionAction.Unmute)
+                    },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text(tr("Mute…")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = null,
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        muteMenuOpen = true
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (pinned) tr("Unpin") else tr("Pin")) },
                 leadingIcon = {
@@ -2473,6 +2523,25 @@ private fun SessionRowWithMenu(
                 },
             )
         }
+        ConduitDropdownMenu(
+            expanded = muteMenuOpen,
+            onDismissRequest = { muteMenuOpen = false },
+        ) {
+            listOf(
+                tr("For 15 minutes") to SessionAction.MuteFifteenMinutes,
+                tr("For 1 hour") to SessionAction.MuteOneHour,
+                tr("For 1 day") to SessionAction.MuteOneDay,
+                tr("Until I unmute it") to SessionAction.MuteUntilUnmuted,
+            ).forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        muteMenuOpen = false
+                        onAction(action)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -2495,6 +2564,7 @@ internal fun SessionRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     pinned: Boolean = session.pinned,
+    muted: Boolean = false,
     isRunning: Boolean = false,
     needsApproval: Boolean = false,
     /**
@@ -2586,6 +2656,14 @@ internal fun SessionRow(
                             contentDescription = tr("Pinned"),
                             tint = ConduitColors.Accent,
                             modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (muted) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = tr("Muted"),
+                            tint = ConduitColors.TextSecondary,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                     if (done) {
