@@ -116,6 +116,7 @@
     <string name="l_0c2b8a08d205" formatted="false">"Dodaj klucz API Gemini na swoim serwerze Hermes."</string>
     <string name="l_0c474fd24fbf" formatted="false">"Potrzebuje cię na ekranie bota"</string>
     <string name="l_0cb9572fce90" formatted="false">"Oddaj w jej imieniu"</string>
+    <string name="l_0cd3597453ab" formatted="false">"Miejsca"</string>
     <string name="l_0d14bd071603" formatted="false">"Odczyty w ciągu ostatnich 24 godzin: %s"</string>
     <string name="l_0d18b4610c43" formatted="false">"Wycisz"</string>
     <string name="l_0d54b8391cd9" formatted="false">"Limit czasu kompresji"</string>
@@ -1269,6 +1270,7 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Wpisz pełny adres URL przekaźnika HTTPS, np. https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Przyjaciele i rodzina"</string>
     <string name="l_9847b3ef4725" formatted="false">"Wybrano"</string>
+    <string name="l_9869e506c38f" formatted="false">"Rozwiń"</string>
     <string name="l_989feea01990" formatted="false">"%s zaczyna osobny czat dla dłuższych zadań, pracuje nad nimi w tle i daje znać w czacie z botem, gdy skończy."</string>
     <string name="l_992039ae89c7" formatted="false">"Nieodebrane połączenie od Hermesa"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Za późno"</string>

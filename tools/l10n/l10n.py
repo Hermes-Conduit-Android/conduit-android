@@ -10,7 +10,7 @@ in the app that equals (after %@/%lld -> %s) an iOS catalog key and copies the
 iOS translations for the 13 other shipped languages. Nothing is machine
 translated: a string iOS doesn't have stays English.
 """
-import argparse, glob, hashlib, os, re, sys
+import argparse, glob, hashlib, os, re, sys, xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ktlex, catalog
 
@@ -1131,6 +1131,50 @@ OVERRIDES = {
     "The chat changed while it was compressing. Try again.": {"es": "El chat cambió mientras se comprimía. Vuelve a intentarlo.", "zh-Hant": "壓縮期間聊天內容有變動。請再試一次。", "zh-Hans": "压缩期间聊天内容有变动。请再试一次。"},
 }
 
+def unxml_text(text):
+    """Undo xml_text() on the text content of a generated <string> element."""
+    if not (text.startswith('"') and text.endswith('"')): return text
+    text = text[1:-1]
+    escapes = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
+    out = []
+    i = 0
+    while i < len(text):
+        if text[i] == '\\' and i + 1 < len(text):
+            out.append(escapes.get(text[i + 1], '\\' + text[i + 1]))
+            i += 2
+        else:
+            out.append(text[i]); i += 1
+    return ''.join(out)
+
+def read_l10n_entries(folder):
+    path = os.path.join(RES, folder, 'l10n_strings.xml')
+    if not os.path.exists(path): return {}
+    root = ET.parse(path).getroot()
+    return {e.get('name'): unxml_text(e.text or '') for e in root.findall('string')}
+
+def preserved_entries(used_patterns, existing_default_entries, existing_locale_entries, catalog):
+    """Find Android-used keys that the iOS catalogs dropped but still exist in the
+    current generated XML, so gen keeps them instead of silently deleting them.
+
+    used_patterns: every pattern found in Android sources.
+    existing_default_entries: resource name -> text from values/l10n_strings.xml.
+    existing_locale_entries: folder -> (resource name -> text) for locale files.
+    catalog: iOS catalog keyed by normalized pattern.
+    Returns (entries_to_add, kept_report), where entries_to_add maps 'values' and
+    locale folders to their entries to merge, and kept_report is sorted
+    (resource name, English pattern) pairs.
+    """
+    dropped = {res_name(p): p for p in used_patterns if p not in catalog}
+    kept = {}
+    for name in existing_default_entries:
+        pattern = dropped.get(name) or dropped.get(name.rsplit('_', 1)[0])
+        if pattern is not None: kept[name] = pattern
+    entries = {'values': {n: existing_default_entries[n] for n in kept}}
+    for folder, locale_entries in existing_locale_entries.items():
+        preserved = {n: locale_entries[n] for n in kept if n in locale_entries}
+        if preserved: entries[folder] = preserved
+    return entries, sorted((n, kept[n]) for n in kept)
+
 def cmd_gen(cat):
     for _p, _t in OVERRIDES.items():
         if _p in cat: cat[_p][1].update(_t)
@@ -1139,14 +1183,21 @@ def cmd_gen(cat):
             # English pattern plus the languages OVERRIDES translates.
             entry = {'en': _p}; entry.update(_t)
             cat[catalog.norm(_p)] = (_p, entry)
+    existing_default = read_l10n_entries('values')
+    existing_locales = {folder: read_l10n_entries(folder) for folder in FOLDER.values()}
     used = {}
+    all_used = set()
     for f in kt_files():
         src = open(f).read()
         for lit in ktlex.lex(src):
             p = pattern_of(lit)
-            if p and p in cat: used[p] = True
+            if p:
+                all_used.add(p)
+                if p in cat: used[p] = True
         for p in tr_patterns(src):
+            all_used.add(p)
             if p in cat: used[p] = True
+    entries_to_add, kept_report = preserved_entries(all_used, existing_default, existing_locales, cat)
     names = {p: res_name(p) for p in used}
     assert len(set(names.values())) == len(names), 'resource name collision'
     def to_android(t):   # iOS specifiers -> %s / %1$s
@@ -1184,6 +1235,10 @@ def cmd_gen(cat):
                 if not ok: dropped.append((lang, p)); continue
                 e[('%s_%s' % (names[p], c)) if is_plural(p) else names[p]] = val
         per_lang[folder] = e
+    for folder, entries in entries_to_add.items():
+        target = dflt if folder == 'values' else per_lang[folder]
+        for name, text in entries.items():
+            target.setdefault(name, text)
     # Plural categories some languages have (few/many) but English doesn't
     # still need a default-locale entry, or release lint fails them as
     # ExtraTranslation. The default text is the English "other" form;
@@ -1206,8 +1261,12 @@ def cmd_gen(cat):
     open(os.path.join(RES, 'raw/keep_l10n.xml'), 'w').write(
         '<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools"\n'
         '    tools:keep="@string/l_*" />\n')
-    print('strings:', len(used), 'languages:', len(FOLDER), 'dropped (placeholder mismatch):', len(dropped))
+    summary = 'strings: %d languages: %d dropped (placeholder mismatch): %d' % (len(used), len(FOLDER), len(dropped))
+    if kept_report: summary += ' · kept: %d' % len(kept_report)
+    print(summary)
     for d in dropped[:10]: print('  dropped', d)
+    for name, pattern in kept_report:
+        print('kept (iOS catalog dropped this key): %s = %s' % (name, pattern))
     return used
 
 def cmd_report(cat, used):

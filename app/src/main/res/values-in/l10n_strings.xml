@@ -110,6 +110,7 @@
     <string name="l_0c2b8a08d205" formatted="false">"Tambahkan kunci API Gemini di server Hermes Anda."</string>
     <string name="l_0c474fd24fbf" formatted="false">"Membutuhkan Anda di layar bot"</string>
     <string name="l_0cb9572fce90" formatted="false">"Kembalikan atas nama mereka"</string>
+    <string name="l_0cd3597453ab" formatted="false">"Tempat"</string>
     <string name="l_0d14bd071603" formatted="false">"Pembacaan dalam 24 jam terakhir: %s"</string>
     <string name="l_0d18b4610c43" formatted="false">"Senyapkan"</string>
     <string name="l_0d54b8391cd9" formatted="false">"Batas waktu pemadatan"</string>
@@ -1203,6 +1204,7 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Masukkan URL relai HTTPS lengkap, seperti https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Teman dan keluarga"</string>
     <string name="l_9847b3ef4725" formatted="false">"Dipilih"</string>
+    <string name="l_9869e506c38f" formatted="false">"Perluas"</string>
     <string name="l_989feea01990" formatted="false">"%s memulai obrolan sendiri untuk tugas yang lebih panjang, mengerjakannya di latar belakang, dan memberi tahu Anda di Obrolan Bot-nya saat selesai."</string>
     <string name="l_992039ae89c7" formatted="false">"Panggilan tak terjawab dari Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Terlambat"</string>
