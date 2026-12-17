@@ -88,6 +88,12 @@ class CheckRepoTest(unittest.TestCase):
         self.assertTrue(any("`jobs:`" in e for e in missing_keys))
         self.assertTrue(any("runs-on" in e for e in missing_keys))
 
+    def test_build_artifacts_are_recognised_as_forbidden(self):
+        for path in ("tools/l10n/__pycache__/catalog.cpython-313.pyc", "a/b.pyc"):
+            self.assertTrue(any(p.search(path) for p in check_repo.UNTRACKED_ARTIFACT_PATTERNS), path)
+        for path in ("tools/l10n/l10n.py", "app/build/outputs/apk/debug/app-debug.apk"):
+            self.assertFalse(any(p.search(path) for p in check_repo.UNTRACKED_ARTIFACT_PATTERNS), path)
+
     def test_ci_aggregator_shape_is_enforced(self):
         errors = []
         check_repo.check_ci_aggregator(errors)

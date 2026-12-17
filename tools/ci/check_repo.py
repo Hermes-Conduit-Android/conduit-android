@@ -10,7 +10,8 @@ Validates:
      every step has a run or uses (structure only when PyYAML is unavailable).
   4. The `CI` aggregator job in ci.yml keeps the exact job id, `name: CI` and
      `if: always()` a required branch status check depends on.
-  5. No sensitive local build/signing/Firebase files tracked in git.
+  5. No sensitive local build/signing/Firebase files and no build artifacts
+     (`.pyc`, `__pycache__/`) tracked in git.
   6. Kotlin UI code calls DropdownMenu only through the themed ConduitDropdownMenu wrapper.
 """
 
@@ -72,6 +73,14 @@ FORBIDDEN_TRACKED_PATTERNS = (
     re.compile(r"(^|/)keystore\.properties$"),
     re.compile(r"(^|/)local\.properties$"),
     re.compile(r"\.(jks|keystore|p12|pem)$"),
+)
+
+# Build output that `.gitignore` already covers: it only gets tracked when it was
+# committed before the ignore rule existed, and then every tool run rewrites it, so
+# it shows up in unrelated diffs and conflicts.
+UNTRACKED_ARTIFACT_PATTERNS = (
+    re.compile(r"\.pyc$"),
+    re.compile(r"(^|/)__pycache__/"),
 )
 
 
@@ -463,6 +472,14 @@ def check_tracked_secrets(errors: list[str]) -> None:
             if pat.search(path):
                 errors.append(f"Sensitive/local file must not be tracked in git: {path}")
                 break
+        else:
+            for pat in UNTRACKED_ARTIFACT_PATTERNS:
+                if pat.search(path):
+                    errors.append(
+                        f"Build artifact must not be tracked in git: {path} "
+                        "(git rm --cached it; .gitignore already covers the path)"
+                    )
+                    break
 
 
 def main() -> int:
@@ -483,7 +500,7 @@ def main() -> int:
     parser = "parsed" if yaml_parser_available() else "structure only (PyYAML unavailable)"
     print(
         "Repo checks passed: l10n XML resources, AndroidManifest invariants, "
-        f"workflow YAML ({parser}), CI aggregator job, dropdown menu wrapper, tracked-secret guard."
+        f"workflow YAML ({parser}), CI aggregator job, dropdown menu wrapper, tracked-file guard."
     )
     return 0
 

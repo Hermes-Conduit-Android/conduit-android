@@ -260,8 +260,14 @@ unfixable error. The whole group is textual, so it also runs without PyYAML.
 ### 5. Forbidden tracked files
 
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
-`local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
-`git ls-files` itself fails, this one check is silently skipped; the other groups still run.
+`local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`.
+
+Tracked build artifacts are rejected for the same reason a different one: `.pyc` files and
+`__pycache__/` paths are in `.gitignore`, so the only way one gets tracked is by predating that
+rule — and from then on every run of the tool rewrites it, so it lands in unrelated diffs and
+conflicts. Remove such a file with `git rm --cached <path>`; the ignore rule already covers it.
+
+If `git ls-files` itself fails, this one check is silently skipped; the other groups still run.
 
 ### 6. Themed dropdown menus
 
