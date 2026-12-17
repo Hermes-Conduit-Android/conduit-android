@@ -553,6 +553,35 @@ class BotMentionsTest {
     }
 
     @Test
+    fun `a mention in CJK prose and full-width punctuation resolves`() {
+        assertEquals(listOf("ada"), BotMentions.resolve("你好，@ada 你看", roster, null).map { it.name })
+        assertEquals(listOf("ada"), BotMentions.resolve("所以@ada 是對的", roster, null).map { it.name })
+        assertEquals(listOf("ada"), BotMentions.resolve("（@ada）", roster, null).map { it.name })
+        assertEquals(listOf("ada"), BotMentions.resolve("我是@ada", roster, null).map { it.name })
+        assertEquals(listOf("ada"), BotMentions.resolve("請 @ada 接手", roster, null).map { it.name })
+    }
+
+    @Test
+    fun `email boundaries and qualifiers still keep a mention plain text`() {
+        assertTrue(BotMentions.resolve("a@all", roster, null).isEmpty())
+        assertTrue(BotMentions.resolve("mailto:a@all", roster, null).isEmpty())
+        assertTrue(BotMentions.resolve("@ada@conn 連線", roster, null).isEmpty())
+        assertEquals(listOf("ada"), BotMentions.resolve("@ada. 你看", roster, null).map { it.name })
+    }
+
+    @Test
+    fun `suggestions accept CJK prose before the at sign but not an ASCII word`() {
+        assertEquals(listOf("ada"), BotMentions.suggestions("你好@a", roster, null).map { it.name })
+        assertEquals(listOf("ada"), BotMentions.suggestions("hi @a", roster, null).map { it.name })
+        assertTrue(BotMentions.suggestions("a@a", roster, null).isEmpty())
+    }
+
+    @Test
+    fun `middleware annotates a mention in CJK prose`() {
+        assertNotNull(BotMentions.middlewareAnnotation("你好，@ada 你看", roster, null))
+    }
+
+    @Test
     fun `the composer suggests bots by what follows the last @`() {
         assertEquals(listOf("ada"), BotMentions.suggestions("hi @a", roster, null).map { it.name })
         assertTrue(BotMentions.suggestions("hi @a b", roster, null).isEmpty())
