@@ -3,18 +3,21 @@ package app.conduit.android.data
 /**
  * Renders Markdown source to plain text without Android or voice dependencies.
  *
- * Both policies share the same syntax stripping (code fence markers, headings,
- * blockquotes, list bullets, and inline emphasis), and differ only in link handling:
+ * Fenced code blocks (` ``` `, 4+ backticks, `~~~`) are preserved verbatim without
+ * stripping indentation or syntax. Outside code fences, headings, blockquotes,
+ * list bullets, and inline emphasis are stripped, while link handling differs:
  * - [forSpeech] drops link URLs (`[label](url)` -> `label`) for TTS.
- * - [forCopy] keeps link URLs (`[label](url)` -> `label (url)`) for clipboard copy.
+ * - [forCopy] keeps link URLs (`[label](url)` -> `label (url)`, deduplicating `[url](url)`).
  */
 object MarkdownPlainText {
-    private val fence = Regex("""(?m)^[ \t]*```[^\n]*\n?""")
-    private val link = Regex("""!?\[([^\]]*)]\(((?:[^()\s]+|\([^()\s]*\))*)(?:\s+"[^"]*")?\)""")
-    private val heading = Regex("""(?m)^\s{0,3}#{1,6}\s+""")
-    private val quote = Regex("""(?m)^\s{0,3}>\s?""")
-    private val bullet = Regex("""(?m)^\s*[-*+]\s+""")
+    private val openFence = Regex("""^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$""")
+    private val quote = Regex("""(?m)^(?:[ \t]{0,3}>[ \t]?)+""")
+    private val heading = Regex("""(?m)^[ \t]{0,3}#{1,6}[ \t]+""")
+    private val bullet = Regex("""(?m)^[ \t]*[-*+][ \t]+""")
     private val emphasis = Regex("""(\*\*|__|\*|~~|`)""")
+    private val linkOrEmphasis = Regex(
+        """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)|(\*\*|__|\*|~~|`)""",
+    )
     private val blankRuns = Regex("\n{3,}")
 
     /** Plain text for speech: Markdown marks and link URLs are dropped. */
@@ -24,31 +27,66 @@ object MarkdownPlainText {
     fun forCopy(text: String): String = strip(text, keepLinkUrls = true)
 
     private fun strip(text: String, keepLinkUrls: Boolean): String {
-        var t = fence.replace(text, "")
-        t = heading.replace(t, "")
-        t = quote.replace(t, "")
-        t = bullet.replace(t, "")
-        t = if (!keepLinkUrls) {
-            emphasis.replace(link.replace(t, "$1"), "")
-        } else {
-            // Strip emphasis outside links and inside labels while leaving URLs intact
-            // so `__` or `*` in a URL path is not stripped as Markdown emphasis.
-            val out = StringBuilder(t.length)
-            var cursor = 0
-            for (m in link.findAll(t)) {
-                out.append(emphasis.replace(t.substring(cursor, m.range.first), ""))
-                val label = emphasis.replace(m.groupValues[1], "").trim()
-                val url = m.groupValues[2].trim()
-                when {
-                    label.isEmpty() -> out.append(url)
-                    url.isEmpty() -> out.append(label)
-                    else -> out.append(label).append(" (").append(url).append(')')
-                }
-                cursor = m.range.last + 1
-            }
-            out.append(emphasis.replace(t.substring(cursor), ""))
-            out.toString()
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val out = ArrayList<String>(lines.size)
+        val prose = ArrayList<String>()
+        var fenceChar = '\u0000'
+        var fenceLen = 0
+
+        fun flushProse() {
+            if (prose.isEmpty()) return
+            out += stripProse(prose.joinToString("\n"), keepLinkUrls).split('\n')
+            prose.clear()
         }
-        return t.lines().joinToString("\n") { it.trim() }.replace(blankRuns, "\n\n").trim()
+
+        for (line in lines) {
+            if (fenceLen > 0) {
+                val trimmed = line.trimStart(' ', '\t')
+                val indent = line.length - trimmed.length
+                val closingLen = trimmed.takeWhile { it == fenceChar }.length
+                val isClosing = indent <= 3 && closingLen >= fenceLen &&
+                    trimmed.substring(closingLen).all { it == ' ' || it == '\t' }
+                if (isClosing) {
+                    fenceLen = 0
+                } else {
+                    out += line
+                }
+            } else {
+                val match = openFence.matchEntire(line)
+                val marker = match?.groupValues?.get(1)
+                val info = match?.groupValues?.get(2).orEmpty()
+                if (marker != null && (marker[0] != '`' || '`' !in info)) {
+                    flushProse()
+                    fenceChar = marker[0]
+                    fenceLen = marker.length
+                } else {
+                    prose += line
+                }
+            }
+        }
+        flushProse()
+
+        val first = out.indexOfFirst { it.isNotBlank() }
+        if (first < 0) return ""
+        val last = out.indexOfLast { it.isNotBlank() }
+        return out.subList(first, last + 1).joinToString("\n").replace(blankRuns, "\n\n")
+    }
+
+    private fun stripProse(text: String, keepLinkUrls: Boolean): String {
+        var t = quote.replace(text, "")
+        t = heading.replace(t, "")
+        t = bullet.replace(t, "")
+        t = linkOrEmphasis.replace(t) { m ->
+            if (m.groups[3] != null) return@replace ""
+            val label = emphasis.replace(m.groupValues[1], "").trim()
+            if (!keepLinkUrls) return@replace label
+            val url = m.groupValues[2].trim()
+            when {
+                label.isEmpty() -> url
+                url.isEmpty() || label == url -> label
+                else -> "$label ($url)"
+            }
+        }
+        return t.split('\n').joinToString("\n") { it.trim() }
     }
 }

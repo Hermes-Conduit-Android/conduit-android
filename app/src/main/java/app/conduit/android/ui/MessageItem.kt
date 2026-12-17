@@ -298,7 +298,7 @@ fun MessageItem(
                     message = message,
                     level = noticeLevel,
                     canRemove = canRemove && onRemoveLocalNote != null,
-                    onCopy = { copyMessageText(context, it) },
+                    onCopy = { copyMessageText(context, it, markdown = false) },
                     onRemove = { onRemoveLocalNote?.invoke(message.id) },
                     modifier = modifier,
                 )
@@ -1463,9 +1463,10 @@ private fun toolCategoryVisual(rawName: String): Pair<ImageVector, Color> {
     }
 }
 
-private fun copyMessageText(context: android.content.Context, text: String) {
+private fun copyMessageText(context: android.content.Context, text: String, markdown: Boolean = true) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", MarkdownPlainText.forCopy(text)))
+    val plain = if (markdown) MarkdownPlainText.forCopy(text) else text
+    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", plain))
 }
 
 private fun prettyToolName(raw: String): String = raw

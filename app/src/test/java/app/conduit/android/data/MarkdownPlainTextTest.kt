@@ -7,7 +7,7 @@ import org.junit.Test
 class MarkdownPlainTextTest {
 
     @Test
-    fun `forCopy strips emphasis and inline code`() {
+    fun `forCopy strips emphasis, headings, nested quotes, and list markers while keeping blank lines`() {
         assertEquals(
             "bold italic strike code",
             MarkdownPlainText.forCopy("**bold** *italic* ~~strike~~ `code`"),
@@ -16,26 +16,15 @@ class MarkdownPlainTextTest {
             "bold italic and nested code",
             MarkdownPlainText.forCopy("***bold italic*** and **nested `code`**"),
         )
-    }
-
-    @Test
-    fun `forCopy strips headings, blockquotes, and list markers`() {
-        val md = """
-            # Title
-            ## Subtitle
-            > quoted line
-            - first item
-            * second item
-            + third item
-        """.trimIndent()
+        val md = "Intro\n\n# Title\n\n> > ## Nested\n> - item one\n* item two\n+ item three"
         assertEquals(
-            "Title\nSubtitle\nquoted line\nfirst item\nsecond item\nthird item",
+            "Intro\n\nTitle\n\nNested\nitem one\nitem two\nitem three",
             MarkdownPlainText.forCopy(md),
         )
     }
 
     @Test
-    fun `forCopy preserves link URLs as label (url) without corrupting URL syntax`() {
+    fun `forCopy handles links, balanced parens, dedup, and malformed links without backtracking`() {
         assertEquals(
             "See the docs (https://example.com/a__b*c) now",
             MarkdownPlainText.forCopy("See [**the docs**](https://example.com/a__b*c \"Title\") now"),
@@ -44,32 +33,28 @@ class MarkdownPlainTextTest {
             "Kotlin (https://en.wikipedia.org/wiki/Kotlin_(programming_language))",
             MarkdownPlainText.forCopy("[Kotlin](https://en.wikipedia.org/wiki/Kotlin_(programming_language))"),
         )
-        assertEquals(
-            "Ref (https://example.com/Foo_(bar)/baz)",
-            MarkdownPlainText.forCopy("[Ref](https://example.com/Foo_(bar)/baz)"),
-        )
+        assertEquals("https://example.com", MarkdownPlainText.forCopy("[https://example.com](https://example.com)"))
         assertEquals("https://example.com", MarkdownPlainText.forCopy("[](https://example.com)"))
         assertEquals("label only", MarkdownPlainText.forCopy("[label only]()"))
+        assertEquals("[https://example.com]", MarkdownPlainText.forCopy("[https://example.com]"))
+
+        val evil = "[a](" + "a".repeat(20_000)
+        assertEquals(evil, MarkdownPlainText.forCopy(evil))
     }
 
     @Test
-    fun `forCopy keeps fenced code contents and drops fence lines`() {
-        val md = "before\n```kotlin\nval x = 1\nval y = 2\n```\nafter"
-        assertEquals("before\nval x = 1\nval y = 2\nafter", MarkdownPlainText.forCopy(md))
-    }
-
-    @Test
-    fun `forCopy handles combined fenced code and links`() {
-        val md = """
-            Check [the spec](https://example.com/spec):
-            ```sh
-            echo hello
-            ```
-        """.trimIndent()
+    fun `forCopy preserves fenced code indentation and syntax across backtick and tilde fences`() {
+        val py = "before\n```python\n# keep comment\ndef __init__(self):\n    return 2 * 3\n```\nafter"
         assertEquals(
-            "Check the spec (https://example.com/spec):\necho hello",
-            MarkdownPlainText.forCopy(md),
+            "before\n# keep comment\ndef __init__(self):\n    return 2 * 3\nafter",
+            MarkdownPlainText.forCopy(py),
         )
+        val tilde = "~~~sh\n  -v --flag\n~~~"
+        assertEquals("  -v --flag", MarkdownPlainText.forCopy(tilde))
+        val fourTicks = "````md\n```\ninside\n```\n````"
+        assertEquals("```\ninside\n```", MarkdownPlainText.forCopy(fourTicks))
+        // Inline triple-backtick code span on a prose line is not a fence opener.
+        assertEquals("foo bar", MarkdownPlainText.forCopy("```foo``` bar"))
     }
 
     @Test
