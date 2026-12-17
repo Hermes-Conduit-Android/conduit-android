@@ -212,6 +212,7 @@ class MainActivity : FragmentActivity() {
                             .filterNotNull(),
                     ),
                     workRef = intent.getStringExtra(PushNotifier.EXTRA_WORK_REF),
+                    roomId = intent.getStringExtra(PushNotifier.EXTRA_ROOM_ID),
                     decision = intent.getStringExtra(PushNotifier.EXTRA_DECISION)?.let { text ->
                         runCatching {
                             kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
