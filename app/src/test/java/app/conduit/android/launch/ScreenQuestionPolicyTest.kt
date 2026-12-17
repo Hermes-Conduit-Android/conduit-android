@@ -464,6 +464,76 @@ class ScreenQuestionPolicyTest {
         assertNull(store.takeHandoff(listOf("s-target")))
     }
 
+    @Test
+    fun settleInterruptedRouteDeletesOnSignOutDashboardSwitchAndOutdatedOtherwiseParks() {
+        val store = ScreenQuestionStore()
+
+        // 1. Sign-out cancellation after discardAll() resets newestRequestAtMs: must delete file, not leak.
+        val (signOutAtt, signOutFile) = stagedAttachment("signout-cancel.png")
+        val signOutReq = ScreenQuestionRequest(signOutAtt, enqueuedAtMs = 1_000L, dashboardId = "dash-A")
+        store.enqueue(signOutReq)
+        val takenSignOut = store.takeIncoming()!!
+        store.discardAll()
+        assertFalse(store.isOutdated(takenSignOut))
+        store.settleInterruptedRoute(
+            request = takenSignOut,
+            profile = null,
+            expectedDashboardId = "dash-A",
+            currentDashboardId = "dash-A",
+            signedIn = false,
+        )
+        assertFalse("Signed-out cancelled screenshot must be deleted", signOutFile.exists())
+        assertNull(store.parked.value)
+
+        // 2. Dashboard switch mid-route: must delete file and never park under the new dashboard.
+        val (switchAtt, switchFile) = stagedAttachment("switch-cancel.png")
+        val switchReq = ScreenQuestionRequest(switchAtt, enqueuedAtMs = 2_000L, dashboardId = "dash-A")
+        store.enqueue(switchReq)
+        val takenSwitch = store.takeIncoming()!!
+        store.settleInterruptedRoute(
+            request = takenSwitch,
+            profile = null,
+            expectedDashboardId = "dash-A",
+            currentDashboardId = "dash-B",
+            signedIn = true,
+        )
+        assertFalse("Cross-dashboard cancelled screenshot must be deleted", switchFile.exists())
+        assertNull(store.parked.value)
+
+        // 3. Outdated request: must delete file and leave newer state untouched.
+        val (olderAtt, olderFile) = stagedAttachment("older-cancel.png")
+        val (newerAtt, newerFile) = stagedAttachment("newer-active.png")
+        val olderReq = ScreenQuestionRequest(olderAtt, enqueuedAtMs = 3_000L, dashboardId = "dash-A")
+        val newerReq = ScreenQuestionRequest(newerAtt, enqueuedAtMs = 4_000L, dashboardId = "dash-A")
+        store.enqueue(olderReq)
+        val takenOlder = store.takeIncoming()!!
+        store.enqueue(newerReq)
+        store.settleInterruptedRoute(
+            request = takenOlder,
+            profile = null,
+            expectedDashboardId = "dash-A",
+            currentDashboardId = "dash-A",
+            signedIn = true,
+        )
+        assertFalse(olderFile.exists())
+        assertTrue(newerFile.exists())
+        assertNull(store.parked.value)
+
+        // 4. Still signed in on same dashboard and not outdated: re-parks cleanly.
+        val takenNewer = store.takeIncoming()!!
+        store.settleInterruptedRoute(
+            request = takenNewer,
+            profile = "work",
+            expectedDashboardId = "dash-A",
+            currentDashboardId = "dash-A",
+            signedIn = true,
+        )
+        assertTrue(newerFile.exists())
+        assertEquals(newerAtt, store.parked.value?.request?.attachment)
+        assertEquals("dash-A", store.parked.value?.dashboardId)
+        assertEquals("work", store.parked.value?.profile)
+    }
+
     // --- GeminiLiveInstructions ---
 
     @Test

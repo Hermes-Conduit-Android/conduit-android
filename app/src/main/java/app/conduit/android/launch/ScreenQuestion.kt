@@ -215,6 +215,36 @@ class ScreenQuestionStore(
 
     fun isOutdated(request: ScreenQuestionRequest): Boolean = synchronized(lock) { isOutdatedLocked(request) }
 
+    /**
+     * Whether an in-flight route for [request] on [expectedDashboardId] is still valid to attach
+     * or re-park, versus needing immediate staged-file deletion (signed out, switched dashboard,
+     * or superseded by a newer request).
+     */
+    fun canRetainInFlight(
+        request: ScreenQuestionRequest,
+        expectedDashboardId: String?,
+        currentDashboardId: String?,
+        signedIn: Boolean,
+    ): Boolean = signedIn && currentDashboardId == expectedDashboardId && !isOutdated(request)
+
+    /**
+     * Settles an in-flight route interrupted before `setPending`: re-parks when still valid for
+     * [expectedDashboardId], otherwise deletes [request]'s staged file so nothing leaks on disk.
+     */
+    fun settleInterruptedRoute(
+        request: ScreenQuestionRequest,
+        profile: String?,
+        expectedDashboardId: String?,
+        currentDashboardId: String?,
+        signedIn: Boolean,
+    ) {
+        if (canRetainInFlight(request, expectedDashboardId, currentDashboardId, signedIn)) {
+            park(request, profile = profile, dashboardId = expectedDashboardId)
+        } else {
+            deleteFile(request.attachment)
+        }
+    }
+
     fun pendingFor(sessionId: String?, dashboardId: String?): PendingScreenshot? =
         pendingFor(listOfNotNull(sessionId), dashboardId)
 

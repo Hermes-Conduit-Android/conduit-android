@@ -52,7 +52,6 @@ import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
-import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotCategoryOps
@@ -481,13 +480,18 @@ fun AppNav(
     suspend fun routeScreenQuestion(request: ScreenQuestionRequest, resumingParked: Boolean) {
         fun toast(msg: String, length: Int = Toast.LENGTH_SHORT) = Toast.makeText(app, msg, length).show()
         val activeDashboardId = app.dashboardRegistry.activeId()
-        if ((request.dashboardId != null && request.dashboardId != activeDashboardId) ||
-            app.screenQuestions.isOutdated(request)
-        ) {
+        fun isStillValid(): Boolean = app.screenQuestions.canRetainInFlight(
+            request = request,
+            expectedDashboardId = activeDashboardId,
+            currentDashboardId = app.dashboardRegistry.activeId(),
+            signedIn = connection.savedCredentials() != null,
+        )
+        if ((request.dashboardId != null && request.dashboardId != activeDashboardId) || !isStillValid()) {
             AttachmentStaging.delete(request.attachment)
             return
         }
         var switchedProfile = false
+        var attached = false
         val currentCreds = connection.savedCredentials() ?: app.credentialStore.load()
         val currentProfile = currentCreds?.profile?.ifBlank { "default" } ?: "default"
         val requestedProfile = request.profile?.trim()?.ifEmpty { null }
@@ -510,6 +514,10 @@ fun AppNav(
                     if (ok) switchedProfile = true
                     else toast(tr("Conduit could not open the profile the shortcut asked for, so the screenshot is in this one."))
                 }
+            }
+            if (!isStillValid()) {
+                AttachmentStaging.delete(request.attachment)
+                return
             }
 
             val routeNow = nav.currentDestination?.route.orEmpty()
@@ -543,6 +551,10 @@ fun AppNav(
                 } catch (_: Throwable) {
                     null
                 }
+                if (!isStillValid()) {
+                    AttachmentStaging.delete(request.attachment)
+                    return
+                }
                 targetId = created?.stored?.ifBlank { created.live.orEmpty() }.orEmpty()
                 if (targetId.isEmpty()) {
                     app.screenQuestions.park(request, profile = requestedProfile, dashboardId = activeDashboardId)
@@ -557,12 +569,14 @@ fun AppNav(
                 chatBusy = false
             }
 
-            if (app.screenQuestions.isOutdated(request)) {
+            if (!isStillValid()) {
                 AttachmentStaging.delete(request.attachment)
                 return
             }
             app.screenQuestions.setPending(request.attachment, targetId, activeDashboardId, SharedPictureKind.SCREENSHOT, targetAliases)
+            attached = true
             val question = request.question?.trim()?.takeIf { it.isNotEmpty() }
+            val voiceActiveNow = VoiceLaunch.active
             when {
                 question != null -> {
                     val autoSend = ScreenQuestionPolicy.shouldAutoSendQuestion(
@@ -580,12 +594,12 @@ fun AppNav(
                         ),
                     )
                 }
-                inCurrentChat && voiceActive -> Unit
+                inCurrentChat && voiceActiveNow -> Unit
                 ScreenQuestionPolicy.shouldStartVoice(
                     request = request,
                     resumingParked = resumingParked,
                     chatBusy = chatBusy,
-                    voiceActive = false,
+                    voiceActive = voiceActiveNow,
                     hasActiveCall = hasActiveCall(),
                 ) -> {
                     if (inCurrentChat && VoiceLaunch.requests.subscriptionCount.value > 0) {
@@ -598,10 +612,14 @@ fun AppNav(
             }
             if (!inCurrentChat) nav.navigate(ChatStoredRoute.build(targetId, targetProfile)) { launchSingleTop = true }
         } catch (e: CancellationException) {
-            if (app.screenQuestions.isOutdated(request)) {
-                AttachmentStaging.delete(request.attachment)
-            } else if (connection.savedCredentials() != null) {
-                app.screenQuestions.park(request, profile = requestedProfile, dashboardId = activeDashboardId)
+            if (!attached) {
+                app.screenQuestions.settleInterruptedRoute(
+                    request = request,
+                    profile = requestedProfile,
+                    expectedDashboardId = activeDashboardId,
+                    currentDashboardId = app.dashboardRegistry.activeId(),
+                    signedIn = connection.savedCredentials() != null,
+                )
             }
             throw e
         }
@@ -615,7 +633,11 @@ fun AppNav(
             val taken = app.screenQuestions.takeIncoming(expected = pending) ?: return@collectLatest
             if (connection.state.value != SocketState.Open) {
                 val activeDash = app.dashboardRegistry.activeId()
-                app.screenQuestions.park(taken, profile = taken.profile, dashboardId = taken.dashboardId ?: activeDash)
+                if (taken.dashboardId != null && taken.dashboardId != activeDash) {
+                    AttachmentStaging.delete(taken.attachment)
+                } else {
+                    app.screenQuestions.park(taken, profile = taken.profile, dashboardId = activeDash)
+                }
                 return@collectLatest
             }
             routeScreenQuestion(taken, resumingParked = false)
