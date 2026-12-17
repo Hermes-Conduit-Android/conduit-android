@@ -303,6 +303,8 @@ class PushNotifier(
     private val dashboardIdProvider: () -> String? = { null },
     /** Supplies the currently signed-in dashboard scope for avatar cache lookup. */
     private val dashboardScopeProvider: () -> String = { "" },
+    /** Wakes phone sync immediately when a verified `phone.changes` push arrives. */
+    private val onPhoneChangesPush: () -> Unit = {},
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
 
@@ -470,6 +472,9 @@ class PushNotifier(
                     names.subtitle?.let { subtitle = it }
                 }
                 val routing = evaluation.routingPayload()
+                if (evaluation.type == "phone.changes") {
+                    onPhoneChangesPush()
+                }
                 if (evaluation.type == "call.requested") {
                     val ring = app.conduit.android.calls.IncomingCalls.ringFor(content, routing, payload, preferences.showPreviews)
                     if (ring != null && !claimCallRing(ring)) return
@@ -541,6 +546,9 @@ class PushNotifier(
             alert.waitKind?.let { put("wait_kind", it) }
             alert.command?.let { put("command", it) }
             alert.body?.let { put("summary", it) }
+        }
+        if (alert.type == "phone.changes") {
+            onPhoneChangesPush()
         }
         if (alert.type == "call.requested") {
             val content = buildJsonObject {

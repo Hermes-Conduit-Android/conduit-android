@@ -21,6 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
+| `phone/` | Sealed Calendar & Reminders sync, change receipts, local reminders store | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt` |
 | `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
@@ -46,7 +47,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
   `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
-  (`LocationController`, `HealthController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
+  (`LocationController`, `HealthController`, `PhoneSyncController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
   and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
   dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported
   `launch.LogToHermesReceiver` for `app.conduit.android.action.LOG_TO_HERMES`; it verifies the per-install broadcast token
@@ -126,6 +127,15 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
   app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
+- **`phone/`**. Sealed Calendar and Reminders sync (`/api/plugins/conduit_push/phone/{status,key,ingest,exchange,wipe}`):
+  `PhoneSyncCrypto` (`PhoneCrypto.scheme`) builds on `SealingScheme` with `conduit-phone-v1` labels and three HKDF-SHA256 keys
+  (`ingest`, `exchangeRequest`, `exchangeAnswer`); `CalendarContractPhoneSource` reads/mutates Android `CalendarContract` calendars
+  and recurring instances (UTC midnight all-day math, `this`/`future` span handling) and delegates reminders to
+  `LocalRemindersPhoneSource` (encrypted local JSON store); `PhoneSyncEngine` performs incremental hash diffing, 5,000-item / 3 MB
+  chunked uploads, idempotent receipt tracking, auto-add + Undo, and Pulse proposal pre-approval (`approveFromCard`);
+  `PhoneSyncController` binds sync lifecycle, `phone.changes` push wakes, debounced `ContentObserver`, and offline wipe retries.
+  `ui/PhoneSettingsScreen.kt` and `ui/PhoneChangeOverlay.kt` render Settings > Calendar & phone and the app-wide confirmation/Undo
+  overlay.
 - **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and the long-lived indexed chat shortcuts
   published through `ShortcutManagerCompat` with the `actions.intent.GET_THING` capability from `res/xml/shortcuts.xml`),
   `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`
@@ -311,12 +321,14 @@ falls back to its full-screen ringing notification (and rings as a plain notific
 - **BotWork beside pane**: `ui/work/` (`BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, `BotWorkQuestionCards`) shows a
   bot's workstreams beside its chat, backed by `data/BotWorkStore` (reactive store), `data/BotWorkDiskCache` (raw plugin JSON cached
   under `filesDir/bot-work-cache`, dashboard-scoped), and the `bot-work-settings` / `bot-work-watch-model` routes.
-- **Sealed phone data (`location/`, `health/`)**: both packages share one host-sealed channel. `location/LocationCrypto.kt`
-  (`SealingScheme`/`LocationCrypto`, and `HealthCrypto` in the same file for health) agrees an X25519 key with the bound host,
-  derives the session key with HKDF-SHA256, and seals each batch with ChaCha20-Poly1305; `SealedHostClient` in
-  `location/SealedHostClient.kt` is the shared sender bound to one dashboard/profile. Location adds spots and geofences
+- **Sealed phone data (`location/`, `health/`, `phone/`)**: all three packages share the `SealingScheme` host-sealed X25519 +
+  HKDF-SHA256 + ChaCha20-Poly1305 channel (each with its own salt, kid label, AAD tag, and stored key). `location/LocationCrypto.kt`
+  (`SealingScheme`/`LocationCrypto`, and `HealthCrypto` in the same file for health) and `phone/PhoneSyncCrypto.kt` (`PhoneCrypto`,
+  adding bidirectional `exchange-request` / `exchange-answer` AAD) seal every batch directly to the bound dashboard/profile;
+  `SealedHostClient` in `location/SealedHostClient.kt` handles key agreement and conflict helpers. Location adds spots and geofences
   (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
-  (`HealthConnectSource`, `HealthSampleBuckets`) on the same sealing. Nothing sealed is sent anywhere but the bound host.
+  (`HealthConnectSource`, `HealthSampleBuckets`); `phone/` adds Calendar (`CalendarContract`), local encrypted Reminders, confirmation
+  cards, and Pulse Add/Undo receipts. Nothing sealed is sent anywhere but the bound host.
 - **Log to Hermes sealed inbox (`launch/ShortcutInbox.kt`)**: `ShortcutInboxCrypto` agrees its own X25519 key per dashboard
   and profile with the plugin (`POST /api/plugins/conduit_push/inbox/key`), derives separate ingest and answer keys with
   HKDF-SHA256 under `conduit-inbox-v1` labels, and seals batches and list replies with ChaCha20-Poly1305. Associated data

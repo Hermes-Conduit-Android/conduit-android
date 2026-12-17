@@ -100,6 +100,14 @@ data class NotifierPluginCapabilities(
     val servesShortcutInbox: Boolean
         get() = reports(CAPABILITY_SHORTCUT_INBOX)
 
+    /** `phone-sync`: Calendar, Reminders, and phone sync routes (`/api/plugins/conduit_push/phone`). */
+    val servesPhoneSync: Boolean
+        get() = reports(CAPABILITY_PHONE_SYNC)
+
+    /** `phone-health-profiles`: share phone/health data with other paired profiles on the same host. */
+    val servesPhoneHealthProfiles: Boolean
+        get() = reports(CAPABILITY_PHONE_HEALTH_PROFILES)
+
     /** Query parameter name for dashboard-hosted plugin routes (`conduit_profile` vs `profile`). */
     val dashboardProfileParameter: String
         get() = if (usesConduitProfileParam) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
@@ -115,6 +123,8 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_WORK_ADOPT = BotWorkApi.CAPABILITY_ADOPT
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
         const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
+        const val CAPABILITY_PHONE_SYNC = "phone-sync"
+        const val CAPABILITY_PHONE_HEALTH_PROFILES = "phone-health-profiles"
 
         /** Convenience builder for tests and fakes. */
         fun reported(

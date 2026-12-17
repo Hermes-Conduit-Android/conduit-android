@@ -92,6 +92,7 @@ class MainActivity : FragmentActivity() {
             if (ok) {
                 app.appLock.unlocked()
                 app.credentialStore.load()?.let { app.connection.resumeSaved(it) }
+                app.phoneSyncController.onAppOpened()
             }
         }
     }

@@ -365,8 +365,8 @@ data class PulseLook(
 
 /**
  * A suggestion Pulse made instead of changing the phone (iOS `PulseProposal`).
- * The Android app doesn't apply calendar or reminder changes on the phone's
- * behalf, so its Add and Undo aren't ported; the card shows where it stands.
+ * Tapping Add or Undo pre-approves the resulting `change_id` / `undo_id` in
+ * `PhoneSyncEngine` so the phone applies it without a redundant confirmation card.
  */
 data class PulseProposal(
     val id: Int,
@@ -668,6 +668,7 @@ data class PulseCard(
     /** A cleared card's label: what put it away and when it comes back, or who saw it done. */
     val clearedTitle: String
         get() {
+            if (isProposal) return proposal?.stateText?.ifEmpty { tr("Done") } ?: tr("Done")
             if (!isResting) {
                 return when (doneBy) {
                     "pulse" -> tr("Done, seen in the chat")
