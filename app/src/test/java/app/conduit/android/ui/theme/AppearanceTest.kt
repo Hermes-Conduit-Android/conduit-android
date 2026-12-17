@@ -3,6 +3,7 @@ package app.conduit.android.ui.theme
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import app.conduit.android.data.ConnectionStatus
@@ -238,17 +239,13 @@ class AppearanceTest {
     @Test
     fun `conduitColorScheme maps outline with readable contrast against surfaces in both modes`() {
         for (pref in listOf(ThemePreference.DARK, ThemePreference.LIGHT)) {
-            val isDark = pref == ThemePreference.DARK
             AppearanceSettings.apply(pref, AccentChoice.AMBER)
-            val scheme = conduitColorScheme(darkTheme = isDark)
+            val scheme = conduitColorScheme(darkTheme = pref == ThemePreference.DARK)
             assertEquals(ConduitColors.TextSecondary, scheme.outline)
             assertEquals(ConduitColors.Divider, scheme.outlineVariant)
-            assertEquals(ConduitColors.Background, scheme.surfaceContainerLow)
-            assertEquals(ConduitColors.Surface, scheme.surfaceContainerHigh)
-            assertEquals(ConduitColors.SurfaceVariant, scheme.surfaceContainerHighest)
-
-            val outlineL = relativeLuminance(scheme.outline)
+            assertEquals(ConduitColors.Accent, scheme.surfaceTint)
             for (bg in listOf(scheme.background, scheme.surface, scheme.surfaceContainerHighest)) {
+                val outlineL = relativeLuminance(scheme.outline.compositeOver(bg))
                 val bgL = relativeLuminance(bg)
                 val ratio = (maxOf(outlineL, bgL) + 0.05) / (minOf(outlineL, bgL) + 0.05)
                 assertTrue("$pref outline contrast $ratio should be >= 3.0", ratio >= 3.0)

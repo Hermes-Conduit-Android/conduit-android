@@ -65,8 +65,8 @@ fun ConduitTheme(
     )
 }
 
-internal fun conduitColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) {
-    darkColorScheme(
+internal fun conduitColorScheme(darkTheme: Boolean): ColorScheme =
+    (if (darkTheme) darkColorScheme() else lightColorScheme()).copy(
         primary = ConduitColors.Accent,
         onPrimary = ConduitColors.Background,
         secondary = ConduitColors.AccentSoft,
@@ -76,6 +76,7 @@ internal fun conduitColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme
         onSurface = ConduitColors.TextPrimary,
         surfaceVariant = ConduitColors.SurfaceVariant,
         onSurfaceVariant = ConduitColors.TextSecondary,
+        surfaceTint = ConduitColors.Accent,
         surfaceContainerLowest = ConduitColors.Background,
         surfaceContainerLow = ConduitColors.Background,
         surfaceContainer = ConduitColors.Surface,
@@ -85,27 +86,6 @@ internal fun conduitColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme
         outlineVariant = ConduitColors.Divider,
         error = ConduitColors.Attention,
     )
-} else {
-    lightColorScheme(
-        primary = ConduitColors.Accent,
-        onPrimary = ConduitColors.Background,
-        secondary = ConduitColors.AccentSoft,
-        background = ConduitColors.Background,
-        onBackground = ConduitColors.TextPrimary,
-        surface = ConduitColors.Surface,
-        onSurface = ConduitColors.TextPrimary,
-        surfaceVariant = ConduitColors.SurfaceVariant,
-        onSurfaceVariant = ConduitColors.TextSecondary,
-        surfaceContainerLowest = ConduitColors.Background,
-        surfaceContainerLow = ConduitColors.Background,
-        surfaceContainer = ConduitColors.Surface,
-        surfaceContainerHigh = ConduitColors.Surface,
-        surfaceContainerHighest = ConduitColors.SurfaceVariant,
-        outline = ConduitColors.TextSecondary,
-        outlineVariant = ConduitColors.Divider,
-        error = ConduitColors.Attention,
-    )
-}
 
 /** Dynamic `sp`-scaled typography proportioned after Hermes Conduit's iOS type ramp. */
 val ConduitTypography: Typography = Typography(
