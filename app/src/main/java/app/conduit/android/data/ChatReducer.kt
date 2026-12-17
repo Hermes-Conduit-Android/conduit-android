@@ -102,7 +102,12 @@ object ChatReducer {
                     s.copy(approval = e.approval)
                 }
             is StreamEvent.ApprovalWithdrawn -> withdrawApproval(s, e.requestId, e.reason)
-            is StreamEvent.Busy -> s.copy(busy = e.busy)
+            is StreamEvent.Busy ->
+                if (e.busy) {
+                    s.copy(busy = true)
+                } else {
+                    s.copy(busy = false, streaming = false, segmentBase = 0)
+                }
             is StreamEvent.Running ->
                 // The gateway's word on the turn outranks a local latch: a
                 // resumed chat it no longer runs is idle, and a chat it holds
@@ -112,8 +117,8 @@ object ChatReducer {
                 } else {
                     s.copy(busy = false, streaming = false, segmentBase = 0)
                 }
-            is StreamEvent.Interrupted -> s.copy(streaming = false, busy = false, turnId = null)
-            is StreamEvent.Error -> s.copy(error = e.message)
+            is StreamEvent.Interrupted -> s.copy(streaming = false, busy = false, segmentBase = 0, turnId = null)
+            is StreamEvent.Error -> s.copy(error = e.message, streaming = false, busy = false, segmentBase = 0, turnId = null)
             is StreamEvent.TitleChanged -> s
             is StreamEvent.SessionsChanged -> s
             is StreamEvent.MessageReaction -> agentReaction(s, e)

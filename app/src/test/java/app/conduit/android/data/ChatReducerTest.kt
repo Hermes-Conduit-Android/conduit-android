@@ -297,9 +297,31 @@ class ChatReducerTest {
     }
 
     @Test
-    fun `error event sets error`() {
-        val s = reduce(empty, StreamEvent.Error(LIVE, "boom"))
-        assertEquals("boom", s.error)
+    fun `error event sets error and clears active working state`() {
+        var s = reduce(empty, StreamEvent.MessageStart(LIVE, turnId = "t1"))
+        s = reduce(s, StreamEvent.MessageDelta(LIVE, "partial", turnId = "t1"))
+        assertTrue(s.busy)
+        assertTrue(s.streaming)
+
+        val settled = reduce(s, StreamEvent.Error(LIVE, "boom"))
+        assertEquals("boom", settled.error)
+        assertFalse(settled.busy)
+        assertFalse(settled.streaming)
+        assertEquals(0, settled.segmentBase)
+        assertNull(settled.turnId)
+    }
+
+    @Test
+    fun `busy false clears streaming and segmentBase alongside busy`() {
+        var s = reduce(empty, StreamEvent.MessageStart(LIVE, turnId = "t1"))
+        s = reduce(s, StreamEvent.MessageDelta(LIVE, "partial", turnId = "t1"))
+        assertTrue(s.busy)
+        assertTrue(s.streaming)
+
+        val idle = reduce(s, StreamEvent.Busy(LIVE, busy = false))
+        assertFalse(idle.busy)
+        assertFalse(idle.streaming)
+        assertEquals(0, idle.segmentBase)
     }
 
     // --- resumeAfterDropReplacesPartialStream ---
