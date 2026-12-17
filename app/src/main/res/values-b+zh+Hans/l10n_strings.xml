@@ -2393,6 +2393,7 @@
     <string name="l_d0f1ad778f46" formatted="false">"以每秒 %s 个 token 写成"</string>
     <string name="l_d10cc9c621c1" formatted="false">"浏览器登录"</string>
     <string name="l_d11e8ba3c9ce" formatted="false">"在 Skills Hub 中查找技能。"</string>
+    <string name="l_d1301250833c" formatted="false">"直接连接也会涵盖批准、问题、Pulse、工作流等待与已完成的回复。它会定期检查你的 Hermes 主机，因此在背景找到的已完成回复可能需要几分钟才会出现。"</string>
     <string name="l_d15dcb875a60" formatted="false">"共享"</string>
     <string name="l_d175a0a6ef8c" formatted="false">"Hermes 报告了一个错误。"</string>
     <string name="l_d1788f386fb5" formatted="false">"主机"</string>

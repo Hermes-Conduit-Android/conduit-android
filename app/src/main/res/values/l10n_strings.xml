@@ -2474,6 +2474,7 @@
     <string name="l_d0f1ad778f46" formatted="false">"Written at %s tokens per second"</string>
     <string name="l_d10cc9c621c1" formatted="false">"Browser sign-in"</string>
     <string name="l_d11e8ba3c9ce" formatted="false">"Finds skills in the Skills Hub."</string>
+    <string name="l_d1301250833c" formatted="false">"Direct Connection also covers approvals, questions, Pulse, workstream waits and finished replies. It checks your Hermes host periodically, so a finished reply found in the background can take a few minutes to appear."</string>
     <string name="l_d15dcb875a60" formatted="false">"Shares"</string>
     <string name="l_d175a0a6ef8c" formatted="false">"Hermes reported an error."</string>
     <string name="l_d1788f386fb5" formatted="false">"the host"</string>
