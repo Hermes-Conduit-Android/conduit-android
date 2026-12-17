@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.proto.SessionSummary
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 // Chat management UI shared by the Chats list and a chat's ⋯ menu
@@ -226,7 +228,12 @@ fun ReorderPinnedSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ConduitColors.Background,
+        shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(
                 text = tr("Reorder pinned chats"),

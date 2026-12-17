@@ -40,6 +40,7 @@ import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoomContext
 import app.conduit.android.proto.GroupRouting
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -66,7 +67,11 @@ fun GroupRoomSettingsSheet(
     val modes = GroupRoomSettings.modes(hostModes, original)
     val canSave = GroupRoomSettings.canSave(draft, original, members, saving)
 
-    ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
+    ModalBottomSheet(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = ConduitColors.Background,
+        shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
+    ) {
         Column(
             Modifier.padding(horizontal = 16.dp).navigationBarsPadding().verticalScroll(rememberScrollState()),
         ) {

@@ -60,6 +60,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -203,7 +204,11 @@ fun RoomInviteSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ConduitColors.Background,
+        shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
+    ) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text(invite.name, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
             Text(RoomInviteText.line(invite), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
