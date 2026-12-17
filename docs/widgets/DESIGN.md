@@ -56,13 +56,12 @@ standard 280–400 × 140–220, expanded 280–400 × 220–360.
   show initials; with private content off they show the slot number.
 - Every control keeps a 48 dp touch target.
 
-## Per-widget settings (`WidgetSettings`, store version 2)
+## Per-widget settings (`WidgetSettings`)
 
 Theme, layout, accent (theme default or custom, nudged to 3:1 contrast),
 background opacity (30–100), picture size and shape, header, names, decorative
 border, Light/Dark/Follow app (Material You), private content, agent selection
-and order. Reset returns the look to the theme's defaults. Version 1 values
-migrate as Material You with their appearance and privacy kept.
+and order. Reset returns the look to the theme's defaults.
 
 ## Rendering
 
@@ -97,10 +96,9 @@ revalidate against the server and cached data never authorizes anything;
 account and profile isolation, app lock and biometric chat protection are
 untouched; no signing change.
 
-## Visual evidence
+## Verification
 
-`WidgetGalleryTest` renders every theme at compact and expanded sizes, plus
-the list layout and both launcher sizes, to `app/build/widget-gallery/*.png`.
-CI uploads them as the `widget-gallery-*` artifact. They are simulated renders
-with synthetic pictures, not launcher screenshots. Device acceptance still
-needs the debug APK on a phone.
+`WidgetAppearanceTest` draws every theme, layout and size within a bitmap budget
+and checks the privacy and tap behaviour. Those are simulations with synthetic
+pictures, not launcher screenshots; device acceptance needs the debug APK on a
+phone.

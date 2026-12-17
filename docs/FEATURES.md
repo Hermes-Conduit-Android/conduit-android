@@ -230,8 +230,7 @@ accent colour, background opacity, picture shape and a decorative border, and
 app**, **Light** and **Dark**, and follows the system's dynamic colours on
 Android 12 and later. **Reset appearance to theme defaults** undoes the look
 choices. The launcher widget (Open Conduit, New Chat, Talk) and the Agent Dock
-share these themes. Widgets saved before themes existed keep their light or
-dark choice as Material You. Backing out of the first setup removes the new widget.
+share these themes.  Backing out of the first setup removes the new widget.
 Where a launcher cannot reconfigure, remove the widget and add it again.
 
 **Agent Dock** is a separate picker entry. Open Bots in Conduit to load the

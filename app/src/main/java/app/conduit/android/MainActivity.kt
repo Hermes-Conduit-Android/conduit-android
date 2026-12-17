@@ -102,7 +102,6 @@ class MainActivity : FragmentActivity() {
         WidgetLaunchBus.consume()
         CallBotBus.consume()
         app.appLock.released()
-        app.agentDock.sessionChanged(reset = true)
     }
 
     override fun onNewIntent(intent: Intent) {

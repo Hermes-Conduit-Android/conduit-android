@@ -73,7 +73,7 @@ data class WidgetSettings(
  */
 object WidgetSettingsStore {
     private const val PREFS_NAME = "conduit_widget_settings"
-    private const val VERSION = 2
+    private const val VERSION = 1
 
     fun load(context: Context, id: Int): WidgetSettings =
         read(context, id) ?: WidgetSettings()
@@ -83,16 +83,15 @@ object WidgetSettingsStore {
 
     private fun readJson(context: Context, id: Int, dock: Boolean = false): JSONObject? = runCatching {
         val value = prefs(context).getString(key(id, dock), null) ?: return null
-        JSONObject(value).takeIf { it.getInt("v") in 1..VERSION }
+        JSONObject(value).takeIf { it.getInt("v") == VERSION }
     }.getOrNull()
 
-    /** Version 1 had no look settings, so every field below falls back to its default. */
     private fun JSONObject.settings() = WidgetSettings(
         appearance = WidgetAppearance.fromKey(optString("appearance")),
         showPrivateContent = opt("private") == true,
         theme = WidgetTheme.fromKey(optString("theme")),
         layout = WidgetLayout.fromKey(optString("layout")),
-        accent = if (has("accent")) optInt("accent") else null,
+        accent = if (isNull("accent")) null else optInt("accent"),
         opacity = optInt("opacity", 100).coerceIn(MIN_OPACITY, 100),
         avatarSize = AvatarSize.fromKey(optString("avatarSize")),
         avatarShape = AvatarShape.fromKey(optString("avatarShape")),

@@ -375,8 +375,14 @@ class ConduitApp : Application() {
         }
     }
 
+    /** Font size, density and light/dark are what the widgets draw from; other changes leave them alone. */
+    private var widgetLook = ""
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        val look = "${newConfig.fontScale}/${newConfig.densityDpi}/${newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}"
+        if (look == widgetLook) return
+        widgetLook = look
         agentDock.changed()
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
     }

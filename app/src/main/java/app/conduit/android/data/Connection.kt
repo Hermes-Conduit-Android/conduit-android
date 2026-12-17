@@ -811,7 +811,7 @@ class Connection(
         val owner = activeDockCredentials()
         val generation = socket.openedGeneration
         val dockSession = dockGeneration.get()
-        fun current() = owner != null && activeDockCredentials() === owner &&
+        fun current() = owner != null && activeDockCredentials() == owner &&
             socket.openedGeneration == generation && dockGeneration.get() == dockSession && dockRosterRequest.get() == request
         val snapshot = try {
             BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))
@@ -2583,8 +2583,8 @@ class Connection(
         val owner = activeDockCredentials()
         val dockSession = dockGeneration.get()
         return botProfilesApi().avatar(name)?.also { bytes ->
-            if (owner != null && activeDockCredentials() === owner) onBotAvatarLoaded?.invoke(name, bytes)
-            if (owner != null && activeDockCredentials() === owner) onDockAvatar?.invoke(dockSession, name, bytes)
+            if (owner != null && activeDockCredentials() == owner) onBotAvatarLoaded?.invoke(name, bytes)
+            if (owner != null && activeDockCredentials() == owner) onDockAvatar?.invoke(dockSession, name, bytes)
         }
     }
 

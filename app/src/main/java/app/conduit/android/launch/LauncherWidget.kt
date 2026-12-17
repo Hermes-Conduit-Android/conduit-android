@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.widget.RemoteViews
 import app.conduit.android.MainActivity
 import app.conduit.android.R
@@ -56,9 +57,10 @@ class LauncherWidget : AppWidgetProvider() {
             val palette = widgetPalette(context, settings)
             val density = context.resources.displayMetrics.density
             val mono = settings.theme == WidgetTheme.TERMINAL
+            val rtl = context.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
             val views = RemoteViews(context.packageName, if (plan.expanded) R.layout.widget_launcher else R.layout.widget_launcher_compact)
             views.setImageViewBitmap(R.id.widget_bg, WidgetArt.panel(palette, settings, plan.widthDp, plan.heightDp,
-                WidgetArt.panelScale(density, plan.widthDp, plan.heightDp), WidgetArt.PanelSpec(buttons = plan.buttons())))
+                WidgetArt.panelScale(density, plan.widthDp, plan.heightDp), WidgetArt.PanelSpec(buttons = plan.buttons().map { if (rtl) mirrored(it, plan.widthDp) else it })))
             val mark = plan.markDp.toFloat()
             val markArt = WidgetArt.avatar(palette, settings, appIcon(context), mark, mark, mark, WidgetArt.tileScale(density, mark, mark))
             val openLabel = tr("Open Conduit")
@@ -83,6 +85,8 @@ class LauncherWidget : AppWidgetProvider() {
             }
             return views
         }
+
+        private fun mirrored(r: RectF, widthDp: Int) = RectF(widthDp - r.right, r.top, widthDp - r.left, r.bottom)
 
         /** The app icon as a plain picture, for the theme's frame to mask. */
         private fun appIcon(context: Context): Bitmap {

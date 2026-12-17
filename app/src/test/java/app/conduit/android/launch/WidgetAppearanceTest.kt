@@ -25,7 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Persistence, migration, theme resolution and privacy of the redesigned widgets. */
+/** Persistence, theme resolution and privacy of the redesigned widgets. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 35], application = Application::class)
 class WidgetAppearanceTest {
@@ -64,27 +64,22 @@ class WidgetAppearanceTest {
         assertEquals(custom, WidgetSettingsStore.decode(WidgetSettingsStore.encode(custom)))
     }
 
-    @Test fun widgetsSavedBeforeThemesKeepAppearancePrivacyAndSelection() {
+    @Test fun savedWidgetsAreRememberedAndDocksKeepTheirSelection() {
         bind(1, LauncherWidget::class.java)
         bind(2, AgentDockWidget::class.java)
-        prefs.edit().putString("widget.1", """{"v":1,"appearance":"dark","private":true}""")
-            .putString("dock.2", """{"v":1,"appearance":"light","private":true,"dock":{"dashboard":"d","signIn":"s","profile":"p","token":"t","bots":[{"id":"alpha","chat":"c"}]}}""")
-            .commit()
-        assertEquals(WidgetSettings(WidgetAppearance.DARK, true), WidgetSettingsStore.load(app, 1))
-        assertEquals(WidgetTheme.MATERIAL_YOU, WidgetSettingsStore.load(app, 1).theme)
+        assertFalse(WidgetSettingsStore.isSaved(app, 1))
+        assertTrue(WidgetSettingsStore.save(app, 1, custom))
+        assertTrue(WidgetSettingsStore.isSaved(app, 1))
+        assertFalse(WidgetSettingsStore.isSaved(app, 9))
+        prefs.edit().putString("dock.2", """{"v":1,"appearance":"light","private":true,"dock":{"dashboard":"d","signIn":"s","profile":"p","token":"t","bots":[{"id":"alpha","chat":"c"}]}}""").commit()
         val (settings, selection) = WidgetSettingsStore.loadDock(app, 2)
         assertEquals(WidgetSettings(WidgetAppearance.LIGHT, true), settings)
         assertEquals(listOf(DockBot("alpha", "c")), selection?.bots)
-        assertTrue(WidgetSettingsStore.isSaved(app, 1))
-        assertFalse(WidgetSettingsStore.isSaved(app, 9))
-        // Saving again upgrades the stored value in place.
-        assertTrue(WidgetSettingsStore.save(app, 1, WidgetSettingsStore.load(app, 1)))
-        assertTrue(prefs.getString("widget.1", "")!!.contains("\"v\":2"))
     }
 
     @Test fun damagedLookValuesFallBackAndOpacityIsClamped() {
-        prefs.edit().putString("widget.1", """{"v":2,"theme":"neon","layout":"x","avatarSize":"huge","avatarShape":"star","opacity":5,"private":true}""")
-            .putString("widget.2", """{"v":2,"opacity":500,"accent":-16711681}""").commit()
+        prefs.edit().putString("widget.1", """{"v":1,"theme":"neon","layout":"x","avatarSize":"huge","avatarShape":"star","opacity":5,"private":true}""")
+            .putString("widget.2", """{"v":1,"opacity":500,"accent":-16711681}""").commit()
         val first = WidgetSettingsStore.load(app, 1)
         assertEquals(WidgetSettings(showPrivateContent = true, opacity = MIN_OPACITY), first)
         val second = WidgetSettingsStore.load(app, 2)
