@@ -69,6 +69,10 @@ sealed interface StreamEvent {
         val reason: String? = null,
     ) : StreamEvent
 
+    data class InputPromptRequest(override val sessionId: String, val activity: InputPromptActivity) : StreamEvent
+
+    data class InputPromptExpired(override val sessionId: String, val requestId: String, val reason: String? = null) : StreamEvent
+
     data class Busy(override val sessionId: String, val busy: Boolean) : StreamEvent
 
     /**

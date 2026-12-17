@@ -93,7 +93,7 @@ class ApprovalParseTest {
             obj(
                 """
                 {"type":"request.cancel","session_id":"e7d5f071",
-                 "payload":{"id":"srq-0a1b2c","method":"sudo","reason":"timeout"}}
+                 "payload":{"id":"srq-0a1b2c","method":"terminal.read","reason":"timeout"}}
                 """,
             ),
         )

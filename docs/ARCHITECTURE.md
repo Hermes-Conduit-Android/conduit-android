@@ -152,9 +152,11 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
 - **Chat over WebSocket JSON-RPC 2.0** (`net/RpcSocket.kt`): the socket URL is `/api/ws?token=…` or `?ticket=…` (built in
   `net/DashboardAuth.kt`). Client requests are `{jsonrpc,id,method,params}`, and `event` notifications arrive on the same socket
   (the first frame is `gateway.ready`, where the app advertises `client.capabilities {server_requests:true}` and reads back authority
-  facts such as `session_authority`). **Server requests** (non-`event` method + string id, used for approvals and clarify) go to
-  `serverRequestHandler` and are answered on the same socket (`Connection.onServerRequest` → `Parse.approval`/`Parse.clarify`, answered
-  via `approval.respond`/`clarify.respond`/`clarify.lock` per the host's authority shape).
+  facts such as `session_authority`). **Server requests** (non-`event` method + string id, used for approvals, clarify, and private-input
+  prompts `sudo` / `secret` / `vault.unlock_prompt` / `vault.save_login` / `vault.code`) go to `serverRequestHandler` and are answered on
+  the same socket (`Connection.onServerRequest` → `Parse.approval`/`Parse.clarify`/`InputPromptActivity.fromServerRequest`, answered via
+  `approval.respond`/`clarify.respond`/`clarify.lock` or the request's `{value}` result frame). Private-input cards are live-only (replayed
+  from `session.resume`'s `open_requests`, excluded from `ChatCache`, with typed secrets kept only in `InputPromptCard` view state).
 - **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
   `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`

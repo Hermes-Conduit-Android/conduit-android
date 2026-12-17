@@ -292,6 +292,8 @@ class ChatViewModel(
      */
     private val resumeEdges = mutableListOf<StreamEvent>()
     private var resumesInFlight = 0
+    /** Active input-prompt sends; value is null while live, or the cancel reason if withdrawn mid-flight. */
+    private val inFlightInputPrompts = mutableMapOf<String, String?>()
 
     /** Holds partial silence markers (`[SILENT]`, `NO_REPLY`, etc.) across streamed deltas. */
     private val silenceFilter = SilenceMarkerStreamFilter()
@@ -575,9 +577,9 @@ class ChatViewModel(
                                     // Chat a workstream tap lands on, #145).
                                     approval = resumed.approval ?: waitingOpen?.approval,
                                 )
-                                // A question still waiting is a row after the turn that
-                                // asked it, as the live request would have put it.
-                                resumed.pendingClarify?.let { card -> ChatReducer.upsertClarify(seeded, card) } ?: seeded
+                                // Pending questions and private-input prompts land after the
+                                // turn that asked them, as live requests would have put them.
+                                seedPendingPrompts(seeded, resumed, previousMessages = it.messages)
                             }
                             notifyResumeSettled(resumed)
                         }
@@ -2208,6 +2210,53 @@ class ChatViewModel(
             tr("Hermes did not accept that answer.")
         }
 
+    // --- private-input prompts (sudo / secret / vault.*) ---
+
+    /** Answers a live private-input card with [value], or skips on null; never stores or logs [value]. */
+    fun respondToInputPrompt(requestId: String, value: String?) {
+        val current = _source.value.inputPrompts.firstOrNull { it.requestId == requestId } ?: return
+        if (!current.isAnswerable) return
+        if (current.profile.isNotEmpty() && current.profile != activeProfile) {
+            applyImmediate { ChatReducer.expireInputPrompt(it, requestId, reason = null) }
+            return
+        }
+        inFlightInputPrompts[requestId] = null
+        applyImmediate { ChatReducer.beginInputPromptAnswer(it, requestId) }
+        val sendProfile = activeProfile
+        viewModelScope.launch {
+            try {
+                val error = runCatching { connection.respondToInputPrompt(requestId, value ?: "") }.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (sendProfile != activeProfile) {
+                    applyImmediate { ChatReducer.expireInputPrompt(it, requestId, reason = null, forceSubmitting = true) }
+                    return@launch
+                }
+                val withdrawn = inFlightInputPrompts.remove(requestId)
+                applyImmediate { state ->
+                    when {
+                        withdrawn != null ->
+                            ChatReducer.expireInputPrompt(state, requestId, withdrawn.ifEmpty { null }, forceSubmitting = true)
+                        error == null ->
+                            ChatReducer.settleInputPromptAnswer(state, requestId, skipped = value == null)
+                        else -> ChatReducer.failInputPromptAnswer(
+                            state, requestId,
+                            if (error is RpcSocketClosedException) tr("Gateway connection is unavailable.")
+                            else tr("Hermes did not receive that answer."),
+                        )
+                    }
+                }
+            } finally {
+                inFlightInputPrompts.remove(requestId)
+            }
+        }
+    }
+
+    private fun seedPendingPrompts(
+        base: ChatState,
+        resumed: Resumed,
+        previousMessages: List<ChatMessage> = emptyList(),
+    ): ChatState = seedPendingPrompts(base, resumed, activeProfile, inFlightInputPrompts.keys, previousMessages)
+
     // --- chat management (plan 2, task 2.2) ---
 
     /**
@@ -2378,7 +2427,7 @@ class ChatViewModel(
                             turnId = null,
                             segmentBase = 0,
                         )
-                        resumed.pendingClarify?.let { card -> ChatReducer.upsertClarify(seeded, card) } ?: seeded
+                        seedPendingPrompts(seeded, resumed, previousMessages = it.messages)
                     }
                     notifyResumeSettled(resumed)
                 }
@@ -2430,7 +2479,18 @@ class ChatViewModel(
         if (filtered.isEmpty()) return
         var next = _source.value
         for (released in filtered) {
-            next = ChatReducer.reduce(next, ids, released)
+            next = when (released) {
+                is StreamEvent.InputPromptRequest -> ChatReducer.upsertInputPrompt(
+                    next, released.activity.copy(profile = activeProfile), activeSubmissions = inFlightInputPrompts.keys,
+                )
+                is StreamEvent.InputPromptExpired -> if (released.requestId in inFlightInputPrompts) {
+                    inFlightInputPrompts[released.requestId] = released.reason.orEmpty()
+                    next
+                } else {
+                    ChatReducer.expireInputPrompt(next, released.requestId, released.reason, forceSubmitting = true)
+                }
+                else -> ChatReducer.reduce(next, ids, released)
+            }
             if (released is StreamEvent.MessageComplete) {
                 val tail = next.messages.lastOrNull()
                 if (tail != null &&
@@ -2541,10 +2601,11 @@ class ChatViewModel(
         }
     }
 
-    /** Whether [event] says how the turn ended, rather than carrying its words. */
+    /** Whether [event] must wait across an in-flight resume instead of being overwritten by the snapshot. */
     private fun settlesTurn(event: StreamEvent): Boolean = when (event) {
         is StreamEvent.MessageComplete, is StreamEvent.Interrupted, is StreamEvent.Error,
-        is StreamEvent.Busy, is StreamEvent.Running -> true
+        is StreamEvent.Busy, is StreamEvent.Running,
+        is StreamEvent.InputPromptRequest, is StreamEvent.InputPromptExpired -> true
         else -> false
     }
 
@@ -2575,11 +2636,13 @@ class ChatViewModel(
                     val delivered = alreadyArrived(ambiguous, cleanResumedMessages)
                     delivered.forEach { HeldSends.remove(key, it.id) }
                     stillHeld = HeldSends.all(key)
-                    // A question still waiting goes after the turn that asked it,
-                    // before this phone's held rows.
-                    val seededMessages = resumed.pendingClarify?.let { card ->
-                        ChatReducer.upsertClarify(ChatState(messages = cleanResumedMessages), card).messages
-                    } ?: cleanResumedMessages
+                    // Pending questions and private-input prompts go after the turn that asked
+                    // them, before this phone's held rows.
+                    val seededMessages = seedPendingPrompts(
+                        ChatState(messages = cleanResumedMessages),
+                        resumed,
+                        previousMessages = _source.value.messages,
+                    ).messages
                     val lastIsAssistant = seededMessages.lastOrNull()?.role == Role.Assistant
                     // The resume snapshot is the truth about the turn: a turn
                     // that ended while this phone was away must not keep the
@@ -2843,13 +2906,32 @@ class ChatViewModel(
         }
 
         /** Build from an already-fetched [Resumed]. */
-        fun fromResumed(connection: ConduitConnection, resumed: Resumed): ChatViewModel =
-            ChatViewModel(
-                connection = connection,
-                ids = resumed.ids,
-                initialMessages = sanitizeSilenceMarkers(resumed.messages),
-                initialBusy = resumed.running,
-            )
+        fun fromResumed(connection: ConduitConnection, resumed: Resumed): ChatViewModel = ChatViewModel(
+            connection = connection,
+            ids = resumed.ids,
+            initialMessages = seedPendingPrompts(
+                ChatState(messages = sanitizeSilenceMarkers(resumed.messages)),
+                resumed,
+                connection.savedCredentials()?.profile.orEmpty(),
+            ).messages,
+            initialBusy = resumed.running,
+        )
+
+        private fun seedPendingPrompts(
+            base: ChatState,
+            resumed: Resumed,
+            profile: String,
+            activeSubmissions: Set<String> = emptySet(),
+            previousMessages: List<ChatMessage> = emptyList(),
+        ): ChatState {
+            val withClarify = resumed.pendingClarify?.let { ChatReducer.upsertClarify(base, it) } ?: base
+            val openIds = resumed.pendingInputPrompts.mapTo(mutableSetOf()) { it.requestId }
+            val carried = previousMessages.filter { it.inputPrompt?.requestId in openIds }
+            val seed = if (carried.isEmpty()) withClarify else withClarify.copy(messages = withClarify.messages + carried)
+            return resumed.pendingInputPrompts.fold(seed) { acc, prompt ->
+                ChatReducer.upsertInputPrompt(acc, prompt.copy(profile = profile), authoritative = true, activeSubmissions)
+            }
+        }
 
         /** New empty chat from freshly created [ChatIds]. */
         fun new(connection: ConduitConnection, ids: ChatIds): ChatViewModel =

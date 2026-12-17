@@ -2519,6 +2519,81 @@ class ConnectionTest {
         assertEquals("a.pdf", params["name"]?.jsonPrimitive?.contentOrNull)
     }
 
+    @Test
+    fun `live vault save_login request emits event and answers with value result frame`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val frame = """
+            {"jsonrpc":"2.0","id":"srq-vault-1","method":"vault.save_login",
+             "params":{"session_id":"e7d5f071","origin":"https://login.getsling.com","site":"getsling.com"}}
+        """.trimIndent()
+        val event = waitForEvent(listener, conn, frame) { it is StreamEvent.InputPromptRequest }
+            as StreamEvent.InputPromptRequest
+
+        assertEquals("e7d5f071", event.sessionId)
+        assertEquals("srq-vault-1", event.activity.requestId)
+        assertEquals(app.conduit.android.proto.InputPromptKind.VaultSaveLogin, event.activity.kind)
+        assertEquals("https://login.getsling.com", event.activity.origin)
+        assertEquals("login.getsling.com", event.activity.site)
+        assertTrue(listener.jsonFrames.none { it["error"] != null })
+
+        val payload = app.conduit.android.proto.InputPromptActivity.loginAnswer("alice@example.com", "s3cr3t")!!
+        conn.respondToInputPrompt("srq-vault-1", payload)
+
+        withTimeout(5_000) {
+            while (listener.jsonFrames.none { it["id"]?.jsonPrimitive?.contentOrNull == "srq-vault-1" && it["method"] == null }) {
+                delay(10)
+            }
+        }
+        val reply = listener.jsonFrames.first { it["id"]?.jsonPrimitive?.contentOrNull == "srq-vault-1" && it["method"] == null }
+        assertEquals(payload, reply["result"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull)
+        assertNull(reply["error"])
+    }
+
+    @Test
+    fun `malformed vault save_login without origin is refused with -32601`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","id":"srq-bad-vault","method":"vault.save_login","params":{"session_id":"e7d5f071","site":"getsling.com"}}""",
+        )
+
+        withTimeout(5_000) {
+            while (listener.jsonFrames.none { it["id"]?.jsonPrimitive?.contentOrNull == "srq-bad-vault" }) delay(10)
+        }
+        val reply = listener.jsonFrames.first { it["id"]?.jsonPrimitive?.contentOrNull == "srq-bad-vault" }
+        assertEquals(-32601, reply["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content?.toInt())
+    }
+
+    @Test
+    fun `resume restores unanswered vault prompts from open_requests`() = runBlocking {
+        val resumeResult = """
+            {"session_id":"e7d5f071","resumed":"20261201_102828_12a6b6","running":true,"messages":[],
+             "open_requests":[
+               {"id":"srq-v1","method":"vault.save_login","params":{"session_id":"e7d5f071","origin":"https://login.getsling.com","site":"ignored.example"}},
+               {"id":"srq-v2","method":"vault.code","params":{"session_id":"e7d5f071","site":"login.getsling.com"}}
+             ]}
+        """.trimIndent()
+        val listener = FakeServer(respond = autoRespond(resumeResult))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val resumed = conn.resume("20261201_102828_12a6b6")
+
+        assertEquals(2, resumed.pendingInputPrompts.size)
+        assertEquals("srq-v1", resumed.pendingInputPrompts[0].requestId)
+        assertEquals("login.getsling.com", resumed.pendingInputPrompts[0].site)
+        assertEquals("srq-v2", resumed.pendingInputPrompts[1].requestId)
+        assertEquals(app.conduit.android.proto.InputPromptKind.VaultCode, resumed.pendingInputPrompts[1].kind)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

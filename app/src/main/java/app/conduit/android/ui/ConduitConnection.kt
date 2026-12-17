@@ -205,6 +205,10 @@ interface ConduitConnection {
         executionGeneration: Long? = null,
     ): ClarifyOutcome
 
+    suspend fun respondToInputPrompt(requestId: String, value: String) {
+        throw app.conduit.android.net.RpcSocketClosedException("socket is not open")
+    }
+
     // --- chat management (plan 2, task 2.2) ---
 
     /**
@@ -518,6 +522,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         sessionId: String?,
         executionGeneration: Long?,
     ): ClarifyOutcome = inner.answerClarify(requestId, questionId, answer, sessionId, executionGeneration)
+
+    override suspend fun respondToInputPrompt(requestId: String, value: String) = inner.respondToInputPrompt(requestId, value)
 
     override suspend fun renameSession(sessionId: String, title: String): String =
         inner.renameSession(sessionId, title)

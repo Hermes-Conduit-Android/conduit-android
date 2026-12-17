@@ -401,7 +401,7 @@ fun BotWorkBesidePane(
             verticalArrangement = Arrangement.spacedBy(ConduitSpacing.TranscriptRowGap),
         ) {
             items(items = visibleMessages, key = { it.id }) { msg ->
-                if (msg.role != Role.Clarify) {
+                if (msg.role != Role.Clarify && msg.role != Role.InputPrompt) {
                     MessageItem(
                         message = msg,
                         canReact = false,

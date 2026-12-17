@@ -26,6 +26,10 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/Cron.kt`
 - EEE, MMM d, y
 
+### `data/DiagLog.kt`
+- Hermes Conduit diagnostics
+- android SDK %s
+
 ### `data/Pulse.kt`
 - EEE MMM d
 
@@ -76,6 +80,9 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `ui/BotScreenView.kt`
 - ConduitBotScreen
+
+### `ui/ChatDeviceSettingsCards.kt`
+- Conduit sends an attachment inside one message, so the largest file it can send is 16 MB.
 
 ### `ui/ChatViewModel.kt`
 - waiting approval unanswered

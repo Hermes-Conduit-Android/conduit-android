@@ -843,14 +843,14 @@ object Parse {
             // interrupt, shutdown); a clarify or approval card is keyed by
             // that request id.
             "request.cancel" -> {
-                val requestId = stringOf(payload["id"])?.trim()
+                val requestId = stringOf(payload["id"])?.trim()?.takeIf { it.isNotEmpty() }
                 val reason = stringOf(payload["reason"])?.trim()?.takeIf { it.isNotEmpty() }
-                when (stringOf(payload["method"])?.trim()) {
-                    null -> null
-                    "clarify" -> requestId?.takeIf { it.isNotEmpty() }
-                        ?.let { StreamEvent.ClarifyExpired(sessionId, it, reason = reason) }
-                    "approval" -> requestId?.takeIf { it.isNotEmpty() }
-                        ?.let { StreamEvent.ApprovalWithdrawn(sessionId, it, reason = reason) }
+                val method = stringOf(payload["method"])?.trim()
+                when {
+                    requestId == null || method == null -> null
+                    method == "clarify" -> StreamEvent.ClarifyExpired(sessionId, requestId, reason = reason)
+                    method == "approval" -> StreamEvent.ApprovalWithdrawn(sessionId, requestId, reason = reason)
+                    InputPromptKind.fromWire(method) != null -> StreamEvent.InputPromptExpired(sessionId, requestId, reason = reason)
                     else -> null
                 }
             }

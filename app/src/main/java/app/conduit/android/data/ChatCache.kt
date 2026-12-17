@@ -198,7 +198,7 @@ class ChatCache(
     ): Boolean {
         ensureMigrated()
         if (sessionId.isBlank()) return false
-        val storable = messages.filter { it.role != Role.Clarify && !it.pending }
+        val storable = messages.filter { it.role != Role.Clarify && it.role != Role.InputPrompt && !it.pending }
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
         val existing = loadTranscript(dashboard, profile, sessionId)
@@ -388,6 +388,7 @@ class ChatCache(
             Role.Assistant -> "assistant"
             Role.System -> "system"
             Role.Clarify -> "clarify"
+            Role.InputPrompt -> "input_prompt"
         })
         put("text", m.text)
         // Kept so a saved row reads back as what it was: without this a
