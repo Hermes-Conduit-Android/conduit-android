@@ -3,6 +3,8 @@ package app.conduit.android.phone
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.SealedKeyStore
 import app.conduit.android.location.SealingScheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -149,6 +152,80 @@ class PhoneAlarmSourceTest {
         harness.engine.undoAutoAdded()
         assertNull(harness.engine.autoAdded)
         assertTrue(fakeAlarms.scheduled.isEmpty())
+    }
+
+    @Test
+    fun rescheduleRecordsRecomputesFutureRepeatingAlarmOnTimezoneChange() {
+        val nowMs = ZonedDateTime.of(2026, 6, 10, 12, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
+        val utc07 = ZonedDateTime.of(2026, 6, 11, 7, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
+        val oneShotFuture = ZonedDateTime.of(2026, 6, 10, 15, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
+        val oneShotPast = ZonedDateTime.of(2026, 6, 10, 11, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
+
+        val repeating = PhoneAlarmRecord(
+            id = "rep_1", kind = "alarm", label = "Wake", firesAtMs = utc07,
+            repeats = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun"),
+            hour = 7, minute = 0,
+        )
+        val futureOneShot = PhoneAlarmRecord(id = "one_future", kind = "timer", label = "Tea", firesAtMs = oneShotFuture)
+        val pastOneShot = PhoneAlarmRecord(id = "one_past", kind = "timer", label = "Done", firesAtMs = oneShotPast)
+
+        // Move timezone from UTC to America/Los_Angeles (UTC-7 in June): 12:00 UTC is 05:00 PDT,
+        // so the next 07:00 PDT is 2026-06-10 07:00 PDT (14:00 UTC), not 2026-06-11 07:00 UTC.
+        val la = ZoneId.of("America/Los_Angeles")
+        val kept = AndroidPhoneAlarmSource.rescheduleRecords(listOf(repeating, futureOneShot, pastOneShot), nowMs, la)
+        assertEquals(listOf("rep_1", "one_future"), kept.map { it.id })
+        val expectedLa07 = ZonedDateTime.of(2026, 6, 10, 7, 0, 0, 0, la).toInstant().toEpochMilli()
+        assertEquals(expectedLa07, kept.first { it.id == "rep_1" }.firesAtMs)
+        assertEquals(oneShotFuture, kept.first { it.id == "one_future" }.firesAtMs)
+    }
+
+    @Test
+    fun turnOffDuringInFlightKeyExchangeDoesNotPersistKey() = runTest {
+        val keyGate = CompletableDeferred<Unit>()
+        val keyEntered = CompletableDeferred<Unit>()
+        val harness = PhoneSyncTestHarness(
+            preferences = PhoneSyncPreferences(
+                destination = PhoneSyncDestination("dash1", "default", "hermes.example"),
+                alarms = true,
+            ),
+            beforeKeyReply = {
+                keyEntered.complete(Unit)
+                keyGate.await()
+            },
+        )
+        val syncJob = async { harness.engine.sync() }
+        keyEntered.await()
+        val offJob = async { harness.engine.turnOff(deleteFromHost = false) }
+        testScheduler.runCurrent()
+        keyGate.complete(Unit)
+
+        assertEquals(PhoneSyncEngine.Outcome.Off, syncJob.await())
+        offJob.await()
+        assertNull(harness.keyStore.load())
+        assertNull(harness.engine.state.destination)
+    }
+
+    @Test
+    fun clearForForgottenDashboardWipesKeyPrefsStateAndRotatesDeviceId() = runTest {
+        val harness = PhoneSyncTestHarness(
+            preferences = PhoneSyncPreferences(
+                destination = PhoneSyncDestination("dash1", "default", "hermes.example"),
+                alarms = true,
+                status = true,
+            ),
+        )
+        assertEquals(PhoneSyncEngine.Outcome.Synced, harness.engine.sync())
+        val originalDeviceId = harness.engine.state.deviceId
+        assertNotNull(harness.keyStore.load())
+        assertTrue(harness.engine.preferences.isOn)
+
+        harness.engine.clearForForgottenDashboard()
+
+        assertNull(harness.keyStore.load())
+        assertFalse(harness.engine.preferences.isOn)
+        assertNull(harness.engine.preferences.destination)
+        assertNull(harness.engine.state.destination)
+        assertTrue(harness.engine.state.deviceId != originalDeviceId)
     }
 }
 
@@ -295,10 +372,12 @@ internal class PhoneSyncTestHarness(
         }
     },
     var nowMs: Long = 1_750_000_000_000L,
+    private val beforeKeyReply: (suspend () -> Unit)? = null,
 ) {
     private val hostKeys = PhoneCrypto.scheme.newDeviceKeys()
     private var agreed: SealingScheme.SessionKey? = null
     private val queuedChanges = mutableListOf<JsonObject>()
+    val keyStore = InMemoryKeyStore()
     val ingestedBatches = mutableListOf<JsonObject>()
     val exchangedRequests = mutableListOf<JsonObject>()
 
@@ -318,6 +397,7 @@ internal class PhoneSyncTestHarness(
                 }
             }
             method == "POST" && path.endsWith("/key") -> {
+                beforeKeyReply?.invoke()
                 val deviceId = body!!.str("device_id")!!
                 val devicePub = app.conduit.android.push.NotificationE2E.base64UrlDecoded(body.str("public_key")!!)!!
                 val kid = PhoneCrypto.scheme.keyId(devicePub, hostKeys.publicKey)
@@ -376,7 +456,7 @@ internal class PhoneSyncTestHarness(
     }
 
     val engine = PhoneSyncEngine(
-        keys = InMemoryKeyStore(),
+        keys = keyStore,
         host = host,
         statusSource = object : PhoneStatusSource {
             override suspend fun snapshot(nowMs: Long): JsonObject = statusProvider(nowMs)

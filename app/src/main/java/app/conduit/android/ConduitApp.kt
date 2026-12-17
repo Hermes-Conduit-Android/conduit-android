@@ -459,7 +459,10 @@ class ConduitApp : Application() {
             requestForScope = ::shortcutInboxRequest,
             deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
         )
-        dashboardRegistry.onDashboardRemoved = { id -> shortcutInbox.forgetDashboard(id) }
+        dashboardRegistry.onDashboardRemoved = { id ->
+            shortcutInbox.forgetDashboard(id)
+            phoneSyncController.forgetDashboard(id)
+        }
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the

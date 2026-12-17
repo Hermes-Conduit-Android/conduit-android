@@ -29,6 +29,7 @@ class AndroidShortcutRunner(
     private val context: Context? = null,
     private val isForeground: () -> Boolean,
     private val timeoutMs: Long = TIMEOUT_MS,
+    private val selfPackageName: String? = context?.packageName,
     private val launchUri: (String, String?) -> Boolean = { uri, pkg -> defaultLaunchUri(context, uri, pkg) },
     private val sendBroadcastIntent: (String, String?, String?) -> Boolean = { action, pkg, input ->
         defaultSendBroadcast(context, action, pkg, input)
@@ -42,7 +43,10 @@ class AndroidShortcutRunner(
         if (!canRun) throw PhoneShortcutError.NotOnScreen()
         val target = shortcut.targetValue.trim().takeIf { it.isNotEmpty() } ?: throw PhoneShortcutError.CouldNotOpen()
         if (shortcut.targetType == PhoneShortcutTargetType.BROADCAST_INTENT) {
-            val pkg = shortcut.packageName?.takeIf { it.isNotBlank() } ?: throw PhoneShortcutError.CouldNotOpen()
+            val pkg = shortcut.packageName?.trim()?.takeIf { it.isNotEmpty() } ?: throw PhoneShortcutError.CouldNotOpen()
+            if (selfPackageName != null && pkg.equals(selfPackageName, ignoreCase = true)) {
+                throw PhoneShortcutError.CouldNotOpen()
+            }
             if (!sendBroadcastIntent(target, pkg, input)) throw PhoneShortcutError.CouldNotOpen()
             return null
         }
@@ -147,10 +151,13 @@ class AndroidShortcutRunner(
                 true
             }.getOrDefault(false)
 
-        private fun defaultSendBroadcast(context: Context?, action: String, packageName: String?, input: String?): Boolean =
-            context != null && !packageName.isNullOrBlank() && runCatching {
-                context.sendBroadcast(Intent(action).apply { setPackage(packageName); input?.let { putExtra(Intent.EXTRA_TEXT, it) } })
+        private fun defaultSendBroadcast(context: Context?, action: String, packageName: String?, input: String?): Boolean {
+            val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            if (context == null || pkg.equals(context.packageName, ignoreCase = true)) return false
+            return runCatching {
+                context.sendBroadcast(Intent(action).apply { setPackage(pkg); input?.let { putExtra(Intent.EXTRA_TEXT, it) } })
                 true
             }.getOrDefault(false)
+        }
     }
 }

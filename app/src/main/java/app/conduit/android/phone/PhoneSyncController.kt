@@ -14,6 +14,7 @@ import app.conduit.android.location.SharingStorage
 import app.conduit.android.location.StoredSealedKey
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,6 +147,21 @@ class PhoneSyncController(
         scope.launch { drainPendingDeletion() }
     }
 
+    /** Wipes bound phone key, preferences, focus, sync state, and pending deletions when a dashboard is removed. */
+    fun forgetDashboard(dashboardId: String) {
+        PhoneSyncPendingDeletion.owed(storage, dashboardId)?.let { PhoneSyncPendingDeletion.clear(storage, it) }
+        val bound = engine.preferences.destination?.dashboardId == dashboardId ||
+            engine.state.destination?.dashboardId == dashboardId
+        if (!bound) return
+        focusStore.clear()
+        engine.clearForForgottenDashboard()
+        publishState()
+        scope.launch {
+            engine.turnOff(deleteFromHost = false)
+            publishState()
+        }
+    }
+
     fun updatePreferences(edit: (PhoneSyncPreferences) -> PhoneSyncPreferences) {
         val current = engine.preferences
         val updated = edit(current).let { next ->
@@ -166,7 +182,7 @@ class PhoneSyncController(
             engine.savePreferences(PhoneSyncPreferences())
             val deleted = engine.turnOff(
                 deleteFromHost = deleteFromHost && sameDashboard,
-                wipeCall = if (deleteFromHost && sameDashboard && dest != null) {
+                wipeCall = if (deleteFromHost && sameDashboard) {
                     { devId ->
                         request.request("POST", "${PhoneSyncEngine.BASE}/wipe", dest.profile, emptyList(), buildJsonObject { put("device_id", devId) })
                     }
@@ -205,6 +221,8 @@ class PhoneSyncController(
         try {
             request.request("POST", "${PhoneSyncEngine.BASE}/wipe", owed.profile, emptyList(), buildJsonObject { put("device_id", owed.deviceId) })
             PhoneSyncPendingDeletion.clear(storage, owed)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: DashboardHttpException) {
             if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) PhoneSyncPendingDeletion.clear(storage, owed)
         } catch (_: Throwable) {

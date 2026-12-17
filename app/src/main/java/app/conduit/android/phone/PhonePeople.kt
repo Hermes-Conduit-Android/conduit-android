@@ -13,6 +13,7 @@ import android.provider.ContactsContract.CommonDataKinds
 import androidx.core.content.ContextCompat
 import app.conduit.android.data.tr
 import app.conduit.android.location.SharingStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -265,7 +266,7 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
         val resolver = context.contentResolver
         val (contactId, lookupKey, displayName) = queryContactHeader(resolver, uri) ?: return@withContext null
         val stableKey = lookupKey?.takeIf { it.isNotBlank() } ?: contactId.toString()
-        val data = readContactData(resolver, contactId)
+        val data = readContactData(resolver, uri, contactId)
         val resolvedName = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: data.organization?.takeIf { it.isNotEmpty() } ?: return@withContext null
         PhonePerson(
             id = PhonePerson.idForContact(stableKey),
@@ -288,6 +289,8 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
                     val uri = resolveContactUri(resolver, identifier)
                     if (uri == null) put(identifier, PhoneContactRead.Problem(PhonePersonProblem.NOT_FOUND))
                     else readPickedContactUri(uri)?.let { put(identifier, PhoneContactRead.Person(it.copy(contactId = identifier))) }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     put(identifier, PhoneContactRead.Problem(PhonePersonProblem.UNREADABLE))
                 }
@@ -297,7 +300,7 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
 
     override suspend fun identifiers(forIds: Set<String>): Map<String, String>? = withContext(Dispatchers.IO) {
         if (!access.canRead) return@withContext null
-        runCatching {
+        try {
             val found = mutableMapOf<String, String>()
             context.contentResolver.query(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -311,7 +314,11 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
                 }
             }
             found
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     override suspend fun applyChange(change: PhoneChange, contactId: String?): String = withContext(Dispatchers.IO) {
@@ -483,27 +490,35 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
         val phones: List<PhonePerson.Phone> = emptyList(), val emails: List<PhonePerson.Email> = emptyList(), val birthday: String? = null,
     )
 
-    private fun readContactData(resolver: ContentResolver, contactId: Long): ContactDetails {
+    private fun readContactData(resolver: ContentResolver, contactUri: Uri, contactId: Long): ContactDetails {
         var nickname: String? = null; var organization: String? = null; var birthday: String? = null
         val phones = mutableListOf<PhonePerson.Phone>(); val emails = mutableListOf<PhonePerson.Email>()
-        val dataUri = Uri.withAppendedPath(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId), ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
-        runCatching {
-            resolver.query(dataUri, arrayOf(ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2, ContactsContract.Data.DATA3), null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val mime = c.getString(0) ?: continue
-                    val d1 = c.getString(1)?.trim().orEmpty(); val d2 = c.getInt(2); val d3 = c.getString(3)
-                    when (mime) {
-                        CommonDataKinds.Nickname.CONTENT_ITEM_TYPE -> if (nickname == null && d1.isNotEmpty()) nickname = d1
-                        CommonDataKinds.Organization.CONTENT_ITEM_TYPE -> if (organization == null && d1.isNotEmpty()) organization = d1
-                        CommonDataKinds.Phone.CONTENT_ITEM_TYPE -> PhonePerson.plainNumber(d1).takeIf(PhonePerson::isDialable)?.let {
-                            phones += PhonePerson.Phone(it, CommonDataKinds.Phone.getTypeLabel(context.resources, d2, d3)?.toString())
-                        }
-                        CommonDataKinds.Email.CONTENT_ITEM_TYPE -> if ('@' in d1 && ' ' !in d1 && d1.length <= 254) {
-                            emails += PhonePerson.Email(d1, CommonDataKinds.Email.getTypeLabel(context.resources, d2, d3)?.toString())
-                        }
-                        CommonDataKinds.Event.CONTENT_ITEM_TYPE -> if (d2 == CommonDataKinds.Event.TYPE_BIRTHDAY && birthday == null) {
-                            birthday = PhoneContactEdit.parseBirthdayParts(d1)?.let { (y, m, d) -> PhonePerson.formatBirthday(y, m, d) }
-                        }
+        val projection = arrayOf(ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2, ContactsContract.Data.DATA3)
+        // Query the granted picker URI's /data directory first so PickContact works without READ_CONTACTS.
+        val grantedDataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
+        val fallbackDataUri = Uri.withAppendedPath(
+            ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId),
+            ContactsContract.Contacts.Data.CONTENT_DIRECTORY,
+        )
+        val cursor = runCatching { resolver.query(grantedDataUri, projection, null, null, null) }.getOrNull()
+            ?: if (fallbackDataUri != grantedDataUri) {
+                runCatching { resolver.query(fallbackDataUri, projection, null, null, null) }.getOrNull()
+            } else null
+        cursor?.use { c ->
+            while (c.moveToNext()) {
+                val mime = c.getString(0) ?: continue
+                val d1 = c.getString(1)?.trim().orEmpty(); val d2 = c.getInt(2); val d3 = c.getString(3)
+                when (mime) {
+                    CommonDataKinds.Nickname.CONTENT_ITEM_TYPE -> if (nickname == null && d1.isNotEmpty()) nickname = d1
+                    CommonDataKinds.Organization.CONTENT_ITEM_TYPE -> if (organization == null && d1.isNotEmpty()) organization = d1
+                    CommonDataKinds.Phone.CONTENT_ITEM_TYPE -> PhonePerson.plainNumber(d1).takeIf(PhonePerson::isDialable)?.let {
+                        phones += PhonePerson.Phone(it, CommonDataKinds.Phone.getTypeLabel(context.resources, d2, d3)?.toString())
+                    }
+                    CommonDataKinds.Email.CONTENT_ITEM_TYPE -> if ('@' in d1 && ' ' !in d1 && d1.length <= 254) {
+                        emails += PhonePerson.Email(d1, CommonDataKinds.Email.getTypeLabel(context.resources, d2, d3)?.toString())
+                    }
+                    CommonDataKinds.Event.CONTENT_ITEM_TYPE -> if (d2 == CommonDataKinds.Event.TYPE_BIRTHDAY && birthday == null) {
+                        birthday = PhoneContactEdit.parseBirthdayParts(d1)?.let { (y, m, d) -> PhonePerson.formatBirthday(y, m, d) }
                     }
                 }
             }

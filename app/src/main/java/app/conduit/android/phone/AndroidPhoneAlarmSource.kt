@@ -204,17 +204,8 @@ class AndroidPhoneAlarmSource(
         if (!authorized) return
         val zone = zoneId()
         synchronized(lock) {
-            val kept = PhoneAlarmRecord.loadAll(storage).mapNotNull { record ->
-                val updated = when {
-                    record.isRepeating && record.firesAtMs <= nowMs -> record.nextRepeatingMs(nowMs, zone)?.let {
-                        record.copy(firesAtMs = it, state = PhoneAlarmRecord.STATE_SCHEDULED)
-                    } ?: record
-                    record.firesAtMs > nowMs -> record
-                    else -> null
-                } ?: return@mapNotNull null
-                runCatching { schedulePlatformAlarm(am, updated) }
-                updated
-            }
+            val kept = rescheduleRecords(PhoneAlarmRecord.loadAll(storage), nowMs, zone)
+            kept.forEach { record -> runCatching { schedulePlatformAlarm(am, record) } }
             PhoneAlarmRecord.saveAll(storage, kept)
         }
     }
@@ -270,6 +261,21 @@ class AndroidPhoneAlarmSource(
 
         fun requestCodeFor(id: String, salt: Int): Int = ((id.hashCode() * 31) + salt) and 0x7fffffff
         fun notificationIdFor(id: String): Int = ("alarm|$id").hashCode() and 0x7fffffff
+
+        internal fun rescheduleRecords(records: List<PhoneAlarmRecord>, nowMs: Long, zone: ZoneId): List<PhoneAlarmRecord> =
+            records.mapNotNull { record ->
+                when {
+                    record.isRepeating -> PhoneAlarmSources.nextRing(
+                        PhoneClockTime(record.hour!!, record.minute!!),
+                        record.repeats,
+                        nowMs,
+                        zone,
+                    )?.let { record.copy(firesAtMs = it, state = PhoneAlarmRecord.STATE_SCHEDULED) }
+                        ?: record.takeIf { it.firesAtMs > nowMs }
+                    record.firesAtMs > nowMs -> record
+                    else -> null
+                }
+            }
 
         internal fun openAppPendingIntent(context: Context, id: String, salt: Int): PendingIntent =
             PendingIntent.getActivity(

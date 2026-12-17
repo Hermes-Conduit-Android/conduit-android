@@ -60,6 +60,7 @@ import app.conduit.android.phone.PhonePersonProblem
 import app.conduit.android.phone.PhoneShortcut
 import app.conduit.android.phone.PhoneShortcutTargetType
 import app.conduit.android.phone.PhoneSyncPause
+import app.conduit.android.phone.PhoneSyncPreferences
 import app.conduit.android.phone.PhoneSyncReason
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -77,6 +78,32 @@ import app.conduit.android.ui.theme.SettingsToggleRow
 import java.text.DateFormat
 import java.util.Date
 
+private sealed interface PendingPhoneConsent {
+    data class EnableSharing(val edit: (PhoneSyncPreferences) -> PhoneSyncPreferences) : PendingPhoneConsent
+    data object ReadContacts : PendingPhoneConsent
+    data object WriteContacts : PendingPhoneConsent
+}
+
+private fun phoneSharingConsent(profile: String, host: String): String = trf(
+    "Conduit sends the phone status, Focus, alarms, picked people, and shortcuts you turn on to the %s profile on %s, sealed end to end. It never goes through Conduit's notification relay, and Conduit's developer can't see it.",
+    profile,
+    host,
+)
+
+private fun contactsPermissionConsent(profile: String, host: String, includeWrite: Boolean): String = if (includeWrite) {
+    trf(
+        "Conduit will ask Android for permission to read and edit contacts so it can keep picked people up to date and apply contact edits you approve for the %s profile on %s. Only the people you pick are shared, sealed end to end.",
+        profile,
+        host,
+    )
+} else {
+    trf(
+        "Conduit will ask Android for permission to read contacts so it can refresh phone numbers, emails, and birthdays for the people you pick and share them with the %s profile on %s, sealed end to end.",
+        profile,
+        host,
+    )
+}
+
 /** Settings > Calendar & phone: sealed phone services for status/Focus, alarms, contacts, and shortcuts. */
 @Composable
 fun PhoneSettingsScreen(onBack: () -> Unit) {
@@ -93,6 +120,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
     var showAddShortcut by remember { mutableStateOf(false) }
     var editingPerson by remember { mutableStateOf<PhonePerson?>(null) }
     var showFocusDialog by remember { mutableStateOf(false) }
+    var pendingConsent by remember { mutableStateOf<PendingPhoneConsent?>(null) }
 
     val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri: Uri? ->
         if (uri != null) controller.pickContact(uri)
@@ -112,7 +140,14 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
     val showsContactEdits = caps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_CONTACT_EDITS) || prefs.contactsEdit
     val showsShortcuts = caps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_SHORTCUTS) || prefs.shortcuts
     val showsTurnStatus = (prefs.status || prefs.focus) && (caps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_TURN_STATUS) || prefs.turnStatus)
-    val profile = (prefs.destination ?: ui.destination)?.profile ?: "default"
+    val destination = prefs.destination ?: ui.destination
+    val profile = destination?.profile ?: "default"
+    val host = destination?.host?.takeIf { it.isNotBlank() } ?: tr("your Hermes host")
+
+    fun toggleSharing(on: Boolean, edit: (PhoneSyncPreferences) -> PhoneSyncPreferences) {
+        if (on && !prefs.isOn) pendingConsent = PendingPhoneConsent.EnableSharing(edit)
+        else controller.updatePreferences(edit)
+    }
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
@@ -129,7 +164,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
                         Text(tr("Calendar & phone for Hermes"), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = ConduitColors.TextPrimary)
                     }
                     Text(
-                        tr("Share your phone status, Focus, alarms, picked people, and shortcuts straight with your Hermes host, sealed end to end."),
+                        phoneSharingConsent(profile, host),
                         style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary,
                     )
                     if (prefs.isOn) {
@@ -158,13 +193,13 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
             item(key = "sec-status-focus") {
                 PhoneSection(tr("Focus and phone status")) {
                     SettingsToggleRow(
-                        tr("Phone status"), prefs.status, { on -> controller.updatePreferences { it.copy(status = on) } },
+                        tr("Phone status"), prefs.status, { on -> toggleSharing(on) { it.copy(status = on) } },
                         subtitle = tr("Battery, charging, Power Save, audio route, network, and car mode."),
                         icon = Icons.Rounded.BatteryChargingFull, iconTint = ConduitColors.Success,
                     )
                     ConduitHairlineDivider()
                     SettingsToggleRow(
-                        tr("Focus"), prefs.focus, { on -> controller.updatePreferences { it.copy(focus = on) } },
+                        tr("Focus"), prefs.focus, { on -> toggleSharing(on) { it.copy(focus = on) } },
                         subtitle = if (ui.systemDndActive) tr("Do Not Disturb") else tr("Share Do Not Disturb and Focus status with Hermes."),
                         icon = Icons.Rounded.DoNotDisturbOn, iconTint = ConduitColors.Scheduled,
                     )
@@ -207,7 +242,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
             if (showsAlarms) item(key = "sec-alarms") {
                 PhoneSection(tr("Alarms and timers")) {
                     SettingsToggleRow(
-                        tr("Let Hermes set alarms and timers"), prefs.alarms, { on -> controller.updatePreferences { it.copy(alarms = on) } },
+                        tr("Let Hermes set alarms and timers"), prefs.alarms, { on -> toggleSharing(on) { it.copy(alarms = on) } },
                         subtitle = tr("Hermes sees only alarms Conduit set and always asks before cancelling one."),
                         icon = Icons.Rounded.Alarm, iconTint = ConduitColors.Attention,
                     )
@@ -245,7 +280,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
             if (showsPeople) item(key = "sec-people") {
                 PhoneSection(tr("People")) {
                     SettingsToggleRow(
-                        tr("Share the people you pick"), prefs.contacts, { on -> controller.updatePreferences { it.copy(contacts = on) } },
+                        tr("Share the people you pick"), prefs.contacts, { on -> toggleSharing(on) { it.copy(contacts = on) } },
                         subtitle = tr("Pick individual people without sharing your whole address book."),
                         icon = Icons.Rounded.People, iconTint = ConduitColors.Accent,
                     )
@@ -255,7 +290,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
                             tr("Let Hermes edit contacts"), prefs.contactsEdit,
                             { on ->
                                 if (on && !ui.contactsAccess.canWrite) {
-                                    requestContacts.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                                    pendingConsent = PendingPhoneConsent.WriteContacts
                                 } else controller.updatePreferences { it.copy(contactsEdit = on) }
                             },
                             subtitle = tr("Hermes can propose adding, updating, or deleting contacts behind a confirmation card."),
@@ -265,9 +300,9 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
                         if (!ui.contactsAccess.canRead) {
                             Column(Modifier.padding(14.dp)) {
                                 SettingsNoticeBanner(
-                                    message = tr("Allow Contacts access to read phone numbers, emails, and birthdays for picked people."),
+                                    message = tr("Allow Contacts access to keep phone numbers, emails, and birthdays up to date for picked people."),
                                     trailing = {
-                                        TextButton(onClick = { requestReadContacts.launch(Manifest.permission.READ_CONTACTS) }) {
+                                        TextButton(onClick = { pendingConsent = PendingPhoneConsent.ReadContacts }) {
                                             Text(tr("Allow"), color = ConduitColors.Accent)
                                         }
                                     },
@@ -300,7 +335,7 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
             if (showsShortcuts) item(key = "sec-shortcuts") {
                 PhoneSection(tr("Shortcuts")) {
                     SettingsToggleRow(
-                        tr("Let Hermes run shortcuts you list"), prefs.shortcuts, { on -> controller.updatePreferences { it.copy(shortcuts = on) } },
+                        tr("Let Hermes run shortcuts you list"), prefs.shortcuts, { on -> toggleSharing(on) { it.copy(shortcuts = on) } },
                         subtitle = tr("Allowlisted Android URI or intent automations run while Conduit is open."),
                         icon = Icons.Rounded.PlayArrow, iconTint = ConduitColors.Voice,
                     )
@@ -361,7 +396,39 @@ fun PhoneSettingsScreen(onBack: () -> Unit) {
     }
 
     if (showAddShortcut) {
-        AddShortcutDialog({ showAddShortcut = false }) { controller.addOrUpdateShortcut(it); showAddShortcut = false }
+        AddShortcutDialog(context.packageName, { showAddShortcut = false }) { controller.addOrUpdateShortcut(it); showAddShortcut = false }
+    }
+
+    pendingConsent?.let { consent ->
+        val title = when (consent) {
+            is PendingPhoneConsent.EnableSharing -> tr("Calendar & phone for Hermes")
+            PendingPhoneConsent.ReadContacts, PendingPhoneConsent.WriteContacts -> tr("Contacts access for Hermes")
+        }
+        val body = when (consent) {
+            is PendingPhoneConsent.EnableSharing -> phoneSharingConsent(profile, host)
+            PendingPhoneConsent.ReadContacts -> contactsPermissionConsent(profile, host, includeWrite = false)
+            PendingPhoneConsent.WriteContacts -> contactsPermissionConsent(profile, host, includeWrite = true)
+        }
+        val confirmLabel = when (consent) {
+            is PendingPhoneConsent.EnableSharing -> tr("Turn on")
+            PendingPhoneConsent.ReadContacts, PendingPhoneConsent.WriteContacts -> tr("Continue")
+        }
+        PhoneDialog(
+            title = title,
+            confirmLabel = confirmLabel,
+            dismissLabel = tr("Not now"),
+            onDismiss = { pendingConsent = null },
+            onConfirm = {
+                pendingConsent = null
+                when (consent) {
+                    is PendingPhoneConsent.EnableSharing -> controller.updatePreferences(consent.edit)
+                    PendingPhoneConsent.ReadContacts -> requestReadContacts.launch(Manifest.permission.READ_CONTACTS)
+                    PendingPhoneConsent.WriteContacts -> requestContacts.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                }
+            },
+        ) {
+            Text(body, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+        }
     }
 }
 
@@ -404,6 +471,7 @@ private fun PhoneDialog(
     confirmLabel: String,
     confirmColor: Color = ConduitColors.Accent,
     confirmEnabled: Boolean = true,
+    dismissLabel: String = tr("Cancel"),
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     content: @Composable () -> Unit,
@@ -415,7 +483,7 @@ private fun PhoneDialog(
         title = { Text(title) },
         text = content,
         confirmButton = { TextButton(enabled = confirmEnabled, onClick = onConfirm) { Text(confirmLabel, color = if (confirmEnabled) confirmColor else ConduitColors.TextTertiary) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } },
     )
 }
 
@@ -431,15 +499,16 @@ private fun DialogField(value: String, label: String, maxChars: Int? = null, onC
 }
 
 @Composable
-private fun AddShortcutDialog(onDismiss: () -> Unit, onAdd: (PhoneShortcut) -> Unit) {
+private fun AddShortcutDialog(selfPackageName: String, onDismiss: () -> Unit, onAdd: (PhoneShortcut) -> Unit) {
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var targetType by remember { mutableStateOf(PhoneShortcutTargetType.URI_CALLBACK) }
     var targetValue by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("") }
     var expectsCallback by remember { mutableStateOf(true) }
+    val trimmedPkg = packageName.trim()
     val valid = name.trim().isNotEmpty() && targetValue.trim().isNotEmpty() &&
-        (targetType == PhoneShortcutTargetType.BROADCAST_INTENT && packageName.trim().isNotEmpty() ||
+        (targetType == PhoneShortcutTargetType.BROADCAST_INTENT && trimmedPkg.isNotEmpty() && !trimmedPkg.equals(selfPackageName, ignoreCase = true) ||
             targetType != PhoneShortcutTargetType.BROADCAST_INTENT && PhoneShortcut.hasAllowedUriScheme(targetValue))
 
     PhoneDialog(

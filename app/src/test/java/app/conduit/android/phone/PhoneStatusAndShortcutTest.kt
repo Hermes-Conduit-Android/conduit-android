@@ -303,4 +303,56 @@ class PhoneStatusAndShortcutTest {
         assertTrue(withFocus.effectiveTurnStatus)
         assertEquals(true, withFocus.sharingJson().bool("turn_status"))
     }
+
+    @Test
+    fun broadcastShortcutRejectsSelfPackageName() = runTest {
+        var broadcastCalls = 0
+        val runner = AndroidShortcutRunner(
+            isForeground = { true },
+            selfPackageName = "app.conduit.android",
+            sendBroadcastIntent = { _, _, _ -> broadcastCalls += 1; true },
+        )
+        val selfTarget = PhoneShortcut.create(
+            name = "Self",
+            targetType = PhoneShortcutTargetType.BROADCAST_INTENT,
+            targetValue = "app.conduit.android.phone.ACTION_FIRE",
+            packageName = "APP.CONDUIT.ANDROID",
+        )!!
+        var threw = false
+        try {
+            runner.run(selfTarget, null)
+        } catch (_: PhoneShortcutError.CouldNotOpen) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertEquals(0, broadcastCalls)
+
+        val externalTarget = PhoneShortcut.create(
+            name = "Tasker",
+            targetType = PhoneShortcutTargetType.BROADCAST_INTENT,
+            targetValue = "net.dinglisch.android.tasker.ACTION_TASK",
+            packageName = "net.dinglisch.android.taskerm",
+        )!!
+        assertNull(runner.run(externalTarget, "hello"))
+        assertEquals(1, broadcastCalls)
+    }
+
+    @Test
+    fun turnOffRethrowsCancellationException() = runTest {
+        val harness = PhoneSyncTestHarness(
+            preferences = PhoneSyncPreferences(
+                destination = PhoneSyncDestination("dash1", "default", "hermes.example"),
+                status = true,
+            ),
+        )
+        var cancelled = false
+        try {
+            harness.engine.turnOff(deleteFromHost = true) {
+                throw kotlinx.coroutines.CancellationException("cancelled")
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+    }
 }

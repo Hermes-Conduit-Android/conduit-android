@@ -171,7 +171,7 @@ class PhoneSyncEngine(
             mutateState { it.copy(lastAttemptMs = now(), pause = null) }
             lastError = null
             try {
-                val (key, hostPending) = ensureKey()
+                val (key, hostPending) = ensureKey(startTurnOffs) ?: return@withLock Outcome.Off
                 if (turnOffs != startTurnOffs) return@withLock Outcome.Off
                 val pending = upload(prefs, key, hostPending, keepaliveMs, startTurnOffs)
                 if (turnOffs != startTurnOffs) return@withLock Outcome.Off
@@ -210,8 +210,9 @@ class PhoneSyncEngine(
         }
     }
 
-    private suspend fun ensureKey(): Pair<SealingScheme.SessionKey, Int?> {
+    private suspend fun ensureKey(startTurnOffs: Int): Pair<SealingScheme.SessionKey, Int?>? {
         val status = host.call("GET", "$BASE/status", listOf("device_id" to state.deviceId), null)
+        if (turnOffs != startTurnOffs) return null
         val generation = status.str("generation")
         val device = status["device"] as? JsonObject
         if (generation != null && state.generation != null && state.generation != generation) mutateState { it.forgetSent() }
@@ -225,10 +226,12 @@ class PhoneSyncEngine(
             put("device_name", deviceName)
             put("public_key", NotificationE2E.base64Url(deviceKeys.publicKey))
         })
+        if (turnOffs != startTurnOffs) return null
         val hostPublic = answer.str("host_public_key")
         val kid = answer.str("kid")
         if (hostPublic == null || kid == null) throw IOException("The host didn't return a key.")
         val agreed = PhoneCrypto.scheme.agree(deviceKeys, state.deviceId, hostPublic, kid)
+        if (turnOffs != startTurnOffs) return null
         keys.save(agreed)
         mutateState { it.forgetSent().copy(generation = answer.str("generation") ?: generation) }
         return agreed to null
@@ -441,35 +444,55 @@ class PhoneSyncEngine(
         onPromptsChanged()
         try {
             if (added.isAlarm) alarmSource.cancel(added.itemId) else calendarSource.removeAdded(added.itemId, added.isEvent)
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             lastError = t.message; onPromptsChanged()
         }
     }
 
-    suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {
-        val deviceIdToWipe: String
+    /** Immediately wipes local key, preferences, prompts, and sync state when a dashboard is removed. */
+    fun clearForForgottenDashboard() {
+        val cleared = PhoneSyncPreferences()
         synchronized(stateLock) {
             turnOffs += 1
             prompts = emptyList(); approvedOnCard.clear(); autoAdded = null
-            deviceIdToWipe = state.deviceId
+            preferences = cleared
         }
+        onPreferences(cleared)
         keys.clear()
-        var deleted = false
-        if (deleteFromHost) {
-            try {
-                if (wipeCall != null) wipeCall(deviceIdToWipe)
-                else host.call("POST", "$BASE/wipe", emptyList(), buildJsonObject { put("device_id", deviceIdToWipe) })
-                deleted = true
-            } catch (e: DashboardHttpException) {
-                if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) deleted = true
-                else lastError = e.detail.ifBlank { e.message }
-            } catch (t: Throwable) {
-                lastError = t.message
-            }
-        }
-        mutateState { it.startOver() }
+        mutateState { it.startOver(keepingDevice = false) }
         onPromptsChanged()
-        return deleted
+    }
+
+    suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {
+        synchronized(stateLock) {
+            turnOffs += 1
+            prompts = emptyList(); approvedOnCard.clear(); autoAdded = null
+        }
+        onPromptsChanged()
+        return syncMutex.withLock {
+            val deviceIdToWipe = synchronized(stateLock) { state.deviceId }
+            keys.clear()
+            var deleted = false
+            if (deleteFromHost) {
+                try {
+                    if (wipeCall != null) wipeCall(deviceIdToWipe)
+                    else host.call("POST", "$BASE/wipe", emptyList(), buildJsonObject { put("device_id", deviceIdToWipe) })
+                    deleted = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: DashboardHttpException) {
+                    if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) deleted = true
+                    else lastError = e.detail.ifBlank { e.message }
+                } catch (t: Throwable) {
+                    lastError = t.message
+                }
+            }
+            mutateState { it.startOver() }
+            onPromptsChanged()
+            deleted
+        }
     }
 
     private suspend fun applyNow(change: PhoneChange, auto: Boolean, alreadyClaimed: Boolean = false) {
