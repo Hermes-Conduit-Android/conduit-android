@@ -270,6 +270,10 @@ device cannot scan, the sheet says to type or paste the address instead.
 
 ## Chat, workstreams, and rich rendering
 
+### Thinking orbs (activity-mapped working states)
+
+Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.
+
 ### Needs You
 
 Chats and workstreams that wait on you are gathered from the host's waiting
@@ -761,6 +765,49 @@ dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
 suggestion cards, tapping **Add** or **Undo** pre-approves the host's
 returned change id for 15 minutes and syncs immediately so it applies without
 showing a second confirmation card.
+
+### Phone services (**Settings > Calendar & phone**)
+
+On the same `conduit-phone-v1` sealed channel, **Settings > On this device >
+Calendar & phone** also lets you opt into four modular phone services (each
+behind its own switch and host capability, with prominent disclosure consent
+before turning sharing on or requesting Android Contacts permissions):
+
+- **Phone status & Focus / Do Not Disturb (`phone-sync`, `phone-turn-status`).**
+  Shares live battery level (5% buckets above 20% to avoid noisy uploads, with
+  exact 15-minute refreshes), charging state, Power Save (`low_power`), Android
+  Auto/car mode, active audio route (`speaker`, `receiver`, `headphones`,
+  `bluetooth`, `car`, `other`), and network (`wifi`, `cellular`, `none`). Focus
+  combines Android's live Do Not Disturb filter with an optional manual Focus
+  label and **Hold calls from Hermes** toggle (which suppresses ringing calls in
+  `IncomingCalls`), plus a token-gated `app.conduit.android.action.SET_FOCUS`
+  broadcast for Tasker / Modes & Routines. **Include with messages** enables
+  compact status/Focus context on chat turns when the host advertises
+  `phone-turn-status`.
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms/timers Conduit
+  set and ask to set an alarm (fixed time or local `HH:MM` + optional weekly
+  repeats), start a timer (5–86,400 s), or cancel one. Conduit schedules exact
+  alarms through `AlarmManager.setAlarmClock` (with an Android Settings prompt
+  when `SCHEDULE_EXACT_ALARM` is denied), posts an insistent `USAGE_ALARM`
+  notification with a **Stop** action (`ConduitAlarmReceiver`), and restores
+  active alarms after reboot or timezone changes (`DirectBootReceiver`). **Add
+  without asking** applies new alarms/timers with an **Undo** banner;
+  cancellations always ask on a destructive confirmation card.
+- **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
+  Lets you pick individual contacts via Android's system contact picker (reading
+  fields from the granted picker URI without bulk address-book access), add a
+  personal relation label (up to 40 chars), and badge matched people on chat
+  contact cards (**In your contacts**). With `READ_CONTACTS`, Conduit refreshes
+  picked contacts on sync and flags missing entries. With **Let Hermes edit
+  contacts** + `WRITE_CONTACTS`, Hermes can propose adding, updating, or
+  deleting contacts behind a confirmation card (never auto-applied).
+- **Shortcuts & automations (`phone-shortcuts`).** Lets you curate an allowlist
+  of up to 50 named Android automations (callback URI templates supporting
+  `{input}` and `conduit://shortcut-result/{done|cancelled|failed}`, fire-and-forget
+  app URIs, or explicit external package-scoped broadcasts). Requests wait on a
+  confirmation card (with a **Show all** toggle for long inputs), or run
+  immediately while Conduit is open when **Run without asking** is on. Results
+  return up to 4,000 chars within the 16,000-byte per-exchange budget.
 
 ## Log to Hermes: sealed shortcut inbox
 

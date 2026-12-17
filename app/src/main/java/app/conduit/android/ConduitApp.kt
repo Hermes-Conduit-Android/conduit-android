@@ -212,7 +212,12 @@ class ConduitApp : Application() {
     @Volatile
     private var startedActivities: Int = 0
 
+    @Volatile
+    private var resumedActivities: Int = 0
+
     fun hasForegroundActivity(): Boolean = startedActivities > 0
+
+    fun hasResumedActivity(): Boolean = resumedActivities > 0
 
     /** This phone's voice choices (Settings > Voice). */
     lateinit var voicePrefs: app.conduit.android.voice.VoicePrefs
@@ -351,12 +356,13 @@ class ConduitApp : Application() {
         )
     }
 
-    /** Settings > Calendar & phone: sealed calendar and reminders sync + change cards. */
+    /** Settings > Calendar & phone: sealed calendar, reminders, alarms, status/Focus, contacts, and shortcuts sync. */
     val phoneSyncController: app.conduit.android.phone.PhoneSyncController by lazy {
         app.conduit.android.phone.PhoneSyncController(
             context = this, scope = appScope, request = sharingRequest,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
             isLocked = { appLock.locked.value },
+            isForeground = { hasResumedActivity() && !appLock.locked.value },
         )
     }
 
@@ -798,6 +804,7 @@ class ConduitApp : Application() {
             ThingLookupBus.consume()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
+            phoneSyncController.onDashboardChanged()
             appScope.launch { shortcutInbox.drainShortcutInbox() }
             phoneSyncController.onDashboardChanged()
         }
@@ -893,12 +900,14 @@ class ConduitApp : Application() {
             }
         }
 
-        // Location, health, and calendar/reminders sync when Conduit comes to the front, and
+        // Location, health, and calendar/phone sync when Conduit comes to the front, and
         // a sent message takes a location fix / triggers phone sync (all do nothing until on).
         app.conduit.android.location.LocationHooks.messageSent = {
             locationController.onMessageSent()
             phoneSyncController.onMessageSent()
         }
+        app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls = { phoneSyncController.shouldHoldIncomingCalls() }
+        app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.uiState }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->
             locationController.spotTransition(id, entered, atMillis)
@@ -938,8 +947,12 @@ class ConduitApp : Application() {
                 }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
-            override fun onActivityResumed(activity: android.app.Activity) {}
-            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityResumed(activity: android.app.Activity) {
+                resumedActivities += 1
+            }
+            override fun onActivityPaused(activity: android.app.Activity) {
+                resumedActivities = (resumedActivities - 1).coerceAtLeast(0)
+            }
             override fun onActivityStopped(activity: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {

@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +69,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.CancellationException
@@ -164,11 +167,6 @@ private fun Pill(text: String) {
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, color = ConduitColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
-}
-
-@Composable
-private fun Centered(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
@@ -296,7 +294,7 @@ private fun SkillHubBrowse(connection: ConduitConnection, onBack: () -> Unit, on
                             }
                         }
                     }
-                    if (searching) item { Centered { CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp) } }
+                    if (searching) item { CapabilityLoadingRow() }
                 }
                 snapshot != null -> {
                     if (snapshot.featured.isNotEmpty()) {
@@ -322,7 +320,7 @@ private fun SkillHubBrowse(connection: ConduitConnection, onBack: () -> Unit, on
                         ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
                     }
                 }
-                else -> item { Centered { CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp) } }
+                else -> item { CapabilityLoadingRow() }
             }
         }
     }
@@ -560,7 +558,7 @@ internal fun ConnectorsTab(connection: ConduitConnection, query: String) {
             Text(trf("Could not load connectors: %s", error.orEmpty()), color = ConduitColors.Attention, fontSize = 13.sp)
             ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
         }
-        list == null -> Centered { CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp) }
+        list == null -> CapabilityLoadingRow()
         else -> {
             val states = list.associate { it.name to ConnectorState.of(it, probes[it.name], probing[it.name] == true) }
             val groups = ConnectorsParse.groups(list, catalog, states, query)
@@ -820,7 +818,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
             Text(trf("Could not load plugins: %s", error.orEmpty()), color = ConduitColors.Attention, fontSize = 13.sp)
             ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
         }
-        list == null -> Centered { CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp) }
+        list == null -> CapabilityLoadingRow()
         else -> {
             val installed = list.filter { PluginsParse.matches(it, query) }
             val available = PluginsParse.available(catalog.orEmpty(), query)
@@ -881,7 +879,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
                         },
                     )
                 }
-                if (catalog == null && !catalogFailed) item { Centered { CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp) } }
+                if (catalog == null && !catalogFailed) item { CapabilityLoadingRow() }
                 if (catalogFailed) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Footnote(tr("Couldn't load the plugin catalog."))
@@ -966,6 +964,35 @@ private fun PluginRow(plugin: AgentPluginRow, canChange: Boolean, onSwitch: (Boo
             }
         },
     )
+}
+
+/**
+ * Shared loading/searching row for capabilities tabs and Skill Hub (iOS `CapabilityLoadingRow`):
+ * searching orb beside localized status text, adding a slow-response note after 10 s.
+ */
+@Composable
+internal fun CapabilityLoadingRow(modifier: Modifier = Modifier) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(10_000L)
+        slow = true
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ConduitOrb(state = OrbState.Searching, displaySize = 24.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(tr("Loading from Hermes…"), color = ConduitColors.TextSecondary, fontSize = 15.sp)
+            if (slow) {
+                Text(tr("This is taking longer than usual."), color = ConduitColors.TextTertiary, fontSize = 12.sp)
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- small inputs

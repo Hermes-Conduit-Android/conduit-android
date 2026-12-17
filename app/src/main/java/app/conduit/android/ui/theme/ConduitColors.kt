@@ -67,6 +67,8 @@ object ConduitColors {
     val Success: Color get() = if (dark) Color(0xFF61CD80) else Color(0xFF218745)
     val Scheduled: Color get() = if (dark) Color(0xFFAB8FFA) else Color(0xFF7052CC)
     val Voice: Color get() = if (dark) Color(0xFFBD87FA) else Color(0xFF824FD1)
+    /** Working blue for ThinkingOrbs and active bot work labels (iOS `ConduitOrb.workingBlue`). */
+    val WorkingOrb: Color get() = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
 
     // Text
     val TextPrimary: Color get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF000000)

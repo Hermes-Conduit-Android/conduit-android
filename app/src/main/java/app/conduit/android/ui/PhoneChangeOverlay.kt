@@ -39,6 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +70,10 @@ import app.conduit.android.ui.theme.ConduitReadableWidth
 import app.conduit.android.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.delay
 import java.text.DateFormat
+import java.time.DayOfWeek
+import java.time.format.TextStyle
 import java.util.Date
+import java.util.Locale
 
 /** Copy and icon helpers for [PhoneChangeCard] and [PhoneAutoAddedBanner] (mirrors iOS `PhoneChangeWording`). */
 object PhoneChangeWording {
@@ -119,6 +125,17 @@ object PhoneChangeWording {
         else -> Icons.Rounded.TaskAlt
     }
 
+    private val WEEKDAY_ORDER = mapOf(
+        "mon" to DayOfWeek.MONDAY, "tue" to DayOfWeek.TUESDAY, "wed" to DayOfWeek.WEDNESDAY,
+        "thu" to DayOfWeek.THURSDAY, "fri" to DayOfWeek.FRIDAY, "sat" to DayOfWeek.SATURDAY, "sun" to DayOfWeek.SUNDAY,
+    )
+
+    fun repeatLabel(repeats: List<String>?): String? {
+        val days = repeats?.mapNotNull(WEEKDAY_ORDER::get)?.takeIf { it.isNotEmpty() } ?: return null
+        val locale = Locale.getDefault()
+        return days.joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
+    }
+
     fun detail(change: PhoneChange, personName: String? = null): String {
         fun fmtDate(ms: Long, dateOnly: Boolean) = (
             if (dateOnly) DateFormat.getDateInstance(DateFormat.MEDIUM)
@@ -136,11 +153,32 @@ object PhoneChangeWording {
         f.dueMillis?.let { parts += fmtDate(it, f.dueAllDay ?: (f.dueText?.trim()?.length == 10)) }
         f.location?.takeIf { it.isNotBlank() }?.let(parts::add)
         if (parts.isEmpty()) {
-            listOfNotNull(
-                if (change.kind.isContact) personName ?: f.personName else null,
-                f.label,
-                f.shortcut,
-            ).firstOrNull()?.let(parts::add)
+            when (change.kind) {
+                PhoneChange.Kind.SET_TIMER -> {
+                    f.label?.let(parts::add)
+                    f.seconds?.let { s ->
+                        parts += when {
+                            s >= 3600 -> "${s / 3600}h ${(s % 3600) / 60}m"
+                            s >= 60 -> "${s / 60}m ${s % 60}s".removeSuffix(" 0s")
+                            else -> "${s}s"
+                        }
+                    }
+                }
+                PhoneChange.Kind.SET_ALARM -> {
+                    f.label?.let(parts::add)
+                    f.atMillis?.let { parts += fmtDate(it, dateOnly = false) }
+                    f.time?.text?.let(parts::add)
+                    repeatLabel(f.repeats)?.let(parts::add)
+                }
+                PhoneChange.Kind.ADD_CONTACT, PhoneChange.Kind.UPDATE_CONTACT -> {
+                    personName?.let(parts::add)
+                    f.contact?.summary()?.takeIf { it.isNotEmpty() }?.let(parts::add)
+                    if (parts.isEmpty()) f.personName?.let(parts::add)
+                }
+                PhoneChange.Kind.DELETE_CONTACT -> (personName ?: f.personName)?.let(parts::add)
+                PhoneChange.Kind.RUN_SHORTCUT -> f.shortcut?.let(parts::add)
+                else -> listOfNotNull(f.label, f.shortcut).firstOrNull()?.let(parts::add)
+            }
         }
         return parts.joinToString(" · ")
     }
@@ -227,6 +265,27 @@ fun PhoneChangeCard(
         }
         val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
         if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+        if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
+            change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
+                var expanded by remember(prompt.id) { mutableStateOf(false) }
+                val isLong = rawInput.length > 140 || rawInput.count { it == '\n' } >= 2
+                Text(
+                    text = rawInput,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ConduitColors.TextSecondary,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isLong) {
+                    Text(
+                        text = if (expanded) tr("Show less") else tr("Show all"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ConduitColors.Accent,
+                        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                    )
+                }
+            }
+        }
         if (prompt.calendarTitle != null && change.kind.isAddition) {
             Text(trf("In %s", prompt.calendarTitle), style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
         }

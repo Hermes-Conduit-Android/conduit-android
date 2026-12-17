@@ -2,6 +2,7 @@ package app.conduit.android.phone
 
 import app.conduit.android.location.LocationBinding
 import app.conduit.android.location.LocationTime
+import app.conduit.android.location.SharingStorage
 import app.conduit.android.location.bool
 import app.conduit.android.location.int
 import app.conduit.android.location.string
@@ -41,6 +42,15 @@ typealias PhoneSyncDestination = LocationBinding
 
 internal val phoneStoreJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+internal inline fun <reified T> SharingStorage.readObj(key: String): T? =
+    get(key)?.let { runCatching { phoneStoreJson.decodeFromString<T>(it) }.getOrNull() }
+
+internal inline fun <reified T> SharingStorage.writeObj(key: String, value: T) =
+    put(key, phoneStoreJson.encodeToString(value))
+
+internal inline fun <reified T> SharingStorage.writeList(key: String, items: List<T>) =
+    if (items.isEmpty()) remove(key) else put(key, phoneStoreJson.encodeToString(items))
+
 @Serializable
 private data class BindingSurrogate(val dashboardId: String, val profile: String, val host: String)
 
@@ -76,6 +86,66 @@ enum class PhoneCalendarWindow(val days: Int) {
 }
 
 @Serializable
+enum class PhoneShortcutTargetType { URI_CALLBACK, APP_URI, BROADCAST_INTENT }
+
+/** Allowlisted Android automation Hermes may ask to run (max 50). Wire sends `{ name, note? }` only. */
+@Serializable
+data class PhoneShortcut(
+    val name: String,
+    val note: String? = null,
+    val targetType: PhoneShortcutTargetType = PhoneShortcutTargetType.APP_URI,
+    val targetValue: String = "",
+    val packageName: String? = null,
+    val expectsCallback: Boolean = targetType == PhoneShortcutTargetType.URI_CALLBACK,
+) {
+    val id: String get() = name.lowercase(Locale.ROOT)
+
+    fun toWireJson(): JsonObject = buildJsonObject {
+        put("name", name)
+        note?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+    }
+
+    companion object {
+        const val MAXIMUM = 50
+        const val NAME_CHARS = 100
+        const val NOTE_CHARS = 200
+        const val INPUT_CHARS = 4_000
+        private val DISALLOWED_SCHEMES = setOf("conduit", "file", "content", "javascript", "data", "intent")
+        private val SCHEME_PREFIX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
+        fun hasAllowedUriScheme(template: String): Boolean {
+            val trimmed = template.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("{")) return false
+            val scheme = SCHEME_PREFIX.find(trimmed)?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: return false
+            return scheme !in DISALLOWED_SCHEMES
+        }
+
+        fun create(
+            name: String,
+            note: String? = null,
+            targetType: PhoneShortcutTargetType = PhoneShortcutTargetType.APP_URI,
+            targetValue: String = "",
+            packageName: String? = null,
+            expectsCallback: Boolean = targetType == PhoneShortcutTargetType.URI_CALLBACK,
+        ): PhoneShortcut? {
+            val cleanName = name.trim().take(NAME_CHARS).takeIf { it.isNotEmpty() } ?: return null
+            val cleanTarget = targetValue.trim()
+            if (targetType != PhoneShortcutTargetType.BROADCAST_INTENT && cleanTarget.isNotEmpty() && !hasAllowedUriScheme(cleanTarget)) {
+                return null
+            }
+            return PhoneShortcut(
+                name = cleanName,
+                note = note?.trim()?.take(NOTE_CHARS)?.takeIf { it.isNotEmpty() },
+                targetType = targetType,
+                targetValue = cleanTarget,
+                packageName = packageName?.trim()?.takeIf { it.isNotEmpty() },
+                expectsCallback = expectsCallback && targetType == PhoneShortcutTargetType.URI_CALLBACK,
+            )
+        }
+    }
+}
+
+@Serializable
 data class PhoneSyncPreferences(
     @Serializable(with = LocationBindingSerializer::class)
     val destination: PhoneSyncDestination? = null,
@@ -94,6 +164,7 @@ data class PhoneSyncPreferences(
     val contactsEdit: Boolean = false,
     val shortcuts: Boolean = false,
     val shortcutsAuto: Boolean = false,
+    val shortcutList: List<PhoneShortcut> = emptyList(),
     val photos: Boolean = false,
     val turnStatus: Boolean = false,
     val voiceReaders: List<String> = emptyList(),
@@ -107,6 +178,9 @@ data class PhoneSyncPreferences(
     val isOn: Boolean get() = destination != null && sharesAnything
     val takesChanges: Boolean
         get() = calendar.adds || (reminders && !remindersReadOnly) || alarms || shortcuts || effectiveContactsEdit || photos
+
+    fun listedShortcut(named: String): PhoneShortcut? =
+        shortcutList.firstOrNull { it.name.equals(named, ignoreCase = true) }
 
     fun allows(kind: PhoneChange.Kind): Boolean = when {
         kind.isAlarm -> alarms
@@ -214,14 +288,17 @@ data class PhoneChangeResult(
                 for (item in results) {
                     val trimmed = item.result?.let { whole ->
                         buildString {
-                            for (ch in whole.take(RESULT_CHARS)) {
-                                val size = when {
-                                    ch in "\n\t\"\\" -> 2
-                                    ch == '\r' || ch.code < 0x20 || ch.code == 0x7F -> continue
-                                    else -> ch.toString().toByteArray().size
-                                }
+                            val limited = whole.take(RESULT_CHARS)
+                            var i = 0
+                            while (i < limited.length) {
+                                val cp = Character.codePointAt(limited, i)
+                                val count = Character.charCount(cp)
+                                i += count
+                                if (cp == '\r'.code || cp == 0x7F || (cp < 0x20 && cp != '\n'.code && cp != '\t'.code)) continue
+                                val piece = if (count == 1) cp.toChar().toString() else String(Character.toChars(cp))
+                                val size = if (count == 1 && cp.toChar() in "\n\t\"\\") 2 else piece.toByteArray().size
                                 if (size > budget) break
-                                append(ch); budget -= size
+                                append(piece); budget -= size
                             }
                         }.ifEmpty { null }
                     }
@@ -331,13 +408,13 @@ data class PhoneChangeFields(
     val listId: String? = null, val completed: Boolean? = null, val locationAlarmName: String? = null,
     val label: String? = null, val atMillis: Long? = null, val time: PhoneClockTime? = null,
     val repeats: List<String>? = null, val seconds: Int? = null, val shortcut: String? = null,
-    val input: String? = null, val personName: String? = null, val takenMillis: Long? = null,
-    val place: String? = null, val raw: JsonObject = JsonObject(emptyMap()),
+    val input: String? = null, val personName: String? = null, val contact: PhoneContactEdit? = null,
+    val takenMillis: Long? = null, val place: String? = null, val raw: JsonObject = JsonObject(emptyMap()),
 ) {
     val hasContactName: Boolean
-        get() = listOf("given_name", "family_name", "organization", "name").any { !raw.string(it).isNullOrBlank() }
+        get() = contact?.hasName == true || listOf("given_name", "family_name", "organization", "name").any { !raw.string(it).isNullOrBlank() }
     val hasContactFields: Boolean
-        get() = hasContactName || listOf("nickname", "relation", "phones", "emails", "birthday").any { it in raw }
+        get() = contact?.hasAnyField == true || hasContactName || listOf("nickname", "relation", "phones", "emails", "birthday").any { it in raw }
 
     companion object {
         val WEEKDAYS = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -367,7 +444,8 @@ data class PhoneChangeFields(
                 label = nonEmpty("label", 60, trim = true), atMillis = obj.string("at")?.let(PhoneDates::parse),
                 time = obj.string("time")?.let(PhoneClockTime::parse), repeats = repeats, seconds = obj.int("seconds"),
                 shortcut = nonEmpty("shortcut", 100, trim = true), input = nonEmpty("input", 4_000),
-                personName = nonEmpty("name", 120), takenMillis = obj.string("taken")?.let(PhoneDates::parse),
+                personName = nonEmpty("name", 120), contact = PhoneContactEdit.fromJson(obj),
+                takenMillis = obj.string("taken")?.let(PhoneDates::parse),
                 place = nonEmpty("place", 100), raw = obj,
             )
         }
@@ -448,4 +526,82 @@ object PhoneHash {
     }
 
     fun sha256Hex(element: JsonElement): String = sha256(canonicalJson(element)).joinToString("") { "%02x".format(it) }
+}
+
+/** Shared Focus/DND snapshot carried on `/phone/ingest` (`focus`). */
+@Serializable
+data class PhoneFocusSnapshot(
+    val active: Boolean,
+    val label: String? = null,
+    val holdCalls: Boolean = false,
+    val atMillis: Long = System.currentTimeMillis(),
+) {
+    fun toWireJson(zone: ZoneId = ZoneId.systemDefault()): JsonObject = buildJsonObject {
+        put("at", PhoneDates.format(atMillis, zone))
+        put("active", active)
+        put("hold_calls", holdCalls)
+        label?.trim()?.take(MAX_LABEL_CHARS)?.takeIf { it.isNotEmpty() }?.let { put("label", it) }
+    }
+
+    companion object {
+        const val MAX_LABEL_CHARS = 40
+        const val STORAGE_KEY = "phone.focus.v1"
+
+        fun load(storage: SharingStorage): PhoneFocusSnapshot? = storage.readObj(STORAGE_KEY)
+        fun save(storage: SharingStorage, snapshot: PhoneFocusSnapshot) = storage.writeObj(STORAGE_KEY, snapshot)
+        fun clear(storage: SharingStorage) = storage.remove(STORAGE_KEY)
+    }
+}
+
+interface PhoneStatusSource {
+    suspend fun snapshot(nowMillis: Long): JsonObject?
+    companion object {
+        val Empty = object : PhoneStatusSource {
+            override suspend fun snapshot(nowMillis: Long): JsonObject? = null
+        }
+    }
+}
+
+interface PhoneAlarmSource {
+    val isSupported: Boolean
+    val authorized: Boolean
+    fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject>?
+    suspend fun apply(change: PhoneChange, nowMillis: Long): String
+    fun cancel(id: String)
+    fun title(id: String): String? = null
+    companion object {
+        val Empty = object : PhoneAlarmSource {
+            override val isSupported: Boolean = false
+            override val authorized: Boolean = false
+            override fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject>? = null
+            override suspend fun apply(change: PhoneChange, nowMillis: Long): String = throw PhoneAlarmError.Denied()
+            override fun cancel(id: String) {}
+        }
+    }
+}
+
+interface PhoneContactsSource {
+    val access: PhoneContactsAccess
+    suspend fun read(identifiers: List<String>): Map<String, PhoneContactRead>
+    suspend fun identifiers(forIds: Set<String>): Map<String, String>?
+    suspend fun applyChange(change: PhoneChange, contactId: String?): String
+    companion object {
+        val Empty = object : PhoneContactsSource {
+            override val access: PhoneContactsAccess = PhoneContactsAccess.DENIED
+            override suspend fun read(identifiers: List<String>): Map<String, PhoneContactRead> = emptyMap()
+            override suspend fun identifiers(forIds: Set<String>): Map<String, String>? = null
+            override suspend fun applyChange(change: PhoneChange, contactId: String?): String = throw PhoneContactChangeError.NoAccess()
+        }
+    }
+}
+
+interface PhoneShortcutRunning {
+    val canRun: Boolean
+    suspend fun run(shortcut: PhoneShortcut, input: String?): String?
+    companion object {
+        val Empty = object : PhoneShortcutRunning {
+            override val canRun: Boolean = false
+            override suspend fun run(shortcut: PhoneShortcut, input: String?): String? = throw PhoneShortcutError.CouldNotOpen()
+        }
+    }
 }

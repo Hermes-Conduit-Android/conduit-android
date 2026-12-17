@@ -37,6 +37,7 @@ relative to `app/src/main/java/app/conduit/android/`.
 | Surfaces and rows | `settingsCard`, `ConduitList` in `Views/AuxiliaryViews.swift` | `ui/theme/ConduitSurfaces.kt`, `ConduitChrome.kt` |
 | Tab bar | `V2CapsuleTabBar` in `Views/V2/V2Shell.swift` | `V2CapsuleTabBar` in `ui/theme/BottomChrome.kt` |
 | Badges and dots | `NeedsYouViews.swift`, `V2/V2SessionRow.swift` | `ui/theme/ConduitBadges.kt` |
+| Thinking orbs | `Views/ThinkingOrbs/*` | `ui/orbs/ThinkingOrb.kt`, `ui/orbs/ConduitOrb.kt` |
 | Haptics | `Services/Haptics.swift` | `ui/Haptics.kt` |
 
 ## Principles
@@ -487,12 +488,22 @@ are listed; iOS equivalents sit in the same roles.
   bright gold while speaking. iOS renders Metal; Android renders an
   AGSL shader on API 33+ with a Canvas fallback on API 26–32
   (`LiquidOrb.kt`). It freezes under Reduce Motion and powers off
-  screen. iOS also has vendored thinking-orbs for working states;
-  Android has no equivalent yet — do not fake one with a spinner
-  style that matches neither.
-- **Work indicators.** Working/queued states use the calm pulsing dot
-  and the word ("Working", "Queued"), never a lone spinner color.
-  An animated indicator always carries a text label.
+  screen.
+- **Thinking orbs.** Active bot work uses the procedural dotted
+  `thinking-orbs` renderer (`ConduitOrb` in `ui/orbs/` on Android,
+  `Views/ThinkingOrbs/` on iOS) tinted in working blue (`#0A84FF` dark /
+  `#007AFF` light, `ConduitColors.WorkingOrb`): orbits for general
+  working, scanning globe for searching/reading/browsing, twisting cube
+  for terminal/coding, node web for delegating/messaging/MCP, and
+  flowing ribbon for thinking. Two tuned presets (`px20` inline, `px64`
+  standalone) draw vector-crisp on Canvas, freeze to a deterministic
+  still frame under Reduce Motion, Power Save, moderate+ thermal
+  throttling, or off screen, are hidden from accessibility, and always sit
+  beside readable text.
+- **Work indicators.** Working/queued states pair the thinking orb (or
+  calm pulsing dot where appropriate) with readable words ("Working",
+  "Thinking", "Queued"), never a lone spinner or color alone. An
+  animated indicator always carries a text label.
 
 ## Motion and haptics
 
@@ -568,7 +579,6 @@ in the same change.
 | Window background | Picture/solid/gradient picks | Glow only |
 | Glass | System Liquid Glass, material fallback | Translucent fill + specular rim (no blur) |
 | Haptics | Full impact/notification/Core Haptics set | Selection, tap, long-press, confirm, reject (no custom response waveforms) |
-| Thinking orbs | Vendored `ThinkingOrbs` | None (liquid orb only) |
 | Inline video | Media card opens an AVPlayer sheet; reply video is a file card fetched on open | Media3 player inline where the tile sits, in both contexts (host paths via the bounded gateway byte read) |
 | Destructive color | System red | `ConduitColors.Destructive` token |
 | Spacing tokens | Literals per file | `ConduitSpacing` / `ConduitRadius` objects |

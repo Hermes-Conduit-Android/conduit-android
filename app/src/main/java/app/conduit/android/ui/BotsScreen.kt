@@ -64,24 +64,18 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Handshake
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Web
@@ -179,6 +173,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.StarterFace
+import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ClampedFontScale
@@ -3379,9 +3374,10 @@ private fun BotPortraitCell(
 
             // Overlapping bottom-rim status pill (tappable separately from portrait avatar)
             if (!largeFontScale && activeStatus != null) {
-                BotStatusPillView(
+                BotStatusPill(
                     status = activeStatus,
                     onFace = true,
+                    moving = animatesNow,
                     onClick = { workUi.onStatusTap(bot, activeStatus) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -3414,9 +3410,10 @@ private fun BotPortraitCell(
         )
 
         if (largeFontScale && activeStatus != null) {
-            BotStatusPillView(
+            BotStatusPill(
                 status = activeStatus,
                 onFace = false,
+                moving = animatesNow,
                 onClick = { workUi.onStatusTap(bot, activeStatus) },
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -3442,92 +3439,6 @@ private fun PortraitCornerBadge(
         contentAlignment = Alignment.Center,
     ) {
         content()
-    }
-}
-
-/** 8-level strict-priority status pill matching iOS `BotStatusPill` (`V2BotsHome.swift:1277-2036`). */
-@Composable
-private fun BotStatusPillView(
-    status: BotPortraitStatus,
-    onFace: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-) {
-    if (status == BotPortraitStatus.Idle) return
-    val (tint, icon, label) = when (status) {
-        is BotPortraitStatus.NeedsYou -> Triple(
-            ConduitColors.Attention,
-            Icons.Rounded.NotificationsActive,
-            if (status.count > 1) trf("%s needs you", status.count) else tr("Needs you"),
-        )
-
-        is BotPortraitStatus.Helping -> Triple(
-            ConduitColors.Accent,
-            Icons.Rounded.Handshake,
-            trf("Helping %s", status.name),
-        )
-
-        is BotPortraitStatus.Working -> Triple(
-            ConduitColors.AuraText,
-            Icons.Rounded.Sync,
-            if (status.count > 1) trf("%s working", status.count) else tr("Working"),
-        )
-
-        is BotPortraitStatus.Agents -> Triple(
-            ConduitColors.Accent,
-            Icons.Rounded.Hub,
-            trf("%s agents", status.count),
-        )
-
-        is BotPortraitStatus.InRooms -> Triple(
-            ConduitColors.Accent,
-            Icons.Rounded.Forum,
-            if (status.rooms.size == 1) trf("In %s", status.rooms.first()) else trf("In %s rooms", status.rooms.size),
-        )
-
-        is BotPortraitStatus.Replying -> Triple(
-            ConduitColors.AuraText,
-            Icons.Rounded.ChatBubbleOutline,
-            status.step?.takeIf { it.isNotBlank() } ?: tr("Replying"),
-        )
-
-        is BotPortraitStatus.WaitingOn -> Triple(
-            ConduitColors.TextSecondary,
-            Icons.Rounded.HourglassTop,
-            trf("Waiting on %s", status.name),
-        )
-
-        BotPortraitStatus.Idle -> return
-    }
-
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = if (onFace) 22.dp else 28.dp)
-            .clip(shape)
-            .background(ConduitColors.Background, shape)
-            .background(tint.copy(alpha = 0.14f), shape)
-            .border(1.dp, tint.copy(alpha = 0.50f), shape)
-            .then(
-                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
-            )
-            .padding(horizontal = 8.dp, vertical = if (onFace) 3.dp else 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(11.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -4069,25 +3980,31 @@ private fun BotRow(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (activeStatus != null) {
-                        val (tint, label) = botListStatusSummary(activeStatus)
+                    val visual = activeStatus?.let { botStatusVisual(it) }
+                    if (activeStatus != null && visual != null) {
+                        val orbState = ConduitOrb.stateForPortrait(activeStatus)
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (activeStatus !is BotPortraitStatus.NeedsYou) {
-                                Box(
+                            when {
+                                orbState != null -> ConduitOrb(
+                                    state = orbState,
+                                    displaySize = 12.dp,
+                                    moving = false,
+                                )
+                                activeStatus !is BotPortraitStatus.NeedsYou -> Box(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(tint)
+                                        .background(visual.tint)
                                         .clearAndSetSemantics {},
                                 )
                             }
                             Text(
-                                text = label,
-                                color = tint,
+                                text = visual.label,
+                                color = visual.tint,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -4138,22 +4055,6 @@ private fun BotRow(
             callbacks = menuCallbacks,
         )
     }
-}
-
-@Composable
-private fun botListStatusSummary(status: BotPortraitStatus): Pair<Color, String> = when (status) {
-    is BotPortraitStatus.NeedsYou -> ConduitColors.Attention to
-        if (status.count > 1) trf("%s needs you", status.count) else tr("Needs you")
-    is BotPortraitStatus.Helping -> ConduitColors.Accent to trf("Helping %s", status.name)
-    is BotPortraitStatus.Working -> ConduitColors.AuraText to
-        if (status.count > 1) trf("%s working", status.count) else tr("Working")
-    is BotPortraitStatus.Agents -> ConduitColors.Accent to trf("%s agents", status.count)
-    is BotPortraitStatus.InRooms -> ConduitColors.Accent to
-        if (status.rooms.size == 1) trf("In %s", status.rooms.first()) else trf("In %s rooms", status.rooms.size)
-    is BotPortraitStatus.Replying -> ConduitColors.AuraText to
-        (status.step?.takeIf { it.isNotBlank() } ?: tr("Replying"))
-    is BotPortraitStatus.WaitingOn -> ConduitColors.TextSecondary to trf("Waiting on %s", status.name)
-    BotPortraitStatus.Idle -> ConduitColors.TextSecondary to ""
 }
 
 /** When a bot last talked as a chat list says it: now, 14m, 3h, Yesterday, a weekday, else the date (iOS `BotsHomeListTime`). */

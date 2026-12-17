@@ -7,6 +7,21 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/** Coarse tool category reported by Hermes live-step events (iOS `HermesToolCategory`). */
+enum class HermesToolCategory {
+    TOOL, TERMINAL, CODE, FILES, WEB, BROWSER, AGENTS, MEMORY, IMAGES, AUDIO,
+    PLANNING, SCHEDULE, MESSAGES, SKILLS, CONNECTOR, PHONE, HOME,
+}
+
+/** What one of a bot's running chats is doing now (iOS `BotLiveStep`, `GET /live-steps`). */
+data class BotLiveStep(
+    val phase: Phase,
+    val tool: HermesToolCategory? = null,
+    val since: Double = 0.0,
+) {
+    enum class Phase { THINKING, TOOL, APPROVAL, INPUT }
+}
+
 /**
  * What a portrait's status pill adds beyond the bot's workstreams (iOS `SessionLiveStatusIndex`,
  * `AppState.botLiveChats`, `AppState.talkingRooms(of:)`): the running and waiting chats of its

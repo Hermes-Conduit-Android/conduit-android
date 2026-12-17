@@ -181,6 +181,10 @@ class MainActivity : FragmentActivity() {
         if (intent == null) return
         val dataUri = intent.data?.toString()
         if (dataUri != null) {
+            if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(dataUri) == true) {
+                intent.data = null
+                return
+            }
             routeUri(dataUri)
         } else {
             // Assistant GET_THING fallback when launched with thingName extra and no shortcut URI.
