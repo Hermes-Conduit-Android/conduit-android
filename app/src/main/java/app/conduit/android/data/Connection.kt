@@ -1080,14 +1080,19 @@ class Connection(
         }
     }
 
-    /** `session.create {}` -> ChatIds(live = session_id, stored = stored_session_id). */
-    suspend fun createSession(): ChatIds {
-        val result = socket.call(METHOD_SESSION_CREATE, JsonObject(emptyMap()))
+    /** `session.create {}` (or `{profile?}`) -> ChatIds(live = session_id, stored = stored_session_id). */
+    suspend fun createSession(profile: String? = null): ChatIds {
+        val params = buildJsonObject {
+            val named = profile?.trim()
+            if (!named.isNullOrEmpty()) put("profile", named)
+        }
+        val result = socket.call(METHOD_SESSION_CREATE, params)
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val stored = stringOf(obj["stored_session_id"]) ?: live ?: ""
         val ids = ChatIds(live = live, stored = stored)
         registerChat(ids)
+        noteSessionProfile(profile, listOf(live, stored))
         sessionRevisions.noteFromResult(result, ids.live, ids.stored)
         sessionGenerations.noteFromResult(result, ids.live, ids.stored)
         return ids
@@ -1189,6 +1194,13 @@ class Connection(
     }
 
     /**
+     * `prompt.submit {session_id, text, profile?}` -> its gateway result object
+     * (`status`, `admission_id`, `forwarded`, ...), for Send to Hermes.
+     */
+    suspend fun sendPromptResult(id: String, text: String, profile: String? = null): JsonObject? =
+        promptSubmit(id, text, queued = false, profile = profile) as? JsonObject
+
+    /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
      * keeps the message as the next turn instead of steering the running one.
      */
@@ -1197,22 +1209,30 @@ class Connection(
     }
 
     /**
-     * `prompt.submit {session_id, text[, queued], submission_id}`: Hermes
+     * `prompt.submit {session_id, text[, queued][, profile], submission_id}`: Hermes
      * 0.23+ refuses a send with no `submission_id` (hermes-agent#151715), so
      * each one mints a UUID. Gateways older than that reject the unknown
      * field as extra input, so they get the same send once more without it.
      */
-    private suspend fun promptSubmit(id: String, text: String, queued: Boolean) {
+    private suspend fun promptSubmit(
+        id: String,
+        text: String,
+        queued: Boolean,
+        profile: String? = null,
+    ): JsonElement {
         val live = liveIdFor(id)
         val params = buildJsonObject {
             put("session_id", live)
             put("text", text)
             if (queued) put("queued", true)
+            val named = profile?.trim()
+            if (!named.isNullOrEmpty()) put("profile", named)
             put("submission_id", UUID.randomUUID().toString())
         }
         try {
             val result = socket.call(METHOD_PROMPT_SUBMIT, params)
             sessionGenerations.noteFromResult(result, live, id)
+            return result
         } catch (error: RpcError) {
             if (SessionAuthority.isStaleGeneration(error)) {
                 // A typed refusal admitted nothing, so the same submit (the
@@ -1222,7 +1242,7 @@ class Connection(
                 refreshGeneration(id, error) ?: throw error
                 val result = socket.call(METHOD_PROMPT_SUBMIT, params)
                 sessionGenerations.noteFromResult(result, live, id)
-                return
+                return result
             }
             // The id is the app's own to mint, so any 4000 refusal of the
             // first call retries once without it: a gateway whose contract
@@ -1233,6 +1253,7 @@ class Connection(
             if (error.code != 4000) throw error
             val result = socket.call(METHOD_PROMPT_SUBMIT, JsonObject(params.filterKeys { it != SUBMISSION_ID }))
             sessionGenerations.noteFromResult(result, live, id)
+            return result
         }
     }
 
@@ -1615,8 +1636,8 @@ class Connection(
      * authority has no `session.title` — the rename is a `session.mutate`
      * there (iOS `setSessionTitle`, HermesClient.swift:3822).
      */
-    suspend fun renameSession(sessionId: String, title: String): String =
-        setSessionTitle(sessionId, title)
+    suspend fun renameSession(sessionId: String, title: String, profile: String? = null): String =
+        setSessionTitle(sessionId, title, profile)
 
     /**
      * The title write both shapes share (iOS `setSessionTitle`): the
@@ -2483,6 +2504,23 @@ class Connection(
 
     suspend fun activeSessions(profile: String): JsonElement =
         socket.call("session.active_list", buildJsonObject { put("profile", profile) }, timeoutMs = 8_000, scoped = false)
+
+    /**
+     * One page of a chat's persisted transcript through the dashboard's
+     * history route (`GET /api/sessions/{id}/messages`, iOS
+     * `sessionMessagesPath`), read-only: it never resumes or mutates the chat.
+     */
+    suspend fun sessionMessages(
+        sessionId: String,
+        profile: String? = null,
+        query: List<Pair<String, String>> = emptyList(),
+    ): JsonObject {
+        val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8").replace("+", "%20")
+        val params = query.toMutableList()
+        val named = profile?.trim()
+        if (!named.isNullOrEmpty() && named != DEFAULT_PROFILE) params += "profile" to named
+        return restClient().json("GET", "/api/sessions/$encoded/messages", params)
+    }
 
     /**
      * Bot management over the gateway (`profiles.*`, unscoped) and the dashboard's

@@ -59,7 +59,7 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 - **Combined dashboards.** The merged multi-dashboard view, with the related dropped sign-in items Pair a Computer and the Last used marker. (Saved-dashboard badge colours exist in `ui/theme/ConduitBadges.kt`; that is not the merged view.)
 - **Setup-assistant gaps.** The iOS address form, staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages (`ui/ConnectionSetupAssistant.kt` KDoc lists these as not built; not re-verified end to end on 2026-12-13).
 - **Light-mode risk.** Roughly 178 hardcoded colours at audit time; Light mode unverified screen by screen, especially `ReviewCard` and `InfoCardViews`.
-- **Assistant App Actions.** Send / Log to Hermes, Call a bot, and Ask about the screen (Plan 9). The restored backlog in [TODO](superpowers/TODO.md) carries the same items as "verify before picking up".
+- **Assistant App Actions: Send to Hermes built; others missing.** Send to Hermes is built: `res/xml/shortcuts.xml` declares `actions.intent.CREATE_MESSAGE`, `ConduitActionActivity` handles `app.conduit.android.action.SEND_TO_HERMES` with a confirmation screen, App Lock gate, and result extras, and `ShortcutSender`/`ShortcutChatStore`/`ShortcutSendRuntime` implement sending, named-chat reuse, reconnect/reopen recovery, and reply waiting. Still missing: Log to Hermes, Call a bot, and Ask about the screen (Plan 9). The restored backlog in [TODO](superpowers/TODO.md) carries the remaining items.
 
 ## Suggested order
 
