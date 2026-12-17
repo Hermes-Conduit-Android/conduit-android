@@ -359,9 +359,11 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 ### Groups and rooms
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded
-from Bots Home and from chat links (gateway `groups.*` calls). A room has a
-lead bot that routes turns (shown with a crown in the status strip),
-turn limits that pause the discussion until you continue it, and room
+from Bots Home and from chat links (gateway `groups.*` calls). Room bubbles
+support whole-message text selection and plain-text copy (via the quiet action
+menu beside each message). A room has a lead bot that routes turns (shown with
+a crown in the status strip), turn limits that pause the discussion until you
+continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
 line: up to 50 MB per file, or 16 MB in a linked room whose agents belong
