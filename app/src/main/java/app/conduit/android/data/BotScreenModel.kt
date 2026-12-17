@@ -15,6 +15,7 @@ import kotlinx.serialization.json.intOrNull
 import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The page that draws a screen, as the model drives it (iOS `BotScreenPage`). */
 interface BotScreenPage {
@@ -408,8 +409,8 @@ class BotScreenModel(
             dialedAt = System.currentTimeMillis()
             val buffer = BotScreenStreamBuffer()
             val drainScheduled = AtomicBoolean(false)
-            val openDeferred = AtomicBoolean(false)
-            var socketAssigned = false
+            // 0 = pending, 1 = onOpen arrived before socket assigned, 2 = socket assigned.
+            val openState = AtomicInteger(0)
             val dialed = opener.open(
                 observed.path,
                 observed.ticket,
@@ -417,8 +418,9 @@ class BotScreenModel(
                     override fun onOpen() {
                         scope.launch {
                             if (generation != attachGeneration) return@launch
-                            if (!socketAssigned) openDeferred.set(true)
-                            else opened(generation, buffer, drainScheduled)
+                            if (!openState.compareAndSet(0, 1)) {
+                                opened(generation, buffer, drainScheduled)
+                            }
                         }
                     }
 
@@ -439,10 +441,9 @@ class BotScreenModel(
                 return
             }
             socket = dialed
-            socketAssigned = true
             if (dialed == null) {
                 _state.update { it.copy(stream = BotScreenStream.Lost(tr("The screen's stream was lost."))) }
-            } else if (openDeferred.getAndSet(false)) {
+            } else if (openState.getAndSet(2) == 1) {
                 opened(generation, buffer, drainScheduled)
             }
         } catch (e: CancellationException) {

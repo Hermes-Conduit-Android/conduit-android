@@ -130,22 +130,23 @@ import kotlinx.serialization.json.JsonObject
  * full-screen landscape) while clearing it on normal dismissal.
  */
 internal class BotScreenViewModel : ViewModel() {
-    private var key: Pair<String, Int>? = null
+    private var key: Triple<String, String?, Int>? = null
     var model: BotScreenModel? = null
         private set
 
     fun obtain(
         profile: String,
+        dashboardId: String?,
         connectionId: Int,
         api: BotScreenApi,
         opener: BotScreenStreamOpener,
         releaseScope: CoroutineScope,
     ): BotScreenModel {
-        val nextKey = profile to connectionId
+        val nextKey = Triple(profile, dashboardId, connectionId)
         val existing = model
         if (existing != null && key == nextKey) return existing
-        existing?.close(reconnecting = key?.first == profile)
-        return BotScreenModel(profile, api, opener, viewModelScope, releaseScope).also {
+        existing?.close(reconnecting = key?.first == profile && key?.second == dashboardId)
+        return BotScreenModel(profile, api, opener, viewModelScope, releaseScope, dashboardId = dashboardId).also {
             key = nextKey
             model = it
         }
@@ -180,12 +181,15 @@ fun BotScreenScreen(
     val api = remember(connection) { connection.botScreenApi() }
     val opener = remember(connection) { connection.botScreenOpener() }
     val releaseScope = remember(app, scope) { app?.appScope ?: scope }
+    val dashboardId = remember(app, connection) {
+        runCatching { app?.dashboardRegistry?.activeId()?.takeIf { it.isNotBlank() } }.getOrNull()
+    }
 
     val vm: BotScreenViewModel? = if (LocalViewModelStoreOwner.current != null) viewModel(key = "bot-screen-${bot.name}") else null
-    val model = remember(bot.name, connection, api, opener, vm) {
+    val model = remember(bot.name, dashboardId, connection, api, opener, vm) {
         if (api == null || opener == null) null
-        else vm?.obtain(bot.name, System.identityHashCode(connection), api, opener, releaseScope)
-            ?: BotScreenModel(bot.name, api, opener, scope, releaseScope)
+        else vm?.obtain(bot.name, dashboardId, System.identityHashCode(connection), api, opener, releaseScope)
+            ?: BotScreenModel(bot.name, api, opener, scope, releaseScope, dashboardId = dashboardId)
     }
 
     var confirmsStop by rememberSaveable(bot.name) { mutableStateOf(false) }
@@ -232,6 +236,17 @@ fun BotScreenScreen(
             val rotating = activity?.isChangingConfigurations == true
             model.close(reconnecting = rotating)
             if (!rotating) vm?.clearIfMatches(model)
+        }
+    }
+
+    val movableViewer = remember(model, bot.displayLabel) {
+        movableContentOf { currentState: BotScreenUiState, mod: Modifier ->
+            ScreenViewerFrame(
+                model = model,
+                state = currentState,
+                botLabel = bot.displayLabel,
+                modifier = mod,
+            )
         }
     }
 
@@ -287,6 +302,7 @@ fun BotScreenScreen(
                                 screenUse = screenUse,
                                 chatSessionIds = chatSessionIds,
                                 showsFullScreen = showsFullScreen,
+                                viewer = { mod -> movableViewer(state, mod) },
                                 onOpenFullScreen = { showsFullScreen = true },
                                 onStop = { confirmsStop = true },
                                 typeBar = typeBarSlot,
@@ -313,7 +329,7 @@ fun BotScreenScreen(
                 state = state,
                 aspectRatio = runningStatus.aspectRatio,
                 botName = bot.name,
-                botLabel = bot.displayLabel,
+                viewer = { mod -> movableViewer(state, mod) },
                 typeBar = typeBarSlot,
                 onExit = { showsFullScreen = false },
             )
@@ -547,6 +563,7 @@ private fun LiveView(
     screenUse: BotScreenUse?,
     chatSessionIds: Set<String>,
     showsFullScreen: Boolean,
+    viewer: @Composable (Modifier) -> Unit,
     onOpenFullScreen: () -> Unit,
     onStop: () -> Unit,
     typeBar: @Composable (showSpacer: Boolean) -> Unit,
@@ -568,12 +585,7 @@ private fun LiveView(
             Text(tr("Showing in full screen"), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
         }
     } else {
-        ScreenViewerFrame(
-            model = model,
-            state = state,
-            botLabel = botLabel,
-            modifier = Modifier.fillMaxWidth().aspectRatio(aspectRatio),
-        )
+        viewer(Modifier.fillMaxWidth().aspectRatio(aspectRatio))
         Text(
             tr("Pinch to zoom in. Drag with two fingers to look around."),
             color = ConduitColors.TextSecondary,
@@ -699,13 +711,14 @@ private fun ScreenViewerFrame(
     }
 }
 
+@SuppressLint("SourceLockedOrientationActivity")
 @Composable
 private fun BotScreenFullScreenOverlay(
     model: BotScreenModel,
     state: BotScreenUiState,
     aspectRatio: Float,
     botName: String,
-    botLabel: String,
+    viewer: @Composable (Modifier) -> Unit,
     typeBar: @Composable (showSpacer: Boolean) -> Unit,
     onExit: () -> Unit,
 ) {
@@ -737,17 +750,6 @@ private fun BotScreenFullScreenOverlay(
         }
     }
 
-    val movableViewer = remember(model, botLabel) {
-        movableContentOf { currentState: BotScreenUiState, ratio: Float ->
-            ScreenViewerFrame(
-                model = model,
-                state = currentState,
-                botLabel = botLabel,
-                modifier = Modifier.aspectRatio(ratio),
-            )
-        }
-    }
-
     Column(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth > maxHeight
@@ -756,12 +758,12 @@ private fun BotScreenFullScreenOverlay(
             }
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) { movableViewer(state, aspectRatio) }
+                    Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) { viewer(Modifier.aspectRatio(aspectRatio)) }
                     controls()
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { movableViewer(state, aspectRatio) }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { viewer(Modifier.aspectRatio(aspectRatio)) }
                     controls()
                 }
             }

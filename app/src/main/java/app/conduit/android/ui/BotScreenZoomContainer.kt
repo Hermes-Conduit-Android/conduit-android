@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Outline
 import android.view.GestureDetector
@@ -20,6 +21,7 @@ import kotlin.math.roundToInt
  * Resizes the [WebView] layout frame rather than scaling a bitmap so noVNC redraws sharply
  * and pointer coordinates map accurately, and clips natively via [ViewOutlineProvider].
  */
+@SuppressLint("ViewConstructor")
 internal class BotScreenZoomContainer(
     context: Context,
     val webView: WebView,
