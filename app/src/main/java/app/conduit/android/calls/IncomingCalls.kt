@@ -144,7 +144,15 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
      * "wants to talk" notification (ring is off).
      */
     fun handle(ring: Ring, nowMillis: Long = System.currentTimeMillis()): Boolean =
-        when (CallPlan.plan(ring.sentAtMillis, nowMillis, prefs.ringsLikeCall, inCall())) {
+        when (
+            CallPlan.plan(
+                sentAtMillis = ring.sentAtMillis,
+                nowMillis = nowMillis,
+                ringsLikeCall = prefs.ringsLikeCall,
+                inCall = inCall(),
+                holdCalls = app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls?.invoke() == true,
+            )
+        ) {
             CallPlan.Ring -> {
                 // A real call first, so answering starts its voice; the phone
                 // refusing one degrades to the notification ring, never silence.

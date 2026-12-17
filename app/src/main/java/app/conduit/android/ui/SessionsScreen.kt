@@ -79,6 +79,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pending
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
@@ -758,6 +759,10 @@ fun SessionsScreen(
                 openInfoPage == "location" -> {
                     BackHandler { openInfoPage = null }
                     LocationSettingsScreen(onBack = { openInfoPage = null })
+                }
+                openInfoPage == "phone" -> {
+                    BackHandler { openInfoPage = null }
+                    PhoneSettingsScreen(onBack = { openInfoPage = null })
                 }
                 openInfoPage == "shortcuts" -> {
                     BackHandler { openInfoPage = null }
@@ -3212,7 +3217,7 @@ private fun SettingsTab(
                                 ConduitHairlineDivider()
                                 SettingsBadgeRow(
                                     title = tr("Calendar & phone"),
-                                    subtitle = tr("Share calendar and reminders with Hermes"),
+                                    subtitle = tr("Calendar, reminders, alarms, Focus, people & shortcuts"),
                                     icon = Icons.Rounded.CalendarMonth,
                                     iconTint = ConduitColors.Accent,
                                     onClick = { onOpenInfo("phone") },
