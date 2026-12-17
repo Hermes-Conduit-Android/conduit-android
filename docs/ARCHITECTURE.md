@@ -235,6 +235,12 @@ phone (`ConduitApp`).
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
+- **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/WakeController.kt`): `SpeechRecognizers.buildIntent` passes
+  `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation`, `VoiceTurn`, `VoiceTurnManual`, `Wake`) so
+  Google's `RecognitionService` honors them. `WakeController` enables `EXTRA_SEGMENTED_SESSION` on API 33+, holds
+  `SpeechCueSuppressor` across the active listening loop (releasing only when wake stops or runs out of makers), proactively
+  stops each 25 s segment 600 ms before expiry (`stopListening`), and derives its stall watchdog from the profile (re-armed on
+  `onBeginningOfSpeech`).
 
 **Calls** (`calls/`): Hermes calls arrive as Android Telecom calls. `ConduitCallManager` registers one self-managed `PhoneAccount`
 labelled **"Hermes"** (`CAPABILITY_SELF_MANAGED`). `ConduitConnectionService` (a Telecom `ConnectionService`) creates the incoming
