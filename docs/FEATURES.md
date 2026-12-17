@@ -293,6 +293,30 @@ dismissed only when you view or act on the specific thread they belong to:
   opening **Pulse** clears delivered Pulse notifications while leaving chat
   and workstream notifications untouched.
 
+### Ongoing turn-progress notification
+
+While Hermes works on a turn sent from Conduit, an ongoing notification on the
+quiet **Turn progress** channel (`turn_progress`, low importance, no badge)
+shows what Hermes is doing (`Thinking`, `Writing`, coarse tool categories like
+`Running a command` or `Searching the web`, `Waiting for your approval`, or
+`Waiting for your answer`), a live elapsed timer, tool count, and context window
+progress bar.
+
+- Tapping the notification (or its **Review** / **Open chat** action while
+  waiting on you) opens that chat directly.
+- Honors **Lock-screen privacy**: under **Generic**, the chat title and bot
+  name are redacted to `Hermes`.
+- Updates throttle to every 2 seconds while bypassing immediately for user
+  waits (`approval` / `input`) and completion (`Finished`, `Turn failed`,
+  `Stopped`). Finished turns auto-clear after 5 minutes (or immediately on tap
+  or opening the chat), and turns reconcile against `session.active_list` so
+  finished turns do not linger.
+- Toggleable in **Settings > Notifications > Turn progress** (on by default);
+  turning it off immediately dismisses all turn-progress notifications. Live
+  updates run while Conduit is connected (foreground or Direct Connection
+  background service); FCM/UnifiedPush background relay updates for killed
+  processes are not yet wired.
+
 ### In-chat private-input cards (passwords, logins, and codes)
 
 When Hermes needs a `sudo` password, a skill/setup secret (`secret`), a
@@ -650,19 +674,19 @@ shortcuts to Android's own call-delivery settings.
   by voice, find/open/read chat, memory recall, and a Hermes web-search
   tool during the call are all unported.
 
-## Sealed phone data: location and Health Connect
+## Sealed phone data: location, Health Connect, and Calendar & reminders
 
-Both location and health are opt-in, off until you turn them on, and sealed
+Location, health, and calendar/reminders are opt-in, off until you turn them on, and sealed
 end to end **to your own host**. The phone and the Hermes profile agree a
 key with X25519 (HKDF-SHA256 derives the sealing key; every batch is
 ChaCha20-Poly1305 under Tink, with associated data binding it to the key
-id, this device, and the batch). Location and health use separate keys and
-labels, so either can be on, off, or wiped without the other. Batches go
+id, this device, and the batch). Location, health, and calendar/phone use separate keys and
+labels, so each can be on, off, or wiped without affecting the others. Batches go
 directly to the bound dashboard profile over the signed-in connection
 (never through the push relay), and the agreed key is kept encrypted on the
 phone. If the host loses or replaces the phone's key, the old data no
 longer opens and sync restarts cleanly; Settings names the reason sync is
-paused (sign-in required, plugin missing/off, host refused).
+paused (sign-in required, plugin missing/off, other dashboard, host refused).
 
 ### Location (**Settings > Location**)
 
@@ -714,6 +738,28 @@ data does not move while the app stays closed. Data goes only to the
 dashboard and profile you bound it to when you turned sharing on; if
 another dashboard is signed in, nothing is sent. Turning sharing off can
 delete this phone's data on the host first.
+
+### Calendar and reminders (**Settings > Calendar & phone**)
+
+Shown in **Settings > On this device** once the host's `conduit_push` plugin
+reports the `phone-sync` capability (or while sharing is already on). You
+choose calendar access (**Off**, **Read only**, **Add only**, or **Read and
+add**), future window (**Next 30 days**, **Next 60 days**, or **Next 6
+months**; past events always reach back 7 days), which calendars to share,
+and whether notes, attendees, links, and attendee email addresses are
+included. Because Android has no universal EventKit Reminders provider,
+Conduit keeps reminders in a private encrypted local store on the phone and
+syncs them under the same sealed schema (with a **Read only** option).
+
+When Hermes proposes an event or reminder addition, edit, completion, or
+deletion, Conduit shows an app-wide confirmation card (**Add** / **Update**
+/ **Delete** / **Mark done**, or **Not now**) and reports an idempotent
+receipt back to the host so changes are never applied twice. Turning on
+**Add without asking** applies new events and reminders immediately with a
+dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
+suggestion cards, tapping **Add** or **Undo** pre-approves the host's
+returned change id for 15 minutes and syncs immediately so it applies without
+showing a second confirmation card.
 
 ## Log to Hermes: sealed shortcut inbox
 

@@ -130,6 +130,7 @@ import app.conduit.android.data.PulseLookState
 import app.conduit.android.data.PulseNight
 import app.conduit.android.data.PulseNudgeText
 import app.conduit.android.data.PulsePreference
+import app.conduit.android.data.PulseProposal
 import app.conduit.android.data.PulseQuietReason
 import app.conduit.android.data.PulseReportTime
 import app.conduit.android.data.PulseRest
@@ -142,6 +143,9 @@ import app.conduit.android.launch.ShareDraft
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
+import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeResult
+import app.conduit.android.phone.PhoneSyncOutcome
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -210,6 +214,8 @@ private data class PulseCardActions(
     val onNotNow: (PulseCard) -> Unit,
     val onPutBack: (PulseCard) -> Unit,
     val onUndoDone: (PulseCard) -> Unit,
+    val onAddProposal: (PulseCard) -> Unit,
+    val onUndoProposal: (PulseCard) -> Unit,
     val onDismissProposal: (PulseCard) -> Unit,
     val onOpenChat: (storedId: String, profile: String?) -> Unit,
     val homeChatId: String? = null,
@@ -229,6 +235,7 @@ fun PulseScreen(
     onNewChat: () -> Unit,
     showBackButton: Boolean = true,
     initialShowSettings: Boolean = false,
+    onOpenPhoneSettings: () -> Unit = {},
 ) {
     val api = remember(connection) { connection.pulseApi() }
     val scope = rememberCoroutineScope()
@@ -238,6 +245,10 @@ fun PulseScreen(
         (context.applicationContext as ConduitApp).locationController
     }
     val locationUi by locationController.state.collectAsState()
+    val phoneSyncController = remember(context) {
+        (context.applicationContext as ConduitApp).phoneSyncController
+    }
+    val phonePrefs by phoneSyncController.preferences.collectAsState()
 
     var showSettings by remember(initialShowSettings) { mutableStateOf(initialShowSettings) }
     var scrollSettingsToQuiet by remember { mutableStateOf(false) }
@@ -565,6 +576,38 @@ fun PulseScreen(
         return
     }
 
+    var keptCardIds by remember { mutableStateOf(emptySet<Int>()) }
+    val canAddCalendar = phonePrefs.isOn && phonePrefs.calendar.adds
+    val canAddReminders = phonePrefs.isOn && phonePrefs.reminders && !phonePrefs.remindersReadOnly
+    fun applyProposalAction(card: PulseCard, isUndo: Boolean) {
+        val proposal = card.proposal ?: return
+        if (!isUndo && !(if (proposal.isEvent) canAddCalendar else canAddReminders)) {
+            onOpenPhoneSettings()
+            return
+        }
+        if (!isUndo) keptCardIds = keptCardIds + card.id
+        val session = phoneSyncController.sharingSession
+        act(card) {
+            val updated = if (isUndo) api?.undoProposal(proposal.id) else api?.addProposal(proposal.id)
+            val id = if (isUndo) updated?.undoId else updated?.changeId
+            if (id != null) {
+                val kind = when {
+                    isUndo && proposal.isEvent -> PhoneChange.Kind.DELETE_EVENT
+                    isUndo -> PhoneChange.Kind.DELETE_REMINDER
+                    proposal.isEvent -> PhoneChange.Kind.ADD_EVENT
+                    else -> PhoneChange.Kind.ADD_REMINDER
+                }
+                val outcome = phoneSyncController.applyPulseApproval(id, kind, session)
+                val receipt = phoneSyncController.engine.state.value.answered[id]
+                val failure = pulseSyncFailureMessage(outcome, receipt, phoneSyncController.engine.lastError.value)
+                if (failure != null) {
+                    loadFeed()
+                    throw IllegalStateException(failure)
+                }
+            }
+        }
+    }
+
     val actions = PulseCardActions(
         busy = busyCards,
         newIds = newIds.orEmpty(),
@@ -614,6 +657,8 @@ fun PulseScreen(
             Haptics.tap(view)
             act(card) { api?.markDone(card.id, done = false) }
         },
+        onAddProposal = { card -> Haptics.tap(view); applyProposalAction(card, isUndo = false) },
+        onUndoProposal = { card -> Haptics.tap(view); applyProposalAction(card, isUndo = true) },
         onDismissProposal = { card ->
             Haptics.tap(view)
             act(card) { card.proposal?.let { api?.dismissProposal(it.id) } }
@@ -622,7 +667,7 @@ fun PulseScreen(
         homeChatId = page?.homeChatId,
     )
 
-    val layout = page?.let { PulseLayout.of(it.cards) }
+    val layout = page?.let { PulseLayout.of(it.cards, keeping = keptCardIds) }
     val filters = layout?.let { PulseFilter.filters(it) }.orEmpty()
     val picked = pickedFilter?.takeIf { key -> filters.any { it.key == key } }
     LaunchedEffect(pickedFilter, filters) {
@@ -846,6 +891,7 @@ fun PulseScreen(
                                                     busy = card.id in busyCards,
                                                     onUndoDone = { actions.onUndoDone(card) },
                                                     onPutBack = { actions.onPutBack(card) },
+                                                    onUndoProposal = { actions.onUndoProposal(card) },
                                                 )
                                             }
                                         }
@@ -1568,11 +1614,28 @@ private fun PulseCardItem(
                         }
                         if (proposal.isOpen) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (proposal.state == PulseProposal.State.WAITING) {
+                                    ConduitAccentButton(
+                                        label = tr("Add"),
+                                        style = AccentButtonStyle.PRIMARY,
+                                        enabled = !isBusy && !proposal.isInFlight,
+                                        onClick = { actions.onAddProposal(card) },
+                                    )
+                                }
                                 ConduitAccentButton(
                                     label = tr("Not now"),
                                     style = AccentButtonStyle.TONAL,
                                     enabled = !isBusy && !proposal.isInFlight,
                                     onClick = { actions.onDismissProposal(card) },
+                                )
+                            }
+                        } else if (proposal.canUndo) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ConduitAccentButton(
+                                    label = tr("Undo"),
+                                    style = AccentButtonStyle.TONAL,
+                                    enabled = !isBusy && !proposal.isInFlight,
+                                    onClick = { actions.onUndoProposal(card) },
                                 )
                             }
                         }
@@ -1726,6 +1789,7 @@ private fun PulseClearedCardRow(
     busy: Boolean,
     onUndoDone: () -> Unit,
     onPutBack: () -> Unit,
+    onUndoProposal: () -> Unit = {},
 ) {
     ConduitSettingsCard(cornerRadius = 16.dp) {
         Row(
@@ -1737,7 +1801,7 @@ private fun PulseClearedCardRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = card.title.ifEmpty { card.news.ifEmpty { card.heading } },
+                    text = card.title.ifEmpty { card.proposal?.line?.ifEmpty { null } ?: card.news.ifEmpty { card.heading } },
                     style = MaterialTheme.typography.bodyMedium,
                     color = ConduitColors.TextSecondary,
                     maxLines = 2,
@@ -1750,6 +1814,8 @@ private fun PulseClearedCardRow(
                 )
             }
             when {
+                card.isProposal && card.proposal?.canUndo == true ->
+                    TextButton(onClick = onUndoProposal, enabled = !busy && card.proposal?.isInFlight != true) { Text(tr("Undo")) }
                 card.doneAt != null -> TextButton(onClick = onUndoDone, enabled = !busy) { Text(tr("Undo")) }
                 card.dismissedAt != null -> TextButton(onClick = onPutBack, enabled = !busy) { Text(tr("Put back")) }
             }
@@ -3192,3 +3258,18 @@ private fun formatWireDate(date: LocalDate): String =
 
 private fun weekdayShortName(pluginDay: Int): String =
     DayOfWeek.of((pluginDay.coerceIn(0, 6)) + 1).getDisplayName(TextStyle.SHORT, formattingLocale())
+
+internal fun pulseSyncFailureMessage(
+    outcome: PhoneSyncOutcome,
+    receipt: PhoneChangeResult? = null,
+    lastError: String? = null,
+): String? = when (outcome) {
+    PhoneSyncOutcome.Synced ->
+        if (receipt?.outcome == PhoneChangeResult.Outcome.FAILED) {
+            receipt.note?.takeIf { it.isNotBlank() } ?: tr("Couldn't apply that change on this phone.")
+        } else null
+    is PhoneSyncOutcome.Paused -> PhoneSettingsText.pause(outcome.pause)
+    is PhoneSyncOutcome.Failed -> outcome.message.takeIf { it.isNotBlank() } ?: tr("Couldn't sync with this phone.")
+    PhoneSyncOutcome.Off -> tr("Calendar and phone sharing is turned off.")
+    PhoneSyncOutcome.Unfinished -> lastError?.takeIf { it.isNotBlank() } ?: tr("Couldn't sync with this phone.")
+}

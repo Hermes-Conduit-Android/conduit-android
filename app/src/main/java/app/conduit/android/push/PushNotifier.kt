@@ -303,6 +303,8 @@ class PushNotifier(
     private val dashboardIdProvider: () -> String? = { null },
     /** Supplies the currently signed-in dashboard scope for avatar cache lookup. */
     private val dashboardScopeProvider: () -> String = { "" },
+    /** Wakes phone sync immediately when a verified `phone.changes` push arrives. */
+    private val onPhoneChangesPush: () -> Unit = {},
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
 
@@ -470,6 +472,9 @@ class PushNotifier(
                     names.subtitle?.let { subtitle = it }
                 }
                 val routing = evaluation.routingPayload()
+                if (evaluation.type == "phone.changes") {
+                    onPhoneChangesPush()
+                }
                 if (evaluation.type == "call.requested") {
                     val ring = app.conduit.android.calls.IncomingCalls.ringFor(content, routing, payload, preferences.showPreviews)
                     if (ring != null && !claimCallRing(ring)) return
@@ -541,6 +546,9 @@ class PushNotifier(
             alert.waitKind?.let { put("wait_kind", it) }
             alert.command?.let { put("command", it) }
             alert.body?.let { put("summary", it) }
+        }
+        if (alert.type == "phone.changes") {
+            onPhoneChangesPush()
         }
         if (alert.type == "call.requested") {
             val content = buildJsonObject {
@@ -659,17 +667,7 @@ class PushNotifier(
     ): Boolean {
         ensureChannels()
         trackedEntry?.let(tracker::record)
-        val intent = Intent(context, app.conduit.android.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
-            tap?.let { putPushTap(it) }
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val pendingIntent = context.notificationTapIntent(notificationId, tap)
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
             .setLargeIcon(largeIcon)
@@ -784,18 +782,7 @@ class PushNotifier(
         tracker.record(entry)
         val badgeCount = tracker.badgeCount(store.badgeMode)
         val senderIcon = avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon
-
-        val intent = Intent(context, app.conduit.android.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
-            tap?.let { putPushTap(it) }
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val pendingIntent = context.notificationTapIntent(notificationId, tap)
         val trackingExtras = buildTrackingExtras(entry)
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
@@ -999,6 +986,18 @@ class PushNotifier(
                 },
             )
         }
+        if (manager.getNotificationChannel(CHANNEL_TURN_PROGRESS) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_TURN_PROGRESS,
+                    tr("Turn progress"),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = tr("Live progress while Hermes works on a reply.")
+                    setShowBadge(false)
+                },
+            )
+        }
     }
 
     private fun JsonObject.string(key: String): String? =
@@ -1008,23 +1007,6 @@ class PushNotifier(
         (this?.get(key) as? JsonArray).orEmpty().mapNotNull {
             (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull.clean()
         }
-
-    private fun Intent.putPushTap(tap: PushTap) {
-        putExtra(EXTRA_SESSION_ID, tap.sessionId)
-        tap.profile?.let { putExtra(EXTRA_PROFILE, it) }
-        tap.type?.let { putExtra(EXTRA_TYPE, it) }
-        tap.durableSessionId?.let { putExtra(EXTRA_DURABLE_SESSION_ID, it) }
-        putExtra(EXTRA_HAS_DECISION, tap.hasDecision)
-        putExtra(EXTRA_HAS_CALL, tap.hasCall)
-        if (tap.alternateSessionIds.isNotEmpty()) {
-            putStringArrayListExtra(EXTRA_ALTERNATE_SESSION_IDS, ArrayList(tap.alternateSessionIds))
-        }
-        tap.workRef?.let { putExtra(EXTRA_WORK_REF, it) }
-        tap.roomId?.let { putExtra(EXTRA_ROOM_ID, it) }
-        tap.decision?.let { putExtra(EXTRA_DECISION, it.toString()) }
-        tap.command?.let { putExtra(EXTRA_COMMAND, it) }
-        tap.description?.let { putExtra(EXTRA_DESCRIPTION, it) }
-    }
 
     companion object {
         const val EXTRA_SESSION_ID = "app.conduit.android.push.session_id"
@@ -1099,6 +1081,7 @@ class PushNotifier(
         private const val CHANNEL_APPROVALS = "approvals"
         private const val CHANNEL_REPLIES = "replies"
         private const val CHANNEL_PASSIVE = "passive"
+        const val CHANNEL_TURN_PROGRESS = "turn_progress"
         private const val LOCAL_TEST_NOTIFICATION_ID = 42199
 
         /**
@@ -1177,4 +1160,30 @@ class PushNotifier(
             }
         }
     }
+}
+
+internal fun Context.notificationTapIntent(notificationId: Int, tap: PushTap?): PendingIntent {
+    val intent = Intent(this, app.conduit.android.MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(PushNotifier.EXTRA_NOTIFICATION_ID, notificationId)
+        tap?.let { putPushTapExtras(it) }
+    }
+    return PendingIntent.getActivity(this, notificationId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+}
+
+internal fun Intent.putPushTapExtras(tap: PushTap) {
+    putExtra(PushNotifier.EXTRA_SESSION_ID, tap.sessionId)
+    tap.profile?.let { putExtra(PushNotifier.EXTRA_PROFILE, it) }
+    tap.type?.let { putExtra(PushNotifier.EXTRA_TYPE, it) }
+    tap.durableSessionId?.let { putExtra(PushNotifier.EXTRA_DURABLE_SESSION_ID, it) }
+    putExtra(PushNotifier.EXTRA_HAS_DECISION, tap.hasDecision)
+    putExtra(PushNotifier.EXTRA_HAS_CALL, tap.hasCall)
+    if (tap.alternateSessionIds.isNotEmpty()) {
+        putStringArrayListExtra(PushNotifier.EXTRA_ALTERNATE_SESSION_IDS, ArrayList(tap.alternateSessionIds))
+    }
+    tap.workRef?.let { putExtra(PushNotifier.EXTRA_WORK_REF, it) }
+    tap.roomId?.let { putExtra(PushNotifier.EXTRA_ROOM_ID, it) }
+    tap.decision?.let { putExtra(PushNotifier.EXTRA_DECISION, it.toString()) }
+    tap.command?.let { putExtra(PushNotifier.EXTRA_COMMAND, it) }
+    tap.description?.let { putExtra(PushNotifier.EXTRA_DESCRIPTION, it) }
 }

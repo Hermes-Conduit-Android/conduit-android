@@ -39,6 +39,7 @@ import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.AndroidLiveTurnNotifier
 import app.conduit.android.push.ChatOnScreenSync
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.push.DirectHostPushWatcher
@@ -50,6 +51,7 @@ import app.conduit.android.push.EncryptedPushStore
 import app.conduit.android.push.FileSeenStore
 import app.conduit.android.push.FirebaseMessagingToken
 import app.conduit.android.push.FirebaseRuntime
+import app.conduit.android.push.LiveTurnController
 import app.conduit.android.push.NotificationAvatarCache
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushPairingClient
@@ -179,6 +181,10 @@ class ConduitApp : Application() {
 
     /** Draws a delivered push on the notification channels. */
     lateinit var pushNotifier: PushNotifier
+        private set
+
+    /** Drives live ongoing turn-progress notifications for running replies. */
+    lateinit var liveTurnController: LiveTurnController
         private set
 
     /** Disk + memory cache of circular bot avatars for notifications. */
@@ -339,6 +345,15 @@ class ConduitApp : Application() {
         )
     }
 
+    /** Settings > Calendar & phone: sealed calendar and reminders sync + change cards. */
+    val phoneSyncController: app.conduit.android.phone.PhoneSyncController by lazy {
+        app.conduit.android.phone.PhoneSyncController(
+            context = this, scope = appScope, request = sharingRequest,
+            destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+            isLocked = { appLock.locked.value },
+        )
+    }
+
     /** Log to Hermes: sealed inbox queue, sender, and Settings > Shortcuts inbox browser. */
     lateinit var shortcutInbox: ShortcutInboxController
         private set
@@ -454,7 +469,10 @@ class ConduitApp : Application() {
             requestForScope = ::shortcutInboxRequest,
             deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
         )
-        dashboardRegistry.onDashboardRemoved = { id -> shortcutInbox.forgetDashboard(id) }
+        dashboardRegistry.onDashboardRemoved = { id ->
+            shortcutInbox.forgetDashboard(id)
+            phoneSyncController.forgetDashboard(id)
+        }
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the
@@ -538,12 +556,29 @@ class ConduitApp : Application() {
             avatarCache = notificationAvatarCache,
             dashboardIdProvider = { pushService.signedInDashboardId() },
             dashboardScopeProvider = currentDashboardScope,
+            onPhoneChangesPush = { if (!appLock.locked.value) phoneSyncController.onPhoneChangesPush() },
         )
         // Every notification category exists from the first launch, not only
         // once its first notification posts: Android Settings lists a channel
         // only after creation, and a channel's settings lock at creation, so
         // these run the same idempotent ensures the post paths run.
         pushNotifier.ensureChannels()
+        liveTurnController = LiveTurnController(
+            scope = appScope,
+            isEnabled = { pushStore.liveTurnProgressEnabled && isSignedIn() },
+            notifier = AndroidLiveTurnNotifier(
+                context = this,
+                store = pushStore,
+                ensureChannels = pushNotifier::ensureChannels,
+                avatarCache = notificationAvatarCache,
+                dashboardScopeProvider = currentDashboardScope,
+            ),
+            requestActiveSessions = { profile -> connection.activeSessions(profile) },
+        )
+        liveTurnController.adoptExisting()
+        connection.onActiveSessionsLoaded = { profile, liveIds ->
+            liveTurnController.reconcile(liveIds, profile, pushService.signedInDashboardId())
+        }
         botWorkStore.onWorkstreamActed = { prof, ref, actionWire, sessionIds, requestId ->
             when (actionWire) {
                 BotWorkAction.APPROVE.wire, BotWorkAction.DENY.wire ->
@@ -682,6 +717,7 @@ class ConduitApp : Application() {
         )
         appScope.launch(Dispatchers.IO) {
             connection.events.collect { event ->
+                liveTurnController.observe(event, connection.sessionAliases(event.sessionId))
                 when (event) {
                     is StreamEvent.NoticeClear -> {
                         val dashboard = connection.savedCredentials()?.baseUrl ?: return@collect
@@ -718,6 +754,7 @@ class ConduitApp : Application() {
             onPaired = { connection.reportPresentedCapabilities() },
             unifiedPush = UnifiedPushConnector(this, pushStore),
             onDirectStateChanged = { syncDirectNotificationRuntime(checkNow = it) },
+            onLiveTurnProgressChanged = { enabled -> if (!enabled) liveTurnController.endAll() },
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
             listProfiles = { connection.profilesForBackground() },
         )
@@ -729,9 +766,11 @@ class ConduitApp : Application() {
             needsYouStore.reset()
             hermesInboxStore.resetForSignOut()
             clearDashboardNotificationCaches()
+            liveTurnController.endAll()
             VoiceLaunch.clear()
             DiagLog.beginChat()
             chatShortcuts.clear()
+            phoneSyncController.onSignedOut()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -741,6 +780,7 @@ class ConduitApp : Application() {
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             hermesInboxStore.resetForDashboardSwitch(activeWorkDashboardScope())
             clearDashboardNotificationCaches()
+            liveTurnController.endAll()
             VoiceLaunch.clear()
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
@@ -748,6 +788,7 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
             appScope.launch { shortcutInbox.drainShortcutInbox() }
+            phoneSyncController.onDashboardChanged()
         }
         connection.onProfileChanged = hermesInboxStore::onProfileChanged
         syncDirectNotificationRuntime()
@@ -832,14 +873,21 @@ class ConduitApp : Application() {
                 }
             }
         }
-        // Log to Hermes sends what waited after a reconnect.
+        // Log to Hermes and Calendar & phone sync catch up after a reconnect, and running turn notifications reconcile.
         appScope.launch {
-            connection.reconnected.collect { shortcutInbox.drainShortcutInbox() }
+            connection.reconnected.collect {
+                shortcutInbox.drainShortcutInbox()
+                phoneSyncController.onConnected()
+                liveTurnController.recheckActiveProfiles()
+            }
         }
 
-        // Location and health send what the user turned on when Conduit comes to the front, and
-        // a sent message takes a location fix (both do nothing until sharing is on).
-        app.conduit.android.location.LocationHooks.messageSent = { locationController.onMessageSent() }
+        // Location, health, and calendar/reminders sync when Conduit comes to the front, and
+        // a sent message takes a location fix / triggers phone sync (all do nothing until on).
+        app.conduit.android.location.LocationHooks.messageSent = {
+            locationController.onMessageSent()
+            phoneSyncController.onMessageSent()
+        }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->
             locationController.spotTransition(id, entered, atMillis)
@@ -869,6 +917,7 @@ class ConduitApp : Application() {
                 if (credentialStore.load() == null) return
                 locationController.onAppOpened()
                 healthController.onAppOpened()
+                if (!appLock.locked.value) phoneSyncController.onAppOpened()
                 syncDirectNotificationRuntime(checkNow = true)
                 primeBotRosterIfEmpty(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
