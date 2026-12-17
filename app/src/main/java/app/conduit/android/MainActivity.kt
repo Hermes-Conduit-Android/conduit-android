@@ -95,7 +95,8 @@ class MainActivity : FragmentActivity() {
     /** The lock screen's way out when nothing can unlock: end the saved sign-in. */
     private fun signOutFromLock() {
         val app = application as ConduitApp
-        app.credentialStore.clear()
+        app.connection.signOut()
+        WidgetLaunchBus.consume()
         app.appLock.released()
     }
 

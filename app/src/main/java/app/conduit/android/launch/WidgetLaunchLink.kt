@@ -138,7 +138,7 @@ class WidgetLaunchLink private constructor(
         private fun isUuid(value: String) = try { UUID.fromString(value).toString() == value.lowercase() } catch (e: Exception) { false }
 
         private fun isValid(workspace: WidgetWorkspaceId) =
-            workspace.profile.isNotEmpty() && workspace.profile.length <= MAX
+            isUuid(workspace.dashboardId) && workspace.profile.isNotEmpty() && workspace.profile.length <= MAX
 
         private fun isValid(reference: WidgetConversationReference): Boolean {
             if (reference.scopeProfile.isEmpty() || reference.scopeProfile.length > MAX) return false

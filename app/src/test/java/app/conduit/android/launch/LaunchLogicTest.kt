@@ -46,6 +46,10 @@ class LaunchLogicTest {
         assertNull(WidgetLaunchLink.create(WidgetLaunchAction.Open, ws, ref))
     }
 
+    @Test fun workspaceRequiresUuidDashboard() {
+        assertNull(WidgetLaunchLink.create(WidgetLaunchAction.Talk, WidgetWorkspaceId("not-a-uuid", "work")))
+    }
+
     @Test fun botReferenceRules() {
         val ok = WidgetConversationReference(WidgetConversationKind.Bot, "hermes", "hermes", "s", true)
         assertNotNull(WidgetLaunchLink.create(WidgetLaunchAction.Resume, ws, ok))

@@ -416,11 +416,17 @@ fun ChatScreen(
     /** Whether the connected host's plugin serves the `bot-workstreams` capability. */
     servesBotWorkstreams: Boolean = true,
 ) {
+    val context = LocalContext.current
     var voiceOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Subscribed before the waiting request is read, so none falls between the two.
         launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
-        if (VoiceLaunch.take()) voiceOpen = true
+        if (
+            VoiceLaunch.take(
+                profile = viewModel.activeProfile,
+                dashboardId = (context.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId(),
+            )
+        ) voiceOpen = true
     }
     LaunchedEffect(answeredCall) { if (answeredCall != null) voiceOpen = true }
 
@@ -452,7 +458,6 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
     val pinnedRepliesBySession by PinnedReplies.bySession.collectAsStateWithLifecycle()

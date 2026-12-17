@@ -138,9 +138,10 @@ half-applied. Scheme and host matching is case-insensitive for the
   names the workspace, and `resume` additionally requires `kind`
   (`dashboard` or `bot`), `scope`, `session`, and `unverified`
   (`true`/`false`), plus `bot` for bot-kind references. Duplicated or
-  unknown parameters invalidate the link. The widget, shortcuts, and Quick
-  Settings tile (below) only ever emit the unscoped `open`, `newChat`, and
-  `talk` forms, on whichever dashboard is in use.
+  unknown parameters invalidate the link. The widget, launcher shortcuts,
+  and Quick Settings tile (below) emit the unscoped `open`, `newChat`, and
+  `talk` forms; a profile-scoped `newChat` or `talk` link may name a saved
+  `dashboard` UUID and `profile`.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 
@@ -160,17 +161,33 @@ lands in a new chat.
 
 ### App shortcuts, home-screen widget, and Quick Settings tile
 
-Long-pressing the Conduit icon offers **New Chat** and **Talk** (published
-at startup, with labels in the app language). The home-screen widget has
-three buttons (**Open Conduit**, **New Chat**, and **Talk**) that open the
-`conduit://widget/v1/…` links above. The Quick Settings tile (**Conduit**,
-subtitle **New Chat**) is a one-shot launcher, not an on/off toggle: tapping
-it unlocks the phone if needed and opens a new chat through the same
-`newChat` link. Current limits: the widget shows no
-workspace or profile labels, no resume-last-chat title, and no chats list;
-there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS Siri-style
-shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about the screen)
-are not ported yet; they need Assistant App Actions.
+Long-pressing the Conduit icon always offers just **New Chat** and **Talk**
+(published at startup, with labels in the app language). There are no
+per-profile launcher shortcuts, matching iOS, where the profile is an
+optional parameter on the voice intent rather than an app-icon item.
+Per-profile voice launch stays reachable through a profile-scoped link or
+widget link (`conduit://widget/v1/talk?dashboard=…&profile=…`).
+
+A **Talk** or **New Chat** shortcut, widget tap, or link that names a saved
+dashboard and profile switches there first: to a saved dashboard only when
+its saved sign-in exists, and if that sign-in requires biometrics, only
+after the app lock is unlocked (the lock screen is raised rather than
+bypassed); then to the target profile, saving the profile switch. An
+unknown dashboard or missing sign-in is ignored rather than opening on a
+different dashboard, and a switching error leaves the app in place. If a
+profile switch is needed while a chat for another profile is open, a new
+chat opens in the target profile. Unscoped links keep opening on the
+dashboard and profile in use.
+
+The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
+and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick
+Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot launcher,
+not an on/off toggle: tapping it unlocks the phone if needed and opens a
+new chat through the same `newChat` link. Current limits: the widget shows
+no workspace or profile labels, no resume-last-chat title, and no chats
+list; there are no Bots, Pulse, Usage, or Conduit-chan widgets. The iOS
+Siri-style shortcuts (Send to Hermes, Log to Hermes, Call a bot, Ask about
+the screen) are not ported yet; they need Assistant App Actions.
 
 ### QR pairing scanner
 
@@ -418,6 +435,12 @@ While Conduit is on screen, a wake phrase opens the voice conversation in
 the chat on screen, or else in the last chat you had open on that
 dashboard, or else in the bot's Bot Chat. With **Start a new
 conversation** on, it opens a new chat instead.
+
+Queued voice launches from the Talk shortcut, widget, or wake phrase stay
+fresh for 30 seconds (matching iOS's external launch window) and check the
+opening chat's target profile and dashboard; a request that outlives that
+window — for example during a slow chat load or a delayed resume — or lands
+in a different workspace is discarded instead of opening Voice later.
 
 ### Dictation and live transcription
 

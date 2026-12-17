@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.tr
+import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -111,15 +112,14 @@ class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
  * the conversation in the profile's current or a new chat).
  */
 object VoiceLaunch {
-    @Volatile var pending = false
+    private val pending = PendingVoiceLaunch()
 
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun request() { pending = true }
-
-    /** True once, when a request is waiting. */
-    fun take(): Boolean = pending.also { pending = false }
+    fun request(profile: String? = null, dashboardId: String? = null) { pending.request(profile, dashboardId) }
+    fun take(profile: String? = null, dashboardId: String? = null): Boolean = pending.take(profile, dashboardId) != null
+    fun clear() = pending.clear()
 }
 
 /** One spoken turn accumulated for the call screen's captions and transcript drawer. */
