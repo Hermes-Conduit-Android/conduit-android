@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.BotScreenSupport
+import app.conduit.android.data.BotWorkStore
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
@@ -36,8 +37,7 @@ internal fun rememberChatBotScreenSupport(
         if (api == null || !connected || supported) return@LaunchedEffect
         // iOS `BotScreenSupport.check`: a failed read is tried again a few
         // times, 15 seconds apart, while still on this server.
-        var retries = 0
-        while (true) {
+        repeat(MAX_RETRIES + 1) { attempt ->
             val outcome = try {
                 BotScreenSupport.of(api.status(profile))
             } catch (e: CancellationException) {
@@ -46,16 +46,9 @@ internal fun rememberChatBotScreenSupport(
                 BotScreenSupport.of(e)
             }
             when (outcome) {
-                is BotScreenSupport.Outcome.Answered -> {
-                    supported = outcome.supported
-                    return@LaunchedEffect
-                }
+                is BotScreenSupport.Outcome.Answered -> { supported = outcome.supported; return@LaunchedEffect }
                 BotScreenSupport.Outcome.Unreadable -> return@LaunchedEffect
-                BotScreenSupport.Outcome.Retryable -> {
-                    if (retries >= MAX_RETRIES) return@LaunchedEffect
-                    retries++
-                    delay(RETRY_DELAY_MS)
-                }
+                BotScreenSupport.Outcome.Retryable -> if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS)
             }
         }
     }
@@ -68,13 +61,21 @@ internal fun ChatBotScreenDialog(
     connection: ConduitConnection,
     bot: BotProfile,
     onDismiss: () -> Unit,
+    botWorkStore: BotWorkStore? = null,
+    chatSessionIds: Set<String> = emptySet(),
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(Modifier.fillMaxSize().background(ConduitColors.Background)) {
-            BotScreenScreen(connection, bot, onBack = onDismiss)
+            BotScreenScreen(
+                connection = connection,
+                bot = bot,
+                onBack = onDismiss,
+                botWorkStore = botWorkStore,
+                chatSessionIds = chatSessionIds,
+            )
         }
     }
 }

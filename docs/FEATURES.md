@@ -422,14 +422,28 @@ separate from the beside-pane).
 
 Each bot on a Linux host has a headless desktop its `computer_use` and
 headed browser act on (on other hosts Hermes reports no screen support and
-Conduit hides the feature). **Bot Screen** (route `bot-screen/{profile}`) lets
-you watch it through the bundled noVNC viewer, take it over for a sign-in,
-2FA, or CAPTCHA (`display.*` lease: the bot holds it, or you do), and hand
-it back. Backgrounding the app hands a takeover back and closes the
-stream. **Not built yet**: in-app install with its sudo password, the
-sandbox image switch, a "who is using it" indicator, pinch zoom, and
-full screen. The viewer page is the iOS-shipped noVNC page, unchanged;
-Android supplies the bridge name it already expects.
+Conduit hides the feature). **Bot Screen** (route `bot-screen/{profile}`,
+also reachable from the chat menu and Bots tab) lets you:
+
+- Watch the live desktop through the bundled noVNC viewer (`viewer.html`
+  stays unchanged from iOS; Android supplies the bridge shim and disables
+  WebCodecs H.264 probing on WebView so 2D canvas frames render reliably).
+- Install missing desktop packages directly on the host (`display.install`),
+  with a live 400-line log and a masked host `sudo` password prompt
+  (`display.install.sudo`, recovered across reconnects and reopens).
+- Switch a sandboxed bot to the desktop image (`display.switchSandboxImage`)
+  when Hermes reports a pending `image_switch`.
+- See which chat or workstream is currently using or last used the screen
+  (`BotWorkStore` / `BotScreenUse`).
+- Pinch to zoom (1×–4×), pan with two fingers (or one finger and double-tap
+  while watching), and reset with **Show Whole Screen**.
+- Enter rotatable **Full Screen** mode with hidden system bars, floating
+  circular controls, and a collapsible type bar while keeping your lease and
+  sheet open across rotation.
+- Take over for a sign-in, 2FA, or CAPTCHA (`display.*` lease with a colored
+  control indicator and red active-hold border), type masked or plain text
+  plus Return/Tab/Delete/Esc, and hand back reliably with automatic retries
+  (`[1s, 3s, 9s]`) across failed releases, closes, and backgrounding.
 
 ### Skills & tools, Skill Hub, Connectors, Plugins
 

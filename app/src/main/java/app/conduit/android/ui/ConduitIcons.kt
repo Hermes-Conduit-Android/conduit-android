@@ -902,6 +902,61 @@ object ConduitIcons {
         moveTo(8.4f, 19.6f); horizontalLineTo(15.6f)
     }
 
+    /** Inward diagonal arrows for resetting zoom (`Show Whole Screen`). */
+    val Collapse: ImageVector = outline("Collapse", 2f) {
+        moveTo(4f, 4f); lineTo(10f, 10f)
+        moveTo(10f, 5.5f); verticalLineTo(10f); horizontalLineTo(5.5f)
+        moveTo(20f, 20f); lineTo(14f, 14f)
+        moveTo(14f, 18.5f); verticalLineTo(14f); horizontalLineTo(18.5f)
+    }
+
+    /** Curved return arrow for handing control back to the bot. */
+    val HandBack: ImageVector = outline("HandBack", 1.9f) {
+        moveTo(9f, 7f); lineTo(4.5f, 11f); lineTo(9f, 15f)
+        moveTo(4.5f, 11f); horizontalLineTo(14.5f)
+        arcTo(4.5f, 4.5f, 0f, false, true, 14.5f, 20f)
+        horizontalLineTo(11f)
+    }
+
+    /** Keyboard outline for toggling the full-screen type bar. */
+    val Keyboard: ImageVector = outline("Keyboard", 1.8f) {
+        roundRect(2.5f, 5.5f, 19f, 13f, 2.2f)
+        moveTo(6f, 9.5f); horizontalLineTo(7.5f)
+        moveTo(10.2f, 9.5f); horizontalLineTo(11.7f)
+        moveTo(14.3f, 9.5f); horizontalLineTo(15.8f)
+        moveTo(17.5f, 9.5f); horizontalLineTo(18.5f)
+        moveTo(7.5f, 14.5f); horizontalLineTo(16.5f)
+    }
+
+    /** Open eye outline for revealing masked typing. */
+    val Eye: ImageVector = outline("Eye", 1.8f) {
+        eyeAlmond()
+        circle(12f, 12f, 2.7f)
+    }
+
+    /** Crossed eye outline for hiding typing. */
+    val EyeOff: ImageVector = outline("EyeOff", 1.8f) {
+        eyeAlmond()
+        moveTo(4f, 4f); lineTo(20f, 20f)
+    }
+
+    private fun PathBuilder.eyeAlmond() {
+        moveTo(2.5f, 12f)
+        curveTo(5.2f, 7.2f, 8.4f, 5.5f, 12f, 5.5f)
+        curveTo(15.6f, 5.5f, 18.8f, 7.2f, 21.5f, 12f)
+        curveTo(18.8f, 16.8f, 15.6f, 18.5f, 12f, 18.5f)
+        curveTo(8.4f, 18.5f, 5.2f, 16.8f, 2.5f, 12f)
+        close()
+    }
+
+    /** Isometric box outline for sandbox image switch. */
+    val PackageBox: ImageVector = outline("PackageBox", 1.8f) {
+        moveTo(12f, 3f); lineTo(20.5f, 7.5f); verticalLineTo(16.5f)
+        lineTo(12f, 21f); lineTo(3.5f, 16.5f); verticalLineTo(7.5f); close()
+        moveTo(3.5f, 7.5f); lineTo(12f, 12f); lineTo(20.5f, 7.5f)
+        moveTo(12f, 12f); verticalLineTo(21f)
+    }
+
     private fun PathBuilder.roundRect(x: Float, y: Float, width: Float, height: Float, radius: Float) {
         moveTo(x + radius, y)
         horizontalLineTo(x + width - radius)

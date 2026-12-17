@@ -2594,6 +2594,88 @@ class ConnectionTest {
         assertEquals(app.conduit.android.proto.InputPromptKind.VaultCode, resumed.pendingInputPrompts[1].kind)
     }
 
+    @Test
+    fun `display install sudo server request records pending state, responds, and handles cancel`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val received = Channel<BotScreenEvent>(Channel.UNLIMITED)
+        val collector = launch { conn.botScreenEvents.collect { received.send(it) } }
+        try {
+            listener.awaitSocket().send(
+                """{"jsonrpc":"2.0","id":"sudo-1","method":"display.install.sudo","params":{"profile_key":"pk-ann"}}""",
+            )
+            val req = withTimeout(5_000) { received.receive() }
+            assertEquals(BotScreenEvent.SudoRequested("sudo-1", "pk-ann"), req)
+            assertEquals(mapOf("sudo-1" to "pk-ann"), conn.pendingDisplaySudoRequests())
+
+            assertTrue(conn.respondToDisplaySudo("sudo-1", "hunter2"))
+            assertTrue(conn.pendingDisplaySudoRequests().isEmpty())
+            withTimeout(5_000) {
+                while (listener.jsonFrames.none { it["id"]?.jsonPrimitive?.contentOrNull == "sudo-1" && it["method"] == null }) {
+                    delay(10)
+                }
+            }
+            val reply = listener.jsonFrames.first { it["id"]?.jsonPrimitive?.contentOrNull == "sudo-1" && it["method"] == null }
+            assertEquals("hunter2", reply["result"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull)
+
+            // Second sudo request cancelled by server request.cancel frame.
+            listener.awaitSocket().send(
+                """{"jsonrpc":"2.0","id":"sudo-2","method":"display.install.sudo","params":{"profile_key":"pk-ann"}}""",
+            )
+            assertEquals(BotScreenEvent.SudoRequested("sudo-2", "pk-ann"), withTimeout(5_000) { received.receive() })
+            listener.awaitSocket().send(
+                """{"jsonrpc":"2.0","method":"event","params":{"type":"request.cancel","payload":{"id":"sudo-2"}}}""",
+            )
+            assertEquals(BotScreenEvent.SudoCancelled("sudo-2"), withTimeout(5_000) { received.receive() })
+            assertTrue(conn.pendingDisplaySudoRequests().isEmpty())
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun `display stream frames emit BotScreenEvent Display and session resume replays open sudo`() = runBlocking {
+        val resumeResult = """
+            {"session_id":"e7d5f071","resumed":"20261201_102828_12a6b6","running":true,"messages":[],
+             "open_requests":[
+               {"id":"sudo-replay-1","method":"display.install.sudo","params":{"profile_key":"pk-bob"}}
+             ]}
+        """.trimIndent()
+        val listener = FakeServer(respond = autoRespond(resumeResult))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val received = Channel<BotScreenEvent>(Channel.UNLIMITED)
+        val collector = launch { conn.botScreenEvents.collect { received.send(it) } }
+        try {
+            listener.awaitSocket().send(
+                """{"jsonrpc":"2.0","method":"event","params":{"type":"display.lease","payload":{"profile_key":"pk-bob","lease":{"holder":"human","epoch":2}}}}""",
+            )
+            val displayEvt = withTimeout(5_000) { received.receive() } as BotScreenEvent.Display
+            assertEquals("display.lease", displayEvt.type)
+            assertEquals("pk-bob", displayEvt.payload["profile_key"]?.jsonPrimitive?.contentOrNull)
+
+            conn.resume("20261201_102828_12a6b6")
+            val replayed = withTimeout(5_000) { received.receive() }
+            assertEquals(BotScreenEvent.SudoRequested("sudo-replay-1", "pk-bob"), replayed)
+            assertEquals("pk-bob", conn.pendingDisplaySudoRequests()["sudo-replay-1"])
+
+            // display.install.done clears any unanswered pendingDisplaySudo entries for that profile_key.
+            listener.awaitSocket().send(
+                """{"jsonrpc":"2.0","method":"event","params":{"type":"display.install.done","payload":{"profile_key":"pk-bob","code":0}}}""",
+            )
+            val doneEvt = withTimeout(5_000) { received.receive() } as BotScreenEvent.Display
+            assertEquals("display.install.done", doneEvt.type)
+            assertTrue(conn.pendingDisplaySudoRequests().isEmpty())
+        } finally {
+            collector.cancel()
+        }
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

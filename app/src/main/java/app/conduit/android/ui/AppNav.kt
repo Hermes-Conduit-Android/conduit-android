@@ -991,6 +991,7 @@ fun AppNav(
                 connection = connection,
                 bot = resolvedBot,
                 onBack = { nav.popBackStack() },
+                botWorkStore = app.botWorkStore,
             )
         }
 

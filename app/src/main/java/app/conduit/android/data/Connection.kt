@@ -181,6 +181,18 @@ class Connection(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
+    /** Live `display.*` stream events and `display.install.sudo` requests/cancellations. */
+    private val displayEvents = MutableSharedFlow<BotScreenEvent>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val botScreenEvents: SharedFlow<BotScreenEvent> = displayEvents.asSharedFlow()
+
+    /** Open `display.install.sudo` requests (`requestId -> profileKey`), kept across reconnects. */
+    private val pendingDisplaySudo = ConcurrentHashMap<String, String>()
+
+    fun pendingDisplaySudoRequests(): Map<String, String> = pendingDisplaySudo.toMap()
+
     /**
      * Parsed events; raw socket events mapped through [Parse.event], nulls
      * dropped. A frame carrying an `execution_generation` notes it for its
@@ -310,9 +322,25 @@ class Connection(
         scope.launch {
             socket.events.collect { frame ->
                 val type = (frame["type"] as? JsonPrimitive)?.contentOrNull
-                if (type == "gateway.ready") {
-                    speaksSessionAuthority = SessionAuthority.isSessionAuthorityReady(frame)
-                    advertiseServerRequests()
+                when {
+                    type == "gateway.ready" -> {
+                        speaksSessionAuthority = SessionAuthority.isSessionAuthorityReady(frame)
+                        advertiseServerRequests()
+                    }
+                    type != null && type.startsWith("display.") -> {
+                        val payload = frame["payload"] as? JsonObject ?: JsonObject(emptyMap())
+                        if (type == "display.install.done") {
+                            val doneKey = payload.botScreenStr("profile_key").orEmpty()
+                            if (doneKey.isNotEmpty()) pendingDisplaySudo.entries.removeIf { it.value == doneKey }
+                        }
+                        displayEvents.tryEmit(BotScreenEvent.Display(type, payload))
+                    }
+                    type == "request.cancel" -> {
+                        val id = ((frame["payload"] as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()
+                        if (!id.isNullOrEmpty() && pendingDisplaySudo.remove(id) != null) {
+                            displayEvents.tryEmit(BotScreenEvent.SudoCancelled(id))
+                        }
+                    }
                 }
             }
         }
@@ -367,6 +395,8 @@ class Connection(
             rest = null
             configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
+            pendingDisplaySudo.clear()
+            BotScreenModel.clearAllForSignOut()
         }
         signedIn = true
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
@@ -478,6 +508,8 @@ class Connection(
         configApi = null
         _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
+        pendingDisplaySudo.clear()
+        BotScreenModel.clearAllForSignOut()
         endQuietReturn()
         publishStatus()
         onSignedOut?.invoke()
@@ -1165,6 +1197,7 @@ class Connection(
         val messages = Parse.transcript(result)
         val approval = Parse.pendingApproval(result)
         val pendingClarify = Parse.pendingClarify(result)
+        replayOpenDisplaySudoRequests(obj["open_requests"])
         // The snapshot's window and prompt cache deadline (iOS parses them off
         // `session.info`/resume; PromptCache.swift:53-60).
         val info = obj["info"] as? JsonObject
@@ -1592,11 +1625,40 @@ class Connection(
                     StreamEvent.ApprovalRequest(sessionId = approval.sessionId, approval = approval),
                 )
             }
+            DISPLAY_INSTALL_SUDO_METHOD -> {
+                recordDisplaySudo(id, params)
+                true
+            }
             else -> {
                 val activity = InputPromptActivity.fromServerRequest(id, method, params) ?: return false
                 serverEvents.tryEmit(StreamEvent.InputPromptRequest(activity.sessionId, activity))
             }
         }
+
+    /** Answers a `display.install.sudo` server request; an empty password cancels the install. */
+    fun respondToDisplaySudo(requestId: String, password: String): Boolean {
+        val written = socket.respondToServerRequest(requestId, buildJsonObject { put("value", password) })
+        if (written) pendingDisplaySudo.remove(requestId)
+        return written
+    }
+
+    private fun recordDisplaySudo(id: String, params: JsonObject?) {
+        val profileKey = (params?.get("profile_key") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        pendingDisplaySudo[id] = profileKey
+        displayEvents.tryEmit(BotScreenEvent.SudoRequested(id, profileKey))
+    }
+
+    private fun replayOpenDisplaySudoRequests(openRequests: JsonElement?) {
+        val rows = openRequests as? JsonArray ?: return
+        for (item in rows) {
+            val row = item as? JsonObject ?: continue
+            if ((row["method"] as? JsonPrimitive)?.contentOrNull != DISPLAY_INSTALL_SUDO_METHOD) continue
+            val id = (row["id"] as? JsonPrimitive)?.contentOrNull?.trim() ?: continue
+            if (id.isNotEmpty() && !pendingDisplaySudo.containsKey(id)) {
+                recordDisplaySudo(id, row["params"] as? JsonObject)
+            }
+        }
+    }
 
     /** Answers a `sudo` / `secret` / `vault.*` server request with `{value}` (`""` = skip). Never logs [value]. */
     fun respondToInputPrompt(requestId: String, value: String) {
@@ -2460,12 +2522,12 @@ class Connection(
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
 
-    /**
-     * `session.active_list` for [profile]'s registry: the chats running or waiting on the user,
-     * read without resuming or switching anything (iOS `activeSessions(inProfile:)`).
-     */
     /** The `display.*` calls of a bot's screen, unscoped: each names its profile. */
-    fun botScreenApi(): BotScreenApi = BotScreenApi { method, params, timeoutMs ->
+    fun botScreenApi(): BotScreenApi = BotScreenApi(
+        events = botScreenEvents,
+        respondToDisplaySudo = ::respondToDisplaySudo,
+        pendingDisplaySudo = ::pendingDisplaySudoRequests,
+    ) { method, params, timeoutMs ->
         socket.call(method, params, timeoutMs = timeoutMs, scoped = false) as? JsonObject ?: JsonObject(emptyMap())
     }
 
@@ -2474,19 +2536,19 @@ class Connection(
      * minted, signed in like a REST call (iOS `displayStreamRequest`); null when it can't be reached.
      */
     fun botScreenOpener(): BotScreenStreamOpener = BotScreenStreamOpener { path, ticket, listener ->
+        val closedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish(code: Int) { if (closedOnce.compareAndSet(false, true)) listener.onClosed(code) }
         val socket = try {
             restClient().openSocket(
-                path.let { if (it.startsWith("/")) it else "/$it" },
+                "/${path.trimStart('/')}",
                 listOf("display_ticket" to ticket),
                 object : okhttp3.WebSocketListener() {
                     override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = listener.onOpen()
                     override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) = listener.onBytes(bytes.toByteArray())
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) = listener.onBytes(text.toByteArray())
-                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                        webSocket.close(code, null)
-                    }
-                    override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) = listener.onClosed(code)
-                    override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) = listener.onClosed(1006)
+                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+                    override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) = finish(code)
+                    override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) = finish(1006)
                 },
             )
         } catch (e: CancellationException) {
@@ -2502,6 +2564,10 @@ class Connection(
         }
     }
 
+    /**
+     * `session.active_list` for [profile]'s registry: the chats running or waiting on the user,
+     * read without resuming or switching anything (iOS `activeSessions(inProfile:)`).
+     */
     suspend fun activeSessions(profile: String): JsonElement =
         socket.call("session.active_list", buildJsonObject { put("profile", profile) }, timeoutMs = 8_000, scoped = false)
 
@@ -3081,6 +3147,9 @@ class Connection(
 
         /** The server→client request method an approval arrives as (`server.py:_emit_approval_request`). */
         private const val APPROVAL_METHOD = "approval"
+
+        /** The server→client request method for Bot Screen host install sudo prompts. */
+        private const val DISPLAY_INSTALL_SUDO_METHOD = "display.install.sudo"
 
         /** The Done marks plugin route (iOS `ChatDoneMarks.path`). */
         private const val DONE_PATH = "/api/plugins/conduit_push/chats/done"
