@@ -367,6 +367,7 @@
     <string name="l_1d7a619116a3" formatted="false">"%s 想跟你通話"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"跟隨類別設定"</string>
     <string name="l_1dc92e7be4ba" formatted="false">"一律允許使用位置"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"運作方式"</string>
     <string name="l_1e138bf814eb" formatted="false">"自動更新"</string>
     <string name="l_1e4b52317e40" formatted="false">"你的 Hermes 伺服器用來發聲及朗讀回覆的聲音。當改用此手機發聲時，會使用 Android 本身的聲音，此設定不影響該聲音。"</string>
     <string name="l_1e5c10ab599c" formatted="false">"請為 Conduit 準備好 Hermes 的網頁應用程式。如果 Hermes 的閘道已經在提供它的網頁應用程式（config.yaml 中的 webapp.enabled），就用它。如果已經有獨立執行的 `hermes dashboard`，就繼續用它。否則請在閘道上開啟網頁應用程式，而不要另外啟動一個 `hermes dashboard`。確保它需要身分驗證，並在準備好後告訴我它使用哪個連接埠。不要停用身分驗證。"</string>
@@ -602,6 +603,7 @@
     <string name="l_30e52a5cc5cf" formatted="false">"該鬧鐘時間已經過去。"</string>
     <string name="l_312386841084" formatted="false">"儲存庫"</string>
     <string name="l_31310090c042" formatted="false">"尚無群組聊天"</string>
+    <string name="l_314d8194f149" formatted="false">"尚未執行。執行後會顯示在這裡。"</string>
     <string name="l_31572fe3784c" formatted="false">"已經為 Hermes 架設 HTTPS 網域或反向代理伺服器？請選擇「我已有網域或反向代理伺服器」。"</string>
     <string name="l_316e63d8e808" formatted="false">"壓縮已在進行中。"</string>
     <string name="l_31925946ceb1" formatted="false">"經典、Live、聽寫與朗讀"</string>
@@ -679,6 +681,7 @@
     <string name="l_37faf9463be9" formatted="false">"委派代理程式無法詢問你。開啟時會單次核准命令；關閉時會拒絕。"</string>
     <string name="l_383818da27be" formatted="false">"僅在我展開時"</string>
     <string name="l_3847a79fb670" formatted="false">"已讀取 %s"</string>
+    <string name="l_387f7ce0894d" formatted="false">"截圖會在你的語音模式中打開。關閉語音即可改用打字，截圖仍會保持附加。"</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38a522cc6481" formatted="false">"折疊晨間簡報"</string>
     <string name="l_38b4181f9594" formatted="false">"在此 Hermes 伺服器上已就緒（%s）。"</string>
@@ -1464,6 +1467,7 @@
     <string name="l_7bed9c48efa7" formatted="false">"Hermes 會使用上方設定的語音轉文字和助理聲音來聆聽與回覆。適用於任何 Hermes 伺服器。"</string>
     <string name="l_7bf096dd8b42" formatted="false">"已下載的應用程式更新可以安裝了。"</string>
     <string name="l_7c04482980f3" formatted="false">"無法載入你的機器人。"</string>
+    <string name="l_7c18bba3cd74" formatted="false">"向 Hermes 詢問畫面內容"</string>
     <string name="l_7c2525a1d421" formatted="false">"沒有相符的內容。"</string>
     <string name="l_7c305ef3718e" formatted="false">"正在檢查 GitHub 發布版本…"</string>
     <string name="l_7c34811b76fb" formatted="false">"Hermes 回傳的 Pulse 動態缺少卡片清單。"</string>
@@ -1692,6 +1696,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"精確"</string>
     <string name="l_90c93523ff95" formatted="false">"捷徑"</string>
     <string name="l_90ccd6497400" formatted="false">"歷史記錄"</string>
+    <string name="l_90e10b719b89" formatted="false">"截圖會加入你在過去 5 分鐘內用過的聊天，否則會加入新聊天。點一下截圖旁的「新聊天」即可將它移到全新的聊天。"</string>
     <string name="l_910911508a22" formatted="false">"1. 你的語音伺服器"</string>
     <string name="l_910f2e21988e" formatted="false">"Cloudflare Access"</string>
     <string name="l_914685de938e" formatted="false">"Hermes 想移除一個行程"</string>
@@ -2330,6 +2335,7 @@
     <string name="l_c473fe4db801" formatted="false">"前往您的問題"</string>
     <string name="l_c4740e4ca28c" formatted="false">"執行"</string>
     <string name="l_c49402dc20c2" formatted="false">"此 Hermes 伺服器無法使用 Local Live。"</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"其他執行方式"</string>
     <string name="l_c4ab1d07129f" formatted="false">"Hermes 回傳的 Pulse 設定沒有說明 Pulse 是否開啟。"</string>
     <string name="l_c4adf51afcf0" formatted="false">"每次執行都會儲存為獨立對話，顯示在聊天的「已排程」篩選中。可以請 Hermes 新增或更改排程。"</string>
     <string name="l_c4ae720bc8ab" formatted="false">"你的語音伺服器"</string>
@@ -2447,6 +2453,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"當委派代理程式的背景命令完成或符合監看內容時通知聊天。"</string>
     <string name="l_cd9ed58faf5f" formatted="false">"讀取機器人的工作流在工作時的報告，並在某個工作流可能影響另一個時告訴它的 Bot Chat。"</string>
     <string name="l_cdbbe5147945" formatted="false">"%1$s 超過了有其他人代理程式的群組可與他們分享的 %2$s MB。"</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"設定"</string>
     <string name="l_cde9afba0616" formatted="false">"建立新密鑰"</string>
     <string name="l_ce012b3973aa" formatted="false">"%s 撤回了邀請"</string>
     <string name="l_ce506feba136" formatted="false">"配對前，請先在此裝置開啟通知。"</string>
@@ -2869,6 +2876,7 @@
     <string name="l_f0d8b2adf36b" formatted="false">"移除最後一輪使用者與助理的對話"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"職責"</string>
     <string name="l_f104e81fdb78" formatted="false">"未加密的連線"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"上次使用"</string>
     <string name="l_f154994af814" formatted="false">"你已關閉（未回答）"</string>
     <string name="l_f165e35939d5" formatted="false">"喚醒詞"</string>
     <string name="l_f169a8ba960a" formatted="false">"藍圖"</string>

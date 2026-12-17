@@ -379,6 +379,7 @@
     <string name="l_1d7a619116a3" formatted="false">"%s wants to talk"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"As its category"</string>
     <string name="l_1dc92e7be4ba" formatted="false">"Allow location all the time"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"How it works"</string>
     <string name="l_1e138bf814eb" formatted="false">"Automatic updates"</string>
     <string name="l_1e4b52317e40" formatted="false">"The voice your Hermes server uses to speak replies and read them aloud. When replies are spoken on this phone instead, Android's own voice is used and this has no effect."</string>
     <string name="l_1e5c10ab599c" formatted="false">"Please get Hermes' web app ready for Conduit. If Hermes' gateway already serves its web app (webapp.enabled in config.yaml), use that. If a standalone `hermes dashboard` already runs, keep using it. Otherwise turn the web app on in the gateway rather than starting a separate `hermes dashboard`. Make sure it requires authentication, and tell me which port it is using when it is ready. Do not disable authentication."</string>
@@ -626,6 +627,7 @@
     <string name="l_30e52a5cc5cf" formatted="false">"That alarm time has already passed."</string>
     <string name="l_312386841084" formatted="false">"Repository"</string>
     <string name="l_31310090c042" formatted="false">"No group chats yet"</string>
+    <string name="l_314d8194f149" formatted="false">"Not run yet. Once it runs, it shows here."</string>
     <string name="l_31572fe3784c" formatted="false">"Already operating an HTTPS domain or reverse proxy for Hermes? Choose “I already have a domain or reverse proxy”."</string>
     <string name="l_316e63d8e808" formatted="false">"Compression is already in progress."</string>
     <string name="l_31925946ceb1" formatted="false">"Classic, Live, dictation &amp; Read Aloud"</string>
@@ -706,6 +708,7 @@
     <string name="l_37faf9463be9" formatted="false">"Delegate agents can't ask you. On, they approve a command once; off, they decline it."</string>
     <string name="l_383818da27be" formatted="false">"When I open them"</string>
     <string name="l_3847a79fb670" formatted="false">"Read %s"</string>
+    <string name="l_387f7ce0894d" formatted="false">"The screenshot opens in your voice mode. Close voice to type instead; the screenshot stays attached."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38a522cc6481" formatted="false">"Collapse morning brief"</string>
     <string name="l_38b4181f9594" formatted="false">"Ready on this Hermes server (%s)."</string>
@@ -1518,6 +1521,7 @@
     <string name="l_7bed9c48efa7" formatted="false">"Hermes listens and replies with the speech to text and assistant voice set up above. Works with any Hermes server."</string>
     <string name="l_7bf096dd8b42" formatted="false">"A downloaded app update is ready to install."</string>
     <string name="l_7c04482980f3" formatted="false">"Couldn't load your bots."</string>
+    <string name="l_7c18bba3cd74" formatted="false">"Ask Hermes About Screen"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nothing here matches."</string>
     <string name="l_7c305ef3718e" formatted="false">"Checking GitHub Releases…"</string>
     <string name="l_7c34811b76fb" formatted="false">"Hermes answered the Pulse feed without a cards list."</string>
@@ -1758,6 +1762,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"Precise"</string>
     <string name="l_90c93523ff95" formatted="false">"Shortcuts"</string>
     <string name="l_90ccd6497400" formatted="false">"History"</string>
+    <string name="l_90e10b719b89" formatted="false">"It joins the chat you used in the last 5 minutes, or a new chat. Tap New Chat beside the screenshot to move it to a fresh one."</string>
     <string name="l_910911508a22" formatted="false">"1. Your speech server"</string>
     <string name="l_910f2e21988e" formatted="false">"Cloudflare Access"</string>
     <string name="l_914685de938e" formatted="false">"Hermes wants to remove an event"</string>
@@ -2411,6 +2416,7 @@
     <string name="l_c473fe4db801" formatted="false">"Go to your question"</string>
     <string name="l_c4740e4ca28c" formatted="false">"Runtime"</string>
     <string name="l_c49402dc20c2" formatted="false">"Local Live is not available on this Hermes server."</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"Other ways to run it"</string>
     <string name="l_c4ab1d07129f" formatted="false">"Hermes answered Pulse's settings without saying whether Pulse is on."</string>
     <string name="l_c4adf51afcf0" formatted="false">"Each run is saved as its own conversation. Chats lists them under the Scheduled filter. Ask Hermes to add or change a schedule."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Your speech server"</string>
@@ -2531,6 +2537,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"Tell the chat when a delegate's background command finishes or matches what it watches for."</string>
     <string name="l_cd9ed58faf5f" formatted="false">"Reads what a bot’s workstreams report while they work and tells its Bot Chat when one may affect another."</string>
     <string name="l_cdbbe5147945" formatted="false">"%s is larger than the %s MB a room with other people's agents can share with them."</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"Setup"</string>
     <string name="l_cde9afba0616" formatted="false">"Make a new key"</string>
     <string name="l_ce012b3973aa" formatted="false">"%s took it back"</string>
     <string name="l_ce506feba136" formatted="false">"Turn on notifications on this device before pairing."</string>
@@ -2962,6 +2969,7 @@
     <string name="l_f0d8b2adf36b" formatted="false">"Remove the last user and assistant exchange"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"Duties"</string>
     <string name="l_f104e81fdb78" formatted="false">"Unencrypted connection"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"Last used"</string>
     <string name="l_f154994af814" formatted="false">"You dismissed it"</string>
     <string name="l_f165e35939d5" formatted="false">"Wake phrase"</string>
     <string name="l_f169a8ba960a" formatted="false">"Blueprints"</string>

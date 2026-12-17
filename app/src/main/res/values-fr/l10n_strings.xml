@@ -284,6 +284,7 @@
     <string name="l_1d5bad77152d" formatted="false">"Gardez l’objectif sous 500 caractères."</string>
     <string name="l_1d7a619116a3" formatted="false">"%s veut vous parler"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"Comme sa catégorie"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"Fonctionnement"</string>
     <string name="l_1e5c10ab599c" formatted="false">"Veuillez préparer l’application web de Hermes pour Conduit. Si la passerelle de Hermes sert déjà son application web (webapp.enabled dans config.yaml), utilisez-la. Si un `hermes dashboard` autonome tourne déjà, continuez à l’utiliser. Sinon, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé. Assurez-vous qu'elle exige une authentification, et indiquez-moi le port qu'elle utilise une fois prête. Ne désactivez pas l'authentification."</string>
     <string name="l_1ebb58147e38" formatted="false">"Tâche terminée"</string>
     <string name="l_1edcc940f9a3" formatted="false">"%s a été sollicité"</string>
@@ -463,6 +464,7 @@
     <string name="l_30baa24967e0" formatted="false">"Dossier"</string>
     <string name="l_30c3c3680ee4" formatted="false">"Rechercher des projets"</string>
     <string name="l_30e52a5cc5cf" formatted="false">"Cette heure d’alarme est déjà passée."</string>
+    <string name="l_314d8194f149" formatted="false">"Pas encore exécuté. Après sa première exécution, la date s'affiche ici."</string>
     <string name="l_31572fe3784c" formatted="false">"Vous exploitez déjà un domaine HTTPS ou un proxy inverse pour Hermes ? Choisissez « J'ai déjà un domaine ou un proxy inverse »."</string>
     <string name="l_316e63d8e808" formatted="false">"Une compression est déjà en cours."</string>
     <string name="l_31aed9e37eb9" formatted="false">"départ"</string>
@@ -523,6 +525,7 @@
     <string name="l_37faf9463be9" formatted="false">"Les agents délégués ne peuvent pas vous demander. Activé, ils approuvent une commande une fois ; désactivé, ils la refusent."</string>
     <string name="l_383818da27be" formatted="false">"Quand je les ouvre"</string>
     <string name="l_3847a79fb670" formatted="false">"%s lu"</string>
+    <string name="l_387f7ce0894d" formatted="false">"La capture d'écran s'ouvre dans votre mode vocal. Fermez la voix pour écrire à la place ; la capture d'écran reste jointe."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38cbef4f71fa" formatted="false">"Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, sans ce que Hermes a dit."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Dossier indisponible"</string>
@@ -1108,6 +1111,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"Installé"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Gardées pour ce matin : %s"</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes écoute et répond avec la transcription vocale et la voix de l'assistant configurées ci-dessus. Fonctionne avec n'importe quel serveur Hermes."</string>
+    <string name="l_7c18bba3cd74" formatted="false">"Interroger Hermes sur l'écran"</string>
     <string name="l_7c2525a1d421" formatted="false">"Rien ne correspond."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Envoyer à Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"Disponibles"</string>
@@ -1292,6 +1296,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"Précise"</string>
     <string name="l_90c93523ff95" formatted="false">"Raccourcis"</string>
     <string name="l_90ccd6497400" formatted="false">"Historique"</string>
+    <string name="l_90e10b719b89" formatted="false">"Elle rejoint la discussion utilisée au cours des 5 dernières minutes, ou une nouvelle discussion. Touchez Nouvelle discussion à côté de la capture d'écran pour la déplacer vers une discussion vierge."</string>
     <string name="l_910911508a22" formatted="false">"1. Votre serveur vocal"</string>
     <string name="l_914685de938e" formatted="false">"Hermes souhaite supprimer un événement"</string>
     <string name="l_91631e57e21f" formatted="false">"Réorganiser les bots"</string>
@@ -1776,6 +1781,7 @@
     <string name="l_c473fe4db801" formatted="false">"Aller à votre question"</string>
     <string name="l_c4740e4ca28c" formatted="false">"Exécution"</string>
     <string name="l_c49402dc20c2" formatted="false">"Local Live n’est pas disponible sur ce serveur Hermes."</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"Autres façons de l'exécuter"</string>
     <string name="l_c4adf51afcf0" formatted="false">"Chaque exécution est enregistrée comme sa propre conversation. Discussions les affiche sous le filtre Planifié. Demandez à Hermes d'ajouter ou de modifier une planification."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Votre serveur vocal"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes a renvoyé un jeton Gemini Live non valide."</string>
@@ -1861,6 +1867,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"Prévenir la discussion quand une commande en arrière-plan d'un délégué se termine ou correspond à ce qu'elle surveille."</string>
     <string name="l_cd9ed58faf5f" formatted="false">"Lit ce que les tâches de fond d’un bot signalent pendant leur travail et prévient son Bot Chat quand l’une peut en affecter une autre."</string>
     <string name="l_cdbbe5147945" formatted="false">"%1$s dépasse les %2$s Mo qu'un salon avec les agents d'autres personnes peut partager avec elles."</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"Configuration"</string>
     <string name="l_cde9afba0616" formatted="false">"Créer une nouvelle clé"</string>
     <string name="l_ce012b3973aa" formatted="false">"%s a retiré l'invitation"</string>
     <string name="l_ce96f49e6ed9" formatted="false">"Hermes ajoute un rappel"</string>
@@ -2173,6 +2180,7 @@
     <string name="l_f0d34fcb855e" formatted="false">"Photo définie"</string>
     <string name="l_f0d8b2adf36b" formatted="false">"Supprimer le dernier échange entre l'utilisateur et l'assistant"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"Missions"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"Dernière utilisation"</string>
     <string name="l_f154994af814" formatted="false">"Vous l’avez écartée sans répondre"</string>
     <string name="l_f165e35939d5" formatted="false">"Phrase d'activation"</string>
     <string name="l_f169a8ba960a" formatted="false">"Modèles"</string>

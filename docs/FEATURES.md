@@ -244,19 +244,30 @@ recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
 form, and the outcome.
 
-**Ask Hermes about screen (waiting-screenshot bridge).** Conduit keeps a
-dashboard-scoped pending screenshot (up to 4 chats in memory, lossless PNG
-staging, cleared on sign-out and dashboard switches) ready to attach to the
-next turn sent in that chat, typed or spoken. A recent-chat policy joins the
-open chat within 5 minutes of leaving Conduit (or after 5 seconds on screen,
-or during an active voice call) and opens a fresh chat otherwise, parking the
-screenshot offline until Hermes reconnects. In both the composer and the
-voice sheet (`Asking about this screenshot`), you can remove the screenshot
-(deleting the staged file) or tap **New Chat** to move it — along with any
-typed draft or active voice session — into a fresh chat; live voice models
-are instructed to delegate screen questions via `ask_thread`. Screen capture
-(`MediaProjection`), the Ask-about-screen Quick Settings tile, external
-capture entry, and the Settings setup page will sit on top of this bridge.
+**Ask Hermes about screen.** Pull down Quick Settings and tap **Ask about
+screen** (you can add it in one tap on Android 13+ from **Settings > On this
+device > Ask Hermes About Screen** or **Settings > Voice > Ask Hermes About
+Screen**). After Android's one-shot screen-capture consent, Conduit captures a
+single frame via a short-lived `mediaProjection` foreground service, strips
+display row-stride padding, stages a lossless PNG, and tears down the
+projection immediately (respecting `FLAG_SECURE` windows without workarounds).
+External callers can also launch `app.conduit.android.action.ASK_ABOUT_SCREEN`
+with an external `content://` image URI (`EXTRA_STREAM`, `ClipData`, or
+`intent.data`) or trigger capture, plus optional `extra_question` and
+`extra_chat`; untrusted external
+callers never auto-submit the question (composer prefill only), never silently
+open the microphone, and never silently switch profiles. Conduit keeps a
+dashboard-scoped pending screenshot (up to 4 chats in memory, cleared on
+sign-out and dashboard switches) ready to attach to the next turn sent in that
+chat, typed or spoken. A recent-chat policy joins the open chat within 5
+minutes of leaving Conduit (or after 5 seconds on screen, or during an active
+voice call) and opens a fresh chat otherwise, parking the screenshot offline
+until Hermes reconnects. In both the composer and the voice sheet (`Asking
+about this screenshot`), you can remove the screenshot (deleting the staged
+file) or tap **New Chat** to move it — along with any typed draft or active
+voice session — into a fresh chat; live voice models are instructed to
+delegate screen questions via `ask_thread`. The Settings setup page also shows
+when the action was **Last used**.
 
 ### QR pairing scanner
 

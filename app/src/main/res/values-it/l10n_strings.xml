@@ -284,6 +284,7 @@
     <string name="l_1d5bad77152d" formatted="false">"Mantieni lo scopo sotto i 500 caratteri."</string>
     <string name="l_1d7a619116a3" formatted="false">"%s vuole parlarti"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"Come la sua categoria"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"Come funziona"</string>
     <string name="l_1e5c10ab599c" formatted="false">"Prepara la web app di Hermes per Conduit. Se il gateway di Hermes serve già la sua web app (webapp.enabled in config.yaml), usa quella. Se è già in esecuzione un `hermes dashboard` autonomo, continua a usarlo. Altrimenti attiva la web app nel gateway invece di avviare un `hermes dashboard` separato. Assicurati che richieda l'autenticazione e, quando è pronta, dimmi quale porta usa. Non disattivare l'autenticazione."</string>
     <string name="l_1ebb58147e38" formatted="false">"Lavoro terminato"</string>
     <string name="l_1edcc940f9a3" formatted="false">"Chiesto a %s"</string>
@@ -463,6 +464,7 @@
     <string name="l_30baa24967e0" formatted="false">"Cartella"</string>
     <string name="l_30c3c3680ee4" formatted="false">"Cerca progetti"</string>
     <string name="l_30e52a5cc5cf" formatted="false">"L’orario di quella sveglia è già passato."</string>
+    <string name="l_314d8194f149" formatted="false">"Non ancora eseguito. Dopo la prima esecuzione, appare qui."</string>
     <string name="l_31572fe3784c" formatted="false">"Gestisci già un dominio HTTPS o un reverse proxy per Hermes? Scegli “Ho già un dominio o un reverse proxy”."</string>
     <string name="l_316e63d8e808" formatted="false">"La compressione è già in corso."</string>
     <string name="l_31aed9e37eb9" formatted="false">"uscita"</string>
@@ -523,6 +525,7 @@
     <string name="l_37faf9463be9" formatted="false">"Gli agenti delegati non possono chiederti nulla. Attivo, approvano un comando una volta; disattivo, lo rifiutano."</string>
     <string name="l_383818da27be" formatted="false">"Quando le apro"</string>
     <string name="l_3847a79fb670" formatted="false">"Letto %s"</string>
+    <string name="l_387f7ce0894d" formatted="false">"L'istantanea si apre nella tua modalità vocale. Chiudi la voce per scrivere; l'istantanea resta allegata."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38cbef4f71fa" formatted="false">"Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, senza ciò che ha detto Hermes."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Cartella non disponibile"</string>
@@ -1108,6 +1111,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"Installato"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Tenute per stamattina: %s"</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes ascolta e risponde con la trascrizione vocale e la voce dell'assistente configurate sopra. Funziona con qualsiasi server Hermes."</string>
+    <string name="l_7c18bba3cd74" formatted="false">"Chiedi a Hermes sullo schermo"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nessuna corrispondenza."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Invia a Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"Disponibili"</string>
@@ -1292,6 +1296,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"Precisa"</string>
     <string name="l_90c93523ff95" formatted="false">"Scorciatoie"</string>
     <string name="l_90ccd6497400" formatted="false">"Cronologia"</string>
+    <string name="l_90e10b719b89" formatted="false">"Viene aggiunta alla chat che hai usato negli ultimi 5 minuti o a una nuova chat. Tocca Nuova chat accanto all'istantanea per spostarla in una chat nuova."</string>
     <string name="l_910911508a22" formatted="false">"1. Il tuo server vocale"</string>
     <string name="l_914685de938e" formatted="false">"Hermes vuole rimuovere un evento"</string>
     <string name="l_91631e57e21f" formatted="false">"Riordina bot"</string>
@@ -1776,6 +1781,7 @@
     <string name="l_c473fe4db801" formatted="false">"Vai alla tua domanda"</string>
     <string name="l_c4740e4ca28c" formatted="false">"Esecuzione"</string>
     <string name="l_c49402dc20c2" formatted="false">"Local Live non è disponibile su questo server Hermes."</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"Altri modi per eseguirlo"</string>
     <string name="l_c4adf51afcf0" formatted="false">"Ogni esecuzione viene salvata come conversazione a sé. Chat le elenca nel filtro Pianificato. Chiedi a Hermes di aggiungere o modificare una pianificazione."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Il tuo server vocale"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes ha restituito un token Gemini Live non valido."</string>
@@ -1861,6 +1867,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"Avvisa la chat quando un comando in background di un delegato termina o corrisponde a ciò che osserva."</string>
     <string name="l_cd9ed58faf5f" formatted="false">"Legge ciò che i flussi di lavoro di un bot riportano mentre lavorano e avvisa la sua Bot Chat quando uno può influire su un altro."</string>
     <string name="l_cdbbe5147945" formatted="false">"%1$s supera i %2$s MB che una stanza con agenti di altre persone può condividere con loro."</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"Configurazione"</string>
     <string name="l_cde9afba0616" formatted="false">"Crea una nuova chiave"</string>
     <string name="l_ce012b3973aa" formatted="false">"%s ha revocato l'invito"</string>
     <string name="l_ce96f49e6ed9" formatted="false">"Hermes sta aggiungendo un promemoria"</string>
@@ -2173,6 +2180,7 @@
     <string name="l_f0d34fcb855e" formatted="false">"Foto impostata"</string>
     <string name="l_f0d8b2adf36b" formatted="false">"Rimuovi l'ultimo scambio tra utente e assistente"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"Compiti"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"Ultimo utilizzo"</string>
     <string name="l_f154994af814" formatted="false">"L’hai chiusa senza rispondere"</string>
     <string name="l_f165e35939d5" formatted="false">"Frase di attivazione"</string>
     <string name="l_f169a8ba960a" formatted="false">"Modelli"</string>

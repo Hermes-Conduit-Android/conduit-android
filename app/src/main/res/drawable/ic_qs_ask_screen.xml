@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Original viewfinder outline icon for the Ask about screen Quick Settings tile. -->
+    <path
+        android:pathData="M4,8 V5.5 C4,4.67 4.67,4 5.5,4 H8 M16,4 H18.5 C19.33,4 20,4.67 20,5.5 V8 M20,16 V18.5 C20,19.33 19.33,20 18.5,20 H16 M8,20 H5.5 C4.67,20 4,19.33 4,18.5 V16"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,8.5 A3.5,3.5 0 1,0 12,15.5 A3.5,3.5 0 1,0 12,8.5 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2" />
+</vector>
