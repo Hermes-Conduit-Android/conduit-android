@@ -240,6 +240,11 @@ fun MarkdownContent(
     mentionMembers: List<GroupMember> = emptyList(),
     /** Colour of a room @mention highlight. */
     mentionColor: Color = ConduitColors.Accent,
+    /**
+     * False when an enclosing bubble supplies the [SelectionContainer], so
+     * one selection covers the whole message instead of one block.
+     */
+    selectable: Boolean = true,
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
@@ -264,6 +269,7 @@ fun MarkdownContent(
                 compact = compact,
                 mentionMembers = mentionMembers,
                 mentionColor = mentionColor,
+                selectable = selectable,
             )
         }
     }
@@ -286,6 +292,7 @@ private fun RenderSegment(
     compact: Boolean = false,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -342,6 +349,7 @@ private fun RenderSegment(
                 headingColor = headingColor,
                 mentionMembers = mentionMembers,
                 mentionColor = mentionColor,
+                selectable = selectable,
             )
         }
         is app.conduit.android.ui.render.VideoSegment -> {
@@ -481,6 +489,20 @@ private fun RenderSegment(
     }
 }
 
+/** Wraps a block in its own selection box unless an enclosing bubble selects across blocks. */
+@Composable
+private fun SelectableBlock(
+    selectable: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (selectable) {
+        SelectionContainer(modifier = modifier, content = content)
+    } else {
+        content()
+    }
+}
+
 @Composable
 private fun RenderMarkdownBlocks(
     blocks: List<MarkdownBlock>,
@@ -501,6 +523,7 @@ private fun RenderMarkdownBlocks(
     headingColor: Color? = null,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     if (blocks.isEmpty()) return
     val colModifier = if (usesAccentSurface) Modifier else Modifier.fillMaxWidth()
@@ -522,7 +545,7 @@ private fun RenderMarkdownBlocks(
                         InlineMarkdownParser.parse(block.text, palette, codeSpans)
                             .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
-                    SelectionContainer {
+                    SelectableBlock(selectable = selectable) {
                         LinkTapText(
                             annotated = annotated,
                             style = headingStyle,
@@ -542,7 +565,7 @@ private fun RenderMarkdownBlocks(
                         InlineMarkdownParser.parse(block.text, palette, codeSpans)
                             .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
-                    SelectionContainer {
+                    SelectableBlock(selectable = selectable) {
                         LinkTapText(
                             annotated = annotated,
                             style = bodyStyle,
@@ -555,6 +578,7 @@ private fun RenderMarkdownBlocks(
                         code = block.code,
                         language = block.language,
                         usesAccentSurface = usesAccentSurface,
+                        selectable = selectable,
                     )
                 }
 
@@ -575,6 +599,7 @@ private fun RenderMarkdownBlocks(
                         ramp = ramp,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
+                        selectable = selectable,
                     )
                 }
 
@@ -588,6 +613,7 @@ private fun RenderMarkdownBlocks(
                         itemSpacing = ramp.listItemSpacing,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
+                        selectable = selectable,
                     )
                 }
 
@@ -601,6 +627,7 @@ private fun RenderMarkdownBlocks(
                         usesAccentSurface = usesAccentSurface,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
+                        selectable = selectable,
                     )
                 }
 
@@ -666,6 +693,7 @@ private fun RenderMarkdownBlocks(
                         headingColor = headingColor,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
+                        selectable = selectable,
                     )
                 }
 
@@ -707,6 +735,7 @@ private fun ConduitListBlock(
     itemSpacing: Dp,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     val bulletColor = if (usesAccentSurface) {
         textColor.copy(alpha = 0.85f)
@@ -784,12 +813,19 @@ private fun ConduitListBlock(
                         }
                     }
                 }
-                SelectionContainer(
-                    modifier = if (usesAccentSurface) Modifier else Modifier.weight(1f),
-                ) {
+                val itemModifier = if (usesAccentSurface) Modifier else Modifier.weight(1f)
+                if (selectable) {
+                    SelectionContainer(modifier = itemModifier) {
+                        LinkTapText(
+                            annotated = annotated,
+                            style = bodyStyle,
+                        )
+                    }
+                } else {
                     LinkTapText(
                         annotated = annotated,
                         style = bodyStyle,
+                        modifier = itemModifier,
                     )
                 }
             }
@@ -814,6 +850,7 @@ private fun ConduitBlockQuoteCard(
     ramp: MarkdownTypeRamp,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     val isDark = AppearanceSettings.isDark
     val quoteColor = if (usesAccentSurface) {
@@ -872,9 +909,10 @@ private fun ConduitBlockQuoteCard(
                 ramp = ramp,
                 mentionMembers = mentionMembers,
                 mentionColor = mentionColor,
+                selectable = selectable,
             )
         } else {
-            SelectionContainer {
+            SelectableBlock(selectable = selectable) {
                 Text(text = block.rawText, style = quoteStyle)
             }
         }
@@ -891,6 +929,7 @@ private fun ConduitTableBlock(
     usesAccentSurface: Boolean,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     val paged = block.rows.size > TABLE_PAGE_SIZE
     var visibleRows by remember(block) {
@@ -948,7 +987,7 @@ private fun ConduitTableBlock(
                                 .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                         }
                         val align = block.alignments.getOrNull(colIdx).toTextAlign()
-                        SelectionContainer {
+                        SelectableBlock(selectable = selectable) {
                             LinkTapText(
                                 annotated = annotated,
                                 style = headerStyle.copy(textAlign = align),
@@ -975,7 +1014,7 @@ private fun ConduitTableBlock(
                                     .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                             }
                             val align = block.alignments.getOrNull(colIdx).toTextAlign()
-                            SelectionContainer {
+                            SelectableBlock(selectable = selectable) {
                                 LinkTapText(
                                     annotated = annotated,
                                     style = cellStyle.copy(textAlign = align),
@@ -1049,6 +1088,7 @@ private fun ConduitDetailsBlock(
     headingColor: Color? = null,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    selectable: Boolean = true,
 ) {
     var expanded by remember(block) { mutableStateOf(false) }
     val rotation by animateFloatAsState(
@@ -1110,6 +1150,7 @@ private fun ConduitDetailsBlock(
                     headingColor = headingColor,
                     mentionMembers = mentionMembers,
                     mentionColor = mentionColor,
+                    selectable = selectable,
                 )
             }
         }
@@ -1382,6 +1423,7 @@ private fun ConduitCodeBlock(
     code: String,
     language: String?,
     usesAccentSurface: Boolean = false,
+    selectable: Boolean = true,
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -1503,7 +1545,7 @@ private fun ConduitCodeBlock(
                 .horizontalScroll(rememberScrollState())
                 .padding(12.dp),
         ) {
-            SelectionContainer {
+            SelectableBlock(selectable = selectable) {
                 Text(
                     text = highlighted,
                     fontFamily = FontFamily.Monospace,

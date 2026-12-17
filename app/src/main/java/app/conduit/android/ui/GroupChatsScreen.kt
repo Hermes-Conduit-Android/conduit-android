@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +39,14 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -1274,44 +1277,104 @@ private fun RoomMessage(
     continuing: Boolean = false,
     onContinue: (String) -> Unit = {},
 ) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    var menuText by remember(row) { mutableStateOf<String?>(null) }
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     when (row) {
         is GroupRow.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            val userBubbleMod = if (row.scheduled) {
-                Modifier
-                    .clip(bubbleShape)
-                    .background(ConduitColors.CardFill, bubbleShape)
-                    .border(0.5.dp, ConduitColors.CardStroke, bubbleShape)
-            } else {
-                Modifier
-                    .clip(bubbleShape)
-                    .background(
-                        Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)),
-                        bubbleShape,
-                    )
-            }
-            Column(userBubbleMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (row.scheduled) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = ConduitColors.Scheduled,
-                            modifier = Modifier.size(12.dp),
+            Box {
+                val userBubbleMod = if (row.scheduled) {
+                    Modifier
+                        .clip(bubbleShape)
+                        .background(ConduitColors.CardFill, bubbleShape)
+                        .border(0.5.dp, ConduitColors.CardStroke, bubbleShape)
+                } else {
+                    Modifier
+                        .clip(bubbleShape)
+                        .background(
+                            Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)),
+                            bubbleShape,
                         )
-                        Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
+                }
+                Column(
+                    // SelectionContainer owns long-press inside bubble text, so the corner button is the reliable path.
+                    userBubbleMod
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                Haptics.longPress(view)
+                                menuText = row.text
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(top = 28.dp),
+                ) {
+                    SelectionContainer {
+                        Column {
+                            if (row.scheduled) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = ConduitColors.Scheduled,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            MarkdownContent(
+                                content = row.text,
+                                mentionMembers = members,
+                                mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                                usesAccentSurface = true,
+                                textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                                selectable = false,
+                            )
+                        }
                     }
                 }
-                MarkdownContent(
-                    content = row.text,
-                    mentionMembers = members,
-                    mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
-                    usesAccentSurface = true,
-                    textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { menuText = row.text },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (row.scheduled) {
+                                    ConduitColors.TextTertiary.copy(alpha = 0.12f)
+                                } else {
+                                    ConduitColors.OnUserBubble.copy(alpha = 0.14f)
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = tr("Message actions"),
+                            tint = if (row.scheduled) {
+                                ConduitColors.TextTertiary
+                            } else {
+                                ConduitColors.OnUserBubble.copy(alpha = 0.78f)
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                RoomMessageMenu(
+                    expanded = menuText != null,
+                    onDismissRequest = { menuText = null },
+                    onCopy = { menuText?.let { copyRoomMessage(context, it) } },
                 )
             }
         }
@@ -1344,13 +1407,58 @@ private fun RoomMessage(
                             )
                         }
                     }
-                    ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
-                        MarkdownContent(
-                            content = row.text,
-                            mentionMembers = members,
-                            mentionColor = ConduitColors.Accent,
-                            textColor = ConduitColors.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    Box {
+                        ConduitSettingsCard(
+                            cornerRadius = ConduitRadius.GlassSurface,
+                            // SelectionContainer owns long-press inside card text, so the corner button is the reliable path.
+                            modifier = Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    Haptics.longPress(view)
+                                    menuText = row.text
+                                },
+                            ),
+                        ) {
+                            SelectionContainer {
+                                MarkdownContent(
+                                    content = row.text,
+                                    mentionMembers = members,
+                                    mentionColor = ConduitColors.Accent,
+                                    textColor = ConduitColors.TextPrimary,
+                                    modifier = Modifier
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .padding(top = 28.dp),
+                                    selectable = false,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable { menuText = row.text },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(ConduitColors.TextTertiary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = tr("Message actions"),
+                                    tint = ConduitColors.TextTertiary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        RoomMessageMenu(
+                            expanded = menuText != null,
+                            onDismissRequest = { menuText = null },
+                            onCopy = { menuText?.let { copyRoomMessage(context, it) } },
                         )
                     }
                 }
@@ -1387,6 +1495,30 @@ private fun RoomMessage(
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun RoomMessageMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    ConduitDropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
+        DropdownMenuItem(
+            text = { Text(tr("Copy")) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            onClick = {
+                onCopy()
+                onDismissRequest()
+            },
+        )
     }
 }
 

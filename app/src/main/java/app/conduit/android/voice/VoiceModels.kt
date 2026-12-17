@@ -206,6 +206,7 @@ object SpokenText {
 
     private val fence = Regex("""(?m)^[ \t]*```[^\n]*\n?""")
     private val link = Regex("""!?\[([^\]]*)]\([^)\s]*(?:\s+"[^"]*")?\)""")
+    private val linkWithTarget = Regex("""!?\[([^\]]*)]\(([^)\s]*)(?:\s+"[^"]*")?\)""")
     private val heading = Regex("""(?m)^\s{0,3}#{1,6}\s+""")
     private val quote = Regex("""(?m)^\s{0,3}>\s?""")
     private val bullet = Regex("""(?m)^\s*[-*+]\s+""")
@@ -215,6 +216,17 @@ object SpokenText {
     fun plainMarkdown(text: String): String {
         var t = fence.replace(text, "")
         t = link.replace(t, "$1")
+        t = heading.replace(t, "")
+        t = quote.replace(t, "")
+        t = bullet.replace(t, "")
+        t = emphasis.replace(t, "")
+        return t.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /** Copy policy: markdown marks are removed, but a link keeps its target. */
+    fun copyMarkdown(text: String): String {
+        var t = fence.replace(text, "")
+        t = linkWithTarget.replace(t, "$1 ($2)")
         t = heading.replace(t, "")
         t = quote.replace(t, "")
         t = bullet.replace(t, "")
