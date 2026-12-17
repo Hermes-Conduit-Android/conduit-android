@@ -440,6 +440,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%sがあなたのエージェントを外しました"</string>
     <string name="l_32b8d54a489f" formatted="false">"ホストから鍵が返されませんでした。"</string>
     <string name="l_32c83a5cf104" formatted="false">"「%s」のように、2語以上にしてください。Conduitが名前を聞き間違える場合は、別の表記を追加してください。"</string>
+    <string name="l_32c996ba80ec" formatted="false">"1時間"</string>
     <string name="l_32d7fe4cc820" formatted="false">"グループチャットを開く"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermesがイベントを追加しています"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"接続情報を持っている"</string>
@@ -1559,6 +1560,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"確認するには Hermes に接続してください。"</string>
     <string name="l_b9b741b4956c" formatted="false">"削除が完了しませんでした。"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"作業ディレクトリ、承認、プライバシー"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"ミュート"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"通話中のオーブを動かす"</string>
     <string name="l_ba164282ffe9" formatted="false">"音声サーバーに接続できませんでした。"</string>
     <string name="l_ba20f294bc39" formatted="false">"この応答にリアクション"</string>

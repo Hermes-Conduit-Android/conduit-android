@@ -598,6 +598,7 @@
     <string name="l_32b8d54a489f" formatted="false">"主机未返回密钥。"</string>
     <string name="l_32c1432c0c3e" formatted="false">"保存中继器网址"</string>
     <string name="l_32c83a5cf104" formatted="false">"请至少使用两个词，例如“%s”。如果 Conduit 听错了名字，可以再添加一种拼写。"</string>
+    <string name="l_32c996ba80ec" formatted="false">"1 小时"</string>
     <string name="l_32d7fe4cc820" formatted="false">"打开群聊"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes 正在添加日程"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"我已有连接信息"</string>
@@ -2130,6 +2131,7 @@
     <string name="l_b9b9df485b8c" formatted="false">"已保存的控制台"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"工作目录、审批与隐私"</string>
     <string name="l_b9db1d79e357" formatted="false">"此设置会将 Hermes 说话声音设为默认配置文件的声音。其他机器人维持各自的设置。"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"已静音"</string>
     <string name="l_b9ea461e6c64" formatted="false">"这些 Firebase 值只会留在这部手机上，存放在与配对设置相同的加密存储中。只有在此构建没有自己的 Firebase 设置时才需要它们。"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"通话光球动画"</string>
     <string name="l_ba164282ffe9" formatted="false">"无法连接到你的语音服务器。"</string>

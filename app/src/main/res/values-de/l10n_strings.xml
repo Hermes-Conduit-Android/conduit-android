@@ -449,6 +449,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s hat deine Agenten entfernt"</string>
     <string name="l_32b8d54a489f" formatted="false">"Der Host hat keinen Schlüssel zurückgegeben."</string>
     <string name="l_32c83a5cf104" formatted="false">"Verwende mindestens zwei Wörter, zum Beispiel „%s“. Füge eine zweite Schreibweise hinzu, wenn Conduit einen Namen falsch versteht."</string>
+    <string name="l_32c996ba80ec" formatted="false">"Für 1 Stunde"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Gruppenchat öffnen"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes fügt ein Ereignis hinzu"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"Ich habe die Verbindungsdaten"</string>
@@ -1585,6 +1586,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Verbinde dich mit Hermes, um das zu prüfen."</string>
     <string name="l_b9b741b4956c" formatted="false">"Das Entfernen wurde nicht abgeschlossen."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Arbeitsverzeichnis, Freigaben und Datenschutz"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Stummgeschaltet"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Anrufkugel animieren"</string>
     <string name="l_ba164282ffe9" formatted="false">"Dein Sprachserver ist nicht erreichbar."</string>
     <string name="l_ba20f294bc39" formatted="false">"Auf diese Antwort reagieren"</string>

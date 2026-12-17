@@ -458,6 +458,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s a retiré vos agents"</string>
     <string name="l_32b8d54a489f" formatted="false">"L'hôte n'a pas renvoyé de clé."</string>
     <string name="l_32c83a5cf104" formatted="false">"Utilisez au moins deux mots, comme « %s ». Ajoutez une deuxième orthographe si Conduit comprend mal un nom."</string>
+    <string name="l_32c996ba80ec" formatted="false">"Pendant 1 heure"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Ouvrir le chat de groupe"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes ajoute un événement"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"J'ai les informations de connexion"</string>
@@ -1611,6 +1612,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Connectez-vous à Hermes pour vérifier."</string>
     <string name="l_b9b741b4956c" formatted="false">"La suppression n'a pas abouti."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Dossier de travail, approbations et confidentialité"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"En sourdine"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animer l'orbe d'appel"</string>
     <string name="l_ba164282ffe9" formatted="false">"Impossible de joindre votre serveur vocal."</string>
     <string name="l_ba20f294bc39" formatted="false">"Réagir à cette réponse"</string>

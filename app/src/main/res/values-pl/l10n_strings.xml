@@ -467,6 +467,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s usunął(-ęła) Twoich agentów z pokoju"</string>
     <string name="l_32b8d54a489f" formatted="false">"Host nie zwrócił klucza."</string>
     <string name="l_32c83a5cf104" formatted="false">"Użyj co najmniej dwóch słów, np. „%s”. Dodaj drugi zapis, jeśli Conduit źle słyszy imię."</string>
+    <string name="l_32c996ba80ec" formatted="false">"Na 1 godzinę"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Otwórz czat grupowy"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes dodaje wydarzenie"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"Mam dane połączenia"</string>
@@ -1637,6 +1638,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Połącz się z Hermesem, aby sprawdzić."</string>
     <string name="l_b9b741b4956c" formatted="false">"Usuwanie nie zostało ukończone."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Katalog roboczy, zatwierdzenia i prywatność"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Wyciszony"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animuj kulę połączenia"</string>
     <string name="l_ba164282ffe9" formatted="false">"Nie można połączyć się z Twoim serwerem mowy."</string>
     <string name="l_ba20f294bc39" formatted="false">"Zareaguj na tę odpowiedź"</string>

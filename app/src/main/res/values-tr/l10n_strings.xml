@@ -449,6 +449,7 @@
     <string name="l_329ebb03f51b" formatted="false">"%s ajanlarınızı çıkardı"</string>
     <string name="l_32b8d54a489f" formatted="false">"Ana makine bir anahtar döndürmedi."</string>
     <string name="l_32c83a5cf104" formatted="false">"“%s” gibi en az iki sözcük kullanın. Conduit bir adı yanlış duyuyorsa ikinci bir yazım ekleyin."</string>
+    <string name="l_32c996ba80ec" formatted="false">"1 saatliğine"</string>
     <string name="l_32d7fe4cc820" formatted="false">"Grup sohbetini aç"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes bir etkinlik ekliyor"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"Bağlantı bilgilerim var"</string>
@@ -1585,6 +1586,7 @@
     <string name="l_b9aad2c3cb9a" formatted="false">"Denetlemek için Hermes'e bağlanın."</string>
     <string name="l_b9b741b4956c" formatted="false">"Kaldırma tamamlanmadı."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Çalışma dizini, onaylar ve gizlilik"</string>
+    <string name="l_b9e78ced88a4" formatted="false">"Sessiz"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Arama küresini canlandır"</string>
     <string name="l_ba164282ffe9" formatted="false">"Konuşma sunucunuza ulaşılamadı."</string>
     <string name="l_ba20f294bc39" formatted="false">"Bu yanıta tepki ver"</string>
