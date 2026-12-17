@@ -10,7 +10,7 @@ package app.conduit.android.data
  */
 object MarkdownPlainText {
     private val fence = Regex("""(?m)^[ \t]*```[^\n]*\n?""")
-    private val link = Regex("""!?\[([^\]]*)]\(([^)\s]*)(?:\s+"[^"]*")?\)""")
+    private val link = Regex("""!?\[([^\]]*)]\(((?:[^()\s]+|\([^()\s]*\))*)(?:\s+"[^"]*")?\)""")
     private val heading = Regex("""(?m)^\s{0,3}#{1,6}\s+""")
     private val quote = Regex("""(?m)^\s{0,3}>\s?""")
     private val bullet = Regex("""(?m)^\s*[-*+]\s+""")

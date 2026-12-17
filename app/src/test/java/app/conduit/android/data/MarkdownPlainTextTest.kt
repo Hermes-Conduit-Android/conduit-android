@@ -12,6 +12,10 @@ class MarkdownPlainTextTest {
             "bold italic strike code",
             MarkdownPlainText.forCopy("**bold** *italic* ~~strike~~ `code`"),
         )
+        assertEquals(
+            "bold italic and nested code",
+            MarkdownPlainText.forCopy("***bold italic*** and **nested `code`**"),
+        )
     }
 
     @Test
@@ -36,14 +40,22 @@ class MarkdownPlainTextTest {
             "See the docs (https://example.com/a__b*c) now",
             MarkdownPlainText.forCopy("See [**the docs**](https://example.com/a__b*c \"Title\") now"),
         )
+        assertEquals(
+            "Kotlin (https://en.wikipedia.org/wiki/Kotlin_(programming_language))",
+            MarkdownPlainText.forCopy("[Kotlin](https://en.wikipedia.org/wiki/Kotlin_(programming_language))"),
+        )
+        assertEquals(
+            "Ref (https://example.com/Foo_(bar)/baz)",
+            MarkdownPlainText.forCopy("[Ref](https://example.com/Foo_(bar)/baz)"),
+        )
         assertEquals("https://example.com", MarkdownPlainText.forCopy("[](https://example.com)"))
         assertEquals("label only", MarkdownPlainText.forCopy("[label only]()"))
     }
 
     @Test
     fun `forCopy keeps fenced code contents and drops fence lines`() {
-        val md = "before\n```kotlin\nval x = 1\n```\nafter"
-        assertEquals("before\nval x = 1\nafter", MarkdownPlainText.forCopy(md))
+        val md = "before\n```kotlin\nval x = 1\nval y = 2\n```\nafter"
+        assertEquals("before\nval x = 1\nval y = 2\nafter", MarkdownPlainText.forCopy(md))
     }
 
     @Test
