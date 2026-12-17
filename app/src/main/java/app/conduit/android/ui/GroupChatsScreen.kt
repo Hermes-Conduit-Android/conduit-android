@@ -1,5 +1,7 @@
 package app.conduit.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -134,6 +138,8 @@ import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.conduitMenuItemColors
+import app.conduit.android.voice.SpokenText
 import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
@@ -1277,42 +1283,27 @@ private fun RoomMessage(
     continuing: Boolean = false,
     onContinue: (String) -> Unit = {},
 ) {
-    val view = LocalView.current
-    val context = LocalContext.current
-    var menuText by remember(row) { mutableStateOf<String?>(null) }
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     when (row) {
-        is GroupRow.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Box {
-                val userBubbleMod = if (row.scheduled) {
-                    Modifier
-                        .clip(bubbleShape)
-                        .background(ConduitColors.CardFill, bubbleShape)
-                        .border(0.5.dp, ConduitColors.CardStroke, bubbleShape)
-                } else {
-                    Modifier
-                        .clip(bubbleShape)
-                        .background(
-                            Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)),
-                            bubbleShape,
-                        )
-                }
-                Column(
-                    // SelectionContainer owns long-press inside bubble text, so the corner button is the reliable path.
-                    userBubbleMod
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                Haptics.longPress(view)
-                                menuText = row.text
-                            },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .padding(top = 28.dp),
-                ) {
-                    SelectionContainer {
-                        Column {
-                            if (row.scheduled) {
+        is GroupRow.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            val userBubbleMod = if (row.scheduled) {
+                Modifier
+                    .clip(bubbleShape)
+                    .background(ConduitColors.CardFill, bubbleShape)
+                    .border(0.5.dp, ConduitColors.CardStroke, bubbleShape)
+            } else {
+                Modifier
+                    .clip(bubbleShape)
+                    .background(
+                        Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)),
+                        bubbleShape,
+                    )
+            }
+            Column(userBubbleMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                SelectionContainer {
+                    Column {
+                        if (row.scheduled) {
+                            DisableSelection {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1327,56 +1318,19 @@ private fun RoomMessage(
                                     Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            MarkdownContent(
-                                content = row.text,
-                                mentionMembers = members,
-                                mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
-                                usesAccentSurface = true,
-                                textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
-                                selectable = false,
-                            )
                         }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { menuText = row.text },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (row.scheduled) {
-                                    ConduitColors.TextTertiary.copy(alpha = 0.12f)
-                                } else {
-                                    ConduitColors.OnUserBubble.copy(alpha = 0.14f)
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreHoriz,
-                            contentDescription = tr("Message actions"),
-                            tint = if (row.scheduled) {
-                                ConduitColors.TextTertiary
-                            } else {
-                                ConduitColors.OnUserBubble.copy(alpha = 0.78f)
-                            },
-                            modifier = Modifier.size(18.dp),
+                        MarkdownContent(
+                            content = row.text,
+                            mentionMembers = members,
+                            mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                            usesAccentSurface = true,
+                            textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                            selectable = false,
                         )
                     }
                 }
-                RoomMessageMenu(
-                    expanded = menuText != null,
-                    onDismissRequest = { menuText = null },
-                    onCopy = { menuText?.let { copyRoomMessage(context, it) } },
-                )
             }
+            RoomMessageActionTrigger(rowKey = row.key, text = row.text)
         }
         is GroupRow.Member -> {
             val member = memberOf(row, members)
@@ -1389,6 +1343,7 @@ private fun RoomMessage(
                 if (bot != null) BotPictureFace(bot, size = 30.dp, pictures = pictures) else InitialFace(row.author, 30.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -1406,60 +1361,20 @@ private fun RoomMessage(
                                 modifier = Modifier.size(13.dp),
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        RoomMessageActionTrigger(rowKey = row.key, text = row.text)
                     }
-                    Box {
-                        ConduitSettingsCard(
-                            cornerRadius = ConduitRadius.GlassSurface,
-                            // SelectionContainer owns long-press inside card text, so the corner button is the reliable path.
-                            modifier = Modifier.combinedClickable(
-                                onClick = {},
-                                onLongClick = {
-                                    Haptics.longPress(view)
-                                    menuText = row.text
-                                },
-                            ),
-                        ) {
-                            SelectionContainer {
-                                MarkdownContent(
-                                    content = row.text,
-                                    mentionMembers = members,
-                                    mentionColor = ConduitColors.Accent,
-                                    textColor = ConduitColors.TextPrimary,
-                                    modifier = Modifier
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                        .padding(top = 28.dp),
-                                    selectable = false,
-                                )
-                            }
+                    ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
+                        SelectionContainer {
+                            MarkdownContent(
+                                content = row.text,
+                                mentionMembers = members,
+                                mentionColor = ConduitColors.Accent,
+                                textColor = ConduitColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                selectable = false,
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable { menuText = row.text },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(ConduitColors.TextTertiary.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreHoriz,
-                                    contentDescription = tr("Message actions"),
-                                    tint = ConduitColors.TextTertiary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        RoomMessageMenu(
-                            expanded = menuText != null,
-                            onDismissRequest = { menuText = null },
-                            onCopy = { menuText?.let { copyRoomMessage(context, it) } },
-                        )
                     }
                 }
             }
@@ -1499,26 +1414,47 @@ private fun RoomMessage(
 }
 
 @Composable
-private fun RoomMessageMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    onCopy: () -> Unit,
-) {
-    ConduitDropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
-        DropdownMenuItem(
-            text = { Text(tr("Copy")) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            onClick = {
-                onCopy()
-                onDismissRequest()
-            },
-        )
+private fun RoomMessageActionTrigger(rowKey: String, text: String) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    var menuOpen by remember(rowKey) { mutableStateOf(false) }
+    Box {
+        Box(
+            modifier = Modifier
+                .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) {
+                    Haptics.tap(view)
+                    menuOpen = true
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = tr("More"),
+                tint = ConduitColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(tr("Copy")) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                colors = conduitMenuItemColors(),
+                onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", SpokenText.copyMarkdown(text)))
+                    Haptics.success(view)
+                    menuOpen = false
+                },
+            )
+        }
     }
 }
 

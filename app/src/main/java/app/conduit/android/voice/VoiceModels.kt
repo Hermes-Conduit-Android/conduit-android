@@ -204,34 +204,82 @@ object SpokenText {
         else -> false
     }
 
-    private val fence = Regex("""(?m)^[ \t]*```[^\n]*\n?""")
-    private val link = Regex("""!?\[([^\]]*)]\([^)\s]*(?:\s+"[^"]*")?\)""")
-    private val linkWithTarget = Regex("""!?\[([^\]]*)]\(([^)\s]*)(?:\s+"[^"]*")?\)""")
-    private val heading = Regex("""(?m)^\s{0,3}#{1,6}\s+""")
-    private val quote = Regex("""(?m)^\s{0,3}>\s?""")
-    private val bullet = Regex("""(?m)^\s*[-*+]\s+""")
+    private val openFence = Regex("""^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$""")
+    private val quote = Regex("""(?m)^(?:[ \t]{0,3}>[ \t]?)+""")
+    private val heading = Regex("""(?m)^[ \t]{0,3}#{1,6}[ \t]+""")
+    private val bullet = Regex("""(?m)^[ \t]*[-*+][ \t]+""")
     private val emphasis = Regex("""(\*\*|__|\*|~~|`)""")
+    private val linkOrEmphasis = Regex(
+        """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)|(\*\*|__|\*|~~|`)""",
+    )
+    private val blankRuns = Regex("\n{3,}")
 
     /** Markdown marks are written, not said: "**Québec**" reads "Québec". */
-    fun plainMarkdown(text: String): String {
-        var t = fence.replace(text, "")
-        t = link.replace(t, "$1")
-        t = heading.replace(t, "")
-        t = quote.replace(t, "")
-        t = bullet.replace(t, "")
-        t = emphasis.replace(t, "")
-        return t.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    fun plainMarkdown(text: String): String = stripMarkdown(text, keepLinkUrls = false)
+
+    /** Copy policy: markdown marks are removed, but a link keeps its target (`label (url)`). */
+    fun copyMarkdown(text: String): String = stripMarkdown(text, keepLinkUrls = true)
+
+    private fun stripMarkdown(text: String, keepLinkUrls: Boolean): String {
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val out = ArrayList<String>(lines.size)
+        val prose = ArrayList<String>()
+        var fenceChar = '\u0000'
+        var fenceLen = 0
+
+        fun flushProse() {
+            if (prose.isEmpty()) return
+            out += stripProse(prose.joinToString("\n"), keepLinkUrls).split('\n')
+            prose.clear()
+        }
+
+        for (line in lines) {
+            if (fenceLen > 0) {
+                val trimmed = line.trimStart(' ', '\t')
+                val indent = line.length - trimmed.length
+                val closingLen = trimmed.takeWhile { it == fenceChar }.length
+                if (indent <= 3 && closingLen >= fenceLen && trimmed.substring(closingLen).all { it == ' ' || it == '\t' }) {
+                    fenceLen = 0
+                } else {
+                    out += line
+                }
+            } else {
+                val match = openFence.matchEntire(line)
+                val marker = match?.groupValues?.get(1)
+                val info = match?.groupValues?.get(2).orEmpty()
+                if (marker != null && (marker[0] != '`' || '`' !in info)) {
+                    flushProse()
+                    fenceChar = marker[0]
+                    fenceLen = marker.length
+                } else {
+                    prose += line
+                }
+            }
+        }
+        flushProse()
+
+        val first = out.indexOfFirst { it.isNotBlank() }
+        if (first < 0) return ""
+        val last = out.indexOfLast { it.isNotBlank() }
+        return out.subList(first, last + 1).joinToString("\n").replace(blankRuns, "\n\n")
     }
 
-    /** Copy policy: markdown marks are removed, but a link keeps its target. */
-    fun copyMarkdown(text: String): String {
-        var t = fence.replace(text, "")
-        t = linkWithTarget.replace(t, "$1 ($2)")
+    private fun stripProse(text: String, keepLinkUrls: Boolean): String {
+        var t = quote.replace(text, "")
         t = heading.replace(t, "")
-        t = quote.replace(t, "")
         t = bullet.replace(t, "")
-        t = emphasis.replace(t, "")
-        return t.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+        t = linkOrEmphasis.replace(t) { m ->
+            if (m.groups[3] != null) return@replace ""
+            val label = emphasis.replace(m.groupValues[1], "").trim()
+            if (!keepLinkUrls) return@replace label
+            val url = m.groupValues[2].trim()
+            when {
+                label.isEmpty() -> url
+                url.isEmpty() || label == url -> label
+                else -> "$label ($url)"
+            }
+        }
+        return t.split('\n').joinToString("\n") { it.trim() }
     }
 
     const val MAXIMUM_TITLE_LENGTH = 80

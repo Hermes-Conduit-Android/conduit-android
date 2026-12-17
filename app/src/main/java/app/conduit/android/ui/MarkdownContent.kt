@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -36,7 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -248,32 +251,35 @@ fun MarkdownContent(
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
-    Column(
-        modifier = colModifier,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-    ) {
-        segments.forEach { seg ->
-            RenderSegment(
-                seg = seg,
-                textColor = textColor,
-                usesAccentSurface = usesAccentSurface,
-                readPreview = readPreview,
-                isComplete = isComplete,
-                imageLoader = imageLoader,
-                resolvePicture = resolvePicture,
-                pictureBaseUrl = pictureBaseUrl,
-                onOpenPicture = onOpenPicture,
-                videoClient = videoClient,
-                readVideoBytes = readVideoBytes,
-                downloadVideoFile = downloadVideoFile,
-                compact = compact,
-                mentionMembers = mentionMembers,
-                mentionColor = mentionColor,
-                selectable = selectable,
-            )
+    CompositionLocalProvider(LocalBlockSelectable provides selectable) {
+        Column(
+            modifier = colModifier,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+        ) {
+            segments.forEach { seg ->
+                RenderSegment(
+                    seg = seg,
+                    textColor = textColor,
+                    usesAccentSurface = usesAccentSurface,
+                    readPreview = readPreview,
+                    isComplete = isComplete,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
+                    onOpenPicture = onOpenPicture,
+                    videoClient = videoClient,
+                    readVideoBytes = readVideoBytes,
+                    downloadVideoFile = downloadVideoFile,
+                    compact = compact,
+                    mentionMembers = mentionMembers,
+                    mentionColor = mentionColor,
+                )
+            }
         }
     }
 }
+
+private val LocalBlockSelectable = compositionLocalOf { true }
 
 @Composable
 private fun RenderSegment(
@@ -292,7 +298,6 @@ private fun RenderSegment(
     compact: Boolean = false,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -349,7 +354,6 @@ private fun RenderSegment(
                 headingColor = headingColor,
                 mentionMembers = mentionMembers,
                 mentionColor = mentionColor,
-                selectable = selectable,
             )
         }
         is app.conduit.android.ui.render.VideoSegment -> {
@@ -492,11 +496,10 @@ private fun RenderSegment(
 /** Wraps a block in its own selection box unless an enclosing bubble selects across blocks. */
 @Composable
 private fun SelectableBlock(
-    selectable: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (selectable) {
+    if (LocalBlockSelectable.current) {
         SelectionContainer(modifier = modifier, content = content)
     } else {
         content()
@@ -523,7 +526,6 @@ private fun RenderMarkdownBlocks(
     headingColor: Color? = null,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     if (blocks.isEmpty()) return
     val colModifier = if (usesAccentSurface) Modifier else Modifier.fillMaxWidth()
@@ -545,7 +547,7 @@ private fun RenderMarkdownBlocks(
                         InlineMarkdownParser.parse(block.text, palette, codeSpans)
                             .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
-                    SelectableBlock(selectable = selectable) {
+                    SelectableBlock {
                         LinkTapText(
                             annotated = annotated,
                             style = headingStyle,
@@ -565,7 +567,7 @@ private fun RenderMarkdownBlocks(
                         InlineMarkdownParser.parse(block.text, palette, codeSpans)
                             .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
-                    SelectableBlock(selectable = selectable) {
+                    SelectableBlock {
                         LinkTapText(
                             annotated = annotated,
                             style = bodyStyle,
@@ -578,7 +580,6 @@ private fun RenderMarkdownBlocks(
                         code = block.code,
                         language = block.language,
                         usesAccentSurface = usesAccentSurface,
-                        selectable = selectable,
                     )
                 }
 
@@ -599,7 +600,6 @@ private fun RenderMarkdownBlocks(
                         ramp = ramp,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
-                        selectable = selectable,
                     )
                 }
 
@@ -613,7 +613,6 @@ private fun RenderMarkdownBlocks(
                         itemSpacing = ramp.listItemSpacing,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
-                        selectable = selectable,
                     )
                 }
 
@@ -627,7 +626,6 @@ private fun RenderMarkdownBlocks(
                         usesAccentSurface = usesAccentSurface,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
-                        selectable = selectable,
                     )
                 }
 
@@ -693,7 +691,6 @@ private fun RenderMarkdownBlocks(
                         headingColor = headingColor,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
-                        selectable = selectable,
                     )
                 }
 
@@ -735,7 +732,6 @@ private fun ConduitListBlock(
     itemSpacing: Dp,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     val bulletColor = if (usesAccentSurface) {
         textColor.copy(alpha = 0.85f)
@@ -814,7 +810,7 @@ private fun ConduitListBlock(
                     }
                 }
                 val itemModifier = if (usesAccentSurface) Modifier else Modifier.weight(1f)
-                if (selectable) {
+                if (LocalBlockSelectable.current) {
                     SelectionContainer(modifier = itemModifier) {
                         LinkTapText(
                             annotated = annotated,
@@ -850,7 +846,6 @@ private fun ConduitBlockQuoteCard(
     ramp: MarkdownTypeRamp,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     val isDark = AppearanceSettings.isDark
     val quoteColor = if (usesAccentSurface) {
@@ -909,10 +904,9 @@ private fun ConduitBlockQuoteCard(
                 ramp = ramp,
                 mentionMembers = mentionMembers,
                 mentionColor = mentionColor,
-                selectable = selectable,
             )
         } else {
-            SelectableBlock(selectable = selectable) {
+            SelectableBlock {
                 Text(text = block.rawText, style = quoteStyle)
             }
         }
@@ -929,7 +923,6 @@ private fun ConduitTableBlock(
     usesAccentSurface: Boolean,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     val paged = block.rows.size > TABLE_PAGE_SIZE
     var visibleRows by remember(block) {
@@ -987,7 +980,7 @@ private fun ConduitTableBlock(
                                 .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                         }
                         val align = block.alignments.getOrNull(colIdx).toTextAlign()
-                        SelectableBlock(selectable = selectable) {
+                        SelectableBlock {
                             LinkTapText(
                                 annotated = annotated,
                                 style = headerStyle.copy(textAlign = align),
@@ -1014,7 +1007,7 @@ private fun ConduitTableBlock(
                                     .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                             }
                             val align = block.alignments.getOrNull(colIdx).toTextAlign()
-                            SelectableBlock(selectable = selectable) {
+                            SelectableBlock {
                                 LinkTapText(
                                     annotated = annotated,
                                     style = cellStyle.copy(textAlign = align),
@@ -1033,30 +1026,32 @@ private fun ConduitTableBlock(
         }
         if (visibleRows < block.rows.size) {
             val remaining = block.rows.size - visibleRows
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(headerFill)
-                    .clickable(role = Role.Button) {
-                        visibleRows = (visibleRows + TABLE_PAGE_SIZE).coerceAtMost(block.rows.size)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = moreColor,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = trf("Show more (%s rows remaining)", remaining),
-                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                    color = moreColor,
-                )
+            DisableSelection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(headerFill)
+                        .clickable(role = Role.Button) {
+                            visibleRows = (visibleRows + TABLE_PAGE_SIZE).coerceAtMost(block.rows.size)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = moreColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = trf("Show more (%s rows remaining)", remaining),
+                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                        color = moreColor,
+                    )
+                }
             }
         }
     }
@@ -1088,7 +1083,6 @@ private fun ConduitDetailsBlock(
     headingColor: Color? = null,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
-    selectable: Boolean = true,
 ) {
     var expanded by remember(block) { mutableStateOf(false) }
     val rotation by animateFloatAsState(
@@ -1150,7 +1144,6 @@ private fun ConduitDetailsBlock(
                     headingColor = headingColor,
                     mentionMembers = mentionMembers,
                     mentionColor = mentionColor,
-                    selectable = selectable,
                 )
             }
         }
@@ -1315,11 +1308,13 @@ private fun ReplyPictureImage(
         // A data URL past the bounds is never drawn as its base64 wall.
         if (trimmed.startsWith("data:", ignoreCase = true)) return
         if (alt.isNotBlank()) {
-            Text(
-                alt,
-                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
-                else ConduitColors.TextSecondary,
-            )
+            DisableSelection {
+                Text(
+                    alt,
+                    color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                    else ConduitColors.TextSecondary,
+                )
+            }
         }
         return
     }
@@ -1358,34 +1353,36 @@ private fun ReplyPictureImage(
         // A load failure names the picture instead of a blank box that
         // opens a blank viewer (the sent-picture chips already say so).
         val name = alt.ifBlank { url.substringAfterLast('/').substringBefore('?') }
-        Column(
-            modifier = Modifier
-                .padding(vertical = 4.dp)
-                .widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (usesAccentSurface) Color.Black.copy(alpha = 0.22f)
-                    else ConduitColors.TextSecondary.copy(alpha = 0.12f),
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (name.isNotBlank()) {
+        DisableSelection {
+            Column(
+                modifier = Modifier
+                    .padding(vertical = 4.dp)
+                    .widthIn(max = 300.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (usesAccentSurface) Color.Black.copy(alpha = 0.22f)
+                        else ConduitColors.TextSecondary.copy(alpha = 0.12f),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (name.isNotBlank()) {
+                    Text(
+                        text = name,
+                        color = if (usesAccentSurface) Color.White else ConduitColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    text = name,
-                    color = if (usesAccentSurface) Color.White else ConduitColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = tr("Image unavailable"),
+                    color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
+                    else ConduitColors.TextSecondary,
+                    fontSize = 13.sp,
                 )
             }
-            Text(
-                text = tr("Image unavailable"),
-                color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
-                else ConduitColors.TextSecondary,
-                fontSize = 13.sp,
-            )
         }
         return
     }
@@ -1423,7 +1420,6 @@ private fun ConduitCodeBlock(
     code: String,
     language: String?,
     usesAccentSurface: Boolean = false,
-    selectable: Boolean = true,
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -1488,54 +1484,56 @@ private fun ConduitCodeBlock(
             .background(bodyFill, shape)
             .border(0.5.dp, cardBorder, shape),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(headerFill)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Code,
-                contentDescription = null,
-                tint = metaColor,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = language?.lowercase(Locale.ROOT) ?: tr("code"),
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = FontFamily.Monospace,
-                color = metaColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+        DisableSelection {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) {
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        clipboard?.setPrimaryClip(ClipData.newPlainText(language.orEmpty(), code))
-                        Haptics.success(view)
-                        copyPulse++
-                    }
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                    .fillMaxWidth()
+                    .background(headerFill)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                    contentDescription = tr("Copy code"),
-                    tint = if (copied) copiedColor else metaColor,
-                    modifier = Modifier.size(14.dp),
+                    imageVector = Icons.Rounded.Code,
+                    contentDescription = null,
+                    tint = metaColor,
+                    modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = if (copied) tr("Copied") else tr("Copy"),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = if (copied) copiedColor else metaColor,
+                    text = language?.lowercase(Locale.ROOT) ?: tr("code"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = metaColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(ClipData.newPlainText(language.orEmpty(), code))
+                            Haptics.success(view)
+                            copyPulse++
+                        }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = tr("Copy code"),
+                        tint = if (copied) copiedColor else metaColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (copied) tr("Copied") else tr("Copy"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (copied) copiedColor else metaColor,
+                    )
+                }
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
@@ -1545,7 +1543,7 @@ private fun ConduitCodeBlock(
                 .horizontalScroll(rememberScrollState())
                 .padding(12.dp),
         ) {
-            SelectableBlock(selectable = selectable) {
+            SelectableBlock {
                 Text(
                     text = highlighted,
                     fontFamily = FontFamily.Monospace,
@@ -1565,29 +1563,31 @@ private fun ConduitCodeBlock(
             } else {
                 trf("Show more (~%s KB remaining)", remainingKb)
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) {
-                        shownLineLimit = (shownLineLimit + CODE_SLICE_LINES).coerceAtMost(allLines.size)
-                        shownCharLimit = (shownCharLimit + CODE_PREVIEW_CHARS).coerceAtMost(code.length)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = moreColor,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = moreLabel,
-                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                    color = moreColor,
-                )
+            DisableSelection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) {
+                            shownLineLimit = (shownLineLimit + CODE_SLICE_LINES).coerceAtMost(allLines.size)
+                            shownCharLimit = (shownCharLimit + CODE_PREVIEW_CHARS).coerceAtMost(code.length)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = moreColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = moreLabel,
+                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                        color = moreColor,
+                    )
+                }
             }
         }
     }
