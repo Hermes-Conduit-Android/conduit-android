@@ -63,10 +63,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `android.app.shortcuts` metadata pointing at `res/xml/shortcuts.xml` (the `CREATE_MESSAGE` App Action).
   `launch/ConduitActionActivity.kt` is the exported `SEND_TO_HERMES` action host: it parses and sanitizes
   extras (`SendToHermesAction`), requires App Lock unlock when set, shows a confirmation screen with the
-  target and message preview, then runs `ShortcutSender` (`launch/ShortcutSender.kt`, which also holds the
-  models and `ShortcutChatStore` persisting named chat targets in `filesDir/shortcut-chats.json`) against the
-  production `ShortcutSendBackend` in `launch/ShortcutSendRuntime.kt` (bound to `ConduitApp`/`Connection`) and
-  returns the outcome in result extras.
+  verified (or explicitly unverified) target and full scrollable message with character count, then runs
+  `ShortcutSender` in `ConduitActionViewModel` (so configuration changes during send do not duplicate the
+  prompt; `launch/ShortcutSender.kt` also holds the models and `ShortcutChatStore` persisting named chat
+  targets in `filesDir/shortcut-chats.json`) against the production `ShortcutSendBackend` in
+  `launch/ShortcutSendRuntime.kt` (bound to `ConduitApp`/`Connection`) and returns the outcome in result extras.
 
 ## Packages
 

@@ -5,6 +5,8 @@ import app.conduit.android.net.RpcSocketClosedException
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -573,5 +575,51 @@ class ShortcutSenderTest {
         assertEquals(600, spoken.length)
         assertEquals("a".repeat(599) + "…", spoken)
         assertNotNull(spoken)
+    }
+
+    @Test fun `session authority queued admission receipt is accepted on an idle or new chat`() {
+        val authorityReceipt = buildJsonObject {
+            put("status", "queued")
+            put("admission_id", "adm-1")
+        }
+        assertEquals(
+            PromptSubmissionOutcome.Accepted,
+            PromptSubmissionOutcome.fromGatewayResult(authorityReceipt, speaksSessionAuthority = true, isRunning = false),
+        )
+        assertEquals(
+            PromptSubmissionOutcome.Queued,
+            PromptSubmissionOutcome.fromGatewayResult(authorityReceipt, speaksSessionAuthority = true, isRunning = true),
+        )
+        assertEquals(
+            PromptSubmissionOutcome.Accepted,
+            PromptSubmissionOutcome.fromGatewayResult(authorityReceipt, speaksSessionAuthority = false, isRunning = false),
+        )
+
+        val forwardedLegacy = buildJsonObject {
+            put("status", "queued")
+            put("admission_id", "adm-2")
+            put("forwarded", true)
+        }
+        assertEquals(
+            PromptSubmissionOutcome.Queued,
+            PromptSubmissionOutcome.fromGatewayResult(forwardedLegacy, speaksSessionAuthority = false, isRunning = false),
+        )
+
+        assertEquals(
+            PromptSubmissionOutcome.Accepted,
+            PromptSubmissionOutcome.fromGatewayResult(buildJsonObject { put("status", "streaming") }, false, false),
+        )
+        assertEquals(
+            PromptSubmissionOutcome.Queued,
+            PromptSubmissionOutcome.fromGatewayResult(buildJsonObject { put("status", "queued") }, false, false),
+        )
+        assertEquals(
+            PromptSubmissionOutcome.Steered,
+            PromptSubmissionOutcome.fromGatewayResult(buildJsonObject { put("status", "steered") }, false, false),
+        )
+        assertEquals(
+            PromptSubmissionOutcome.Redirected,
+            PromptSubmissionOutcome.fromGatewayResult(buildJsonObject { put("status", "redirected") }, false, false),
+        )
     }
 }

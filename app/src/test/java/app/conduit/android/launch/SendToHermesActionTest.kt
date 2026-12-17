@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Looper
 import app.conduit.android.MainActivity
 import app.conduit.android.R
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -307,6 +308,162 @@ class SendToHermesActionTest {
     }
 
     @Test
+    fun recreateDuringSendingSurvivesRotationWithoutDoubleSending() {
+        val intent = Intent(context, ConduitActionActivity::class.java)
+            .setAction(SendToHermesAction.ACTION_SEND_TO_HERMES)
+            .putExtra(Intent.EXTRA_TEXT, "Wait for reply")
+            .putExtra(SendToHermesAction.EXTRA_WAIT_FOR_ANSWER, true)
+        val pendingReply = CompletableDeferred<ShortcutReply>()
+        var submits = 0
+        SendToHermesActionTestHooks.apply {
+            backend = ShortcutSendBackend(
+                connect = { true },
+                activeProfile = { "default" },
+                createChat = { profile, title -> ShortcutChatTarget("run-1", "stored-1", title, profile) },
+                resumeChat = { "run-1" },
+                reopenChat = { "run-1" },
+                submit = { _, _, _ -> submits++; PromptSubmissionOutcome.Accepted },
+                liveSessions = { emptyList() },
+                latestReply = { pendingReply.await() },
+                sleep = {},
+                now = { 1_000_000L },
+            )
+            signedIn = true
+            locked = false
+        }
+        val controller = Robolectric.buildActivity(ConduitActionActivity::class.java, intent).setup()
+        shadowOf(Looper.getMainLooper()).idle()
+        try {
+            controller.get().confirmSend()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, submits)
+            assertEquals(ActionUiState.Sending, controller.get().uiState)
+
+            controller.recreate()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(ActionUiState.Sending, controller.get().uiState)
+
+            // Confirming again after rotation must be ignored while the original send is in flight.
+            controller.get().confirmSend()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, submits)
+
+            pendingReply.complete(ShortcutReply("Done after rotate"))
+            shadowOf(Looper.getMainLooper()).idle()
+            val resultState = controller.get().uiState as ActionUiState.Result
+            assertEquals("Done after rotate", resultState.text)
+            assertEquals("answered", resultState.outcomeKey)
+            assertEquals(Activity.RESULT_OK, shadowOf(controller.get()).resultCode)
+            assertEquals("Done after rotate", shadowOf(controller.get()).resultIntent?.getStringExtra(SendToHermesAction.EXTRA_REPLY_TEXT))
+            assertEquals(1, submits)
+        } finally {
+            if (!pendingReply.isCompleted) pendingReply.cancel()
+            if (!controller.get().isDestroyed) controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun processDeathDuringSendingDoesNotReturnToConfirm() {
+        val intent = Intent(context, ConduitActionActivity::class.java)
+            .setAction(SendToHermesAction.ACTION_SEND_TO_HERMES)
+            .putExtra(Intent.EXTRA_TEXT, "In flight")
+            .putExtra(SendToHermesAction.EXTRA_WAIT_FOR_ANSWER, true)
+        val pendingReply = CompletableDeferred<ShortcutReply>()
+        var submits = 0
+        SendToHermesActionTestHooks.apply {
+            backend = ShortcutSendBackend(
+                connect = { true },
+                activeProfile = { "default" },
+                createChat = { profile, title -> ShortcutChatTarget("run-1", "stored-1", title, profile) },
+                resumeChat = { "run-1" },
+                reopenChat = { "run-1" },
+                submit = { _, _, _ -> submits++; PromptSubmissionOutcome.Accepted },
+                liveSessions = { emptyList() },
+                latestReply = { pendingReply.await() },
+                sleep = {},
+                now = { 1_000_000L },
+            )
+            signedIn = true
+            locked = false
+        }
+        val controller = Robolectric.buildActivity(ConduitActionActivity::class.java, intent).setup()
+        shadowOf(Looper.getMainLooper()).idle()
+        val saved = Bundle()
+        try {
+            controller.get().confirmSend()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, submits)
+            assertEquals(ActionUiState.Sending, controller.get().uiState)
+            controller.saveInstanceState(saved)
+        } finally {
+            if (!pendingReply.isCompleted) pendingReply.cancel()
+            controller.pause().stop().destroy()
+        }
+
+        val restored = Robolectric.buildActivity(ConduitActionActivity::class.java, intent).setup(saved)
+        shadowOf(Looper.getMainLooper()).idle()
+        try {
+            assertTrue(restored.get().uiState is ActionUiState.Error)
+            restored.get().confirmSend()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, submits)
+        } finally {
+            restored.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun pickedChatDestinationVerifiesTitleOrMarksUnverified() {
+        val dashboardIntent = Intent(context, ConduitActionActivity::class.java)
+            .setAction(SendToHermesAction.ACTION_SEND_TO_HERMES)
+            .putExtra(Intent.EXTRA_TEXT, "Deploy")
+            .putExtra(SendToHermesAction.EXTRA_PROFILE, "personal")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_SESSION_ID, "prod-1")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_SCOPE_PROFILE, "work")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_KIND, "dashboard")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_TITLE, "Grocery list")
+
+        SendToHermesActionTestHooks.chatTitleLookup = { "Production ops" }
+        withAction(dashboardIntent) { activity, _ ->
+            val confirm = activity.uiState as ActionUiState.Confirm
+            assertEquals("Production ops", confirm.destination)
+            assertFalse(confirm.destinationUnverified)
+            assertEquals("work", confirm.profile)
+        }
+
+        SendToHermesActionTestHooks.chatTitleLookup = { null }
+        withAction(dashboardIntent) { activity, _ ->
+            val confirm = activity.uiState as ActionUiState.Confirm
+            assertEquals("Unverified: Grocery list", confirm.destination)
+            assertTrue(confirm.destinationUnverified)
+            assertEquals("work", confirm.profile)
+        }
+
+        val untitledIntent = Intent(dashboardIntent).apply { removeExtra(SendToHermesAction.EXTRA_CHAT_TITLE) }
+        withAction(untitledIntent) { activity, _ ->
+            val confirm = activity.uiState as ActionUiState.Confirm
+            assertEquals("Unverified chat", confirm.destination)
+            assertTrue(confirm.destinationUnverified)
+        }
+
+        val botIntent = Intent(context, ConduitActionActivity::class.java)
+            .setAction(SendToHermesAction.ACTION_SEND_TO_HERMES)
+            .putExtra(Intent.EXTRA_TEXT, "Status")
+            .putExtra(SendToHermesAction.EXTRA_PROFILE, "personal")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_SESSION_ID, "bot-session")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_SCOPE_PROFILE, "ops-bot")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_KIND, "bot")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_BOT, "ops-bot")
+            .putExtra(SendToHermesAction.EXTRA_CHAT_TITLE, "Grocery list")
+        withAction(botIntent) { activity, _ ->
+            val confirm = activity.uiState as ActionUiState.Confirm
+            assertEquals("ops-bot", confirm.destination)
+            assertFalse(confirm.destinationUnverified)
+            assertEquals("ops-bot", confirm.profile)
+        }
+    }
+
+    @Test
     fun labelsAndResultExtrasAreBuiltFromTheOutcome() {
         val request = ShortcutSendRequest(text = "Hello", chatName = "Notes", profile = "work", waitsForAnswer = true)
         assertEquals("Notes", SendToHermesAction.destinationLabel(request))
@@ -315,8 +472,10 @@ class SendToHermesActionTest {
         assertEquals("New chat", SendToHermesAction.destinationLabel(request.copy(chatName = null)))
         assertEquals("Card", SendToHermesAction.destinationLabel(request.copy(chatName = null, newChatTitle = "Card")))
         val long = "x".repeat(700)
-        assertEquals(600, SendToHermesAction.messagePreview(long).length)
-        assertTrue(SendToHermesAction.messagePreview(long).endsWith("…"))
+        assertEquals(long, SendToHermesAction.messagePreview(long))
+        val overLimit = "  " + "x".repeat(ShortcutSender.MAXIMUM_TEXT_LENGTH + 5) + "  "
+        assertEquals(ShortcutSender.MAXIMUM_TEXT_LENGTH, SendToHermesAction.messagePreview(overLimit).length)
+        assertEquals("x".repeat(ShortcutSender.MAXIMUM_TEXT_LENGTH), SendToHermesAction.messagePreview(overLimit))
 
         val success = SendToHermesAction.successResult(ShortcutSendOutcome.Answered(long))
         assertEquals(long, success.getStringExtra(SendToHermesAction.EXTRA_REPLY_TEXT))

@@ -104,7 +104,13 @@ object ShortcutSendRuntime {
                 checkDashboard(onlyOnDashboard)
                 requireSignedIn()
                 val scope = scopedProfile(chat.profile)
-                PromptSubmissionOutcome.fromGatewayStatus(rpc { connection.sendPromptWithStatus(runtimeId, text, scope) })
+                val isRunning = connection.speaksSessionAuthority &&
+                    catchNonCancel({ emptyList() }) { activeRows(profileOf(chat)) }.any {
+                        (chat.owns(it.runtimeId) || chat.owns(it.storedId) || it.runtimeId == runtimeId) &&
+                            (it.status == "working" || it.status == "waiting")
+                    }
+                val result = rpc { connection.sendPromptResult(runtimeId, text, scope) }
+                PromptSubmissionOutcome.fromGatewayResult(result, connection.speaksSessionAuthority, isRunning)
             },
             liveSessions = { profile ->
                 requireSignedIn()

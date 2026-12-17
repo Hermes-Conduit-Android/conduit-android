@@ -13,6 +13,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.*
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 internal fun String?.cleanOrNull(max: Int = Int.MAX_VALUE): String? =
     this?.trim()?.takeIf { it.isNotEmpty() }?.take(max)
@@ -57,6 +61,26 @@ enum class PromptSubmissionOutcome {
     companion object {
         fun fromGatewayStatus(status: String?) = when (status?.lowercase()) {
             "steered" -> Steered; "redirected" -> Redirected; "queued" -> Queued; else -> Accepted
+        }
+
+        /**
+         * Session-authority gateways return `status = "queued"` on every
+         * admission receipt whether a turn is running or not (iOS
+         * `HermesClient.swift:4199-4211`). Only treat it as [Queued] when a
+         * turn was already running in that chat.
+         */
+        fun fromGatewayResult(
+            result: JsonObject?,
+            speaksSessionAuthority: Boolean,
+            isRunning: Boolean,
+        ): PromptSubmissionOutcome {
+            val status = (result?.get("status") as? JsonPrimitive)?.contentOrNull
+            val hasAdmission = (result?.get("admission_id") as? JsonPrimitive)?.contentOrNull?.isNotEmpty() == true
+            val forwarded = (result?.get("forwarded") as? JsonPrimitive)?.booleanOrNull == true
+            if (speaksSessionAuthority || (hasAdmission && !forwarded)) {
+                return if (isRunning) Queued else Accepted
+            }
+            return fromGatewayStatus(status)
         }
     }
 }

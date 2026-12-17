@@ -19,15 +19,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.AppLanguageController
 import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.ConduitTheme
+import app.conduit.android.ui.tabularNumbers
 import app.conduit.android.ui.theme.*
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** Intent extras, validation, target labels, and result extras for Send to Hermes. */
@@ -81,17 +90,33 @@ object SendToHermesAction {
         )
     }
 
-    fun destinationLabel(request: ShortcutSendRequest): String =
-        request.chat?.let { it.title.cleanOrNull() ?: tr("Picked chat") }
+    fun destinationLabel(request: ShortcutSendRequest, resolvedTitle: String? = null): String =
+        request.chat?.let { picked ->
+            resolvedTitle.cleanOrNull()
+                ?: if (picked.reference.kind == WidgetConversationKind.Bot) {
+                    picked.reference.botName.cleanOrNull() ?: tr("Picked chat")
+                } else {
+                    picked.title.cleanOrNull()?.let { trf("Unverified: %s", it) } ?: tr("Unverified chat")
+                }
+        }
             ?: request.chatName.cleanOrNull()
             ?: request.newChatTitle.cleanOrNull()
             ?: tr("New chat")
 
-    fun profileLabel(request: ShortcutSendRequest, activeProfile: String?): String =
-        request.profile.cleanOrNull() ?: activeProfile.cleanOrNull() ?: "default"
+    fun isDestinationUnverified(request: ShortcutSendRequest, resolvedTitle: String? = null): Boolean =
+        request.chat != null &&
+            request.chat.reference.kind == WidgetConversationKind.Dashboard &&
+            resolvedTitle.cleanOrNull() == null
 
-    fun messagePreview(text: String, maxChars: Int = 600): String =
-        text.trim().let { if (it.length > maxChars) it.take(maxChars - 1) + "…" else it }
+    fun profileLabel(request: ShortcutSendRequest, activeProfile: String?): String =
+        request.chat?.reference?.let { it.botName.cleanOrNull() ?: it.scopeProfile.cleanOrNull() }
+            ?: request.profile.cleanOrNull()
+            ?: activeProfile.cleanOrNull()
+            ?: "default"
+
+    /** Exact text [ShortcutSender] will submit (trimmed, capped at [ShortcutSender.MAXIMUM_TEXT_LENGTH]). */
+    fun messagePreview(text: String, maxChars: Int = ShortcutSender.MAXIMUM_TEXT_LENGTH): String =
+        text.trim().take(maxChars)
 
     fun successResult(outcome: ShortcutSendOutcome): Intent = successResult(outcome.text, outcome.key)
 
@@ -108,15 +133,57 @@ internal object SendToHermesActionTestHooks {
     @Volatile var backend: ShortcutSendBackend? = null
     @Volatile var signedIn: Boolean? = null
     @Volatile var locked: Boolean? = null
-    fun reset() { backend = null; signedIn = null; locked = null }
+    @Volatile var chatTitleLookup: ((ShortcutPickedChat) -> String?)? = null
+    fun reset() { backend = null; signedIn = null; locked = null; chatTitleLookup = null }
 }
 
 internal sealed interface ActionUiState {
     data class Unlock(val available: Boolean) : ActionUiState
-    data class Confirm(val request: ShortcutSendRequest, val destination: String, val profile: String) : ActionUiState
+    data class Confirm(
+        val request: ShortcutSendRequest,
+        val destination: String,
+        val profile: String,
+        val destinationUnverified: Boolean = false,
+    ) : ActionUiState
     data object Sending : ActionUiState
     data class Result(val text: String, val outcomeKey: String) : ActionUiState
     data class Error(val message: String) : ActionUiState
+}
+
+/** Keeps an in-flight Send to Hermes run alive across configuration changes so rotation cannot double-send. */
+internal class ConduitActionViewModel : ViewModel() {
+    private val _uiState = MutableStateFlow<ActionUiState>(ActionUiState.Error(""))
+    val uiState: StateFlow<ActionUiState> = _uiState.asStateFlow()
+
+    var request: ShortcutSendRequest = ShortcutSendRequest(text = "", waitsForAnswer = true)
+        private set
+
+    var initialized: Boolean = false
+        private set
+
+    fun setState(newRequest: ShortcutSendRequest, state: ActionUiState) {
+        request = newRequest
+        _uiState.value = state
+        initialized = true
+    }
+
+    fun startSend(backend: ShortcutSendBackend, chats: ShortcutChatStore) {
+        if (_uiState.value !is ActionUiState.Confirm) return
+        val current = request
+        _uiState.value = ActionUiState.Sending
+        viewModelScope.launch {
+            _uiState.value = catchNonCancel({ e ->
+                ActionUiState.Error(when (e) {
+                    is ShortcutSendError -> e.message
+                    is ShortcutTimeoutException -> ShortcutSendError.notConnected.message
+                    else -> dashboardErrorMessage(e)
+                })
+            }) {
+                val outcome = ShortcutSender(backend, chats).send(current, backend.now() + SendToHermesAction.RUN_TIME_MS)
+                ActionUiState.Result(outcome.text, outcome.key)
+            }
+        }
+    }
 }
 
 /**
@@ -125,9 +192,9 @@ internal sealed interface ActionUiState {
  * App Lock before anything is sent.
  */
 class ConduitActionActivity : FragmentActivity() {
-    private var request = ShortcutSendRequest(text = "", waitsForAnswer = true)
+    private val viewModel by lazy { ViewModelProvider(this)[ConduitActionViewModel::class.java] }
     private lateinit var chats: ShortcutChatStore
-    internal var uiState by mutableStateOf<ActionUiState>(ActionUiState.Error(""))
+    internal val uiState: ActionUiState get() = viewModel.uiState.value
     private var unlocking by mutableStateOf(false)
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguageController.wrap(newBase))
@@ -136,21 +203,30 @@ class ConduitActionActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         chats = ShortcutChatStore(applicationContext)
-        val savedText = savedInstanceState?.getString(STATE_RESULT_TEXT)
-        val savedOutcome = savedInstanceState?.getString(STATE_RESULT_OUTCOME)
-        if (savedText != null && savedOutcome != null) {
-            request = SendToHermesAction.readRequest(intent)
-            setResult(RESULT_OK, SendToHermesAction.successResult(savedText, savedOutcome))
-            uiState = ActionUiState.Result(savedText, savedOutcome)
-        } else {
-            loadIntent(intent)
+        if (!viewModel.initialized) {
+            val savedText = savedInstanceState?.getString(STATE_RESULT_TEXT)
+            val savedOutcome = savedInstanceState?.getString(STATE_RESULT_OUTCOME)
+            when {
+                savedText != null && savedOutcome != null -> viewModel.setState(
+                    SendToHermesAction.readRequest(intent),
+                    ActionUiState.Result(savedText, savedOutcome),
+                )
+                savedInstanceState?.getBoolean(STATE_IN_FLIGHT) == true -> viewModel.setState(
+                    SendToHermesAction.readRequest(intent),
+                    ActionUiState.Error(tr("Conduit was interrupted while sending. Check the chat in Conduit before trying again.")),
+                )
+                else -> loadIntent(intent)
+            }
         }
+        syncResult(viewModel.uiState.value)
+        lifecycleScope.launch { viewModel.uiState.collect(::syncResult) }
 
         setContent {
             ConduitTheme {
                 ConduitBackdrop {
-                    BackHandler(enabled = uiState is ActionUiState.Sending) {}
-                    ActionScreen()
+                    val state by viewModel.uiState.collectAsState()
+                    BackHandler(enabled = state is ActionUiState.Sending) {}
+                    ActionScreen(state)
                 }
             }
         }
@@ -165,25 +241,56 @@ class ConduitActionActivity : FragmentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        (uiState as? ActionUiState.Result)?.let {
-            outState.putString(STATE_RESULT_TEXT, it.text)
-            outState.putString(STATE_RESULT_OUTCOME, it.outcomeKey)
+        when (val state = uiState) {
+            is ActionUiState.Result -> {
+                outState.putString(STATE_RESULT_TEXT, state.text)
+                outState.putString(STATE_RESULT_OUTCOME, state.outcomeKey)
+            }
+            ActionUiState.Sending -> outState.putBoolean(STATE_IN_FLIGHT, true)
+            else -> Unit
         }
     }
 
+    private fun syncResult(state: ActionUiState) = when (state) {
+        is ActionUiState.Result -> setResult(RESULT_OK, SendToHermesAction.successResult(state.text, state.outcomeKey))
+        is ActionUiState.Error -> setResult(RESULT_CANCELED, SendToHermesAction.errorResult(state.message))
+        is ActionUiState.Unlock, is ActionUiState.Confirm, ActionUiState.Sending -> setResult(RESULT_CANCELED)
+    }
+
+    private fun applyState(state: ActionUiState, newRequest: ShortcutSendRequest = viewModel.request) {
+        viewModel.setState(newRequest, state)
+        syncResult(state)
+    }
+
     private fun loadIntent(incoming: Intent?) {
-        setResult(RESULT_CANCELED)
-        request = SendToHermesAction.readRequest(incoming)
+        val parsed = SendToHermesAction.readRequest(incoming)
         val app = application as? ConduitApp
         val saved = savedCredentials(app)
         val signedIn = SendToHermesActionTestHooks.signedIn ?: (saved != null)
-        uiState = if (isLocked(app, saved)) ActionUiState.Unlock(BiometricAuth.isAvailable(this)) else confirmOrError(signedIn, saved?.profile)
+        val next = if (isLocked(app, saved)) {
+            ActionUiState.Unlock(BiometricAuth.isAvailable(this))
+        } else {
+            confirmOrError(parsed, app, saved, signedIn)
+        }
+        applyState(next, parsed)
     }
 
     private fun savedCredentials(app: ConduitApp?) = app?.credentialStore?.load() ?: app?.connection?.savedCredentials()
 
-    private fun isLocked(app: ConduitApp?, saved: app.conduit.android.data.Credentials?): Boolean =
+    private fun isLocked(app: ConduitApp?, saved: Credentials?): Boolean =
         SendToHermesActionTestHooks.locked ?: (app?.appLock?.locked?.value == true || app?.appLock?.needsUnlock(saved) == true)
+
+    private fun lookupPickedChatTitle(app: ConduitApp?, saved: Credentials?, picked: ShortcutPickedChat): String? {
+        if (picked.reference.kind != WidgetConversationKind.Dashboard) return null
+        SendToHermesActionTestHooks.chatTitleLookup?.let { return it(picked).cleanOrNull() }
+        val baseUrl = saved?.baseUrl.cleanOrNull() ?: return null
+        val activeDashboard = app?.dashboardRegistry?.activeId().cleanOrNull()
+        if (picked.dashboardId.isNotEmpty() && activeDashboard != null && !activeDashboard.equals(picked.dashboardId, ignoreCase = true)) {
+            return null
+        }
+        val list = app?.chatCache?.loadList(baseUrl, picked.reference.scopeProfile) ?: return null
+        return list.sessions.firstOrNull { it.id == picked.reference.sessionId }?.title.cleanOrNull()
+    }
 
     private fun unlock() {
         val app = application as? ConduitApp
@@ -194,19 +301,27 @@ class ConduitActionActivity : FragmentActivity() {
             if (!ok) return@launch
             app.appLock.unlocked()
             val saved = savedCredentials(app)?.also(app.connection::resumeSaved)
-            uiState = confirmOrError(saved != null, saved?.profile)
+            applyState(confirmOrError(viewModel.request, app, saved, saved != null))
         }
     }
 
-    private fun confirmOrError(signedIn: Boolean, profile: String?): ActionUiState = when {
-        !signedIn -> errorState(tr("Conduit isn't signed in. Sign in to Conduit first, then try again."))
-        request.text.trim().isEmpty() -> errorState(ShortcutSendError.empty.message)
-        else -> ActionUiState.Confirm(request, SendToHermesAction.destinationLabel(request), SendToHermesAction.profileLabel(request, profile))
-    }
-
-    private fun errorState(message: String): ActionUiState.Error {
-        setResult(RESULT_CANCELED, SendToHermesAction.errorResult(message))
-        return ActionUiState.Error(message)
+    private fun confirmOrError(
+        parsed: ShortcutSendRequest,
+        app: ConduitApp?,
+        saved: Credentials?,
+        signedIn: Boolean,
+    ): ActionUiState = when {
+        !signedIn -> ActionUiState.Error(tr("Conduit isn't signed in. Sign in to Conduit first, then try again."))
+        parsed.text.trim().isEmpty() -> ActionUiState.Error(ShortcutSendError.empty.message)
+        else -> {
+            val resolvedTitle = parsed.chat?.let { lookupPickedChatTitle(app, saved, it) }
+            ActionUiState.Confirm(
+                request = parsed,
+                destination = SendToHermesAction.destinationLabel(parsed, resolvedTitle),
+                profile = SendToHermesAction.profileLabel(parsed, saved?.profile),
+                destinationUnverified = SendToHermesAction.isDestinationUnverified(parsed, resolvedTitle),
+            )
+        }
     }
 
     /** Called only from the explicit Send tap in the confirmation UI (or its test). */
@@ -214,30 +329,17 @@ class ConduitActionActivity : FragmentActivity() {
         if (uiState !is ActionUiState.Confirm) return
         val app = application as? ConduitApp
         if (isLocked(app, savedCredentials(app))) {
-            uiState = ActionUiState.Unlock(BiometricAuth.isAvailable(this))
+            applyState(ActionUiState.Unlock(BiometricAuth.isAvailable(this)))
             return
         }
         val backend = SendToHermesActionTestHooks.backend
-            ?: app?.let { ShortcutSendRuntime.backend(it, request.onlyOnDashboard) }
-            ?: run { uiState = errorState(ShortcutSendError.notConnected.message); return }
-        uiState = ActionUiState.Sending
-        lifecycleScope.launch {
-            uiState = catchNonCancel({ e ->
-                errorState(when (e) {
-                    is ShortcutSendError -> e.message
-                    is ShortcutTimeoutException -> ShortcutSendError.notConnected.message
-                    else -> dashboardErrorMessage(e)
-                })
-            }) {
-                val outcome = ShortcutSender(backend, chats).send(request, backend.now() + SendToHermesAction.RUN_TIME_MS)
-                setResult(RESULT_OK, SendToHermesAction.successResult(outcome))
-                ActionUiState.Result(outcome.text, outcome.key)
-            }
-        }
+            ?: app?.let { ShortcutSendRuntime.backend(it, viewModel.request.onlyOnDashboard) }
+            ?: run { applyState(ActionUiState.Error(ShortcutSendError.notConnected.message)); return }
+        viewModel.startSend(backend, chats)
     }
 
     @Composable
-    private fun ActionScreen() {
+    private fun ActionScreen(state: ActionUiState) {
         val body = MaterialTheme.typography.bodyMedium
         val fill = Modifier.fillMaxWidth()
         val cancel = { setResult(RESULT_CANCELED); finish() }
@@ -252,7 +354,7 @@ class ConduitActionActivity : FragmentActivity() {
         ) {
             Column(Modifier.widthIn(max = ConduitReadableWidth.BANNER_MAX).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD)) {
                 Text(tr("Send to Hermes"), style = MaterialTheme.typography.titleLarge, color = ConduitColors.TextPrimary, modifier = Modifier.semantics { heading() })
-                when (val state = uiState) {
+                when (state) {
                     is ActionUiState.Unlock -> {
                         Text(
                             text = if (state.available) tr("Unlock with biometrics to open your saved sign-in")
@@ -264,6 +366,8 @@ class ConduitActionActivity : FragmentActivity() {
                         ConduitAccentButton(tr("Cancel"), cancel, fill, style = AccentButtonStyle.TONAL)
                     }
                     is ActionUiState.Confirm -> {
+                        val trimmedLength = remember(state.request.text) { state.request.text.trim().length }
+                        val messageText = remember(state.request.text) { SendToHermesAction.messagePreview(state.request.text) }
                         Text(tr("Confirm you want to send this message."), style = body, color = ConduitColors.TextSecondary)
                         ConduitSettingsCard(modifier = fill) {
                             Column(fill) {
@@ -272,13 +376,30 @@ class ConduitActionActivity : FragmentActivity() {
                                 SettingsInfoRow(tr("Profile"), state.profile)
                                 ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
                                 Column(fill.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
-                                    Text(tr("Message"), style = body, color = ConduitColors.TextSecondary)
+                                    Row(fill, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(tr("Message"), style = body, color = ConduitColors.TextSecondary)
+                                        Text(
+                                            trf("%s characters", messageText.length),
+                                            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                                            color = ConduitColors.TextSecondary,
+                                        )
+                                    }
+                                    if (trimmedLength > ShortcutSender.MAXIMUM_TEXT_LENGTH) {
+                                        Text(
+                                            trf("The text was cut to its first %s characters.", ShortcutSender.MAXIMUM_TEXT_LENGTH.toString()),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ConduitColors.Attention,
+                                        )
+                                    }
                                     Text(
-                                        SendToHermesAction.messagePreview(state.request.text), style = body, color = ConduitColors.TextPrimary,
+                                        messageText, style = body, color = ConduitColors.TextPrimary,
                                         modifier = fill.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                                     )
                                 }
                             }
+                        }
+                        if (state.destinationUnverified) {
+                            SettingsNoticeBanner(message = tr("Conduit couldn't verify this chat name on this device."))
                         }
                         Row(fill, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
                             ConduitAccentButton(tr("Cancel"), cancel, Modifier.weight(1f), style = AccentButtonStyle.TONAL)
@@ -313,5 +434,6 @@ class ConduitActionActivity : FragmentActivity() {
     private companion object {
         const val STATE_RESULT_TEXT = "result_text"
         const val STATE_RESULT_OUTCOME = "result_outcome"
+        const val STATE_IN_FLIGHT = "send_in_flight"
     }
 }

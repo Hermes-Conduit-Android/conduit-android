@@ -208,15 +208,19 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 (`app.conduit.android.action.SEND_TO_HERMES`). It accepts message text,
 an optional chat name, profile, new-chat title, wait-for-answer flag, and
 dashboard id. External invocations always open a confirmation screen
-showing the target and a message preview before anything is sent; no app
-can send silently. If App Lock is set, the saved sign-in must be unlocked
-first. The sender trims and caps text at 20,000 characters, can wait up to
-25 seconds for a reply, reuses named chats (including case-insensitively,
-up to 40 remembered per profile), and recovers from dropped connections
-and reaped runtimes without duplicating a prompt. The result extras carry
-the full reply text, a shortened spoken form, and the outcome. The other
-iOS Siri-style shortcuts (Log to Hermes, Call a bot, Ask about the screen)
-are not ported yet.
+showing the target (verifying a picked chat's title against the local chat
+cache or marking caller-supplied labels as unverified), the profile, and
+the full scrollable message with its character count before anything is
+sent; no app can send silently. In-flight sends live in a `ViewModel` so
+rotation does not cancel or duplicate a send. If App Lock is set, the saved
+sign-in must be unlocked first. The sender trims and caps text at 20,000
+characters, can wait up to 25 seconds for a reply, reuses named chats
+(including case-insensitively, up to 40 remembered per profile), and
+recovers from dropped connections and reaped runtimes without duplicating a
+prompt. The result extras carry the full reply text, a shortened spoken
+form, and the outcome. The other iOS Siri-style shortcuts (Log to Hermes,
+Call a bot, Ask about the screen) are not ported yet; they need Assistant
+App Actions.
 
 ### QR pairing scanner
 

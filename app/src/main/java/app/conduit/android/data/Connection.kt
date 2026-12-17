@@ -1194,13 +1194,11 @@ class Connection(
     }
 
     /**
-     * `prompt.submit {session_id, text, profile?}` -> its gateway `status`
-     * (`streaming`, `steered`, `redirected`, `queued`), for Send to Hermes.
+     * `prompt.submit {session_id, text, profile?}` -> its gateway result object
+     * (`status`, `admission_id`, `forwarded`, ...), for Send to Hermes.
      */
-    suspend fun sendPromptWithStatus(id: String, text: String, profile: String? = null): String? {
-        val result = promptSubmit(id, text, queued = false, profile = profile)
-        return ((result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
-    }
+    suspend fun sendPromptResult(id: String, text: String, profile: String? = null): JsonObject? =
+        promptSubmit(id, text, queued = false, profile = profile) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
