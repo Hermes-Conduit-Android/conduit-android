@@ -93,6 +93,9 @@ interface ConduitConnection {
     /** Settings > Connection > Cloudflare Access > Clear. */
     fun clearCloudflareAccess() {}
 
+    /** Use biometrics changed in Settings: the open sign-in follows at once. */
+    fun updateRequireBiometric(on: Boolean) {}
+
     /**
      * A message waits for the connection: the quiet return window ends, so
      * the status explains the wait (iOS `endQuietReturn`,
@@ -459,6 +462,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override fun updateCloudflareAccess(clientId: String, clientSecret: String) =
         inner.updateCloudflareAccess(clientId, clientSecret)
     override fun clearCloudflareAccess() = inner.clearCloudflareAccess()
+    override fun updateRequireBiometric(on: Boolean) = inner.updateRequireBiometric(on)
 
     override suspend fun sessions(): List<SessionSummary> = inner.sessions()
     override suspend fun profiles(): List<String> = inner.profiles()

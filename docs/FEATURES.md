@@ -218,9 +218,40 @@ The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
 and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick
 Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot launcher,
 not an on/off toggle: tapping it unlocks the phone if needed and opens a
-new chat through the same `newChat` link. Current limits: the widget shows
-no workspace or profile labels, no resume-last-chat title, and no chats
-list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
+new chat through the same `newChat` link.
+
+Each placed widget has its own settings, shown when it is
+added and, on launchers that support reconfiguring (Android 9 and later), from
+the launcher's widget menu. A live preview at the top shows the widget at
+compact, standard or expanded size, and every change appears in it at once.
+Choose a **Theme** (JARVIS HUD, Retro terminal, AMOLED or Material You), an
+accent colour, background opacity, picture shape and a decorative border, and
+**Show private content** (off by default). Material You also offers **Follow
+app**, **Light** and **Dark**, and follows the system's dynamic colours on
+Android 12 and later. **Reset appearance to theme defaults** undoes the look
+choices. The launcher widget (Open Conduit, New Chat, Talk) and the Agent Dock
+share these themes. Widgets saved before themes existed keep their light or
+dark choice as Material You. Backing out of the first setup removes the new widget.
+Where a launcher cannot reconfigure, remove the widget and add it again.
+
+**Agent Dock** is a separate picker entry. Open Bots in Conduit to load the
+roster **before** adding or reconfiguring a dock (the picker lists only
+loaded agents, and Save needs a signed-in, unlocked account), then select and order up to six agents in the widget settings.
+Its layout is **Automatic** or one of **Horizontal** (one row), **Grid** (up to
+two rows) and **List** (picture, name, chat icon), chosen from the widget's real
+size. Picture size (automatic, small, medium, large), header and names can be
+hidden or changed per widget; the header appears only when the widget is tall
+enough, and carries the settings shortcut; a new dock is placed tall enough for it. Names follow the system font size up to 130%. A locked or signed-out dock shows a lock glyph and a tap opens Conduit. It offers generic
+labels by default. **Show private content** puts agent names and pictures on
+the home screen for anyone who can see or unlock the phone; it does not depend
+on app lock, which still guards opening a chat. The last loaded roster stays
+on screen while Conduit is briefly disconnected (kept in memory only, cleared
+on sign-out, account change and app lock, and never used as authorization).
+Agents without a picture show their initials. Pictures come from the ones Conduit already keeps on this device. Tapping a tile opens its existing Bot Chat after checking access. If the chat
+is unavailable, open it first from Bots in Conduit.
+Restored docks need their agents selected again.
+
+Current limits: the widget shows no workspace or profile labels, no resume-last-chat title, and no chats list; Pulse, Usage, and Conduit-chan widgets are unavailable.
 
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.

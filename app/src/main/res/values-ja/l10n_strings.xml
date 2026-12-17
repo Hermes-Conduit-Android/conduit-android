@@ -1923,6 +1923,7 @@
     <string name="l_e49578edcffe" formatted="false">"アクセントカラー"</string>
     <string name="l_e49812477192" formatted="false">"このルームは新しいアプリで設定された方法で応答します。別の方法を選ぶまでそのままです。"</string>
     <string name="l_e4e7bf3058f3" formatted="false">"保存できませんでした。もう一度お試しください。"</string>
+    <string name="l_e4fb25be04fe" formatted="false">"%sを追加"</string>
     <string name="l_e53c1be43323" formatted="false">"コード実行モード"</string>
     <string name="l_e55df441e895" formatted="false">"割り当て"</string>
     <string name="l_e56b7ba7357f" formatted="false">"プラグインがペアリングを確認しませんでした。"</string>

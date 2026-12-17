@@ -1981,6 +1981,7 @@
     <string name="l_e49578edcffe" formatted="false">"Couleur d’accent"</string>
     <string name="l_e49812477192" formatted="false">"Ce salon répond d’une façon définie dans une app plus récente. Il reste ainsi tant que vous n’en choisissez pas une autre."</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Impossible d’enregistrer. Réessaie."</string>
+    <string name="l_e4fb25be04fe" formatted="false">"Ajouter %s"</string>
     <string name="l_e53c1be43323" formatted="false">"Mode d'exécution du code"</string>
     <string name="l_e55df441e895" formatted="false">"Assignation"</string>
     <string name="l_e56b7ba7357f" formatted="false">"Le plugin n’a pas confirmé le jumelage."</string>

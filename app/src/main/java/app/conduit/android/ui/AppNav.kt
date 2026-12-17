@@ -39,6 +39,7 @@ import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
 import app.conduit.android.launch.CallBotPlan
 import app.conduit.android.launch.CallBotPrepareResult
+import app.conduit.android.launch.resolveDockTap
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
@@ -401,6 +402,21 @@ fun AppNav(
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
+    val dockTap by app.agentDock.taps.collectAsStateWithLifecycle()
+    LaunchedEffect(dockTap, currentRoute?.destination?.route == ROUTE_SIGNIN) {
+        val tap = dockTap ?: return@LaunchedEffect
+        val entry = nav.currentBackStackEntry ?: return@LaunchedEffect
+        val route = if (entry.destination.route == ROUTE_SIGNIN) null
+        else resolveDockTap(app, connection, tap)
+        if (app.agentDock.taps.value != tap) return@LaunchedEffect
+        if (route != null && nav.currentBackStackEntry?.id == entry.id) {
+            nav.navigate(route) { launchSingleTop = true }
+        } else {
+            android.widget.Toast.makeText(app, tr("Selected agent is unavailable"), android.widget.Toast.LENGTH_SHORT).show()
+        }
+        app.agentDock.taps.compareAndSet(tap, null)
+    }
+
     val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(botLink, currentRoute?.destination?.route) {
         val link = botLink ?: return@LaunchedEffect
@@ -497,6 +513,7 @@ fun AppNav(
                             connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
                             biometricsAvailable = BiometricAuth.isAvailable(app),
                             startEmptyForNewDashboard = hasExistingSessionBelow,
+                            onSignedIn = app.appLock::unlocked,
                         )
                     }
                 },
@@ -555,7 +572,10 @@ fun AppNav(
                                 )
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
-                            onBiometricLockChanged = { app.chatShortcuts.refresh() },
+                            onBiometricLockChanged = {
+                                app.chatShortcuts.refresh()
+                                app.agentDock.changed()
+                            },
                             mutesApi = ChatMutesApi(
                                 request = { method, path, body ->
                                     val profile = connection.savedCredentials()?.profile ?: "default"

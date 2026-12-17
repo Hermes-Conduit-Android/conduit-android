@@ -159,6 +159,27 @@ class SignInViewModelTest {
         assertEquals("That address isn't a Hermes dashboard.", vm.state.value.error)
     }
 
+    // --- the app lock after a sign-in ---
+
+    @Test
+    fun `a completed sign-in reports it so the launch counts as unlocked`() = runTest {
+        var reported = 0
+        val vm = SignInViewModel(FakeConnection(), FakeAuthSource(authRequired = false), onSignedIn = { reported++ })
+        vm.onUrlChange("http://127.0.0.1:9119"); vm.checkUrl(); advanceUntilIdle()
+        assertEquals(1, reported)
+    }
+
+    @Test
+    fun `a failed sign-in does not report an unlock`() = runTest {
+        var reported = 0
+        val conn = FakeConnection(signInError = AuthError.BadCredentials)
+        val vm = SignInViewModel(conn, FakeAuthSource(authRequired = true, password = true), onSignedIn = { reported++ })
+        vm.onUrlChange("http://100.64.1.2:9119"); vm.checkUrl(); advanceUntilIdle()
+        vm.onUsernameChange("user"); vm.onPasswordChange("nope")
+        vm.signInWithPassword(); advanceUntilIdle()
+        assertEquals(0, reported)
+    }
+
     // --- three modes ---
 
     @Test

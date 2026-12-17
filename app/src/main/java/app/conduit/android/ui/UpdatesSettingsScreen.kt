@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.BuildConfig
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.AccentButtonStyle
@@ -437,6 +438,10 @@ internal fun UpdatesSettingsContent(
                         label = tr("Installed version"),
                         value = if (currentVersionName.isBlank()) "—" else "v$currentVersionName",
                     )
+                    if (BuildConfig.BUILD_COMMIT.isNotEmpty()) {
+                        ConduitHairlineDivider(insetStart = 14.dp)
+                        SettingsInfoRow(label = tr("Debug build"), value = BuildConfig.BUILD_COMMIT)
+                    }
                     ConduitHairlineDivider(insetStart = 14.dp)
                     SettingsInfoRow(label = tr("Status"), value = statusText)
                     if (lastCheckedAtMillis > 0L) {

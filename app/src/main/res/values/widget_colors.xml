@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher widget palettes. Text on surface is at least 7:1 in both. -->
+    <color name="widget_surface_dark">#FF1C1B22</color>
+    <color name="widget_text_dark">#FFFFFFFF</color>
+    <color name="widget_surface_light">#FFF4F1EA</color>
+    <color name="widget_text_light">#FF1C1B22</color>
+</resources>

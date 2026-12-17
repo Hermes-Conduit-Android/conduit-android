@@ -180,6 +180,17 @@ jobs:
         run: |
           ./gradlew :app:testDebugUnitTest --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx2g"
 
+      # Simulated renders of every widget theme (docs/widgets/DESIGN.md), written by
+      # WidgetGalleryTest. Not launcher screenshots.
+      - name: Upload widget gallery
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: widget-gallery-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+          path: app/build/widget-gallery/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run lint and debug build
         env:
           GRADLE_OPTS: "-Xmx3g"

@@ -95,6 +95,16 @@ class BotPictureStore(
         File(base, "$key.meta.tmp").delete()
     }
 
+    /** Forgets every stored picture (the sign-in changed: names can repeat across accounts). */
+    @Synchronized
+    fun clear() {
+        generation += 1
+        root?.listFiles()?.forEach { it.delete() }
+    }
+
+    /** Bumped by [clear]; reads and fetches that began earlier belong to the old sign-in and are dropped. */
+    @Volatile private var generation = 0
+
     /** Whether [stored] is older than the TTL at [now]. */
     fun isStale(stored: Stored, now: Long = clock()): Boolean =
         stored.fetchedAt <= 0L || now - stored.fetchedAt >= ttlMs
@@ -115,17 +125,20 @@ class BotPictureStore(
         onRefreshed: suspend (ByteArray) -> Unit = {},
     ): ByteArray? {
         if (name.isBlank()) return null
+        val epoch = generation
         val cached = withContext(ioDispatcher) { read(name) }
+        if (epoch != generation) return null
         if (cached != null && !forceRefresh) {
             if (!isStale(cached)) return cached.bytes
             // Serve the stale copy now; the re-read happens behind it.
-            scope.launch { refreshInBackground(name, cached.bytes, fetch, onRefreshed) }
+            scope.launch { refreshInBackground(name, cached.bytes, epoch, fetch, onRefreshed) }
             return cached.bytes
         }
         val fresh = fetchQuietly(fetch)
+        if (epoch != generation) return null
         if (fresh != null && fresh.isNotEmpty()) {
-            withContext(ioDispatcher) { put(name, fresh) }
-            return fresh
+            withContext(ioDispatcher) { putIfCurrent(name, fresh, epoch) }
+            return if (epoch == generation) fresh else null
         }
         return cached?.bytes
     }
@@ -133,14 +146,15 @@ class BotPictureStore(
     private suspend fun refreshInBackground(
         name: String,
         staleBytes: ByteArray,
+        epoch: Int,
         fetch: suspend () -> ByteArray?,
         onRefreshed: suspend (ByteArray) -> Unit,
     ) {
         val fresh = fetchQuietly(fetch)
-        if (fresh == null || fresh.isEmpty()) return
+        if (fresh == null || fresh.isEmpty() || epoch != generation) return
         val changed = !fresh.contentEquals(staleBytes)
-        withContext(ioDispatcher) { put(name, fresh) }
-        if (!changed) return
+        withContext(ioDispatcher) { putIfCurrent(name, fresh, epoch) }
+        if (!changed || epoch != generation) return
         try {
             onRefreshed(fresh)
         } catch (e: CancellationException) {
@@ -149,6 +163,10 @@ class BotPictureStore(
             // The disk copy is replaced either way; a caller that cannot
             // redraw now picks the new bytes up on its next read.
         }
+    }
+
+    @Synchronized private fun putIfCurrent(name: String, bytes: ByteArray, epoch: Int) {
+        if (epoch == generation) put(name, bytes)
     }
 
     private suspend fun fetchQuietly(fetch: suspend () -> ByteArray?): ByteArray? = try {

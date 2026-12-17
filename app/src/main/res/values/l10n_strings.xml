@@ -2725,6 +2725,7 @@
     <string name="l_e49812477192" formatted="false">"This room answers in a way set in a newer app. It stays that way unless you pick another."</string>
     <string name="l_e4c6097e1ae4" formatted="false">"Write your message…"</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Couldn't save that. Try again."</string>
+    <string name="l_e4fb25be04fe" formatted="false">"Add %s"</string>
     <string name="l_e53c1be43323" formatted="false">"Code execution mode"</string>
     <string name="l_e53d42daa22f" formatted="false">"Reach Hermes with a Cloudflare Tunnel"</string>
     <string name="l_e55df441e895" formatted="false">"Assignment"</string>

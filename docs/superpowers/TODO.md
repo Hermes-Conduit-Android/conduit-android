@@ -33,7 +33,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 
 - **Sort it out / Remember it share actions.** The two share actions are not ported. Picking an existing chat when sharing is also outstanding.
 - **Widget labels and resume title.** The launcher widget has no workspace/profile labels and no resume-last-chat title; both need iOS' widget snapshot.
-- **Bots / Pulse / Usage widgets.** Only the open / New Chat / Talk launcher widget exists. The Bots, Pulse, and Usage widgets are not ported.
+- **Pulse / Usage widgets.** The launcher and Agent Dock widgets are available. Pulse and Usage widgets are still unported.
 - **`conduit://new` link.** Entry handling exists in `MainActivity.kt` (scheme `conduit`, host `new` opens New Chat). Verify its depth against iOS before treating the link as done; the pre-rewrite TODO listed the link itself as not ported.
 - **Assistant App Actions.** Chat indexing is built (`GET_THING` shortcuts in `launch/AppShortcuts.kt`, `launch/ChatShortcutIndexer.kt`, `res/xml/shortcuts.xml`), Send to Hermes is built (`launch/ShortcutSender.kt`, `launch/ConduitActionActivity.kt`, `res/xml/shortcuts.xml`), Log to Hermes is ported as the sealed shortcut inbox broadcast receiver (`launch/LogToHermesReceiver.kt`) and Settings > Shortcuts inbox (`ui/ShortcutInboxScreen.kt`), and Call a Bot is built (`res/xml/shortcuts.xml`, `launch/CallBotAction.kt`, matching iOS's parameterised `CallBotIntent`). Ask about the screen is still not built.
 - **Pair a Computer.** Sending sign-ins to another device is not ported.

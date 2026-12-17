@@ -24,7 +24,14 @@ android {
         targetSdk = 36
         versionCode = 18
         versionName = "0.2.12"
+        // Debug builds only: the Git commit, shown under Settings > Updates. Empty elsewhere.
+        buildConfigField("String", "BUILD_COMMIT", "\"\"")
     }
+
+    val gitCommit = providers.exec {
+        commandLine("git", "rev-parse", "--short=9", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }
 
     // Release signing for Google Play: read from keystore.properties, which is
     // git-excluded (see docs/PLAY-RELEASE.md). Without the file a release build
@@ -51,6 +58,7 @@ android {
             // pairing untouched. No versionNameSuffix: the in-app updater
             // would rank "-debug" below the release and offer a broken update.
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "BUILD_COMMIT", "\"${runCatching { gitCommit.get() }.getOrDefault("unknown")}\"")
         }
         release {
             // Shrinking is left OFF on purpose for the first release: nothing
@@ -64,6 +72,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {

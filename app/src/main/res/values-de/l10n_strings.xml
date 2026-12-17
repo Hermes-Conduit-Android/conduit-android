@@ -1952,6 +1952,7 @@
     <string name="l_e49578edcffe" formatted="false">"Akzentfarbe"</string>
     <string name="l_e49812477192" formatted="false">"Dieser Raum antwortet auf eine Weise, die in einer neueren App festgelegt wurde. Das bleibt so, bis du etwas anderes wählst."</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Konnte das nicht speichern. Versuch es noch einmal."</string>
+    <string name="l_e4fb25be04fe" formatted="false">"%s hinzufügen"</string>
     <string name="l_e53c1be43323" formatted="false">"Codeausführungsmodus"</string>
     <string name="l_e55df441e895" formatted="false">"Zuweisung"</string>
     <string name="l_e56b7ba7357f" formatted="false">"Das Plugin hat die Kopplung nicht bestätigt."</string>

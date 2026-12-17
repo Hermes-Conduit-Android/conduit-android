@@ -129,6 +129,8 @@ class SignInViewModel(
      * exactly as it was. Only a completed sign-in replaces it.
      */
     private val startEmptyForNewDashboard: Boolean = false,
+    /** A sign-in just completed on this screen: the person is here and was just asked for their credentials. */
+    private val onSignedIn: () -> Unit = {},
 ) : ViewModel() {
 
     // iOS starts the switch on when the phone has Face ID / Touch ID.
@@ -874,6 +876,7 @@ class SignInViewModel(
                     cfCookieHeader = cfCookieHeaderFor(baseUrl),
                 ),
             )
+            onSignedIn()
             _state.update { it.copy(busy = false, error = null, signedIn = true, hasRememberedDashboard = true) }
         } catch (e: AuthError) {
             restoreCloudflareAccess()
