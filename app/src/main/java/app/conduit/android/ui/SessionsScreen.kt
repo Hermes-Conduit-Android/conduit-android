@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -379,6 +380,12 @@ fun SessionsScreen(
     }
     val localHasShortcutData = shortcutScope?.let { shortcutSnapshot.hasLocalData(it) } == true
     val showsShortcutInbox = pluginCaps.servesShortcutInbox || localHasShortcutData
+    val phoneSyncPrefsFlow = remember(appInstance) {
+        appInstance?.let { app -> runCatching { app.phoneSyncController.preferences }.getOrNull() }
+            ?: MutableStateFlow(app.conduit.android.phone.PhoneSyncPreferences())
+    }
+    val phoneSyncPrefs by phoneSyncPrefsFlow.collectAsStateWithLifecycle()
+    val showsPhoneSettings = pluginCaps.servesPhoneSync || phoneSyncPrefs.isOn
     val effectiveServesBotWorkstreams = servesBotWorkstreams ?: pluginCaps.servesBotWorkstreams
     val handleOpenWorkstream: (String, String) -> Unit = { sessionId, profile ->
         (onOpenWorkstreamSession ?: onOpenChat)(sessionId, profile)
@@ -741,6 +748,13 @@ fun SessionsScreen(
                     BackHandler { openInfoPage = null }
                     HealthSettingsScreen(onBack = { openInfoPage = null })
                 }
+                openInfoPage == "phone" -> {
+                    BackHandler { openInfoPage = null }
+                    PhoneSettingsScreen(
+                        onBack = { openInfoPage = null },
+                        pluginCapabilities = pluginCaps,
+                    )
+                }
                 openInfoPage == "location" -> {
                     BackHandler { openInfoPage = null }
                     LocationSettingsScreen(onBack = { openInfoPage = null })
@@ -988,6 +1002,7 @@ fun SessionsScreen(
                                         onOpenChat = onOpenChat,
                                         onNewChat = onNewChat,
                                         showBackButton = false,
+                                        onOpenPhoneSettings = { openInfoPage = "phone" },
                                     )
                                 }
 
@@ -1028,6 +1043,7 @@ fun SessionsScreen(
                                         savedDashboardsCount = viewModel.savedDashboards().size,
                                         biometricOn = biometricOn,
                                         notificationsAvailable = pushClient != null,
+                                        showsPhoneSettings = showsPhoneSettings,
                                         showsShortcutInbox = showsShortcutInbox,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,
@@ -2839,6 +2855,7 @@ private fun SettingsTab(
     savedDashboardsCount: Int,
     biometricOn: Boolean,
     notificationsAvailable: Boolean,
+    showsPhoneSettings: Boolean = false,
     showsShortcutInbox: Boolean = false,
     updateState: UpdateState = UpdateState.Idle,
     hasAvailableUpdate: Boolean = false,
@@ -3191,6 +3208,16 @@ private fun SettingsTab(
                                 iconTint = ConduitColors.Destructive,
                                 onClick = { onOpenInfo("health") },
                             )
+                            if (showsPhoneSettings) {
+                                ConduitHairlineDivider()
+                                SettingsBadgeRow(
+                                    title = tr("Calendar & phone"),
+                                    subtitle = tr("Share calendar and reminders with Hermes"),
+                                    icon = Icons.Rounded.CalendarMonth,
+                                    iconTint = ConduitColors.Accent,
+                                    onClick = { onOpenInfo("phone") },
+                                )
+                            }
                             if (showsShortcutInbox) {
                                 ConduitHairlineDivider()
                                 SettingsBadgeRow(
