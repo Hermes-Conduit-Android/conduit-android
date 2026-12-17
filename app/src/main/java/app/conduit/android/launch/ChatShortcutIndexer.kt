@@ -120,6 +120,31 @@ object ChatIndex {
         return keptSessions + keptBots
     }
 
+    /** Prefers a unique exact match over [exactLabels], then a unique substring match over [partialLabels]; fails closed on ambiguity. */
+    internal fun <T> matchUnique(
+        query: String,
+        items: List<T>,
+        partialLabels: (T) -> Sequence<String>,
+        exactLabels: (T) -> Sequence<String> = partialLabels,
+    ): T? {
+        val target = clean(query)
+        if (target.isEmpty() || items.isEmpty()) return null
+        val exact = items.filter { item -> exactLabels(item).any { clean(it).equals(target, ignoreCase = true) } }
+        if (exact.isNotEmpty()) return exact.singleOrNull()
+        return items.filter { item -> partialLabels(item).any { clean(it).contains(target, ignoreCase = true) } }.singleOrNull()
+    }
+
+    /** Matches a `GET_THING` `thingName` query against indexed [entries], failing closed on ambiguity. */
+    fun matchThingName(query: String, entries: List<ChatShortcutEntry>): ChatShortcutEntry? = matchUnique(
+        query = query,
+        items = entries,
+        partialLabels = { sequenceOf(it.capabilityValue, it.shortLabel) },
+        exactLabels = {
+            if (it.kind == WidgetConversationKind.Bot) sequenceOf(it.capabilityValue, it.shortLabel, it.profile)
+            else sequenceOf(it.capabilityValue, it.shortLabel)
+        },
+    )
+
     private fun sessionLinkUri(sessionId: String, profile: String, dashboardId: String): String? {
         val base = "conduit://session/${enc(sessionId)}?profile=${enc(profile)}"
         return listOf("$base&dashboard=${enc(dashboardId)}", base).firstOrNull {
@@ -150,8 +175,28 @@ class ChatShortcutIndexer(
     private var sessions: List<SessionSummary> = emptyList()
     private var pinnedIds: List<String> = emptyList()
     private var bots: List<BotProfile> = emptyList()
+    private var latestEntries: List<ChatShortcutEntry> = emptyList()
     private var job: Job? = null
     private var generation = 0L
+
+    /** Resolves a `GET_THING` `thingName` against the latest indexed entries (or live inputs if unbuilt). */
+    fun resolveThingName(query: String): ChatShortcutEntry? {
+        val ctx = contextProvider() ?: return null
+        val (cached, s, p, b) = synchronized(lock) {
+            listOf(latestEntries, sessions, pinnedIds, bots)
+        }
+        @Suppress("UNCHECKED_CAST")
+        val entries = (cached as List<ChatShortcutEntry>).ifEmpty {
+            ChatIndex.build(
+                context = ctx,
+                sessions = s as List<SessionSummary>,
+                pinnedIds = p as List<String>,
+                bots = b as List<BotProfile>,
+                limit = maxEntriesProvider(),
+            )
+        }
+        return ChatIndex.matchThingName(query, entries)
+    }
 
     fun updateSessions(rows: List<SessionSummary>, pinnedIds: List<String>) = update {
         sessions = rows
@@ -181,6 +226,7 @@ class ChatShortcutIndexer(
         generation++
         job?.cancel()
         job = null
+        latestEntries = emptyList()
         publish(emptyList())
     }
 
@@ -192,7 +238,12 @@ class ChatShortcutIndexer(
             delay(debounceMs)
             val (s, p, b) = synchronized(lock) { Triple(sessions, pinnedIds, bots) }
             val entries = ChatIndex.build(contextProvider(), s, p, b, maxEntriesProvider())
-            synchronized(lock) { if (gen == generation) publish(entries) }
+            synchronized(lock) {
+                if (gen == generation) {
+                    latestEntries = entries
+                    publish(entries)
+                }
+            }
         }
     }
 }

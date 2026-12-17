@@ -26,6 +26,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
+| `ui/orbs/` | Procedural dotted working-state orbs (`thinking-orbs` port) | `OrbCore.kt`, `OrbModes.kt`, `ThinkingOrb.kt`, `ConduitOrb.kt` |
 | `ui/render/` | Markdown parsing (parser/splitter Java-only; inline/highlighter use Compose types) | `MarkdownDocumentParser.kt`, `MarkdownSplitter.kt`, `InlineMarkdownParser.kt`, `CodeHighlighter.kt` |
 | `ui/theme/` | Colors, surfaces, appearance settings | `ConduitColors.kt`, `Appearance.kt` (`AppearanceSettings`) |
 | `ui/work/` | BotWork beside pane inside chat | `BotWorkPanel.kt`, `BotWorkBesidePane.kt`, `BotWorkQuestionCards.kt` |
@@ -157,7 +158,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutBroadcastAuth`, `ShortcutEvent`, the
   OTP/magic-link filter, `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store,
   `ShortcutInboxLocalState`, `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`;
-  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action).
+  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action),
+  `ThingLookupBus` (`LaunchRequests.kt`) for the `GET_THING` `thingName` fallback when Assistant launches without a shortcut URI,
+  and `ScreenQuestion.kt` (`ScreenQuestionPolicy`, `ScreenQuestionStore`, `PendingScreenshot`, `ScreenQuestionRequest`,
+  `ParkedScreenQuestion`, owned by `ConduitApp.screenQuestions`, paired with lossless `AttachmentStaging.stageScreenshot`,
+  `ui/ScreenQuestionViews.kt`, composer/voice pending-screenshot bridging, and live-voice `ask_thread` instructions).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.

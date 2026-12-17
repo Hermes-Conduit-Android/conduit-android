@@ -13,14 +13,15 @@ import app.conduit.android.data.tr
 /**
  * Launcher shortcuts: New Chat, Talk, and long-lived dynamic shortcuts for
  * indexed chats bound to `actions.intent.GET_THING` (titles/labels only).
- * Send to Hermes and Call a Bot live in their own App Action entry points
- * (`ConduitActionActivity`, `CallBotAction`, `res/xml/shortcuts.xml`);
- * Log to Hermes and Ask about the screen are not ported yet.
+ * Send to Hermes (`ConduitActionActivity`), Log to Hermes (`LogToHermesReceiver`),
+ * and Call a Bot (`CallBotAction`) live in their own entry points; Ask Hermes
+ * About Screen's pending-screenshot bridge lives in `ScreenQuestion.kt`.
  */
 object AppShortcuts {
     const val CHAT_INDEX_DEBOUNCE_MS = 2_000L
     const val ACTION_GET_THING = "actions.intent.GET_THING"
     const val PARAM_THING_NAME = "thing.name"
+    const val EXTRA_THING_NAME = "thingName"
     const val CHAT_ID_PREFIX = "chat_"
 
     private const val BASE_COUNT = 2
@@ -74,6 +75,16 @@ object AppShortcuts {
             }
         }
     }
+
+    /** Resolves a `GET_THING` `thingName` against published chat shortcuts, failing closed on ambiguity. */
+    fun resolvePublishedThingUri(context: Context, thingName: String): String? = runCatching {
+        val chats = ShortcutManagerCompat.getShortcuts(context, MATCH_CHAT_SHORTCUTS)
+            .filter { it.id.startsWith(CHAT_ID_PREFIX) && !it.intent.dataString.isNullOrBlank() }
+        ChatIndex.matchUnique(thingName, chats, partialLabels = { shortcut ->
+            sequenceOf(shortcut.shortLabel.toString()) +
+                shortcut.extras?.getStringArray("$ACTION_GET_THING/$PARAM_THING_NAME").orEmpty().asSequence()
+        })?.intent?.dataString
+    }.getOrNull()
 
     /** Removes every indexed chat shortcut and keeps New Chat and Talk. */
     fun clearChatShortcuts(context: Context) = publishChatShortcuts(context, emptyList())

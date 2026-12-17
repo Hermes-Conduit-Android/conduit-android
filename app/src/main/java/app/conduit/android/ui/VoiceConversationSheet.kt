@@ -78,8 +78,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.Attachment
 import app.conduit.android.data.tr
+import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.PendingVoiceLaunch
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -94,6 +97,7 @@ import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
 import app.conduit.android.voice.live.GeminiLiveConversationController
+import app.conduit.android.voice.live.GeminiLiveInstructions
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
 import kotlinx.coroutines.delay
@@ -173,9 +177,14 @@ fun VoiceConversationSheet(
     viewModel: ChatViewModel,
     profileName: String,
     onClose: () -> Unit,
+    pendingScreenshot: PendingScreenshot? = null,
+    onDiscardScreenshot: (() -> Unit)? = null,
+    onOpenScreenshot: ((Attachment) -> Unit)? = null,
+    onMoveScreenshotToNewChat: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
+    val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
     val controller: VoiceCall = remember(viewModel) {
         val mode = app.voicePrefs.voiceMode
         val liveProvider = mode.liveProvider
@@ -203,6 +212,7 @@ fun VoiceConversationSheet(
                 chat = ChatVoicePort(viewModel),
                 languageTag = { java.util.Locale.getDefault().toLanguageTag() },
                 openRelay = { listener -> app.openGrokRelay(listener) },
+                pendingPictureKind = { latestPendingScreenshot.value?.kind },
             )
         } else {
             VoiceConversationController(
@@ -214,6 +224,23 @@ fun VoiceConversationSheet(
             )
         }
     }
+    val liveController = controller as? GeminiLiveConversationController
+    var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
+    LaunchedEffect(pendingScreenshot?.attachment?.uri) {
+        val current = pendingScreenshot ?: return@LaunchedEffect
+        val uri = current.attachment.uri
+        if (uri != lastNotifiedScreenshotUri) {
+            lastNotifiedScreenshotUri = uri
+            liveController?.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+        }
+    }
+    val discardScreenshot: () -> Unit = {
+        val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
+        lastNotifiedScreenshotUri = null
+        liveController?.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+        onDiscardScreenshot?.invoke()
+    }
+    val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
     val latestClose = rememberUpdatedState(onClose)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) controller.start() else latestClose.value()
@@ -323,6 +350,15 @@ fun VoiceConversationSheet(
                 showTranscript = showTranscript,
                 onToggleTranscript = { showTranscript = !showTranscript },
                 onClose = close,
+                banner = {
+                    ScreenQuestionVoiceBanner(
+                        screenshot = pendingScreenshot?.attachment,
+                        kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT,
+                        onDiscard = discardScreenshot,
+                        onOpen = { pendingScreenshot?.attachment?.let { onOpenScreenshot?.invoke(it) } },
+                        onNewChat = moveScreenshotToNewChat,
+                    )
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 560.dp),
@@ -345,6 +381,7 @@ private fun VoiceCallScreen(
     showTranscript: Boolean,
     onToggleTranscript: () -> Unit,
     onClose: () -> Unit,
+    banner: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = rememberReduceMotion()
@@ -461,6 +498,8 @@ private fun VoiceCallScreen(
             // Mirrors the 44dp leading button so the centered title stays optically centered (iOS LiveVoiceCallSheet).
             Spacer(Modifier.size(44.dp))
         }
+
+        banner()
 
         // Body: crossfades cleanly between the Orb Stage and the Transcript View (matching iOS).
         AnimatedContent(

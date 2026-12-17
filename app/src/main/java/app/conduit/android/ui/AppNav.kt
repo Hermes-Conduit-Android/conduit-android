@@ -39,11 +39,21 @@ import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
 import app.conduit.android.launch.CallBotPlan
 import app.conduit.android.launch.CallBotPrepareResult
+import app.conduit.android.launch.ActiveChatSnapshot
+import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.ScreenQuestionChatHandoff
+import app.conduit.android.launch.ScreenQuestionPolicy
+import app.conduit.android.launch.ScreenQuestionRequest
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
+import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
+import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.proto.Parse
+import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotCategoryOps
 import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
@@ -434,6 +444,222 @@ fun AppNav(
         nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
     }
 
+    // Assistant GET_THING fallback when launched with thingName extra and no shortcut URI.
+    val appSocketState by connection.state.collectAsStateWithLifecycle()
+    val pendingThing by ThingLookupBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingThing, signedInRoute, appSocketState) {
+        val query = pendingThing ?: return@LaunchedEffect
+        if (!signedInRoute) return@LaunchedEffect
+        val cached = app.chatShortcuts.resolveThingName(query)
+        val entry = cached ?: run {
+            if (appSocketState != SocketState.Open) return@LaunchedEffect
+            ChatIndex.contextFor(
+                connection.savedCredentials() ?: app.credentialStore.load(),
+                app.dashboardRegistry.active(),
+            )?.let { ctx ->
+                val bots = try {
+                    connection.botRoster()?.bots.orEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                val sessions = try {
+                    connection.sessions()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                ChatIndex.matchThingName(query, ChatIndex.build(ctx, sessions = sessions, bots = bots))
+            }
+        }
+        entry?.uri?.let { uri ->
+            WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }
+                ?: ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
+                ?: ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
+        }
+        ThingLookupBus.consume()
+    }
+
+    // Ask Hermes About Screen: routes an incoming or parked screenshot once signed in and connected.
+    suspend fun routeScreenQuestion(request: ScreenQuestionRequest, resumingParked: Boolean) {
+        fun toast(msg: String, length: Int = Toast.LENGTH_SHORT) = Toast.makeText(app, msg, length).show()
+        val activeDashboardId = app.dashboardRegistry.activeId()
+        fun isStillValid(): Boolean = app.screenQuestions.canRetainInFlight(
+            request = request,
+            expectedDashboardId = activeDashboardId,
+            currentDashboardId = app.dashboardRegistry.activeId(),
+            signedIn = connection.savedCredentials() != null,
+        )
+        if ((request.dashboardId != null && request.dashboardId != activeDashboardId) || !isStillValid()) {
+            AttachmentStaging.delete(request.attachment)
+            return
+        }
+        var switchedProfile = false
+        var attached = false
+        val currentCreds = connection.savedCredentials() ?: app.credentialStore.load()
+        val currentProfile = currentCreds?.profile?.ifBlank { "default" } ?: "default"
+        val requestedProfile = request.profile?.trim()?.ifEmpty { null }
+        try {
+            // Never switch profiles automatically for untrusted external callers.
+            if (!request.untrustedExternal && requestedProfile != null && !requestedProfile.equals(currentProfile, ignoreCase = true)) {
+                if (hasActiveCall()) {
+                    toast(tr("A call is running, so the screenshot is in this profile, not the one the shortcut asked for."))
+                } else if (currentCreds != null) {
+                    val target = currentCreds.copy(profile = requestedProfile)
+                    val ok = try {
+                        connection.switchProfile(target)
+                        app.credentialStore.save(target)
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (ok) switchedProfile = true
+                    else toast(tr("Conduit could not open the profile the shortcut asked for, so the screenshot is in this one."))
+                }
+            }
+            if (!isStillValid()) {
+                AttachmentStaging.delete(request.attachment)
+                return
+            }
+
+            val routeNow = nav.currentDestination?.route.orEmpty()
+            val openChat = app.screenQuestions.activeChat?.takeIf { isChatRoute(routeNow) }
+            val voiceActive = VoiceLaunch.active
+            val continues = ScreenQuestionPolicy.shouldContinueOpenChat(
+                request = request,
+                hasOpenChat = openChat != null,
+                switchedProfile = switchedProfile,
+                resumingParked = resumingParked,
+                voiceActive = voiceActive,
+                activeSinceMs = app.screenQuestions.activeSinceMs,
+                leftForegroundAtMs = app.screenQuestions.leftForegroundAtMs,
+            )
+            val openChatIsEmpty = openChat != null && !switchedProfile && !openChat.hasMessages && !openChat.busy
+            val inCurrentChat = openChat != null && (continues || openChatIsEmpty)
+            val targetId: String
+            val targetAliases: Collection<String>
+            val targetProfile: String
+            val chatBusy: Boolean
+            if (inCurrentChat) {
+                targetId = openChat.sessionId
+                targetAliases = openChat.aliases
+                targetProfile = openChat.profile
+                chatBusy = openChat.busy
+            } else {
+                val created = try {
+                    connection.createSession()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                if (!isStillValid()) {
+                    AttachmentStaging.delete(request.attachment)
+                    return
+                }
+                targetId = created?.stored?.ifBlank { created.live.orEmpty() }.orEmpty()
+                if (targetId.isEmpty()) {
+                    app.screenQuestions.park(request, profile = requestedProfile, dashboardId = activeDashboardId)
+                    toast(
+                        tr("Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready."),
+                        Toast.LENGTH_LONG,
+                    )
+                    return
+                }
+                targetAliases = listOfNotNull(created?.live, created?.stored)
+                targetProfile = connection.savedCredentials()?.profile?.ifBlank { "default" } ?: "default"
+                chatBusy = false
+            }
+
+            if (!isStillValid()) {
+                AttachmentStaging.delete(request.attachment)
+                return
+            }
+            app.screenQuestions.setPending(request.attachment, targetId, activeDashboardId, SharedPictureKind.SCREENSHOT, targetAliases)
+            attached = true
+            val question = request.question?.trim()?.takeIf { it.isNotEmpty() }
+            val voiceActiveNow = VoiceLaunch.active
+            when {
+                question != null -> {
+                    val autoSend = ScreenQuestionPolicy.shouldAutoSendQuestion(
+                        request = request,
+                        resumingParked = resumingParked,
+                        chatBusy = chatBusy,
+                        isSlashCommand = Parse.parseSlashCommand(question) != null,
+                    )
+                    app.screenQuestions.requestHandoff(
+                        ScreenQuestionChatHandoff(
+                            sessionId = targetId,
+                            prefillText = question.takeUnless { autoSend },
+                            autoSendQuestion = question.takeIf { autoSend },
+                            focusComposer = !autoSend,
+                        ),
+                    )
+                }
+                inCurrentChat && voiceActiveNow -> Unit
+                ScreenQuestionPolicy.shouldStartVoice(
+                    request = request,
+                    resumingParked = resumingParked,
+                    chatBusy = chatBusy,
+                    voiceActive = voiceActiveNow,
+                    hasActiveCall = hasActiveCall(),
+                ) -> {
+                    if (inCurrentChat && VoiceLaunch.requests.subscriptionCount.value > 0) {
+                        VoiceLaunch.requests.tryEmit(Unit)
+                    } else {
+                        VoiceLaunch.request(targetProfile, activeDashboardId)
+                    }
+                }
+                else -> app.screenQuestions.requestHandoff(ScreenQuestionChatHandoff(sessionId = targetId, focusComposer = true))
+            }
+            if (!inCurrentChat) nav.navigate(ChatStoredRoute.build(targetId, targetProfile)) { launchSingleTop = true }
+        } catch (e: CancellationException) {
+            if (!attached) {
+                app.screenQuestions.settleInterruptedRoute(
+                    request = request,
+                    profile = requestedProfile,
+                    expectedDashboardId = activeDashboardId,
+                    currentDashboardId = app.dashboardRegistry.activeId(),
+                    signedIn = connection.savedCredentials() != null,
+                )
+            }
+            throw e
+        }
+    }
+
+    // Collect incoming requests without keying on the flow value itself so taking/clearing
+    // `_incoming` never cancels an in-flight `createSession` / `switchProfile` suspension.
+    LaunchedEffect(signedInRoute) {
+        if (!signedInRoute) return@LaunchedEffect
+        app.screenQuestions.incoming.filterNotNull().collectLatest { pending ->
+            val taken = app.screenQuestions.takeIncoming(expected = pending) ?: return@collectLatest
+            if (connection.state.value != SocketState.Open) {
+                val activeDash = app.dashboardRegistry.activeId()
+                if (taken.dashboardId != null && taken.dashboardId != activeDash) {
+                    AttachmentStaging.delete(taken.attachment)
+                } else {
+                    app.screenQuestions.park(taken, profile = taken.profile, dashboardId = activeDash)
+                }
+                return@collectLatest
+            }
+            routeScreenQuestion(taken, resumingParked = false)
+        }
+    }
+
+    // Keyed on signedInRoute + appSocketState (not parked itself) so a failed createSession
+    // re-parks cleanly and waits for the next reconnect instead of looping.
+    LaunchedEffect(signedInRoute, appSocketState) {
+        if (!signedInRoute || appSocketState != SocketState.Open) return@LaunchedEffect
+        val taken = app.screenQuestions.takeParked(app.dashboardRegistry.activeId()) ?: return@LaunchedEffect
+        val isLate = System.currentTimeMillis() - taken.request.enqueuedAtMs >= ScreenQuestionPolicy.INCOMING_TTL_MS
+        val isOffScreen = !app.screenQuestions.isForeground
+        routeScreenQuestion(taken.request, resumingParked = isLate || isOffScreen)
+    }
+
     // A wake phrase opens the voice conversation where [wakeVoiceTarget] says. Detecting it stopped
     // the listener, so a phrase that opens nothing starts it again.
     LaunchedEffect(Unit) {
@@ -725,6 +951,8 @@ fun AppNav(
                         profile = folderProfile,
                         cache = app.chatCache,
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        screenQuestions = app.screenQuestions,
+                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
                     )
                 },
@@ -750,6 +978,8 @@ fun AppNav(
                         connection = connection,
                         cache = app.chatCache,
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        screenQuestions = app.screenQuestions,
+                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
                     )
                 },
@@ -789,6 +1019,8 @@ fun AppNav(
                         profile = chatProfile,
                         alternateSessionIds = ChatAlternateIds.take(stored),
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        screenQuestions = app.screenQuestions,
+                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
                     )
                 },
@@ -1078,6 +1310,7 @@ private fun ChatRoute(
     // every remote push quiet while the app is in front).
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    val chatState by viewModel.state.collectAsStateWithLifecycle()
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
     val workState by app.botWorkStore.state.collectAsStateWithLifecycle()
     val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
@@ -1086,6 +1319,7 @@ private fun ChatRoute(
     val activeWorkRef = remember(workState, visibleIds, viewModel.activeProfile) {
         ChatWorkstreamsLogic.resolveActiveWorkstream(workState, visibleIds.toSet(), viewModel.activeProfile)?.second?.ref
     }
+    val activeSid = resolvedIds.stored.ifBlank { resolvedIds.live ?: stored.orEmpty() }
     var chatStarted by remember { mutableStateOf(false) }
     LifecycleStartEffect(viewModel) {
         chatStarted = true
@@ -1097,8 +1331,29 @@ private fun ChatRoute(
             app.chatOnScreenSync.clear()
         }
     }
-    // Disposed only on leaving this chat: drop any pending voice request if still loading, and refresh wake.
-    DisposableEffect(viewModel) { onDispose { if (viewModel.loading.value) VoiceLaunch.take(); app.wake.refresh() } }
+    LaunchedEffect(chatStarted, loading, activeSid, visibleIds, chatState.messages.isNotEmpty(), chatState.busy) {
+        if (chatStarted && !loading && activeSid.isNotBlank()) {
+            app.screenQuestions.setActiveChat(
+                ActiveChatSnapshot(
+                    sessionId = activeSid,
+                    aliases = visibleIds.toSet() + activeSid,
+                    profile = viewModel.activeProfile,
+                    hasMessages = chatState.messages.isNotEmpty(),
+                    busy = chatState.busy,
+                ),
+            )
+        }
+    }
+    // Disposed only on leaving this chat: drop any pending voice request if still loading,
+    // clear activeChat (kept across onStop so the 5-minute recent-chat window sees it), and refresh wake.
+    DisposableEffect(viewModel) {
+        onDispose {
+            val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
+            if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
+            if (viewModel.loading.value) VoiceLaunch.take()
+            app.wake.refresh()
+        }
+    }
     LaunchedEffect(chatStarted, viewModel, loading, visibleIds, activeWorkRef) {
         if (!chatStarted) return@LaunchedEffect
         VisibleChat.show(

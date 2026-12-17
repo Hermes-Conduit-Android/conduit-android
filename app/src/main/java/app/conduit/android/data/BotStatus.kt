@@ -8,6 +8,8 @@ data class BotLiveChats(
     val working: Int = 0,
     /** The step a running reply is on, when the plugin notes steps. */
     val step: String? = null,
+    /** Structured live-step phase/category when reported by `/live-steps`. */
+    val liveStep: BotLiveStep? = null,
 )
 
 /**
@@ -33,7 +35,7 @@ sealed interface BotPortraitStatus {
     data class WaitingOn(val name: String) : BotPortraitStatus
 
     /** A chat of its replying, its Bot Chat's own turn included: not a workstream. */
-    data class Replying(val step: String? = null) : BotPortraitStatus
+    data class Replying(val step: String? = null, val liveStep: BotLiveStep? = null) : BotPortraitStatus
 
     data object Idle : BotPortraitStatus
 
@@ -82,7 +84,7 @@ sealed interface BotPortraitStatus {
             val agents = snapshot?.botChatAgentCount ?: 0
             if (agents > 0) return Agents(agents)
             if (talkingIn.isNotEmpty()) return quiet
-            if (live.working > 0) return Replying(live.step)
+            if (live.working > 0) return Replying(live.step, live.liveStep)
             if (work == null) return quiet
             work.items.firstOrNull {
                 it.kind == BotWorkKind.ASK_OUT && !it.isClosed && it.status == "waiting" && it.otherBot.isNotEmpty()

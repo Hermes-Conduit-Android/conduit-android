@@ -189,7 +189,9 @@ and are capped so **New Chat** and **Talk** always remain. They carry only
 chat/bot titles and dashboard and profile labels — never message previews
 or transcript text. Taps route through the existing
 `conduit://widget/v1/resume`, `conduit://session/…`, and `conduit://bot/…`
-links.
+links; if Assistant launches `GET_THING` with only a `thingName` extra and
+no shortcut URI, Conduit resolves it uniquely against indexed chats/bots
+(behind App Lock and sign-in, failing closed on ambiguity).
 
 A **Talk** or **New Chat** shortcut, widget tap, or link that names a saved
 dashboard and profile switches there first: to a saved dashboard only when
@@ -240,8 +242,21 @@ characters, can wait up to 25 seconds for a reply, reuses named chats
 (including case-insensitively, up to 40 remembered per profile), and
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
-form, and the outcome. The remaining iOS Siri-style shortcut (Ask about the
-screen) is not ported yet; it needs Assistant App Actions.
+form, and the outcome.
+
+**Ask Hermes about screen (waiting-screenshot bridge).** Conduit keeps a
+dashboard-scoped pending screenshot (up to 4 chats in memory, lossless PNG
+staging, cleared on sign-out and dashboard switches) ready to attach to the
+next turn sent in that chat, typed or spoken. A recent-chat policy joins the
+open chat within 5 minutes of leaving Conduit (or after 5 seconds on screen,
+or during an active voice call) and opens a fresh chat otherwise, parking the
+screenshot offline until Hermes reconnects. In both the composer and the
+voice sheet (`Asking about this screenshot`), you can remove the screenshot
+(deleting the staged file) or tap **New Chat** to move it — along with any
+typed draft or active voice session — into a fresh chat; live voice models
+are instructed to delegate screen questions via `ask_thread`. Screen capture
+(`MediaProjection`), the Ask-about-screen Quick Settings tile, external
+capture entry, and the Settings setup page will sit on top of this bridge.
 
 ### QR pairing scanner
 
@@ -254,6 +269,10 @@ isn't a dashboard address." If the camera permission is denied, or the
 device cannot scan, the sheet says to type or paste the address instead.
 
 ## Chat, workstreams, and rich rendering
+
+### Thinking orbs (activity-mapped working states)
+
+Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.
 
 ### Needs You
 

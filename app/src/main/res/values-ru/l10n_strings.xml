@@ -115,6 +115,7 @@
     <string name="l_0a915a5987c7" formatted="false">"Разблокируйте %s"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Использовать вывод предыдущего запуска"</string>
     <string name="l_0aa701170603" formatted="false">"Использовать существующий HTTPS-домен"</string>
+    <string name="l_0b09326eddde" formatted="false">"Идёт звонок, поэтому снимок экрана в этом профиле, а не в том, который указала быстрая команда."</string>
     <string name="l_0b1580469d34" formatted="false">"У Conduit закончилось время до отправки. Ничего не отправлено; попробуйте ещё раз."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Подготовка…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Рабочие потоки запрашивают подтверждение так же, как чаты этого бота в Hermes."</string>
@@ -253,6 +254,7 @@
     <string name="l_191cf102e73e" formatted="false">"Не удалось архивировать этот чат: %s"</string>
     <string name="l_19221935e180" formatted="false">"Не удалось присоединиться: %s"</string>
     <string name="l_192daf174210" formatted="false">"Вы знаете локальный IP-адрес компьютера с Hermes."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Вопрос об этом снимке экрана"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Завтра"</string>
     <string name="l_1993488e3b46" formatted="false">"Заметнее"</string>
     <string name="l_19adc47be34b" formatted="false">"Папки"</string>
@@ -448,6 +450,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Обзор"</string>
     <string name="l_2f7070299992" formatted="false">"Сверх лимита завершённое задание присылает обычное уведомление вместо звонка. Эти настройки относятся к этому профилю и хранятся на вашем хосте Hermes."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Нет подходящих навыков."</string>
+    <string name="l_2f91e20f7019" formatted="false">"Это занимает больше времени, чем обычно."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"По выходным"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Источник: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Профиль с именем %s уже существует."</string>
@@ -598,6 +601,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Оставить пустым"</string>
     <string name="l_40cd315bd470" formatted="false">"Другое…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Делегирование в чатах"</string>
+    <string name="l_416dd611ca66" formatted="false">"Загрузка из Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Вызов…"</string>
     <string name="l_41826c683184" formatted="false">"Сильное влияние"</string>
     <string name="l_41884b286657" formatted="false">"Пропущенный звонок: %s"</string>
@@ -713,6 +717,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Боты"</string>
     <string name="l_4ca981da138c" formatted="false">"Передача переменных окружения"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Чат с %s"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes не удалось начать чат для снимка экрана. Снимок сохранён и будет прикреплён, когда Hermes будет готов."</string>
     <string name="l_4cd5be38c664" formatted="false">"Вход"</string>
     <string name="l_4cead28b31d2" formatted="false">"Hermes читает события за последнюю неделю и выбранный период, но не может добавлять, изменять или удалять их. Подходит для календарей, которыми вы делитесь с другими."</string>
     <string name="l_4d064726954a" formatted="false">"Дополнительно"</string>
@@ -889,6 +894,7 @@
     <string name="l_6085227ed009" formatted="false">"Что Pulse не показал"</string>
     <string name="l_60907e38f7ac" formatted="false">"Сканировать код"</string>
     <string name="l_60b8cd047274" formatted="false">"Оставьте пустым, чтобы наследовать каталог проекта доски: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Снимок экрана"</string>
     <string name="l_60c6319ba596" formatted="false">"Искать по названиям и чатам"</string>
     <string name="l_610a8c46f488" formatted="false">"Создаёт аудио"</string>
     <string name="l_611a74dfa63a" formatted="false">"Загрузка ботов…"</string>
@@ -926,6 +932,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Подключение"</string>
     <string name="l_654efd2f9fa8" formatted="false">"Повторы API"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Философ"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes не удалось начать новый чат, поэтому снимок экрана остался в этом."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes не смог проверить этот навык, поэтому установить его отсюда нельзя."</string>
     <string name="l_660cb8155d48" formatted="false">"Нужен вход"</string>
     <string name="l_6662c40bac78" formatted="false">"Клавиатура"</string>
@@ -956,6 +963,7 @@
     <string name="l_69782a569bf4" formatted="false">"Прикреплённое изображение"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Переподключиться"</string>
     <string name="l_6988ce5021b0" formatted="false">"Установка на хост…"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit не удалось открыть профиль, указанный в быстрой команде, поэтому снимок экрана добавлен в текущий."</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"Команда остановилась с ошибкой: %s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"Предел %s"</string>
     <string name="l_6a6fee240369" formatted="false">"Не удалось прочитать ответ хоста. Обновите плагин Conduit и попробуйте ещё раз."</string>
@@ -2045,6 +2053,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Координирующие делегаты"</string>
     <string name="l_deaba4404b37" formatted="false">"Скопировать настройку для агента"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Подтверждения"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Переносит снимок экрана в новый чат."</string>
     <string name="l_dec1fccaba73" formatted="false">"Знания"</string>
     <string name="l_df06982d09d2" formatted="false">"Когда Hermes обновляется из приложения: сохранить или удалить локальные правки исходного кода. Обновления из терминала всегда спрашивают."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Бирюзовый"</string>
@@ -2256,12 +2265,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes хочет изменить контакт"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Показать состояние текущего сеанса"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit сейчас не подключён к Hermes. Подключение восстановится само, поэтому повторите попытку чуть позже."</string>
+    <string name="l_f9197b55df13" formatted="false">"Вопрос об этом фото"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit никогда не устанавливает и не настраивает Tailscale и не подставляет адрес или порт сам — Hermes подскажет, что использовать."</string>
     <string name="l_f9312169efb2" formatted="false">"Закреплённые"</string>
     <string name="l_f94225dae379" formatted="false">"Удостоверения личности"</string>
     <string name="l_f9442961fd8c" formatted="false">"Архивировать чаты, к которым давно никто не обращался. Закреплённые чаты остаются, ничего не удаляется."</string>
     <string name="l_f9504a1a3370" formatted="false">"Новый бот"</string>
     <string name="l_f9765235a857" formatted="false">"Как в чате бота"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit не удалось прочитать это изображение. Для действия «Спросить Hermes об экране» нужен снимок экрана или другое изображение."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Нет сеансов"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Попросите Hermes подтвердить ваш HTTPS-адрес"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Файлы, страницы и ссылки из этого чата появятся здесь, когда Hermes его сохранит."</string>

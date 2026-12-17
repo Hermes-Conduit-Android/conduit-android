@@ -11,6 +11,7 @@ import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
@@ -19,6 +20,7 @@ import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.ShareIntentReader
+import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
 import app.conduit.android.push.PushNotifier
@@ -100,8 +102,10 @@ class MainActivity : FragmentActivity() {
         val app = application as ConduitApp
         app.connection.signOut()
         app.chatShortcuts.clear()
+        app.screenQuestions.discardAll()
         WidgetLaunchBus.consume()
         CallBotBus.consume()
+        ThingLookupBus.consume()
         app.appLock.released()
     }
 
@@ -139,6 +143,7 @@ class MainActivity : FragmentActivity() {
             app.liveTurnController.recheckActiveProfiles()
         }
         connection.foregrounded()
+        app.screenQuestions.noteResumed()
         app.appUpdater.onAppResumed()
         // A cold launch asks at once; later returns keep the unlock (iOS holds it while running).
         if (app.appLock.locked.value) promptUnlock()
@@ -147,34 +152,47 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         enteredBackground = true
+        val app = application as ConduitApp
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
-        val app = application as ConduitApp
         app.connection.enteredBackground()
+        app.screenQuestions.noteStopped()
         app.liveTurnController.flushHeld()
+    }
+
+    private fun routeUri(uri: String) {
+        ConnectLink.parse(uri)?.let { ConnectLinkBus.set(it) }
+        // The widget, a launcher shortcut or a link: open, resume, New Chat, Talk.
+        WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }
+        // A chat by id (conduit://session/<id>?profile=<name>, #167), held until signed in.
+        ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
+        // A bot's canonical chat (conduit://bot/<profile>), held until signed in.
+        ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
+        // The plain new-chat link (conduit://new), held until signed in like the widget's.
+        runCatching { java.net.URI(uri) }.getOrNull()
+            ?.takeIf { it.scheme.equals("conduit", true) && it.host.equals("new", true) }
+            ?.let {
+                WidgetLaunchLink.create(app.conduit.android.launch.WidgetLaunchAction.NewChat)
+                    ?.let { link -> WidgetLaunchBus.set(link) }
+            }
     }
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        intent.data?.toString()?.let { uri ->
-            if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(uri) == true) {
+        val dataUri = intent.data?.toString()
+        if (dataUri != null) {
+            if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(dataUri) == true) {
                 intent.data = null
                 return
             }
-            ConnectLink.parse(uri)?.let { ConnectLinkBus.set(it) }
-            // The widget, a launcher shortcut or a link: open, resume, New Chat, Talk.
-            WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }
-            // A chat by id (conduit://session/<id>?profile=<name>, #167), held until signed in.
-            ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
-            // A bot's canonical chat (conduit://bot/<profile>), held until signed in.
-            ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
-            // The plain new-chat link (conduit://new), held until signed in like the widget's.
-            runCatching { java.net.URI(uri) }.getOrNull()
-                ?.takeIf { it.scheme.equals("conduit", true) && it.host.equals("new", true) }
-                ?.let {
-                    WidgetLaunchLink.create(app.conduit.android.launch.WidgetLaunchAction.NewChat)
-                        ?.let { link -> WidgetLaunchBus.set(link) }
-                }
+            routeUri(dataUri)
+        } else {
+            // Assistant GET_THING fallback when launched with thingName extra and no shortcut URI.
+            intent.getStringExtra(AppShortcuts.EXTRA_THING_NAME)?.trim()?.takeIf { it.isNotEmpty() }?.let { thingName ->
+                intent.removeExtra(AppShortcuts.EXTRA_THING_NAME)
+                val matchedUri = AppShortcuts.resolvePublishedThingUri(this, thingName)
+                if (matchedUri != null) routeUri(matchedUri) else ThingLookupBus.set(thingName)
+            }
         }
         // Call a Bot: conduit://widget/v1/call?profile=<name> or CALL_BOT/CREATE_CALL.
         CallBotAction.fromIntent(intent)?.let { request ->
