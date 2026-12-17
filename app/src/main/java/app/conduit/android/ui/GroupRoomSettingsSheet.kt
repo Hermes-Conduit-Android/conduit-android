@@ -41,7 +41,6 @@ import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoomContext
 import app.conduit.android.proto.GroupRouting
 import app.conduit.android.ui.theme.ConduitColors
-import app.conduit.android.ui.theme.ConduitRadius
 import kotlinx.coroutines.launch
 import java.util.UUID
 

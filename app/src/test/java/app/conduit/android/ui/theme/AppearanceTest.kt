@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.proto.ProjectSummary
+import app.conduit.android.ui.conduitColorScheme
 import app.conduit.android.ui.connectionDotColor
 import app.conduit.android.ui.markColor
 import app.conduit.android.ui.projectColor
@@ -232,6 +233,27 @@ class AppearanceTest {
     fun `botFaceShape defaults to AppearanceSettings faceStyle`() {
         val expected = botFaceShape(AppearanceSettings.faceStyle)
         assertEquals(expected, botFaceShape())
+    }
+
+    @Test
+    fun `conduitColorScheme maps outline with readable contrast against surfaces in both modes`() {
+        for (pref in listOf(ThemePreference.DARK, ThemePreference.LIGHT)) {
+            val isDark = pref == ThemePreference.DARK
+            AppearanceSettings.apply(pref, AccentChoice.AMBER)
+            val scheme = conduitColorScheme(darkTheme = isDark)
+            assertEquals(ConduitColors.TextSecondary, scheme.outline)
+            assertEquals(ConduitColors.Divider, scheme.outlineVariant)
+            assertEquals(ConduitColors.Background, scheme.surfaceContainerLow)
+            assertEquals(ConduitColors.Surface, scheme.surfaceContainerHigh)
+            assertEquals(ConduitColors.SurfaceVariant, scheme.surfaceContainerHighest)
+
+            val outlineL = relativeLuminance(scheme.outline)
+            for (bg in listOf(scheme.background, scheme.surface, scheme.surfaceContainerHighest)) {
+                val bgL = relativeLuminance(bg)
+                val ratio = (maxOf(outlineL, bgL) + 0.05) / (minOf(outlineL, bgL) + 0.05)
+                assertTrue("$pref outline contrast $ratio should be >= 3.0", ratio >= 3.0)
+            }
+        }
     }
 
     private fun relativeLuminance(c: Color): Double {
