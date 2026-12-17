@@ -57,6 +57,7 @@ import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSheetHeader
+import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -125,11 +126,11 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
 
     SettingsSubpageScaffold(title = tr("Bot directory"), onBack = onBack) {
         item {
-            ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = 4.dp)
+            ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = ConduitSpacing.XS)
         }
         val read = policy
         if (read == null && failure == null) {
-            item { CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp)) }
+            item { CircularProgressIndicator(Modifier.padding(ConduitSpacing.ScreenHorizontal).size(24.dp)) }
         }
         failure?.let { msg ->
             item {
@@ -144,14 +145,14 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
                 ConduitSettingsCard {
                     Column(Modifier.fillMaxWidth()) {
                         read.categories.forEachIndexed { index, category ->
-                            if (index > 0) ConduitHairlineDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                            if (index > 0) ConduitHairlineDivider(insetStart = ConduitSpacing.ScreenHorizontal, insetEnd = ConduitSpacing.ScreenHorizontal)
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 54.dp)
                                     .clickable(enabled = saving == null) { menuFor = category.category }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.MD),
+                                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS),
                             ) {
                                 Box {
                                     Row(
@@ -195,7 +196,7 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
                 tr("Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles, short descriptions and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot's Holds."),
                 color = ConduitColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = ConduitSpacing.XS),
             )
         }
     }
@@ -230,7 +231,10 @@ private fun BotsPickerSheet(
     ) {
         Column(Modifier.navigationBarsPadding()) {
             ConduitSheetHeader(title = title, onDismiss = onDismiss)
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.SM),
+                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+            ) {
                 LazyColumn(Modifier.height(280.dp)) {
                     items(bots, key = { it.profile }) { bot ->
                         val on = bot.profile in picked
