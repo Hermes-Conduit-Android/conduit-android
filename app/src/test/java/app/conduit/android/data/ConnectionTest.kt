@@ -2676,6 +2676,41 @@ class ConnectionTest {
         }
     }
 
+    @Test
+    fun `inboxList, inboxMarkRead, and gateway ready change_events work over profile-scoped RPC`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            val result = when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "inbox.list" -> """{"items":[{"session_id":"cron-1","job_id":"j1","job_name":"Brief","delivered_at":1765000000.5,"preview":"Done","unread":true,"running":false}],"unread_count":1}"""
+                "inbox.read" -> """{"unread":false}"""
+                else -> "{}"
+            }
+            """{"jsonrpc":"2.0","id":$id,"result":$result}"""
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds().copy(profile = "ops"))
+
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"change_events":true}}}""",
+        )
+        withTimeout(5_000) { while (!conn.sendsChangeEvents) delay(10) }
+
+        val listed = conn.inboxList(limit = 500)
+        assertEquals(1, listed.unreadCount)
+        assertEquals("cron-1", listed.items.single().sessionId)
+        val listParams = listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == "inbox.list" }["params"]!!.jsonObject
+        assertEquals(HermesInboxListResponse.DEFAULT_LIMIT, listParams["limit"]?.jsonPrimitive?.int)
+        assertEquals("ops", listParams["profile"]?.jsonPrimitive?.contentOrNull)
+
+        val unreadAfter = conn.inboxMarkRead("cron-1", read = true)
+        assertFalse(unreadAfter)
+        val readParams = listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == "inbox.read" }["params"]!!.jsonObject
+        assertEquals("cron-1", readParams["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, readParams["read"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals("ops", readParams["profile"]?.jsonPrimitive?.contentOrNull)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

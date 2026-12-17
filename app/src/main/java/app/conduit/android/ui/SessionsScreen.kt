@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
@@ -157,6 +158,8 @@ import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.HermesInboxState
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
@@ -228,6 +231,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
+
 /** Local UI refinement over [SessionsFilter] for Pinned and Unread slices without altering the ViewModel. */
 private enum class LocalChatFilter(private val labelEn: String) {
     None(""),
@@ -254,6 +259,7 @@ fun SessionsScreen(
     onProjects: () -> Unit = {},
     onPulse: () -> Unit = {},
     onPulseSettings: () -> Unit = onPulse,
+    onOpenInbox: () -> Unit = {},
     socketState: SocketState = SocketState.Open,
     dashboardUrl: String = "",
     pushClient: PushPairingClient? = null,
@@ -268,6 +274,8 @@ fun SessionsScreen(
     botWorkStore: BotWorkStore? = null,
     /** App-scoped waiting/needs-you store; defaults to [ConduitApp.needsYouStore]. */
     needsYouStore: NeedsYouStore? = null,
+    /** App-scoped scheduled-job Inbox store; defaults to [ConduitApp.hermesInboxStore]. */
+    hermesInboxStore: HermesInboxStore? = null,
     /** Explicit override for `bot-workstreams` plugin capability; null derives from [ConduitConnection.pluginCapabilities]. */
     servesBotWorkstreams: Boolean? = null,
     /** Opens a workstream session directly (no approval-card scroll); falls back to [onOpenChat]. */
@@ -345,6 +353,15 @@ fun SessionsScreen(
     }
     val effectiveNeedsYouStore = remember(needsYouStore, appInstance) {
         needsYouStore ?: appInstance?.needsYouStore
+    }
+    val effectiveInboxStore = remember(hermesInboxStore, appInstance) {
+        hermesInboxStore ?: appInstance?.let { app -> runCatching { app.hermesInboxStore }.getOrNull() }
+    }
+    val inboxState by (effectiveInboxStore?.state ?: EMPTY_INBOX_STATE_FLOW).collectAsStateWithLifecycle()
+    LaunchedEffect(selectedTab, inboxState.unsupported) {
+        if (selectedTab == V2Tab.INBOX && inboxState.unsupported) {
+            selectedTabToken = V2Tab.BOTS.token
+        }
     }
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val shortcutInbox = remember(appInstance) {
@@ -670,7 +687,10 @@ fun SessionsScreen(
                             onBack = { openScheduledJobs = false },
                         )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            ScheduledJobsScreen(connection = connection)
+                            ScheduledJobsScreen(
+                                connection = connection,
+                                hermesInboxStore = effectiveInboxStore,
+                            )
                         }
                     }
                 }
@@ -818,6 +838,7 @@ fun SessionsScreen(
                                 tabs = V2Tab.standardOrder,
                                 selected = selectedTab,
                                 actionMode = actionMode,
+                                inboxHasUnread = inboxState.unreadCount > 0,
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
@@ -854,6 +875,8 @@ fun SessionsScreen(
                                             artifactsProfile = null
                                             openArtifacts = true
                                         },
+                                        onOpenInbox = if (inboxState.available) onOpenInbox else null,
+                                        inboxUnreadCount = inboxState.unreadCount,
                                         onOpenRoom = onOpenGroupRoom,
                                         connection = connection,
                                         botWorkStore = effectiveWorkStore,
@@ -903,6 +926,8 @@ fun SessionsScreen(
                                             searchExpanded = searchExpanded,
                                             localFilter = localFilter,
                                             needsYouCount = totalNeedsYou,
+                                            inboxAvailable = inboxState.available,
+                                            inboxUnreadCount = inboxState.unreadCount,
                                             collapsedSections = collapsedSections.value,
                                             onPickProfile = { profile ->
                                                 if (profile == state.currentProfile) {
@@ -923,6 +948,7 @@ fun SessionsScreen(
                                             },
                                             onSearchChange = { searchQuery = it },
                                             onOpenNeedsYou = { needsYouSheetOpen = true },
+                                            onOpenInbox = onOpenInbox,
                                             onOpenGroups = { openGroups = true },
                                             onNewChat = onNewChat,
                                             onPulse = onPulse,
@@ -947,7 +973,7 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.TASKS -> {
-                                    TasksScreen(connection)
+                                    TasksScreen(connection, hermesInboxStore = effectiveInboxStore)
                                 }
 
                                 V2Tab.PULSE -> {
@@ -973,6 +999,18 @@ fun SessionsScreen(
                                         },
                                         chatScoped = false,
                                     )
+                                }
+
+                                V2Tab.INBOX -> {
+                                    effectiveInboxStore?.let { store ->
+                                        InboxScreen(
+                                            store = store,
+                                            connected = socketState == SocketState.Open,
+                                            onOpenChat = onOpenChat,
+                                            onBack = { selectedTabToken = V2Tab.BOTS.token },
+                                            showBackButton = false,
+                                        )
+                                    }
                                 }
 
                                 V2Tab.SETTINGS -> {
@@ -1398,6 +1436,8 @@ private fun V2ChatsTab(
     searchExpanded: Boolean,
     localFilter: LocalChatFilter,
     needsYouCount: Int,
+    inboxAvailable: Boolean,
+    inboxUnreadCount: Int,
     collapsedSections: Set<String>,
     onPickProfile: (String) -> Unit,
     onOpenProfiles: () -> Unit,
@@ -1406,6 +1446,7 @@ private fun V2ChatsTab(
     onToggleSearch: () -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenNeedsYou: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenGroups: () -> Unit,
     onNewChat: () -> Unit,
     onPulse: () -> Unit,
@@ -1449,6 +1490,8 @@ private fun V2ChatsTab(
             searchExpanded = searchExpanded,
             searchQuery = searchQuery,
             needsYouCount = needsYouCount,
+            inboxAvailable = inboxAvailable,
+            inboxUnreadCount = inboxUnreadCount,
             canReorderPinned = state.pinnedAll.size > 1,
             onPickProfile = onPickProfile,
             onOpenProfiles = onOpenProfiles,
@@ -1456,6 +1499,7 @@ private fun V2ChatsTab(
             onSelectFilter = onSelectFilter,
             onToggleSearch = onToggleSearch,
             onOpenNeedsYou = onOpenNeedsYou,
+            onOpenInbox = onOpenInbox,
             onOpenGroups = onOpenGroups,
             onNewChat = onNewChat,
             onPulse = onPulse,
@@ -1781,6 +1825,8 @@ private fun V2ChatsTopBar(
     searchExpanded: Boolean,
     searchQuery: String,
     needsYouCount: Int,
+    inboxAvailable: Boolean,
+    inboxUnreadCount: Int,
     canReorderPinned: Boolean,
     onPickProfile: (String) -> Unit,
     onOpenProfiles: () -> Unit,
@@ -1788,6 +1834,7 @@ private fun V2ChatsTopBar(
     onSelectFilter: (SessionsFilter, LocalChatFilter) -> Unit,
     onToggleSearch: () -> Unit,
     onOpenNeedsYou: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenGroups: () -> Unit,
     onNewChat: () -> Unit,
     onPulse: () -> Unit,
@@ -1931,6 +1978,14 @@ private fun V2ChatsTopBar(
                             dotColor = if (needsYouCount > 0) ConduitColors.Attention else null,
                             onClick = onOpenNeedsYou,
                         )
+                        if (inboxAvailable) {
+                            ConduitCapsuleIconButton(
+                                icon = Icons.Rounded.Inbox,
+                                contentDescription = inboxContentDescription(inboxUnreadCount),
+                                dotColor = if (inboxUnreadCount > 0) ConduitColors.Accent else null,
+                                onClick = onOpenInbox,
+                            )
+                        }
                         ConduitCapsuleIconButton(
                             icon = Icons.Rounded.Groups,
                             contentDescription = tr("Group Chats"),

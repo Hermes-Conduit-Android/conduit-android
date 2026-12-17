@@ -85,6 +85,7 @@ internal fun CronBlueprintSheet(
         }
     }
     LaunchedEffect(Unit) { load() }
+    LaunchedEffect(controller) { controller.observeInboxAvailability() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

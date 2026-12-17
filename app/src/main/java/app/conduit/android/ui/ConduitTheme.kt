@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -57,53 +58,34 @@ fun ConduitTheme(
             else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
     }
-    val colorScheme = if (darkTheme) {
-        darkColorScheme(
-            primary = ConduitColors.Accent,
-            onPrimary = ConduitColors.Background,
-            secondary = ConduitColors.AccentSoft,
-            background = ConduitColors.Background,
-            onBackground = ConduitColors.TextPrimary,
-            surface = ConduitColors.Surface,
-            onSurface = ConduitColors.TextPrimary,
-            surfaceVariant = ConduitColors.SurfaceVariant,
-            onSurfaceVariant = ConduitColors.TextSecondary,
-            surfaceContainerLowest = ConduitColors.Background,
-            surfaceContainerLow = ConduitColors.Background,
-            surfaceContainer = ConduitColors.Surface,
-            surfaceContainerHigh = ConduitColors.Surface,
-            surfaceContainerHighest = ConduitColors.SurfaceVariant,
-            outline = ConduitColors.CardStroke,
-            outlineVariant = ConduitColors.Divider,
-            error = ConduitColors.Attention,
-        )
-    } else {
-        lightColorScheme(
-            primary = ConduitColors.Accent,
-            onPrimary = ConduitColors.Background,
-            secondary = ConduitColors.AccentSoft,
-            background = ConduitColors.Background,
-            onBackground = ConduitColors.TextPrimary,
-            surface = ConduitColors.Surface,
-            onSurface = ConduitColors.TextPrimary,
-            surfaceVariant = ConduitColors.SurfaceVariant,
-            onSurfaceVariant = ConduitColors.TextSecondary,
-            surfaceContainerLowest = ConduitColors.Background,
-            surfaceContainerLow = ConduitColors.Background,
-            surfaceContainer = ConduitColors.Surface,
-            surfaceContainerHigh = ConduitColors.Surface,
-            surfaceContainerHighest = ConduitColors.SurfaceVariant,
-            outline = ConduitColors.CardStroke,
-            outlineVariant = ConduitColors.Divider,
-            error = ConduitColors.Attention,
-        )
-    }
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = conduitColorScheme(darkTheme),
         typography = ConduitTypography,
         content = content,
     )
 }
+
+internal fun conduitColorScheme(darkTheme: Boolean): ColorScheme =
+    (if (darkTheme) darkColorScheme() else lightColorScheme()).copy(
+        primary = ConduitColors.Accent,
+        onPrimary = ConduitColors.Background,
+        secondary = ConduitColors.AccentSoft,
+        background = ConduitColors.Background,
+        onBackground = ConduitColors.TextPrimary,
+        surface = ConduitColors.Surface,
+        onSurface = ConduitColors.TextPrimary,
+        surfaceVariant = ConduitColors.SurfaceVariant,
+        onSurfaceVariant = ConduitColors.TextSecondary,
+        surfaceTint = ConduitColors.Accent,
+        surfaceContainerLowest = ConduitColors.Background,
+        surfaceContainerLow = ConduitColors.Background,
+        surfaceContainer = ConduitColors.Surface,
+        surfaceContainerHigh = ConduitColors.Surface,
+        surfaceContainerHighest = ConduitColors.SurfaceVariant,
+        outline = ConduitColors.TextSecondary,
+        outlineVariant = ConduitColors.Divider,
+        error = ConduitColors.Attention,
+    )
 
 /** Dynamic `sp`-scaled typography proportioned after Hermes Conduit's iOS type ramp. */
 val ConduitTypography: Typography = Typography(

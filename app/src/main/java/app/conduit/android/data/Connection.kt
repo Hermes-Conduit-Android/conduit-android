@@ -297,6 +297,13 @@ class Connection(
         private set
 
     /**
+     * True while the current socket's `gateway.ready` advertised `change_events: true`
+     * (pushing `sessions.changed`; iOS `sendsChangeEvents`, HermesClient.swift:1339,2214).
+     */
+    @Volatile var sendsChangeEvents = false
+        private set
+
+    /**
      * The revision a `session.mutate` expects, per session id, from the
      * snapshots and mutation answers this socket has seen (iOS
      * `sessionRevisions`, HermesClient.swift:1333).
@@ -325,6 +332,8 @@ class Connection(
                 when {
                     type == "gateway.ready" -> {
                         speaksSessionAuthority = SessionAuthority.isSessionAuthorityReady(frame)
+                        val readyPayload = frame["payload"] as? JsonObject
+                        sendsChangeEvents = (readyPayload?.get("change_events") as? JsonPrimitive)?.booleanOrNull == true
                         advertiseServerRequests()
                     }
                     type != null && type.startsWith("display.") -> {
@@ -400,6 +409,7 @@ class Connection(
         }
         signedIn = true
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+        val previousProfile = credentials?.profile
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
         credentials = c
         store.save(c)
@@ -412,6 +422,8 @@ class Connection(
         publishStatus()
         if (previousDashboard != nextDashboard) {
             onDashboardChanged?.invoke(nextDashboard)
+        } else if (previousProfile != c.profile) {
+            onProfileChanged?.invoke(c.profile)
         }
         // What this app can draw goes out before the user's first prompt
         // (iOS `syncPresentedScreens` on connect,
@@ -443,11 +455,15 @@ class Connection(
             current.cfCookieHeader == c.cfCookieHeader
         if (signedIn && !manualClose && sameDashboard && socket.state.value == SocketState.Open) {
             log("switchProfile (keep socket)")
+            val previousProfile = credentials?.profile
             applyCloudflareAccess(c)
             socket.profile = c.profile
             credentials = c
             store.save(c)
             _lastError.value = null
+            if (previousProfile != c.profile) {
+                onProfileChanged?.invoke(c.profile)
+            }
             return
         }
         signIn(c)
@@ -501,6 +517,7 @@ class Connection(
             retryNowGen = -1
         }
         socket.close()
+        sendsChangeEvents = false
         store.clear()
         // The token goes with the sign-in; the client must not carry it.
         CloudflareAccessHolder.current = null
@@ -762,6 +779,23 @@ class Connection(
     /** Optional observer notified when [signIn] or [resumeSaved] switches to a different dashboard URL. */
     @Volatile
     var onDashboardChanged: ((String) -> Unit)? = null
+
+    /** Optional observer notified when [switchProfile] or [signIn] changes the active profile on the same dashboard. */
+    @Volatile
+    var onProfileChanged: ((String) -> Unit)? = null
+
+    /** Profile-scoped scheduled-job Inbox listing (`inbox.list`). */
+    suspend fun inboxList(limit: Int = HermesInboxListResponse.DEFAULT_LIMIT): HermesInboxListResponse =
+        HermesInboxParse.decodeList(
+            socket.call("inbox.list", buildJsonObject { put("limit", limit.coerceIn(1, HermesInboxListResponse.DEFAULT_LIMIT)) }),
+        )
+
+    /** Marks one scheduled-job Inbox item read or unread (`inbox.read`); returns the server's `unread` flag. */
+    suspend fun inboxMarkRead(sessionId: String, read: Boolean = true): Boolean =
+        HermesInboxParse.decodeReadResult(
+            socket.call("inbox.read", buildJsonObject { put("session_id", sessionId); put("read", read) }),
+            requestedRead = read,
+        )
 
     /** Optional observer notified whenever [refreshPluginCapabilities] updates plugin capabilities. */
     @Volatile
@@ -2733,6 +2767,7 @@ class Connection(
         log("connect to ${stripQuery(url)}")
         advertisedServerRequests = false   // a new socket says it again on its gateway.ready
         speaksSessionAuthority = false     // ditto: its gateway.ready says which shape this socket is
+        sendsChangeEvents = false          // ditto: its gateway.ready says whether sessions.changed is pushed
         sessionRevisions.clear()           // fences belong to the old socket (iOS clears them on disconnect)
         sessionGenerations.clear()         // ditto: a fresh socket re-reads every chat's generation
         socket.profile = c.profile

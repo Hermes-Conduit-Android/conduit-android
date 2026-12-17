@@ -146,55 +146,57 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
         if (read != null && read.categories.isNotEmpty()) {
             item {
                 ConduitSettingsCard {
-                    read.categories.forEachIndexed { index, category ->
-                        if (index > 0) ConduitHairlineDivider(insetStart = ConduitSpacing.ScreenHorizontal, insetEnd = ConduitSpacing.ScreenHorizontal)
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 54.dp)
-                                .clickable(enabled = saving == null) { menuFor = category.category }
-                                .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.MD),
-                            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS),
-                        ) {
-                            Box {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(BotDirectoryCategories.title(category.category), color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
-                                    if (category.sensitive) {
-                                        Icon(
-                                            Icons.Rounded.Lock,
-                                            contentDescription = null,
-                                            tint = ConduitColors.TextSecondary,
-                                            modifier = Modifier.padding(end = ConduitSpacing.XS).size(15.dp),
-                                        )
+                    Column {
+                        read.categories.forEachIndexed { index, category ->
+                            if (index > 0) ConduitHairlineDivider(insetStart = ConduitSpacing.ScreenHorizontal, insetEnd = ConduitSpacing.ScreenHorizontal)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 54.dp)
+                                    .clickable(enabled = saving == null) { menuFor = category.category }
+                                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.MD),
+                                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS),
+                            ) {
+                                Box {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(BotDirectoryCategories.title(category.category), color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
+                                        if (category.sensitive) {
+                                            Icon(
+                                                Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = ConduitColors.TextSecondary,
+                                                modifier = Modifier.padding(end = ConduitSpacing.XS).size(15.dp),
+                                            )
+                                        }
+                                        if (saving == category.category) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        else Text(category.level.title, color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge)
                                     }
-                                    if (saving == category.category) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    else Text(category.level.title, color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge)
-                                }
-                                ConduitDropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
-                                    BotDirectoryLevel.entries.forEach { level ->
-                                        DropdownMenuItem(
-                                            text = { Text(level.title) },
-                                            leadingIcon = if (level == category.level) {
-                                                { Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp)) }
-                                            } else null,
-                                            colors = conduitMenuItemColors(),
-                                            onClick = {
-                                                menuFor = null
-                                                if (level == BotDirectoryLevel.Selected) picking = category
-                                                else if (level != category.level) save(category, level, emptyList())
-                                            },
-                                        )
+                                    ConduitDropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
+                                        BotDirectoryLevel.entries.forEach { level ->
+                                            DropdownMenuItem(
+                                                text = { Text(level.title) },
+                                                leadingIcon = if (level == category.level) {
+                                                    { Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp)) }
+                                                } else null,
+                                                colors = conduitMenuItemColors(),
+                                                onClick = {
+                                                    menuFor = null
+                                                    if (level == BotDirectoryLevel.Selected) picking = category
+                                                    else if (level != category.level) save(category, level, emptyList())
+                                                },
+                                            )
+                                        }
                                     }
                                 }
+                                Text(
+                                    if (category.level == BotDirectoryLevel.Selected && category.bots.isNotEmpty()) {
+                                        category.bots.joinToString(", ") { p -> read.bots.firstOrNull { it.profile == p }?.name ?: p }
+                                    } else {
+                                        category.level.caption
+                                    },
+                                    color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+                                )
                             }
-                            Text(
-                                if (category.level == BotDirectoryLevel.Selected && category.bots.isNotEmpty()) {
-                                    category.bots.joinToString(", ") { p -> read.bots.firstOrNull { it.profile == p }?.name ?: p }
-                                } else {
-                                    category.level.caption
-                                },
-                                color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
-                            )
                         }
                     }
                 }

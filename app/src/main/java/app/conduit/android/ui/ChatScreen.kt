@@ -432,6 +432,7 @@ fun ChatScreen(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composerText by viewModel.composer.collectAsStateWithLifecycle()
+    val shareActionsVisible by ShareActionsBus.visible.collectAsStateWithLifecycle()
     val socketState by viewModel.socketState.collectAsStateWithLifecycle()
     val connectionStatus by viewModel.connectionStatus.collectAsStateWithLifecycle()
     val slashSuggestions by viewModel.slashSuggestions.collectAsStateWithLifecycle()
@@ -497,6 +498,17 @@ fun ChatScreen(
     var dismissedError by remember(state.error) { mutableStateOf(false) }
 
     LaunchedEffect(closed) { if (closed) onBack() }
+
+    // A share's action row goes once its draft leaves the composer.
+    var hadShareDraft by remember { mutableStateOf(false) }
+    LaunchedEffect(composerText) {
+        if (composerText.isBlank()) {
+            if (hadShareDraft) ShareActionsBus.hide()
+            hadShareDraft = false
+        } else {
+            hadShareDraft = true
+        }
+    }
 
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
     val modelState by viewModel.modelState.collectAsStateWithLifecycle()
@@ -1607,6 +1619,34 @@ fun ChatScreen(
 
                         if (contextMeter.compressing) CompressingNotice()
 
+                        if (shareActionsVisible && composerText.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ShareActions.all().forEach { shareAction ->
+                                    ConduitGlassControl(
+                                        cornerRadius = 16.dp,
+                                        onClick = {
+                                            Haptics.tap(view)
+                                            viewModel.onComposerChange(ShareActions.apply(composerText, shareAction))
+                                            ShareActionsBus.hide()
+                                        },
+                                    ) {
+                                        Text(
+                                            text = shareAction.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = ConduitColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Composer(
                             text = composerText,
                             placeholder = trf("Message %s…", agentName),
@@ -1615,7 +1655,10 @@ fun ChatScreen(
                             isSlashCommand = app.conduit.android.proto.Parse.parseSlashCommand(composerText) != null,
                             attachments = attachments,
                             onTextChange = viewModel::onComposerChange,
-                            onSend = { viewModel.sendComposer() },
+                            onSend = {
+                                ShareActionsBus.hide()
+                                viewModel.sendComposer()
+                            },
                             onStop = {
                                 if (workstreamStopsInComposer && activeWorkstream != null && botWorkStore != null) {
                                     scope.launch {
@@ -1629,8 +1672,14 @@ fun ChatScreen(
                                     viewModel.stop()
                                 }
                             },
-                            onSubmitMode = { mode -> viewModel.submitInMode(composerText, mode) },
-                            onPickChoice = { choice -> viewModel.submitChoice(composerText, choice) },
+                            onSubmitMode = { mode ->
+                                ShareActionsBus.hide()
+                                viewModel.submitInMode(composerText, mode)
+                            },
+                            onPickChoice = { choice ->
+                                ShareActionsBus.hide()
+                                viewModel.submitChoice(composerText, choice)
+                            },
                             onRemoveReply = viewModel::clearReply,
                             onAttachmentAdded = viewModel::addAttachment,
                             onAttachmentRemoved = viewModel::removeAttachment,

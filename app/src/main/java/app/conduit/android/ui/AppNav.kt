@@ -56,6 +56,7 @@ import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.tr
 import app.conduit.android.net.AuthError
+import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.push.ChatAlternateIds
 import app.conduit.android.push.ChatReplyHandoff
@@ -597,6 +598,8 @@ fun AppNav(
                 onProjects = { nav.navigate(ROUTE_PROJECTS) },
                 onPulse = { nav.navigate(pulseRoute(showSettings = false)) },
                 onPulseSettings = { nav.navigate(pulseRoute(showSettings = true)) },
+                onOpenInbox = { nav.navigate(ROUTE_INBOX) },
+                hermesInboxStore = app.hermesInboxStore,
                 // A saved dashboard opened: a fresh Chats list loads from its own sign-in.
                 onSwitched = { nav.navigate(ROUTE_SESSIONS) { popUpTo(0) } },
                 // Add Dashboard (#149): sign-in goes ON TOP of the live
@@ -668,6 +671,19 @@ fun AppNav(
             )
         }
 
+        // --- Scheduled-job Inbox (iOS `V2InboxPage`) ---
+        composable(ROUTE_INBOX) {
+            val socketState by connection.state.collectAsStateWithLifecycle()
+            InboxScreen(
+                store = app.hermesInboxStore,
+                connected = socketState == SocketState.Open,
+                onOpenChat = { stored, chatProfile ->
+                    nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                },
+                onBack = { nav.popBackStack() },
+            )
+        }
+
         // --- Chat started in a project's folder (iOS `createNewSession(cwd:inProfile:)`) ---
         composable(
             route = ROUTE_CHAT_IN_FOLDER,
@@ -687,6 +703,7 @@ fun AppNav(
                         profile = folderProfile,
                         cache = app.chatCache,
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        hermesInboxStore = app.hermesInboxStore,
                     )
                 },
             )
@@ -711,6 +728,7 @@ fun AppNav(
                         connection = connection,
                         cache = app.chatCache,
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        hermesInboxStore = app.hermesInboxStore,
                     )
                 },
             )
@@ -749,6 +767,7 @@ fun AppNav(
                         profile = chatProfile,
                         alternateSessionIds = ChatAlternateIds.take(stored),
                         onNotificationEvent = { handleChatNotification(app, it) },
+                        hermesInboxStore = app.hermesInboxStore,
                     )
                 },
             )
@@ -1083,6 +1102,7 @@ private fun ChatRoute(
         if (draft.text.isNotEmpty()) viewModel.onComposerChange(draft.text)
         draft.attachments.forEach { viewModel.addAttachment(it) }
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
+        ShareActionsBus.show()
     }
     // A call answered on the phone waits for THIS chat (one about another chat
     // never opens its voice here), taken once: a rotation or a recomposition
@@ -1480,6 +1500,7 @@ private const val ROUTE_SIGNIN = "signin"
 private const val ROUTE_SESSIONS = "sessions"
 private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
+private const val ROUTE_INBOX = "inbox"
 private const val ROUTE_CHAT_STORED = ChatStoredRoute.PATTERN
 private const val ROUTE_CHAT_NEW = "chat/new"
 private const val ARG_STORED = ChatStoredRoute.ARG_STORED
