@@ -129,6 +129,8 @@ data class PairingUiState(
     val badgeMode: NotificationBadgeMode = NotificationBadgeMode.Chats,
     /** Whether Direct Connection keeps a quiet live background service running. */
     val liveBackgroundEnabled: Boolean = true,
+    /** Whether ongoing turn-progress notifications show while Hermes works on a sent turn. */
+    val liveTurnProgressEnabled: Boolean = true,
 ) {
     /** iOS holds the Pair button while pairing, while the service works, and with notifications off. */
     val pairDisabled: Boolean
@@ -187,6 +189,7 @@ class PairingViewModel(
             notificationPreferences = client.notificationPreferences.value,
             badgeMode = client.badgeMode.value,
             liveBackgroundEnabled = client.liveBackgroundEnabled.value,
+            liveTurnProgressEnabled = client.liveTurnProgressEnabled.value,
         ),
     )
     val state: StateFlow<PairingUiState> = _state.asStateFlow()
@@ -296,6 +299,11 @@ class PairingViewModel(
                 _state.update { it.copy(liveBackgroundEnabled = enabled) }
             }
         }
+        viewModelScope.launch {
+            client.liveTurnProgressEnabled.collect { enabled ->
+                _state.update { it.copy(liveTurnProgressEnabled = enabled) }
+            }
+        }
         if (pulseQuietClient != null) {
             loadPulseQuiet()
         }
@@ -365,6 +373,13 @@ class PairingViewModel(
         if (enabled == _state.value.liveBackgroundEnabled) return
         client.setLiveBackgroundEnabled(enabled)
         _state.update { it.copy(liveBackgroundEnabled = enabled) }
+    }
+
+    /** Toggles ongoing turn-progress notifications for running replies. */
+    fun setLiveTurnProgressEnabled(enabled: Boolean) {
+        if (enabled == _state.value.liveTurnProgressEnabled) return
+        client.setLiveTurnProgressEnabled(enabled)
+        _state.update { it.copy(liveTurnProgressEnabled = enabled) }
     }
 
     /** Switches preferred push transport (`AUTO` / `DIRECT` / `UNIFIED_PUSH` / `FCM`). */

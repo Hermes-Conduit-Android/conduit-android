@@ -789,6 +789,21 @@ class PairingViewModelTest {
     }
 
     /** A [PushPairingClient] whose answers the test sets, and which records what it was asked. */
+    @Test
+    fun setLiveTurnProgressEnabledPersistsThroughClientAndUpdatesUiState() = runTest {
+        val client = FakeClient()
+        val vm = PairingViewModel(client, profile = "default")
+        assertTrue(vm.state.value.liveTurnProgressEnabled)
+
+        vm.setLiveTurnProgressEnabled(false)
+        assertFalse(vm.state.value.liveTurnProgressEnabled)
+        assertEquals(listOf(false), client.liveTurnProgressChanges)
+
+        vm.setLiveTurnProgressEnabled(true)
+        assertTrue(vm.state.value.liveTurnProgressEnabled)
+        assertEquals(listOf(false, true), client.liveTurnProgressChanges)
+    }
+
     private class FakeClient(var status: PairingStatus = PairingStatus(ProfilePairing.Unpaired)) : PushPairingClient {
 
         val registered = MutableStateFlow(true)
@@ -800,6 +815,8 @@ class PairingViewModelTest {
         val upEndpoint = MutableStateFlow<String?>(null)
         val e2e = MutableStateFlow(E2EStatusSnapshot())
         val gateways = MutableStateFlow<List<PairedGatewayInfo>>(emptyList())
+        val liveTurnProgress = MutableStateFlow(true)
+        val liveTurnProgressChanges = mutableListOf<Boolean>()
 
         override val relayUrl: StateFlow<String> = relay
         override val isRegistered: StateFlow<Boolean> = registered
@@ -811,6 +828,12 @@ class PairingViewModelTest {
         override val unifiedPushEndpoint: StateFlow<String?> = upEndpoint
         override val e2eStatusState: StateFlow<E2EStatusSnapshot> = e2e
         override val pairedGateways: StateFlow<List<PairedGatewayInfo>> = gateways
+        override val liveTurnProgressEnabled: StateFlow<Boolean> = liveTurnProgress
+
+        override fun setLiveTurnProgressEnabled(enabled: Boolean) {
+            liveTurnProgressChanges += enabled
+            liveTurnProgress.value = enabled
+        }
 
         var firebaseAvailable = false
         var storedFirebaseConfig: FirebaseRuntimeConfig? = null
