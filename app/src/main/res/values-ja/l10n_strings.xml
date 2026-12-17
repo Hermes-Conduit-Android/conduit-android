@@ -275,6 +275,7 @@
     <string name="l_1d5bad77152d" formatted="false">"目的は500文字以内にしてください。"</string>
     <string name="l_1d7a619116a3" formatted="false">"%sが話したがっています"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"カテゴリの設定に従う"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"仕組み"</string>
     <string name="l_1e5c10ab599c" formatted="false">"Conduit 用に Hermes の Web アプリを準備してください。Hermes のゲートウェイがすでに Web アプリを提供している場合 (config.yaml の webapp.enabled) はそれを使ってください。単独の `hermes dashboard` がすでに動いている場合は、それを使い続けてください。どちらでもなければ、別の `hermes dashboard` を起動するのではなく、ゲートウェイで Web アプリを有効にしてください。認証が必須になっていることを確認し、準備ができたら使用しているポートを教えてください。認証は無効にしないでください。"</string>
     <string name="l_1ebb58147e38" formatted="false">"タスクが完了しました"</string>
     <string name="l_1edcc940f9a3" formatted="false">"%sに質問しました"</string>
@@ -446,6 +447,7 @@
     <string name="l_30baa24967e0" formatted="false">"フォルダ"</string>
     <string name="l_30c3c3680ee4" formatted="false">"プロジェクトを検索"</string>
     <string name="l_30e52a5cc5cf" formatted="false">"そのアラームの時刻はすでに過ぎています。"</string>
+    <string name="l_314d8194f149" formatted="false">"まだ実行されていません。実行するとここに表示されます。"</string>
     <string name="l_31572fe3784c" formatted="false">"Hermes用のHTTPSドメインやリバースプロキシをすでに運用していますか？「ドメインまたはリバースプロキシを設定済み」を選択してください。"</string>
     <string name="l_316e63d8e808" formatted="false">"すでに圧縮を実行中です。"</string>
     <string name="l_31aed9e37eb9" formatted="false">"出発"</string>
@@ -503,6 +505,7 @@
     <string name="l_37faf9463be9" formatted="false">"委任エージェントはあなたに確認できません。オンでは1回限りコマンドを承認し、オフでは拒否します。"</string>
     <string name="l_383818da27be" formatted="false">"自分で開いたときだけ"</string>
     <string name="l_3847a79fb670" formatted="false">"%sを読みました"</string>
+    <string name="l_387f7ce0894d" formatted="false">"スクリーンショットは音声モードで開きます。文字で入力するには音声を閉じてください。スクリーンショットは添付されたままです。"</string>
     <string name="l_389554673091" formatted="false">"カンバン"</string>
     <string name="l_38cbef4f71fa" formatted="false">"通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボットが表示されますが、Hermes の発言は表示されません。"</string>
     <string name="l_38ff9cf646f7" formatted="false">"フォルダを利用できません"</string>
@@ -1064,6 +1067,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"インストール済み"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"今朝のために保留: %s"</string>
     <string name="l_7bed9c48efa7" formatted="false">"上で設定した音声認識とアシスタントの音声を使って、Hermesが聞き取りと返答を行います。どのHermesサーバでも使えます。"</string>
+    <string name="l_7c18bba3cd74" formatted="false">"画面についてHermesに質問"</string>
     <string name="l_7c2525a1d421" formatted="false">"一致するものはありません。"</string>
     <string name="l_7c46e4b072a2" formatted="false">"Hermesに送信"</string>
     <string name="l_7c62a1424469" formatted="false">"利用可能"</string>
@@ -1238,6 +1242,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"正確"</string>
     <string name="l_90c93523ff95" formatted="false">"ショートカット"</string>
     <string name="l_90ccd6497400" formatted="false">"履歴"</string>
+    <string name="l_90e10b719b89" formatted="false">"直近5分以内に使ったチャット、または新しいチャットに追加されます。スクリーンショットの横の「新規チャット」をタップすると、新しいチャットに移動できます。"</string>
     <string name="l_910911508a22" formatted="false">"1. 音声サーバー"</string>
     <string name="l_914685de938e" formatted="false">"Hermesがイベントの削除を求めています"</string>
     <string name="l_91631e57e21f" formatted="false">"ボットを並べ替え"</string>
@@ -1708,6 +1713,7 @@
     <string name="l_c473fe4db801" formatted="false">"質問に移動"</string>
     <string name="l_c4740e4ca28c" formatted="false">"実行"</string>
     <string name="l_c49402dc20c2" formatted="false">"この Hermes サーバーでは Local Live を利用できません。"</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"その他の実行方法"</string>
     <string name="l_c4adf51afcf0" formatted="false">"各実行は独立した会話として保存され、チャットの「スケジュール済み」フィルタに表示されます。スケジュールの追加や変更は Hermes に頼んでください。"</string>
     <string name="l_c4ae720bc8ab" formatted="false">"自分の音声サーバー"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermesから無効なGemini Liveトークンが返されました。"</string>
@@ -1789,6 +1795,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"委任エージェントのバックグラウンドコマンドが終了したとき、または監視対象に一致したときにチャットへ知らせます。"</string>
     <string name="l_cd9ed58faf5f" formatted="false">"ボットのワークストリームが作業中に報告する内容を読み、別のワークストリームに影響しそうなときにそのBot Chatに知らせます。"</string>
     <string name="l_cdbbe5147945" formatted="false">"%1$sは、ほかの人のエージェントがいるグループで共有できる%2$s MBを超えています。"</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"セットアップ"</string>
     <string name="l_cde9afba0616" formatted="false">"新しいキーを作成"</string>
     <string name="l_ce012b3973aa" formatted="false">"%sが招待を取り消しました"</string>
     <string name="l_ce96f49e6ed9" formatted="false">"Hermesがリマインダーを追加しています"</string>
@@ -2093,6 +2100,7 @@
     <string name="l_f0d34fcb855e" formatted="false">"写真を設定済み"</string>
     <string name="l_f0d8b2adf36b" formatted="false">"最後のユーザとアシスタントのやり取りを削除"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"担当業務"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"前回の使用"</string>
     <string name="l_f154994af814" formatted="false">"回答せずに閉じました"</string>
     <string name="l_f165e35939d5" formatted="false">"ウェイクフレーズ"</string>
     <string name="l_f169a8ba960a" formatted="false">"ブループリント"</string>

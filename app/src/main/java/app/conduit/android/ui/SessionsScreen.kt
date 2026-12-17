@@ -81,6 +81,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pending
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
@@ -769,6 +770,10 @@ fun SessionsScreen(
                 openInfoPage == "shortcuts" -> {
                     BackHandler { openInfoPage = null }
                     ShortcutInboxScreen(onBack = { openInfoPage = null })
+                }
+                openInfoPage == "screen-question" -> {
+                    BackHandler { openInfoPage = null }
+                    ScreenQuestionSettingsScreen(onBack = { openInfoPage = null })
                 }
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
@@ -3241,6 +3246,14 @@ private fun SettingsTab(
                                     onClick = { onOpenInfo("shortcuts") },
                                 )
                             }
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Ask Hermes About Screen"),
+                                subtitle = tr("Quick Settings tile for screenshots"),
+                                icon = Icons.Rounded.PhotoCamera,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("screen-question") },
+                            )
                         }
                     }
                 }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -93,6 +94,7 @@ import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
+import app.conduit.android.ui.theme.SettingsBadgeRow
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSegmentedBar
 import app.conduit.android.ui.theme.SettingsStatusPill
@@ -132,6 +134,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var mode by remember { mutableStateOf(prefs.voiceMode) }
     var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
     var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
+    var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
+
+    if (openScreenQuestion) {
+        BackHandler { openScreenQuestion = false }
+        ScreenQuestionSettingsScreen(onBack = { openScreenQuestion = false })
+        return
+    }
 
     // The active profile (the caller names it, as CallsSettings does; the
     // signed-in profile is only the fallback): the speaking voice is set on
@@ -492,6 +501,20 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         // 8. Dictation & voice messages
         item(key = "dictation") {
             DictationSection(app)
+        }
+
+        // 9. Ask Hermes About Screen
+        item(key = "screen-question") {
+            ConduitSectionHeader(title = tr("Ask Hermes About Screen"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsBadgeRow(
+                    title = tr("Ask Hermes About Screen"),
+                    subtitle = tr("Quick Settings tile for screenshots"),
+                    icon = Icons.Rounded.PhotoCamera,
+                    iconTint = ConduitColors.Accent,
+                    onClick = { openScreenQuestion = true },
+                )
+            }
         }
     }
 }

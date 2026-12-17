@@ -283,6 +283,7 @@
     <string name="l_1d5bad77152d" formatted="false">"Mantenha o propósito com menos de 500 caracteres."</string>
     <string name="l_1d7a619116a3" formatted="false">"%s quer conversar"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"Como a categoria"</string>
+    <string name="l_1dd6a17cb403" formatted="false">"Como funciona"</string>
     <string name="l_1e5c10ab599c" formatted="false">"Prepare o app web do Hermes para o Conduit. Se o gateway do Hermes já serve o app web dele (webapp.enabled no config.yaml), use esse. Se um `hermes dashboard` independente já estiver rodando, continue usando-o. Caso contrário, ative o app web no gateway em vez de iniciar um `hermes dashboard` separado. Garanta que ele exija autenticação e me diga qual porta ele está usando quando estiver pronto. Não desative a autenticação."</string>
     <string name="l_1ebb58147e38" formatted="false">"Tarefa concluída"</string>
     <string name="l_1edcc940f9a3" formatted="false">"Perguntou a %s"</string>
@@ -462,6 +463,7 @@
     <string name="l_30baa24967e0" formatted="false">"Pasta"</string>
     <string name="l_30c3c3680ee4" formatted="false">"Buscar projetos"</string>
     <string name="l_30e52a5cc5cf" formatted="false">"O horário desse alarme já passou."</string>
+    <string name="l_314d8194f149" formatted="false">"Ainda não executado. Quando for executado, aparecerá aqui."</string>
     <string name="l_31572fe3784c" formatted="false">"Já tem um domínio HTTPS ou um proxy reverso para o Hermes? Escolha “Já tenho um domínio ou proxy reverso”."</string>
     <string name="l_316e63d8e808" formatted="false">"A compressão já está em andamento."</string>
     <string name="l_31aed9e37eb9" formatted="false">"sair"</string>
@@ -521,6 +523,7 @@
     <string name="l_37faf9463be9" formatted="false">"Agentes delegados não podem perguntar a você. Ativado, aprovam um comando uma vez; desativado, recusam."</string>
     <string name="l_383818da27be" formatted="false">"Quando eu abrir"</string>
     <string name="l_3847a79fb670" formatted="false">"%s lido"</string>
+    <string name="l_387f7ce0894d" formatted="false">"A captura de tela abre no seu modo de voz. Feche a voz para digitar; a captura de tela continua anexada."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38cbef4f71fa" formatted="false">"As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, e o bot, sem o que o Hermes disse."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Pasta indisponível"</string>
@@ -1100,6 +1103,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"Instalado"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Guardados para esta manhã: %s"</string>
     <string name="l_7bed9c48efa7" formatted="false">"O Hermes ouve e responde com a fala para texto e a voz do assistente configuradas acima. Funciona com qualquer servidor Hermes."</string>
+    <string name="l_7c18bba3cd74" formatted="false">"Perguntar ao Hermes Sobre a Tela"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nada corresponde."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Enviar ao Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"Disponíveis"</string>
@@ -1282,6 +1286,7 @@
     <string name="l_90b4ffcf2111" formatted="false">"Precisa"</string>
     <string name="l_90c93523ff95" formatted="false">"Atalhos"</string>
     <string name="l_90ccd6497400" formatted="false">"Histórico"</string>
+    <string name="l_90e10b719b89" formatted="false">"Ela entra no chat que você usou nos últimos 5 minutos ou em um novo chat. Toque em Novo Chat ao lado da captura de tela para movê-la para um chat novo."</string>
     <string name="l_910911508a22" formatted="false">"1. Seu servidor de voz"</string>
     <string name="l_914685de938e" formatted="false">"O Hermes quer remover um evento"</string>
     <string name="l_91631e57e21f" formatted="false">"Reordenar bots"</string>
@@ -1762,6 +1767,7 @@
     <string name="l_c473fe4db801" formatted="false">"Ir para sua pergunta"</string>
     <string name="l_c4740e4ca28c" formatted="false">"Execução"</string>
     <string name="l_c49402dc20c2" formatted="false">"O Local Live não está disponível neste servidor Hermes."</string>
+    <string name="l_c4a2ddf3b114" formatted="false">"Outras formas de executá-lo"</string>
     <string name="l_c4adf51afcf0" formatted="false">"Cada execução é salva como uma conversa própria. Chats as lista no filtro Agendado. Peça ao Hermes para adicionar ou mudar um agendamento."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Seu servidor de voz"</string>
     <string name="l_c4eec92ed178" formatted="false">"O Hermes retornou um token do Gemini Live inválido."</string>
@@ -1845,6 +1851,7 @@
     <string name="l_cd79df1a2ee0" formatted="false">"Avisar a conversa quando um comando em segundo plano de um delegado terminar ou corresponder ao que observa."</string>
     <string name="l_cd9ed58faf5f" formatted="false">"Lê o que os fluxos de trabalho de um bot relatam enquanto trabalham e avisa o Bot Chat dele quando um pode afetar outro."</string>
     <string name="l_cdbbe5147945" formatted="false">"%1$s é maior que os %2$s MB que uma sala com agentes de outras pessoas pode compartilhar com elas."</string>
+    <string name="l_cdd7bb2816b7" formatted="false">"Configuração"</string>
     <string name="l_cde9afba0616" formatted="false">"Criar nova chave"</string>
     <string name="l_ce012b3973aa" formatted="false">"%s retirou o convite"</string>
     <string name="l_ce96f49e6ed9" formatted="false">"O Hermes está adicionando um lembrete"</string>
@@ -2155,6 +2162,7 @@
     <string name="l_f0d34fcb855e" formatted="false">"Foto definida"</string>
     <string name="l_f0d8b2adf36b" formatted="false">"Remover a última troca entre usuário e assistente"</string>
     <string name="l_f0eb2b1f5ea4" formatted="false">"Responsabilidades"</string>
+    <string name="l_f1109d3dbc3c" formatted="false">"Último uso"</string>
     <string name="l_f154994af814" formatted="false">"Você dispensou sem responder"</string>
     <string name="l_f165e35939d5" formatted="false">"Frase de ativação"</string>
     <string name="l_f169a8ba960a" formatted="false">"Modelos"</string>

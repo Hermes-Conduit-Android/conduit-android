@@ -11,6 +11,8 @@
     <!-- Instant Direct Connection background delivery without a push relay or Firebase. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <!-- Single-frame MediaProjection capture for Ask Hermes About Screen (Android 14+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A call from Hermes may take over the screen while it is off (Settings > Calls from Hermes). The app itself never shows over the lock screen. -->
@@ -190,6 +192,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Ask Hermes About Screen: transparent MediaProjection consent and
+             external ASK_ABOUT_SCREEN entry point. Exported for Assistant and
+             automation callers; untrusted external callers never auto-submit
+             a question, never silently open the mic, and never silently switch
+             profiles. -->
+        <activity
+            android:name=".launch.ScreenCaptureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Conduit.NoDisplay">
+            <intent-filter>
+                <action android:name="app.conduit.android.action.ASK_ABOUT_SCREEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="app.conduit.android.action.ASK_ABOUT_SCREEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
@@ -226,6 +250,24 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Quick Settings tile: one tap captures the current screen and asks Hermes about it. -->
+        <service
+            android:name=".launch.AskScreenTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_ask_screen"
+            android:label="@string/tile_ask_screen_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Single-frame MediaProjection capture service for Ask Hermes About Screen. -->
+        <service
+            android:name=".launch.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- The relay's data pushes arrive here; the app decrypts and draws them. -->
         <service
