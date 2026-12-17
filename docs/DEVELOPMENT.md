@@ -300,10 +300,12 @@ Three setup facts matter:
   `voice/ReplySpeakerTest.kt`, and `ui/theme/AppearanceChatPreviewPersistenceTest.kt`.
 - **Robolectric Compose UI tests use semantic assertions and pinned qualifiers.** UI tests
   such as `ui/ApprovalCardUiTest.kt` run under `@RunWith(RobolectricTestRunner::class)` with
-  `application = Application::class` (avoiding `AndroidKeyStore` in `ConduitApplication`) and
-  a fixed phone viewport such as `@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")`.
-  Assert layout visibility through Compose semantics (`assertIsDisplayed()`) rather than pixel
-  or golden-image comparisons.
+  `@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")` (`sdk = [35]`
+  matches Robolectric 4.16.1; `Application::class` skips `AndroidKeyStore` in `ConduitApp`) and
+  `androidx.compose.ui.test.junit4.v2.createComposeRule()` (the Compose BOM's non-deprecated v2
+  rule). Because `ui-test-manifest` is `debugImplementation`, run Compose UI tests via
+  `:app:testDebugUnitTest`, asserting layout visibility through semantics (`assertIsDisplayed()`)
+  rather than pixel or golden-image comparisons.
 - **MockWebServer socket tests run a real local server.** Many `data/*ApiTest.kt` classes plus
   `net/RpcSocketTest.kt`, `net/DashboardHttpTest.kt`, and `data/ConnectionTest.kt` start an
   OkHttp `MockWebServer` and exercise real HTTP/WebSocket traffic against it. They need a
