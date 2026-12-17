@@ -20,6 +20,7 @@ import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.data.DiagLog
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.LocalChatNote
 import app.conduit.android.data.LocalChatNoteStore
 import app.conduit.android.data.ModelConfirmRequired
@@ -178,6 +179,7 @@ class ChatViewModel(
     private val cacheDashboard: String? = null,
     private val cacheProfile: String? = null,
     private val onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+    private val hermesInboxStore: HermesInboxStore? = null,
 ) : ViewModel() {
 
     private val _resolvedIds = MutableStateFlow(ids)
@@ -194,6 +196,9 @@ class ChatViewModel(
 
     /** Whether a stored/new chat has completed its initial resume/create. */
     private var hasResumed = source == null
+
+    /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
+    private var runningInboxCheckJob: Job? = null
 
     // source of truth
     private val _source = MutableStateFlow(
@@ -738,6 +743,8 @@ class ChatViewModel(
     fun onComposerChange(text: String) = setComposer(text)
 
     private fun setComposer(text: String) {
+        runningInboxCheckJob?.cancel()
+        runningInboxCheckJob = null
         _composer.value = text
         refreshSuggestions(text)
     }
@@ -786,6 +793,8 @@ class ChatViewModel(
 
     /** A picked, captured or pasted file joins the composer's strip. */
     fun addAttachment(attachment: Attachment) {
+        runningInboxCheckJob?.cancel()
+        runningInboxCheckJob = null
         _attachments.value = _attachments.value + attachment
         applyImmediate { it.copy(error = null) }
     }
@@ -793,6 +802,8 @@ class ChatViewModel(
     /** The chip's ×: the file leaves the strip and its staged copy goes. */
     fun removeAttachment(id: String) {
         val attachment = _attachments.value.firstOrNull { it.id == id } ?: return
+        runningInboxCheckJob?.cancel()
+        runningInboxCheckJob = null
         AttachmentStaging.delete(attachment)
         _attachments.value = _attachments.value.filterNot { it.id == id }
     }
@@ -1346,6 +1357,28 @@ class ChatViewModel(
     }
 
     /**
+     * Re-checks `inbox.list` before sending to an Inbox cron run marked running,
+     * keeping the draft intact if Hermes would refuse it (`cron_session_read_only`).
+     */
+    private fun guardRunningInboxSession(mode: HeldSendMode, proceed: () -> Unit): Boolean {
+        if (mode != HeldSendMode.Send && mode != HeldSendMode.Queue) return false
+        val store = hermesInboxStore ?: return false
+        val sessionId = ids.stored.ifBlank { ids.live.orEmpty() }
+        if (!store.state.value.isRunningSession(sessionId)) return false
+        if (runningInboxCheckJob?.isActive == true) return true
+        runningInboxCheckJob = viewModelScope.launch {
+            store.refresh()
+            if (ids.stored.ifBlank { ids.live.orEmpty() } != sessionId) return@launch
+            if (store.state.value.isRunningSession(sessionId)) {
+                applyImmediate { it.copy(error = tr("This scheduled run is still in progress. You can reply once it finishes.")) }
+                return@launch
+            }
+            proceed()
+        }
+        return true
+    }
+
+    /**
      * A message with files. Each picture stages with `image.attach_bytes`
      * (the dashboard holds it for this chat's next prompt); every other file
      * stages with `file.attach`, and its `@file:` reference goes ahead of the
@@ -1361,7 +1394,12 @@ class ChatViewModel(
         mode: HeldSendMode,
         reference: ComposerReplyReference?,
         attachments: List<Attachment>,
+        bypassRunningGuard: Boolean = false,
     ) {
+        if (!bypassRunningGuard && guardRunningInboxSession(mode) {
+                sendWithAttachments(draft, outbound, mode, reference, attachments, bypassRunningGuard = true)
+            }
+        ) return
         if (mustHold) {
             applyImmediate {
                 it.copy(error = trf("Attachment failed: %s", tr("Gateway connection is unavailable.")))
@@ -1464,7 +1502,12 @@ class ChatViewModel(
         outbound: String,
         mode: HeldSendMode,
         reference: ComposerReplyReference?,
+        bypassRunningGuard: Boolean = false,
     ) {
+        if (!bypassRunningGuard && guardRunningInboxSession(mode) {
+                sendOrHold(draft, outbound, mode, reference, bypassRunningGuard = true)
+            }
+        ) return
         if (mustHold) {
             hold(outbound, mode, draftText = draft, reference = reference)
             return
@@ -2985,6 +3028,7 @@ class ChatViewModel(
             profile: String? = null,
             alternateSessionIds: List<String> = emptyList(),
             onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+            hermesInboxStore: HermesInboxStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
@@ -3011,6 +3055,7 @@ class ChatViewModel(
                 cacheDashboard = dashboard,
                 cacheProfile = dashboardProfile,
                 onNotificationEvent = onNotificationEvent,
+                hermesInboxStore = hermesInboxStore,
             )
         }
 
@@ -3021,6 +3066,7 @@ class ChatViewModel(
             profile: String? = null,
             cache: ChatCache? = null,
             onNotificationEvent: (ChatNotificationEvent) -> Unit = {},
+            hermesInboxStore: HermesInboxStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             return ChatViewModel(
@@ -3033,6 +3079,7 @@ class ChatViewModel(
                 cacheDashboard = credentials?.baseUrl,
                 cacheProfile = credentials?.profile,
                 onNotificationEvent = onNotificationEvent,
+                hermesInboxStore = hermesInboxStore,
             )
         }
     }

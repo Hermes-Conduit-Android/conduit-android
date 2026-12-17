@@ -91,6 +91,7 @@
     <string name="l_06372ff7166c" formatted="false">"In progress · Do it %s"</string>
     <string name="l_067035591f44" formatted="false">"Most bytes of command output Hermes reads."</string>
     <string name="l_06d96d6f189a" formatted="false">"Someone you've linked with"</string>
+    <string name="l_073b7423f6db" formatted="false">"This Hermes doesn't have an Inbox."</string>
     <string name="l_07573e5791ec" formatted="false">"A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent."</string>
     <string name="l_075dd030d831" formatted="false">"The lead"</string>
     <string name="l_078404a9afba" formatted="false">"YOU'LL NEED"</string>
@@ -239,6 +240,7 @@
     <string name="l_12fa9bfe625f" formatted="false">"No longer on the host"</string>
     <string name="l_130cd7fe3334" formatted="false">"Classic"</string>
     <string name="l_134635e9a2a6" formatted="false">"Open Settings"</string>
+    <string name="l_1360785dad8f" formatted="false">"Couldn't update the read state."</string>
     <string name="l_1371cbe4a79d" formatted="false">"Open in Maps"</string>
     <string name="l_138e6f651929" formatted="false">"%s won’t message or stop it. You still can."</string>
     <string name="l_1397328f6c44" formatted="false">"Selected bots…"</string>
@@ -549,6 +551,7 @@
     <string name="l_2c924e308820" formatted="false">"Note"</string>
     <string name="l_2c93fa9b1b88" formatted="false">"Send text"</string>
     <string name="l_2c9c1f79142d" formatted="false">"Unavailable"</string>
+    <string name="l_2caa6a369a7b" formatted="false">"Inbox is empty"</string>
     <string name="l_2ccbab723fd7" formatted="false">"Opens the changes"</string>
     <string name="l_2ced57f12591" formatted="false">"Chat"</string>
     <string name="l_2d251397c923" formatted="false">"Saved dashboard · %s"</string>
@@ -567,6 +570,7 @@
     <string name="l_2e14963ce914" formatted="false">"Small things too: six reminders a day, and promises checked sooner."</string>
     <string name="l_2e19a706b1fe" formatted="false">"Reply speed"</string>
     <string name="l_2e347f4ceb23" formatted="false">"Inline"</string>
+    <string name="l_2e430612caff" formatted="false">"Could not load Inbox."</string>
     <string name="l_2e434c69e5b6" formatted="false">"invalid dashboard URL: %s"</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Couldn't change who can find it. Try again."</string>
     <string name="l_2e6e1054179a" formatted="false">"This Hermes has no helper models to set."</string>
@@ -823,6 +827,7 @@
     <string name="l_448ab73ba1c2" formatted="false">"Set"</string>
     <string name="l_44961bce9ce8" formatted="false">"Cloudy"</string>
     <string name="l_44c57abd888a" formatted="false">"Reset"</string>
+    <string name="l_44caf74675ce" formatted="false">"Inbox"</string>
     <string name="l_44f391dc99d6" formatted="false">"%s: No notifications at night"</string>
     <string name="l_44f58d2ff508" formatted="false">"Waiting for unmetered Wi-Fi to download automatically."</string>
     <string name="l_45047f7f45b3_few" formatted="false">"Confirm %s selected"</string>
@@ -1120,6 +1125,7 @@
     <string name="l_5be826730984" formatted="false">"Say “call me when it's done” during a live call, or ask Hermes in a chat to call you. Hermes calls about that job once the call has ended; if it finishes while you're still talking, you hear about it in the call instead."</string>
     <string name="l_5c0ca97a7250" formatted="false">"Tokens at which a delegate compresses its context, 16000 or more. 0 follows the main setting."</string>
     <string name="l_5c206708ab59" formatted="false">"Chat titles"</string>
+    <string name="l_5c2e5be4da43" formatted="false">"This scheduled run is still in progress. You can reply once it finishes."</string>
     <string name="l_5c2f8d19f2b7" formatted="false">"Bot Mode unavailable"</string>
     <string name="l_5c4310dc5c6b" formatted="false">"Move %s"</string>
     <string name="l_5c5a7eb31d65" formatted="false">"2. Point the server at Hermes"</string>
@@ -1371,6 +1377,7 @@
     <string name="l_738fd1d2452f" formatted="false">"Large"</string>
     <string name="l_73989d9c5926" formatted="false">"Running"</string>
     <string name="l_73a75e775a09" formatted="false">"I've finished signing in"</string>
+    <string name="l_73aca48c9168" formatted="false">"Mark as Unread"</string>
     <string name="l_73adb0275495" formatted="false">"Model changed"</string>
     <string name="l_73eeb9dde539" formatted="false">"Couldn't branch this chat: %s"</string>
     <string name="l_73ffe89c9642" formatted="false">"Search tasks"</string>
@@ -1394,6 +1401,7 @@
     <string name="l_753634ab5bce" formatted="false">"Can get it"</string>
     <string name="l_753a22b2eb61" formatted="false">"Notifications"</string>
     <string name="l_754cc9390805" formatted="false">"Your sign-in expired. Sign in again."</string>
+    <string name="l_756b506608ff" formatted="false">"Scheduled jobs that deliver to Inbox appear here so you can catch up without cluttering Bot Chat."</string>
     <string name="l_757805f3aa3d" formatted="false">"Don't bring it back"</string>
     <string name="l_7583804384af" formatted="false">"Sharing with %s on %s"</string>
     <string name="l_75a4b0b62272" formatted="false">"That address isn't a Hermes dashboard."</string>
@@ -1567,6 +1575,7 @@
     <string name="l_85175023a32a" formatted="false">"Toggle automatic tool approval"</string>
     <string name="l_852055f6f3d8" formatted="false">"“%s” failed."</string>
     <string name="l_852793ec9646" formatted="false">"Pin chat"</string>
+    <string name="l_852b438f91ad" formatted="false">"Read"</string>
     <string name="l_854556fd305a_few" formatted="false">"%s need you"</string>
     <string name="l_854556fd305a_many" formatted="false">"%s need you"</string>
     <string name="l_854556fd305a_one" formatted="false">"%s needs you"</string>
@@ -1922,6 +1931,10 @@
     <string name="l_a3bf77878934" formatted="false">"Prompt cache cold"</string>
     <string name="l_a3c634b03e61" formatted="false">"What's overdue or due within a day"</string>
     <string name="l_a3c686e711e4" formatted="false">"Category"</string>
+    <string name="l_a3e6c684a9ee_few" formatted="false">"Inbox, %s unread"</string>
+    <string name="l_a3e6c684a9ee_many" formatted="false">"Inbox, %s unread"</string>
+    <string name="l_a3e6c684a9ee_one" formatted="false">"Inbox, %s unread"</string>
+    <string name="l_a3e6c684a9ee_other" formatted="false">"Inbox, %s unread"</string>
     <string name="l_a3e7596b5c7b" formatted="false">"%1$s · resolved by %2$s"</string>
     <string name="l_a3ef6f9faac3" formatted="false">"Kanban board actions"</string>
     <string name="l_a3fff48a9af0" formatted="false">"Biometric Lock"</string>
@@ -2428,6 +2441,7 @@
     <string name="l_ccd4e9566265" formatted="false">"Sign Out of This Dashboard"</string>
     <string name="l_cce7155371fc" formatted="false">"Reload"</string>
     <string name="l_cce83f0d9a93" formatted="false">"Copy %s command"</string>
+    <string name="l_ccf3a5aa5079" formatted="false">"Mark as Read"</string>
     <string name="l_ccf66f074649" formatted="false">"Test connection"</string>
     <string name="l_cd280a41f758" formatted="false">"Edit Profile"</string>
     <string name="l_cd32c0f50ee4" formatted="false">"Reasoning effort"</string>
@@ -2625,7 +2639,6 @@
     <string name="l_dc3fd0815aa3" formatted="false">"Health and wellbeing"</string>
     <string name="l_dc65e75a50c5" formatted="false">"Scan a sign-in QR code"</string>
     <string name="l_dc7ded472d3f" formatted="false">"Replying to"</string>
-    <string name="l_dc99d54d9990" formatted="false">"Local"</string>
     <string name="l_dccf34aa1f3e" formatted="false">"30d"</string>
     <string name="l_dd12f30b1d90" formatted="false">"List or restore file checkpoints"</string>
     <string name="l_dd1966fadfe0" formatted="false">"New Group Chat"</string>
@@ -2721,6 +2734,7 @@
     <string name="l_e466a281d2be" formatted="false">"A fresh profile starts with Hermes' bundled skills and default tools. Edit the bot afterwards to change them."</string>
     <string name="l_e468861bf786" formatted="false">"Updating hub skills failed: %s"</string>
     <string name="l_e47658bc69c6" formatted="false">"Reconnect to Hermes to change this conversation."</string>
+    <string name="l_e49000cd16ad" formatted="false">"No preview"</string>
     <string name="l_e49578edcffe" formatted="false">"Accent color"</string>
     <string name="l_e49812477192" formatted="false">"This room answers in a way set in a newer app. It stays that way unless you pick another."</string>
     <string name="l_e4c6097e1ae4" formatted="false">"Write your message…"</string>

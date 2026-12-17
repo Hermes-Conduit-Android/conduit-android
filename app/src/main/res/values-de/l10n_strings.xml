@@ -67,6 +67,7 @@
     <string name="l_06372ff7166c" formatted="false">"In Arbeit · Erledigen %s"</string>
     <string name="l_067035591f44" formatted="false">"Höchstzahl an Bytes Befehlsausgabe, die Hermes liest."</string>
     <string name="l_06d96d6f189a" formatted="false">"Eine mit dir verknüpfte Person"</string>
+    <string name="l_073b7423f6db" formatted="false">"Dieses Hermes hat keinen Posteingang."</string>
     <string name="l_07573e5791ec" formatted="false">"Eine Datei im Skriptordner von Hermes. Ihre Ausgabe wird dem Prompt hinzugefügt oder als Nachricht gesendet, wenn kein Agent läuft."</string>
     <string name="l_075dd030d831" formatted="false">"Die Leitung"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s sagt, es hat das nicht mehr"</string>
@@ -120,7 +121,6 @@
     <string name="l_0c2b8a08d205" formatted="false">"Füge auf deinem Hermes-Server einen Gemini-API-Schlüssel hinzu."</string>
     <string name="l_0c474fd24fbf" formatted="false">"Braucht dich auf dem Bildschirm des Bots"</string>
     <string name="l_0cb9572fce90" formatted="false">"Für sie zurückgeben"</string>
-    <string name="l_0cd3597453ab" formatted="false">"Orte"</string>
     <string name="l_0d14bd071603" formatted="false">"Zugriffe in den letzten 24 Stunden: %s"</string>
     <string name="l_0d18b4610c43" formatted="false">"Stumm"</string>
     <string name="l_0d54b8391cd9" formatted="false">"Zeitlimit für Komprimierung"</string>
@@ -177,6 +177,7 @@
     <string name="l_12fa9bfe625f" formatted="false">"Nicht mehr auf dem Host"</string>
     <string name="l_130cd7fe3334" formatted="false">"Klassisch"</string>
     <string name="l_134635e9a2a6" formatted="false">"Einstellungen öffnen"</string>
+    <string name="l_1360785dad8f" formatted="false">"Der Lesestatus konnte nicht aktualisiert werden."</string>
     <string name="l_138e6f651929" formatted="false">"%s schreibt ihm nicht und stoppt es nicht. Du kannst es weiterhin."</string>
     <string name="l_1397328f6c44" formatted="false">"Ausgewählte Bots …"</string>
     <string name="l_13a2a0cff678" formatted="false">"Branch %s"</string>
@@ -392,6 +393,7 @@
     <string name="l_2c924e308820" formatted="false">"Hinweis"</string>
     <string name="l_2c93fa9b1b88" formatted="false">"SMS senden"</string>
     <string name="l_2c9c1f79142d" formatted="false">"Nicht verfügbar"</string>
+    <string name="l_2caa6a369a7b" formatted="false">"Der Posteingang ist leer"</string>
     <string name="l_2ccbab723fd7" formatted="false">"Öffnet die Änderungen"</string>
     <string name="l_2ced57f12591" formatted="false">"Chat"</string>
     <string name="l_2d287d6f2f17" formatted="false">"Angehängte Datei"</string>
@@ -406,6 +408,7 @@
     <string name="l_2e14963ce914" formatted="false">"Auch Kleinigkeiten: sechs Erinnerungen am Tag, Versprechen früher geprüft."</string>
     <string name="l_2e19a706b1fe" formatted="false">"Antwortgeschwindigkeit"</string>
     <string name="l_2e347f4ceb23" formatted="false">"Im Verlauf"</string>
+    <string name="l_2e430612caff" formatted="false">"Posteingang konnte nicht geladen werden."</string>
     <string name="l_2e5e80e7ed66" formatted="false">"Konnte nicht ändern, wer es finden kann. Versuch es noch einmal."</string>
     <string name="l_2e6e1054179a" formatted="false">"Dieses Hermes hat keine Hilfsmodelle zum Einstellen."</string>
     <string name="l_2e80cb89b697" formatted="false">"Das Denkniveau wurde nicht gespeichert."</string>
@@ -586,6 +589,7 @@
     <string name="l_448ab73ba1c2" formatted="false">"Stellen"</string>
     <string name="l_44961bce9ce8" formatted="false">"Bewölkt"</string>
     <string name="l_44c57abd888a" formatted="false">"Zurücksetzen"</string>
+    <string name="l_44caf74675ce" formatted="false">"Posteingang"</string>
     <string name="l_44f391dc99d6" formatted="false">"%s: Keine Mitteilungen in der Nacht"</string>
     <string name="l_45047f7f45b3_one" formatted="false">"%s ausgewählte Option bestätigen"</string>
     <string name="l_45047f7f45b3_other" formatted="false">"%s ausgewählte Optionen bestätigen"</string>
@@ -616,7 +620,6 @@
     <string name="l_47b272ad976d" formatted="false">"Neuladen von Konnektoren bestätigen"</string>
     <string name="l_47c02b9fe19b" formatted="false">"„%s“ ist beendet."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Gut zu wissen"</string>
-    <string name="l_47cbaf0cdf44" formatted="false">"Alles gelesen"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Nach Daumen runter"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Streng"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes ist dabei auf ein Problem gestoßen."</string>
@@ -800,6 +803,7 @@
     <string name="l_5be826730984" formatted="false">"Sag während eines Live-Anrufs „Ruf mich an, wenn es fertig ist“ oder bitte Hermes in einem Chat, dich anzurufen. Hermes ruft wegen dieses Jobs an, sobald der Anruf beendet ist. Wird er fertig, während ihr noch sprecht, erfährst du es stattdessen im Anruf."</string>
     <string name="l_5c0ca97a7250" formatted="false">"Tokens, ab denen ein Delegierter seinen Kontext komprimiert, mindestens 16000. 0 folgt der Haupteinstellung."</string>
     <string name="l_5c206708ab59" formatted="false">"Chat-Titel"</string>
+    <string name="l_5c2e5be4da43" formatted="false">"Dieser geplante Lauf läuft noch. Du kannst antworten, sobald er abgeschlossen ist."</string>
     <string name="l_5c4310dc5c6b" formatted="false">"%s verschieben"</string>
     <string name="l_5c5a7eb31d65" formatted="false">"2. Den Server auf Hermes richten"</string>
     <string name="l_5cb13633413f" formatted="false">"Anteil, der nach der Komprimierung erhalten bleibt."</string>
@@ -975,6 +979,7 @@
     <string name="l_72f93a51a47e" formatted="false">"Die offenen Fenster des Bots werden geschlossen. Er startet wieder, wenn er das nächste Mal gebraucht wird."</string>
     <string name="l_73798216544f" formatted="false">"Zeilen umbrechen"</string>
     <string name="l_73989d9c5926" formatted="false">"Läuft"</string>
+    <string name="l_73aca48c9168" formatted="false">"Als ungelesen markieren"</string>
     <string name="l_73adb0275495" formatted="false">"Modell geändert"</string>
     <string name="l_73ffe89c9642" formatted="false">"Aufgaben durchsuchen"</string>
     <string name="l_741721b878ea" formatted="false">"Fehlende Dateien zeigen"</string>
@@ -990,6 +995,7 @@
     <string name="l_751a3e9771aa" formatted="false">"Qwen Live ist auf diesem Hermes-Server nicht verfügbar."</string>
     <string name="l_753634ab5bce" formatted="false">"Kann es besorgen"</string>
     <string name="l_753a22b2eb61" formatted="false">"Mitteilungen"</string>
+    <string name="l_756b506608ff" formatted="false">"Geplante Aufgaben mit Ziel Posteingang erscheinen hier, damit der Bot-Chat übersichtlich bleibt."</string>
     <string name="l_757805f3aa3d" formatted="false">"Nicht wieder anzeigen"</string>
     <string name="l_7583804384af" formatted="false">"Wird mit %1$s auf %2$s geteilt"</string>
     <string name="l_75bf9111d427" formatted="false">"Macht mit"</string>
@@ -1119,6 +1125,7 @@
     <string name="l_850dcde2acf3" formatted="false">"Private URLs im Browser"</string>
     <string name="l_85175023a32a" formatted="false">"Automatische Tool-Freigabe umschalten"</string>
     <string name="l_852055f6f3d8" formatted="false">"„%s“ ist fehlgeschlagen."</string>
+    <string name="l_852b438f91ad" formatted="false">"Gelesen"</string>
     <string name="l_854556fd305a_one" formatted="false">"%s braucht dich"</string>
     <string name="l_854556fd305a_other" formatted="false">"%s brauchen dich"</string>
     <string name="l_8557083c097b" formatted="false">"Die Komprimierung läuft im Hintergrund weiter; das Transkript wird aktualisiert, sobald sie fertig ist."</string>
@@ -1272,7 +1279,6 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Gib eine vollständige HTTPS-Relay-URL ein, z. B. https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Freunde und Familie"</string>
     <string name="l_9847b3ef4725" formatted="false">"Gewählt"</string>
-    <string name="l_9869e506c38f" formatted="false">"Erweitern"</string>
     <string name="l_989feea01990" formatted="false">"%s startet für längere Aufgaben einen eigenen Chat, arbeitet im Hintergrund daran und sagt dir im Bot-Chat, wenn sie fertig sind."</string>
     <string name="l_992039ae89c7" formatted="false">"Verpasster Anruf von Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Zu spät"</string>
@@ -1377,6 +1383,8 @@
     <string name="l_a3bf77878934" formatted="false">"Prompt-Cache kalt"</string>
     <string name="l_a3c634b03e61" formatted="false">"Was überfällig oder innerhalb eines Tages fällig ist"</string>
     <string name="l_a3c686e711e4" formatted="false">"Kategorie"</string>
+    <string name="l_a3e6c684a9ee_one" formatted="false">"Posteingang, %s ungelesen"</string>
+    <string name="l_a3e6c684a9ee_other" formatted="false">"Posteingang, %s ungelesen"</string>
     <string name="l_a3e7596b5c7b" formatted="false">"%1$s · von %2$s erledigt"</string>
     <string name="l_a3ef6f9faac3" formatted="false">"Kanban-Board-Aktionen"</string>
     <string name="l_a41dc240ef72" formatted="false">"Agenten des Gastgebers: %s"</string>
@@ -1737,6 +1745,7 @@
     <string name="l_ccd4e9566265" formatted="false">"Von diesem Dashboard abmelden"</string>
     <string name="l_cce7155371fc" formatted="false">"Neu laden"</string>
     <string name="l_cce83f0d9a93" formatted="false">"Befehl „%s“ kopieren"</string>
+    <string name="l_ccf3a5aa5079" formatted="false">"Als gelesen markieren"</string>
     <string name="l_ccf66f074649" formatted="false">"Verbindung testen"</string>
     <string name="l_cd3e9b3e4476" formatted="false">"Wo du bist"</string>
     <string name="l_cd79df1a2ee0" formatted="false">"Den Chat benachrichtigen, wenn ein Hintergrundbefehl eines Delegierten fertig ist oder auf das Beobachtete trifft."</string>
@@ -1880,7 +1889,6 @@
     <string name="l_dc3decbb9384" formatted="false">"Details"</string>
     <string name="l_dc3fd0815aa3" formatted="false">"Gesundheit und Wohlbefinden"</string>
     <string name="l_dc7ded472d3f" formatted="false">"Antwort auf"</string>
-    <string name="l_dc99d54d9990" formatted="false">"Lokal"</string>
     <string name="l_dd12f30b1d90" formatted="false">"Datei-Checkpoints anzeigen oder wiederherstellen"</string>
     <string name="l_dd1966fadfe0" formatted="false">"Neuer Gruppenchat"</string>
     <string name="l_dd396f235460" formatted="false">"Älteren Kontext komprimieren, wenn das Fenster voll wird."</string>
@@ -1949,6 +1957,7 @@
     <string name="l_e466a281d2be" formatted="false">"Ein neues Profil startet mit den mitgelieferten Skills und Standard-Tools von Hermes. Bearbeite den Bot danach, um sie zu ändern."</string>
     <string name="l_e468861bf786" formatted="false">"Aktualisieren der Hub-Skills fehlgeschlagen: %s"</string>
     <string name="l_e47658bc69c6" formatted="false">"Verbinde dich erneut mit Hermes, um diese Unterhaltung zu ändern."</string>
+    <string name="l_e49000cd16ad" formatted="false">"Keine Vorschau"</string>
     <string name="l_e49578edcffe" formatted="false">"Akzentfarbe"</string>
     <string name="l_e49812477192" formatted="false">"Dieser Raum antwortet auf eine Weise, die in einer neueren App festgelegt wurde. Das bleibt so, bis du etwas anderes wählst."</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Konnte das nicht speichern. Versuch es noch einmal."</string>

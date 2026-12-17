@@ -354,7 +354,36 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   the everyday form stays short; its summary line stays visible because
   what can hold a job back matters. **Pins** are kept on this phone only
   (Hermes has no pin for a job): pinned jobs sort first, in the order you
-  pinned them, and a deleted job's pin goes with it.
+  pinned them, and a deleted job's pin goes with it. When the connected Hermes
+  supports the scheduled-job Inbox, **Delivery** also offers **Inbox**
+  (`deliver: inbox`), which is hidden and stripped automatically if a job is
+  switched to **Script only**.
+
+### Scheduled-job Inbox
+
+Scheduled jobs delivered with `--deliver inbox` appear in a profile- and
+dashboard-scoped **Inbox** (`inbox.list` / `inbox.read` JSON-RPC) rather than
+cluttering Bot Chat, sharing the server's `last_read_at` read/unread state with
+Hermes Desktop and Web:
+
+- **Entry points & unread badge:** When the connected Hermes supports Inbox,
+  an **Inbox** shortcut pill appears under the Bots Home title and an Inbox
+  button appears in the Chats top bar, both showing an accent dot while unread
+  runs exist (`V2Tab.INBOX` is also registered as an optional page tab). Older
+  servers answering `-32601` hide these entry points and stop background
+  polling until sign-out or dashboard switch.
+- **Reading & replying:** Rows list newest-first with unread dot, relative
+  delivery time, 2-line preview, and a **Running** pill while a run is still
+  executing. Tapping a row opens the run's chat session and marks it read;
+  swiping right or long-pressing toggles **Mark as Read** / **Mark as Unread**
+  optimistically with rollback on failure. Replying to a finished run converts
+  it into an interactive chat; if the run is still executing, the composer
+  re-checks `inbox.list` first and blocks submission while preserving your
+  draft until the run finishes.
+- **Freshness:** Refreshes coalesce `sessions.changed` events (1.5 s debounce),
+  re-read on reconnect, profile/dashboard switches, and foreground return, and
+  run a backstop poll (60 s normally, 300 s when `gateway.ready` advertises
+  `change_events: true`).
 
 ### Groups and rooms
 

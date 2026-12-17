@@ -5,6 +5,9 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
+import app.conduit.android.data.HermesInboxItem
+import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
 import app.conduit.android.data.ProfileModelDefaults
@@ -2133,5 +2136,105 @@ class ChatViewModelTest {
         vm.setOnScreen(true)
         assertEquals(false, DiagLog.chatStatus.value.hostRunning)
         assertNotNull(DiagLog.chatStatus.value.lastHostEventAt)
+    }
+
+    @Test
+    fun `still-running Inbox session guard rechecks inbox before blocking or sending`() = runTest(dispatcher) {
+        val conn = FakeConnection()
+        val runningItem = HermesInboxItem(
+            sessionId = stored,
+            jobId = "job-1",
+            jobName = "Nightly",
+            deliveredAtSeconds = 1_765_000_000.0,
+            preview = "Working...",
+            unread = true,
+            running = true,
+        )
+        conn.inboxListResult = HermesInboxListResponse(listOf(runningItem), unreadCount = 1)
+        val storeScope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        try {
+            val inboxStore = HermesInboxStore(
+                connection = conn,
+                scope = storeScope,
+                dashboardScope = { "dash-1" },
+                activeProfile = { "default" },
+                isForeground = { false },
+            )
+            inboxStore.refresh()
+            val callsBeforeSend = conn.inboxListCalls.size
+
+            val vm = ChatViewModel(conn, ids, hermesInboxStore = inboxStore)
+            vm.onComposerChange("Follow up")
+            vm.send("Follow up")
+            advanceUntilIdle()
+
+            // Re-checked inbox.list, saw still running: blocked send and kept composer draft.
+            assertEquals(callsBeforeSend + 1, conn.inboxListCalls.size)
+            assertTrue(conn.sendCalls.isEmpty())
+            assertEquals("Follow up", vm.composer.value)
+            assertEquals(
+                "This scheduled run is still in progress. You can reply once it finishes.",
+                vm.state.value.error,
+            )
+
+            // Once the server reports running = false on the re-check, send proceeds normally.
+            conn.inboxListResult = HermesInboxListResponse(listOf(runningItem.copy(running = false)), unreadCount = 1)
+            vm.send("Follow up")
+            advanceUntilIdle()
+
+            assertEquals(callsBeforeSend + 2, conn.inboxListCalls.size)
+            assertEquals(listOf(live to "Follow up"), conn.sendCalls)
+            assertEquals("", vm.composer.value)
+        } finally {
+            storeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    @Test
+    fun `still-running Inbox guard covers queue, suppresses duplicate taps, and cancels on draft edit`() = runTest(dispatcher) {
+        val conn = FakeConnection()
+        val runningItem = HermesInboxItem(
+            sessionId = stored,
+            jobId = "job-1",
+            jobName = "Nightly",
+            deliveredAtSeconds = 1_765_000_000.0,
+            preview = "Working...",
+            unread = true,
+            running = true,
+        )
+        conn.inboxListResult = HermesInboxListResponse(listOf(runningItem), unreadCount = 1)
+        val storeScope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        try {
+            val inboxStore = HermesInboxStore(
+                connection = conn,
+                scope = storeScope,
+                dashboardScope = { "dash-1" },
+                activeProfile = { "default" },
+                isForeground = { false },
+            )
+            inboxStore.refresh()
+            val vm = ChatViewModel(conn, ids, hermesInboxStore = inboxStore)
+
+            // Queue also checks inbox.list and blocks while still running.
+            vm.onComposerChange("Queued follow up")
+            vm.queue("Queued follow up")
+            advanceUntilIdle()
+            assertTrue(conn.queuedSendCalls.isEmpty())
+            assertEquals("Queued follow up", vm.composer.value)
+
+            // Editing the composer while inbox.list is suspended cancels the stale send.
+            val gate = kotlinx.coroutines.CompletableDeferred<HermesInboxListResponse>()
+            conn.inboxListHandler = { gate.await() }
+            vm.send("Old draft")
+            // Duplicate tap while check is active is suppressed.
+            vm.send("Old draft")
+            vm.onComposerChange("Edited draft")
+            gate.complete(HermesInboxListResponse(listOf(runningItem.copy(running = false)), unreadCount = 1))
+            advanceUntilIdle()
+            assertTrue(conn.sendCalls.isEmpty())
+            assertEquals("Edited draft", vm.composer.value)
+        } finally {
+            storeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 }
