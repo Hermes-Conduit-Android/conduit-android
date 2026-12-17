@@ -60,6 +60,11 @@ import app.conduit.android.push.UnifiedPushConnector
 import app.conduit.android.push.directPollIntervalMs
 import app.conduit.android.push.directRingsPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
+import app.conduit.android.launch.AndroidShortcutInboxStorage
+import app.conduit.android.launch.ShortcutInboxController
+import app.conduit.android.launch.ShortcutInboxRequest
+import app.conduit.android.launch.ShortcutInboxScope
+import app.conduit.android.launch.ShortcutInboxUnavailable
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
@@ -68,9 +73,12 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import java.io.File
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -326,6 +334,46 @@ class ConduitApp : Application() {
         )
     }
 
+    /** Log to Hermes: sealed inbox queue, sender, and Settings > Shortcuts inbox browser. */
+    lateinit var shortcutInbox: ShortcutInboxController
+        private set
+
+    private fun activeShortcutInboxScope(): ShortcutInboxScope? {
+        val entry = dashboardRegistry.active()?.takeIf { it.signedIn } ?: return null
+        return ShortcutInboxScope(entry.id, entry.profile.ifBlank { "default" })
+    }
+
+    /** Requests to the plugin's inbox for [scope] over its dashboard's connection, bounded by [deadlineMs]. */
+    private fun shortcutInboxRequest(scope: ShortcutInboxScope, deadlineMs: Long?): ShortcutInboxRequest? {
+        if (appLock.locked.value || activeShortcutInboxScope() != scope) return null
+        return { path, method, body ->
+            if (appLock.locked.value) throw ShortcutInboxUnavailable.NotConnected
+            if (activeShortcutInboxScope() != scope) throw ShortcutInboxUnavailable.OtherDashboard
+            val remaining = deadlineMs?.let { it - System.currentTimeMillis() }
+            if (remaining != null && remaining <= 0) throw ShortcutInboxUnavailable.OutOfTime
+            val basePath = path.substringBefore('?')
+            val query = path.substringAfter('?', "").split('&').filter(String::isNotEmpty).map { part ->
+                val decode = { s: String -> runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s) }
+                decode(part.substringBefore('=')) to decode(part.substringAfter('=', ""))
+            }
+            val timeout = remaining?.coerceAtMost(SHORTCUT_INBOX_REQUEST_TIMEOUT_MS) ?: SHORTCUT_INBOX_REQUEST_TIMEOUT_MS
+            try {
+                withTimeout(timeout) {
+                    connection.dashboardPluginRequest(
+                        method = method,
+                        path = basePath,
+                        profile = scope.profile,
+                        query = query,
+                        body = body,
+                        useConduitProfileParam = connection.usesConduitProfileParam,
+                    )
+                }
+            } catch (_: TimeoutCancellationException) {
+                throw ShortcutInboxUnavailable.OutOfTime
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         DiagLog.installCrashHandler(this)
@@ -382,6 +430,19 @@ class ConduitApp : Application() {
             maxEntriesProvider = { AppShortcuts.maxChatShortcuts(this) },
         )
         if (chatIndexContext() == null) chatShortcuts.clear()
+
+        shortcutInbox = ShortcutInboxController(
+            storage = AndroidShortcutInboxStorage(this),
+            scope = ::activeShortcutInboxScope,
+            capabilities = { connection.pluginCapabilities.value },
+            refreshCapabilities = {
+                if (appLock.locked.value) connection.pluginCapabilities.value
+                else connection.refreshPluginCapabilities()
+            },
+            requestForScope = ::shortcutInboxRequest,
+            deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
+        )
+        dashboardRegistry.onDashboardRemoved = { id -> shortcutInbox.forgetDashboard(id) }
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the
@@ -546,6 +607,7 @@ class ConduitApp : Application() {
                 }
                 readUnreadBotsWork(profiles)
             }
+            if (caps.servesShortcutInbox) appScope.launch { shortcutInbox.drainShortcutInbox() }
         }
         connection.onBotAvatarLoaded = { name, bytes ->
             notificationAvatarCache.put(name, bytes, scope = currentDashboardScope())
@@ -669,6 +731,7 @@ class ConduitApp : Application() {
             chatShortcuts.clear()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
+            appScope.launch { shortcutInbox.drainShortcutInbox() }
         }
         syncDirectNotificationRuntime()
 
@@ -752,6 +815,10 @@ class ConduitApp : Application() {
                 }
             }
         }
+        // Log to Hermes sends what waited after a reconnect.
+        appScope.launch {
+            connection.reconnected.collect { shortcutInbox.drainShortcutInbox() }
+        }
 
         // Location and health send what the user turned on when Conduit comes to the front, and
         // a sent message takes a location fix (both do nothing until sharing is on).
@@ -788,6 +855,8 @@ class ConduitApp : Application() {
                 primeBotRosterIfEmpty(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     appScope.launch { connection.refreshPluginCapabilities() }
+                } else if (connection.pluginCapabilities.value.servesShortcutInbox && !appLock.locked.value) {
+                    appScope.launch { shortcutInbox.drainShortcutInbox() }
                 }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
@@ -906,5 +975,9 @@ class ConduitApp : Application() {
         packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     } catch (t: Throwable) {
         ""
+    }
+
+    private companion object {
+        const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
     }
 }

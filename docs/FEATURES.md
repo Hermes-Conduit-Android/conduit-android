@@ -222,6 +222,9 @@ new chat through the same `newChat` link. Current limits: the widget shows
 no workspace or profile labels, no resume-last-chat title, and no chats
 list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
+Log to Hermes is available to Android automations through the sealed inbox
+broadcast below.
+
 **Send to Hermes** is available as an App Action (`CREATE_MESSAGE` in
 `res/xml/shortcuts.xml`) and an external action entry point
 (`app.conduit.android.action.SEND_TO_HERMES`). It accepts message text,
@@ -237,8 +240,8 @@ characters, can wait up to 25 seconds for a reply, reuses named chats
 (including case-insensitively, up to 40 remembered per profile), and
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
-form, and the outcome. The other iOS Siri-style shortcuts (Log to Hermes,
-Ask about the screen) are not ported yet; they need Assistant App Actions.
+form, and the outcome. The remaining iOS Siri-style shortcut (Ask about the
+screen) is not ported yet; it needs Assistant App Actions.
 
 ### QR pairing scanner
 
@@ -666,6 +669,52 @@ data does not move while the app stays closed. Data goes only to the
 dashboard and profile you bound it to when you turned sharing on; if
 another dashboard is signed in, nothing is sent. Turning sharing off can
 delete this phone's data on the host first.
+
+## Log to Hermes: sealed shortcut inbox
+
+Android automation apps (Tasker, MacroDroid, or your own) can log one event
+at a time for Hermes to look up later without opening a chat, replying, or
+sending a push. Broadcast the action
+`app.conduit.android.action.LOG_TO_HERMES` to Conduit with extras:
+`extra_token` or `token` (the per-install broadcast token from **Settings >
+Shortcuts inbox**; required by default and compared in constant time, with a
+toggle in Settings to disable the check for legacy tasks), `extra_kind` or
+`kind` (`notification`, `message`, `email`, `transaction`, `nfc`, `sound`,
+`other`; default `other`), `extra_details` / `extra_text` /
+`Intent.EXTRA_TEXT`, `extra_source` / `source` (caller-declared, labeled
+`unverified:` and paired with Android 14+'s verified sender package when
+available), `extra_title` / `extra_subject` / `Intent.EXTRA_SUBJECT` /
+`Intent.EXTRA_TITLE`, `extra_amount` / `amount`, and `extra_at` / `at` (epoch
+milliseconds or an ISO-8601 string; default now). Text is trimmed and capped,
+and an ordered broadcast receives one of a fixed result set (`RESULT_QUEUED`
+/ `"queued"`, `RESULT_LOGGED` / `"logged"`, `RESULT_SKIPPED_CODE` /
+`"skipped_code"`, or `RESULT_ERROR` / `"error"`) with no event counts or
+exception text.
+
+An event that looks like a sign-in code, one-time password, or magic
+sign-in link never leaves the phone: the same words and digit rules the
+host checks are applied to the source, title, text, and amount first. Once the
+active dashboard's plugin reports `shortcut-inbox` (or this phone has already
+agreed an inbox key with it), every other event is persisted into the
+encrypted queue on the phone (at most 50 per dashboard and profile, never
+older than 30 days) and the receiver returns `"queued"` right away; delivery
+runs asynchronously in the background, sealing batches end to end to the
+plugin inbox (X25519 key agreement, HKDF-SHA256, ChaCha20-Poly1305) over the
+signed-in dashboard connection, never through the push relay. Queued events
+drain immediately after enqueue, on connect, or when capabilities refresh. If
+the host plugin explicitly does not support `shortcut-inbox`, or the phone is
+offline without an agreed inbox key, the event is rejected rather than queued.
+Removing a saved dashboard forgets its waiting events and keys.
+
+**Settings > Shortcuts inbox** (in **Settings > On this device**, shown once
+the plugin reports `shortcut-inbox` or this phone has a key or waiting
+events) manages the **Require broadcast token** toggle (with copy and
+regenerate controls) and reads back only this phone's logged events sealed
+for it alone. It shows waiting events, the latest 50 events per page with
+**Load More**, per-event delete, and **Delete Everything From This Phone**
+(which clears waiting events first and then the host's copy and key). The
+page never opens a chat and lists only the current dashboard and profile's
+inbox.
 
 ## In-App Updates
 

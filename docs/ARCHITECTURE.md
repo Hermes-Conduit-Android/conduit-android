@@ -21,7 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
-| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
+| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -46,7 +46,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
   `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
-  (`LocationController`, `HealthController`), and the updater (`AppUpdateController`).
+  (`LocationController`, `HealthController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
+  and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
+  dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported
+  `launch.LogToHermesReceiver` for `app.conduit.android.action.LOG_TO_HERMES`; it verifies the per-install broadcast token
+  (on by default), marks caller-supplied `source` as unverified (pairing Android 14+'s `sentFromPackage` when available),
+  enqueues with `goAsync()` and returns a fixed result enum immediately, triggers background drain on `appScope`, and never
+  opens UI or a chat.
 - **`MainActivity`** (`singleTop` in `AndroidManifest.xml`) is the single-activity Compose host. It calls `enableEdgeToEdge()`, then
   `setContent { ConduitTheme { … } }`: while `AppLock.locked` is set it shows the biometric **`LockScreen`** (`ui/LockScreen.kt`,
   prompt via `ui/BiometricAuth.kt`; unlock resumes the saved sign-in, sign-out clears it), otherwise it hosts **`AppNav`**
@@ -128,9 +134,12 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `PendingVoiceLaunch` TTL), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
   (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
   profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
-  parsers/buses
-  (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
-  `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
+  parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
+  `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`),
+  and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutBroadcastAuth`, `ShortcutEvent`, the
+  OTP/magic-link filter, `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store,
+  `ShortcutInboxLocalState`, `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`;
+  `ShortcutInboxController.kt` for lifecycle/error mapping; `LogToHermesReceiver.kt` for the broadcast action).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
@@ -138,9 +147,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `TasksScreen`, `WorkspaceScreen`,
-  `ArtifactsScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`, `SignInViewModel`, …),
-  `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at `ui/ConduitTheme.kt`, not in
-  `ui/theme/`).
+  `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
+  `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
+  `ui/ConduitTheme.kt`, not in `ui/theme/`).
 - **`ui/cards/`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when`
   in `RichCardView` is the source of truth for kinds): board, callout, composed, contact, diff, info, map/place/places, media, review,
   status, and the rest.
@@ -300,11 +309,28 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   `location/SealedHostClient.kt` is the shared sender bound to one dashboard/profile. Location adds spots and geofences
   (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
   (`HealthConnectSource`, `HealthSampleBuckets`) on the same sealing. Nothing sealed is sent anywhere but the bound host.
+- **Log to Hermes sealed inbox (`launch/ShortcutInbox.kt`)**: `ShortcutInboxCrypto` agrees its own X25519 key per dashboard
+  and profile with the plugin (`POST /api/plugins/conduit_push/inbox/key`), derives separate ingest and answer keys with
+  HKDF-SHA256 under `conduit-inbox-v1` labels, and seals batches and list replies with ChaCha20-Poly1305. Associated data
+  binds the kid, device id, and batch id for ingest and `req=` (not `batch=`) for list answers; the key id is the first 32
+  hex digits of SHA-256 over `conduit-inbox-kid\n` plus the device and host public keys. `ShortcutEventFilter` keeps
+  sign-in codes and magic links on the phone; `ShortcutInboxQueue` stores at most 50 events per scope for 30 days in
+  `AndroidShortcutInboxStorage` (`EncryptedSharedPreferences` with keystore-reset fallback); `ShortcutInboxKeyStore` stores
+  the agreed key there too; `ShortcutInboxLocalState` mirrors waiting/key state for Settings without disk reads during
+  composition; `ShortcutInboxGate` (`Mutex`) serializes sends, key agreements, lists, and deletes; `ShortcutBroadcastAuth`
+  holds the per-install broadcast token and default-on gate checked in constant time with `MessageDigest.isEqual`.
+  `ShortcutInboxController` performs the `shortcut-inbox` capability check (one bounded refresh when unknown and unkeyed),
+  fast enqueue (`enqueueShortcutEvent`), background drains (`drainShortcutInbox`), 404/409 error mapping, and
+  `forgetDashboard`; `LogToHermesReceiver` handles `app.conduit.android.action.LOG_TO_HERMES`, returning a fixed result enum
+  (`logged`/`queued`/`skipped_code`/`error`) right after enqueue; `ShortcutInboxBrowser` backs `ui/ShortcutInboxScreen.kt`.
+  Requests go through `Connection.dashboardPluginRequest` with `profile`/`conduit_profile` selected by
+  `usesConduitProfileParam`.
 - **`launch/` and `update/`**: `launch/` handles shortcuts, the Send to Hermes App Action (`res/xml/shortcuts.xml`,
   `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), Call a Bot (`res/xml/shortcuts.xml` and `CallBotAction`), widget,
-  Quick Settings tile, share sheet, and deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,
-  `conduit://new`, `conduit://session/…`, `conduit://bot/…`); `update/` handles GitHub Releases self-update with an HTTPS-host
-  allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy, and SHA-256 verification before install.
+  Quick Settings tile, share sheet, deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,
+  `conduit://new`, `conduit://session/…`, `conduit://bot/…`), and the Log to Hermes sealed inbox above; `update/` handles GitHub
+  Releases self-update with an HTTPS-host allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy,
+  and SHA-256 verification before install.
 
 ## Relay modules (`relay/src/`)
 

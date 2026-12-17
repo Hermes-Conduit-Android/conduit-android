@@ -162,6 +162,7 @@ import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.ProfileSettingsPage
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
@@ -344,6 +345,21 @@ fun SessionsScreen(
         needsYouStore ?: appInstance?.needsYouStore
     }
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val shortcutInbox = remember(appInstance) {
+        appInstance?.let { app -> runCatching { app.shortcutInbox }.getOrNull() }
+    }
+    val shortcutSnapshotFlow = remember(shortcutInbox) {
+        shortcutInbox?.localState?.snapshot ?: MutableStateFlow(ShortcutInboxLocalState.Snapshot())
+    }
+    val shortcutSnapshot by shortcutSnapshotFlow.collectAsStateWithLifecycle()
+    val shortcutScope = remember(state.currentProfile, socketState, pluginCaps) {
+        shortcutInbox?.activeScope()
+    }
+    LaunchedEffect(shortcutScope) {
+        shortcutScope?.let { shortcutInbox?.loadLocalState(it) }
+    }
+    val localHasShortcutData = shortcutScope?.let { shortcutSnapshot.hasLocalData(it) } == true
+    val showsShortcutInbox = pluginCaps.servesShortcutInbox || localHasShortcutData
     val effectiveServesBotWorkstreams = servesBotWorkstreams ?: pluginCaps.servesBotWorkstreams
     val handleOpenWorkstream: (String, String) -> Unit = { sessionId, profile ->
         (onOpenWorkstreamSession ?: onOpenChat)(sessionId, profile)
@@ -702,6 +718,10 @@ fun SessionsScreen(
                     BackHandler { openInfoPage = null }
                     LocationSettingsScreen(onBack = { openInfoPage = null })
                 }
+                openInfoPage == "shortcuts" -> {
+                    BackHandler { openInfoPage = null }
+                    ShortcutInboxScreen(onBack = { openInfoPage = null })
+                }
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
                     CapabilitiesScreen(connection = connection, onBack = { openInfoPage = null })
@@ -963,6 +983,7 @@ fun SessionsScreen(
                                         savedDashboardsCount = viewModel.savedDashboards().size,
                                         biometricOn = biometricOn,
                                         notificationsAvailable = pushClient != null,
+                                        showsShortcutInbox = showsShortcutInbox,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,
                                         currentVersionName = appUpdater?.currentVersionName.orEmpty(),
@@ -2683,6 +2704,7 @@ private fun SettingsTab(
     savedDashboardsCount: Int,
     biometricOn: Boolean,
     notificationsAvailable: Boolean,
+    showsShortcutInbox: Boolean = false,
     updateState: UpdateState = UpdateState.Idle,
     hasAvailableUpdate: Boolean = false,
     currentVersionName: String = "",
@@ -3034,6 +3056,16 @@ private fun SettingsTab(
                                 iconTint = ConduitColors.Destructive,
                                 onClick = { onOpenInfo("health") },
                             )
+                            if (showsShortcutInbox) {
+                                ConduitHairlineDivider()
+                                SettingsBadgeRow(
+                                    title = tr("Shortcuts inbox"),
+                                    subtitle = tr("Events logged by Log to Hermes"),
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    iconTint = ConduitColors.Scheduled,
+                                    onClick = { onOpenInfo("shortcuts") },
+                                )
+                            }
                         }
                     }
                 }

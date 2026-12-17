@@ -52,7 +52,11 @@ class SealingScheme(
             ?: throw Failure("malformed host key")
         // The host derives the id the same way: a mismatch means the answer isn't for this key.
         if (keyId(device.publicKey, hostPublic) != kid) throw Failure("key id mismatch")
-        val shared = X25519.computeSharedSecret(device.privateKey, hostPublic)
+        val shared = try {
+            X25519.computeSharedSecret(device.privateKey, hostPublic)
+        } catch (e: java.security.GeneralSecurityException) {
+            throw Failure("malformed host key")
+        }
 
         fun derived(purpose: String): ByteArray {
             val info = purpose.toByteArray() + "\n$deviceId\n".toByteArray() + device.publicKey + hostPublic
@@ -92,36 +96,35 @@ class SealingScheme(
      * associated data; null when there is none, it doesn't open, or it is
      * malformed (iOS `openSpotsPlaintext`, with the tag left to the caller).
      */
-    fun openReply(tag: String, reply: JsonElement?, key: SessionKey, batchId: String): ByteArray? {
-        val obj = reply as? JsonObject ?: return null
-        val nonce = (obj["nonce"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?.let { NotificationE2E.base64UrlDecoded(it) } ?: return null
-        val ct = (obj["ct"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?.let { NotificationE2E.base64UrlDecoded(it) } ?: return null
-        if (nonce.size != NONCE_BYTES || ct.size < 16) return null
-        return try {
-            ChaCha20Poly1305(key.key).decrypt(nonce + ct, taggedAad(tag, key.kid, key.deviceId, batchId))
-        } catch (e: java.security.GeneralSecurityException) {
-            null
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
+    fun openReply(tag: String, reply: JsonElement?, key: SessionKey, batchId: String): ByteArray? =
+        openSealed(reply, key.key, taggedAad(tag, key.kid, key.deviceId, batchId))
 
     /** Opens an envelope this scheme sealed: a test, and nothing else, needs it on the phone. */
     fun open(envelope: JsonObject, key: SessionKey): ByteArray? {
-        val nonce = (envelope["nonce"] as? JsonPrimitive)?.content?.let { NotificationE2E.base64UrlDecoded(it) } ?: return null
-        val ct = (envelope["ct"] as? JsonPrimitive)?.content?.let { NotificationE2E.base64UrlDecoded(it) } ?: return null
         val batchId = (envelope["batch_id"] as? JsonPrimitive)?.content ?: return null
-        return try {
-            ChaCha20Poly1305(key.key).decrypt(nonce + ct, aad(key.kid, key.deviceId, batchId))
-        } catch (e: java.security.GeneralSecurityException) {
-            null
-        }
+        return openSealed(envelope, key.key, aad(key.kid, key.deviceId, batchId))
     }
 
     companion object {
         const val NONCE_BYTES = 12
+        private const val TAG_BYTES = 16
+
+        /** Opens a `{nonce, ct}` ChaCha20-Poly1305 body under [rawKey] and [aad]; null when malformed or invalid. */
+        fun openSealed(body: JsonElement?, rawKey: ByteArray, aad: ByteArray): ByteArray? {
+            val obj = body as? JsonObject ?: return null
+            val nonce = (obj["nonce"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?.let(NotificationE2E::base64UrlDecoded) ?: return null
+            val ct = (obj["ct"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?.let(NotificationE2E::base64UrlDecoded) ?: return null
+            if (nonce.size != NONCE_BYTES || ct.size < TAG_BYTES) return null
+            return try {
+                ChaCha20Poly1305(rawKey).decrypt(nonce + ct, aad)
+            } catch (_: java.security.GeneralSecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
     }
 }
 
