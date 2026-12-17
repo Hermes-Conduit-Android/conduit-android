@@ -53,8 +53,11 @@ class NotificationTracker {
             roomId = roomId?.trim()?.takeIf { it.isNotEmpty() },
         )
         while (active.size > MAX_TRACKED) {
-            val oldest = active.entries.iterator().next().key
-            active.remove(oldest)
+            // Prefer evicting a settled entry: a dropped waiting notification can
+            // never be cleared later, so it would linger in the shade. If every
+            // entry is waiting, fall back to the oldest to keep the map bounded.
+            val victim = active.entries.firstOrNull { !it.value.isWaiting } ?: active.entries.first()
+            active.remove(victim.key)
         }
     }
 
