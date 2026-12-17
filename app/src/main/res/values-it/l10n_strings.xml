@@ -109,6 +109,7 @@
     <string name="l_0a915a5987c7" formatted="false">"Sblocca %s"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Usa l'output dell'esecuzione precedente"</string>
     <string name="l_0aa701170603" formatted="false">"Usa il tuo dominio HTTPS esistente"</string>
+    <string name="l_0b09326eddde" formatted="false">"È in corso una chiamata, quindi lo screenshot è in questo profilo, non in quello chiesto dal comando rapido."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit ha esaurito il tempo prima di poterlo inviare. Non è stato inviato nulla; riprova."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Preparazione…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"I flussi di lavoro chiedono l’approvazione come le chat di questo bot in Hermes."</string>
@@ -242,6 +243,7 @@
     <string name="l_191cf102e73e" formatted="false">"Impossibile archiviare questa conversazione: %s"</string>
     <string name="l_19221935e180" formatted="false">"Impossibile entrare: %s"</string>
     <string name="l_192daf174210" formatted="false">"Conosci l'indirizzo IP locale del computer di Hermes."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Domanda su questa istantanea"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Domani"</string>
     <string name="l_1993488e3b46" formatted="false">"Più presente"</string>
     <string name="l_19adc47be34b" formatted="false">"Cartelle"</string>
@@ -678,6 +680,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Bot"</string>
     <string name="l_4ca981da138c" formatted="false">"Inoltro variabili d'ambiente"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Chatta con %s"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes non è riuscito ad avviare una chat per l'istantanea. È conservata e verrà allegata quando Hermes sarà pronto."</string>
     <string name="l_4cd5be38c664" formatted="false">"Accesso"</string>
     <string name="l_4d064726954a" formatted="false">"Avanzate"</string>
     <string name="l_4d2148b4405b" formatted="false">"Questa azione elimina definitivamente la conversazione e non può essere annullata."</string>
@@ -841,6 +844,7 @@
     <string name="l_6085227ed009" formatted="false">"Cosa ha escluso Pulse"</string>
     <string name="l_60907e38f7ac" formatted="false">"Scansiona codice"</string>
     <string name="l_60b8cd047274" formatted="false">"Lascia vuoto per ereditare la directory del progetto della bacheca: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Istantanea"</string>
     <string name="l_60c6319ba596" formatted="false">"Cerca nomi e chat"</string>
     <string name="l_611a74dfa63a" formatted="false">"Caricamento bot…"</string>
     <string name="l_612e12d29278" formatted="false">"Risultati"</string>
@@ -875,6 +879,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Connessione"</string>
     <string name="l_654efd2f9fa8" formatted="false">"Tentativi API"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Filosofo"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes non è riuscito ad avviare una nuova chat, quindi l'istantanea è ancora in questa."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes non è riuscito a scansionare questa skill, quindi non si può installare da qui."</string>
     <string name="l_660cb8155d48" formatted="false">"Serve l'accesso"</string>
     <string name="l_66639f7d455d" formatted="false">"Binario"</string>
@@ -902,6 +907,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s domande"</string>
     <string name="l_69782a569bf4" formatted="false">"Immagine allegata"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Riconnetti"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit non è riuscito ad aprire il profilo richiesto dal comando rapido, quindi l'istantanea è in questo."</string>
     <string name="l_6a598ceaaabf" formatted="false">"Limite %s"</string>
     <string name="l_6a6fee240369" formatted="false">"Impossibile leggere la risposta dell'host. Aggiorna il plugin Conduit e riprova."</string>
     <string name="l_6a72085653e4" formatted="false">"Tutti"</string>
@@ -1293,7 +1299,6 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Inserisci un URL HTTPS completo del relay, ad esempio https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Amici e famiglia"</string>
     <string name="l_9847b3ef4725" formatted="false">"Scelto"</string>
-    <string name="l_9869e506c38f" formatted="false">"Espandi"</string>
     <string name="l_989feea01990" formatted="false">"%s apre una chat a parte per le attività più lunghe, ci lavora in background e ti avvisa nella sua chat del bot quando ha finito."</string>
     <string name="l_992039ae89c7" formatted="false">"Chiamata persa da Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Troppo tardi"</string>
@@ -1925,6 +1930,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Delegati coordinatori"</string>
     <string name="l_deaba4404b37" formatted="false">"Copia la configurazione per il tuo agente"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Approvazioni"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Sposta l'istantanea in una nuova chat."</string>
     <string name="l_dec1fccaba73" formatted="false">"Conoscenze"</string>
     <string name="l_df06982d09d2" formatted="false">"Quando Hermes si aggiorna da un'app, conserva o scarta le modifiche locali al codice. Gli aggiornamenti dal terminale chiedono sempre."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Verde acqua"</string>
@@ -2128,12 +2134,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes vuole modificare un contatto"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Mostra lo stato della sessione attuale"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit al momento non è connesso a Hermes. Si riconnette da solo, quindi riprova tra un momento."</string>
+    <string name="l_f9197b55df13" formatted="false">"Domanda su questa foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit non installa né configura mai Tailscale, e non presume alcun indirizzo o porta: è Hermes a dirti cosa usare."</string>
     <string name="l_f9312169efb2" formatted="false">"In evidenza"</string>
     <string name="l_f94225dae379" formatted="false">"Documenti d’identità"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archivia le chat che nessuno tocca da un po'. Le chat fissate restano e non viene eliminato nulla."</string>
     <string name="l_f9504a1a3370" formatted="false">"Nuovo bot"</string>
     <string name="l_f9765235a857" formatted="false">"Come la chat del bot"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit non è riuscito a leggere l'immagine. “Chiedi a Hermes sullo schermo” richiede un'istantanea o un'altra immagine."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Nessuna sessione"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Chiedi a Hermes di confermare il tuo indirizzo HTTPS"</string>
     <string name="l_f9d504bc5c82" formatted="false">"File, pagine e link di questa chat compaiono qui dopo che Hermes l’ha salvata."</string>

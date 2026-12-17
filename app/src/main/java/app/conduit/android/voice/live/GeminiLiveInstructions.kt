@@ -1,5 +1,6 @@
 package app.conduit.android.voice.live
 
+import app.conduit.android.launch.SharedPictureKind
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -56,6 +57,8 @@ object GeminiLiveInstructions {
         answerLength: LiveAnswerLength = LiveAnswerLength.Standard,
         languageName: String? = null,
         search: LiveSearch = LiveSearch.Google,
+        hasPendingScreenshot: Boolean = false,
+        pendingPictureKind: SharedPictureKind? = if (hasPendingScreenshot) SharedPictureKind.SCREENSHOT else null,
     ): String {
         val lookups = when (search) {
             LiveSearch.Google -> "For weather, news, sports, prices, and other quick facts from the web, use Google Search and answer directly."
@@ -72,7 +75,32 @@ Do not comment on how the work is progressing unless the user asks. When Hermes'
 Never approve, deny, or answer anything on Hermes' behalf yourself; if Hermes needs the user's OK or any other input, tell the user to open the chat in Conduit.
 When the user says goodbye to you, or asks to end, hang up or close the call, say a short goodbye, then call end_conversation.
 """.trimIndent()
-        return base + personalityBlock(personality) + speechRule(personality) + languageRule(languageName)
+        return base + pendingPictureBlock(pendingPictureKind) + personalityBlock(personality) + speechRule(personality) + languageRule(languageName)
+    }
+
+    /** Tells the live model a screenshot/photo is waiting on the attached chat so it delegates via `ask_thread`. */
+    private fun pendingPictureBlock(kind: SharedPictureKind?): String = when (kind) {
+        null -> ""
+        SharedPictureKind.SCREENSHOT ->
+            "\nThe user just shared a screenshot to the chat this call is attached to. You can't see it, but Hermes can: send their question about their screen to the chat with ask_thread as they asked it, and the screenshot goes with it. Don't use a web lookup for it, and don't guess what the screen shows."
+        SharedPictureKind.PHOTO ->
+            "\nThe user just took a photo and added it to the chat this call is attached to. You can't see it, but Hermes can: send their question about it to the chat with ask_thread as they asked it, and the photo goes with it. Don't use a web lookup for it, and don't guess what the photo shows."
+    }
+
+    /** Quiet mid-call note when a picture arrives on the attached chat. */
+    fun pendingPictureNotice(kind: SharedPictureKind): String = when (kind) {
+        SharedPictureKind.SCREENSHOT ->
+            "[Background only. The user just shared a screenshot to the chat this call is attached to. You can't see it, but Hermes can. When the user asks about their screen, send their question to the chat with ask_thread as they asked it, and the screenshot goes with it. Don't guess what the screen shows, and don't respond to this note now.]"
+        SharedPictureKind.PHOTO ->
+            "[Background only. The user just took a photo and added it to the chat this call is attached to. You can't see it, but Hermes can. When the user asks about it, send their question to the chat with ask_thread as they asked it, and the photo goes with it. Don't guess what the photo shows, and don't respond to this note now.]"
+    }
+
+    /** Quiet mid-call note when the waiting picture is discarded before being sent. */
+    fun pictureRemovedNotice(kind: SharedPictureKind): String = when (kind) {
+        SharedPictureKind.SCREENSHOT ->
+            "[Background only. The user removed the screenshot they shared: the chat's next turn won't carry one. Don't respond to this note now.]"
+        SharedPictureKind.PHOTO ->
+            "[Background only. The user removed the photo they added: the chat's next turn won't carry one. Don't respond to this note now.]"
     }
 
     private fun personalityBlock(personality: String?): String {

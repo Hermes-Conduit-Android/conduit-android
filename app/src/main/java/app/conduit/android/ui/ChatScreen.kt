@@ -143,6 +143,8 @@ import app.conduit.android.data.WorkstreamActOutcome
 import app.conduit.android.data.composerAction
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import android.widget.Toast
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotMode
@@ -515,8 +517,26 @@ fun ChatScreen(
     }
 
     val conduitApp = context.applicationContext as? app.conduit.android.ConduitApp
-    val activeDashboardId = remember(conduitApp, connectionStatus.connected) {
+    val screenQuestions = conduitApp?.screenQuestions
+    val allPendingScreenshots = screenQuestions?.pendingScreenshots?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val activeDashboardId = remember(conduitApp, connectionStatus.connected, allPendingScreenshots, resolvedIds) {
         runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+    }
+    val pendingScreenshotEntry = remember(allPendingScreenshots, resolvedIds, activeDashboardId) {
+        val ids = viewModel.trackedSessionIds()
+        allPendingScreenshots.lastOrNull { it.dashboardId == activeDashboardId && it.sessionId in ids }
+    }
+    val pendingScreenshot = pendingScreenshotEntry?.attachment
+    var focusComposerNonce by remember { mutableIntStateOf(0) }
+    val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(screenQuestionHandoff, resolvedIds) {
+        val taken = screenQuestions?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
+        taken.prefillText?.let { viewModel.onComposerChange(it) }
+        if (!taken.autoSendQuestion.isNullOrBlank()) {
+            viewModel.send(taken.autoSendQuestion)
+        } else if (taken.focusComposer) {
+            focusComposerNonce++
+        }
     }
     val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val needsYouItems = needsYouStore?.items?.collectAsStateWithLifecycle()?.value.orEmpty()
@@ -793,7 +813,8 @@ fun ChatScreen(
         }
     }
 
-    val hasDraftOrAttachments = composerText.isNotBlank() || attachments.isNotEmpty()
+    val hasDraftOrAttachments = composerText.isNotBlank() || attachments.isNotEmpty() || (pendingScreenshot != null && !state.busy)
+    val canMoveScreenshot = pendingScreenshot != null && connectionStatus.connected && (state.messages.isNotEmpty() || state.busy)
     val baseAction = composerAction(
         hasText = hasDraftOrAttachments,
         busy = state.busy,
@@ -903,11 +924,12 @@ fun ChatScreen(
         viewModel,
         composerText,
         attachments,
+        pendingScreenshot,
         state.busy,
         connectionStatus.connected,
     ) {
         CardActions(
-            composerEmpty = composerText.isBlank() && attachments.isEmpty(),
+            composerEmpty = composerText.isBlank() && attachments.isEmpty() && pendingScreenshot == null,
             canSend = connectionStatus.connected && !state.busy,
             tap = { body, message -> viewModel.sendReviewTap(body, message) },
             send = { text -> viewModel.send(text) },
@@ -1648,6 +1670,20 @@ fun ChatScreen(
                             onVoice = { voiceOpen = true },
                             modelName = activeModel ?: if (connectionStatus.connected) tr("Model") else null,
                             onOpenModelPicker = { modelPickerOpen = true },
+                            pendingScreenshot = pendingScreenshot,
+                            onRemovePendingScreenshot = { viewModel.discardPendingScreenshot() },
+                            onMoveScreenshotToNewChat = if (canMoveScreenshot && !voiceOpen) {
+                                {
+                                    scope.launch {
+                                        viewModel.moveComposerScreenshotToNewChat(composerText) { newId ->
+                                            onOpenChat(newId, viewModel.profile)
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            focusRequestNonce = focusComposerNonce,
                         )
                     }
                 }
@@ -1853,7 +1889,34 @@ fun ChatScreen(
         VoiceConversationSheet(
             viewModel = viewModel,
             profileName = agentName,
-            onClose = { voiceOpen = false },
+            onClose = {
+                voiceOpen = false
+                if (pendingScreenshot != null) focusComposerNonce++
+            },
+            pendingScreenshot = pendingScreenshotEntry,
+            onDiscardScreenshot = { viewModel.discardPendingScreenshot() },
+            onOpenScreenshot = { attachment ->
+                viewer = ViewerRequest(listOf(Picture(attachment.uri, attachment.displayName)), 0)
+            },
+            onMoveScreenshotToNewChat = if (canMoveScreenshot && pendingScreenshotEntry?.kind == SharedPictureKind.SCREENSHOT) {
+                {
+                    voiceOpen = false
+                    scope.launch {
+                        val newId = viewModel.moveVoiceScreenshotToNewChat()
+                        if (newId != null) {
+                            VoiceLaunch.request(viewModel.profile, activeDashboardId)
+                            onOpenChat(newId, viewModel.profile)
+                        } else {
+                            viewModel.state.value.error?.takeIf { it.isNotBlank() }?.let { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
+                            if (!viewModel.state.value.busy) voiceOpen = true else focusComposerNonce++
+                        }
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
 }

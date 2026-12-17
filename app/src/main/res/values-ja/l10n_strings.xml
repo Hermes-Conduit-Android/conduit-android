@@ -105,6 +105,7 @@
     <string name="l_0a915a5987c7" formatted="false">"%sのロックを解除"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"前回の実行の出力を使用"</string>
     <string name="l_0aa701170603" formatted="false">"既存のHTTPSドメインを使用"</string>
+    <string name="l_0b09326eddde" formatted="false">"通話中のため、スクリーンショットはショートカットが指定したプロファイルではなく、このプロファイルにあります。"</string>
     <string name="l_0b1580469d34" formatted="false">"送信する前に Conduit の時間切れになりました。何も送信されていません。もう一度お試しください。"</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"準備中…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"ワークストリームは、Hermesでのこのボットのチャットと同じように承認を求めます。"</string>
@@ -234,6 +235,7 @@
     <string name="l_191cf102e73e" formatted="false">"このチャットをアーカイブできませんでした：%s"</string>
     <string name="l_19221935e180" formatted="false">"参加できませんでした：%s"</string>
     <string name="l_192daf174210" formatted="false">"HermesマシンのローカルIPアドレスがわかっています。"</string>
+    <string name="l_192f0e0c6036" formatted="false">"このスクリーンショットについて質問中"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"明日"</string>
     <string name="l_1993488e3b46" formatted="false">"目立たせる"</string>
     <string name="l_19adc47be34b" formatted="false">"フォルダ"</string>
@@ -650,6 +652,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"ボット"</string>
     <string name="l_4ca981da138c" formatted="false">"環境変数の引き継ぎ"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"%sとチャット"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermesがスクリーンショット用のチャットを開始できませんでした。スクリーンショットは保持され、Hermesの準備ができたら添付されます。"</string>
     <string name="l_4cd5be38c664" formatted="false">"サインイン"</string>
     <string name="l_4d064726954a" formatted="false">"詳細設定"</string>
     <string name="l_4d2148b4405b" formatted="false">"このチャットは完全に削除され、元に戻すことはできません。"</string>
@@ -809,6 +812,7 @@
     <string name="l_6085227ed009" formatted="false">"Pulseが除外したもの"</string>
     <string name="l_60907e38f7ac" formatted="false">"コードをスキャン"</string>
     <string name="l_60b8cd047274" formatted="false">"空欄にするとボードのプロジェクトディレクトリ（%s）を継承します。"</string>
+    <string name="l_60c152d92dff" formatted="false">"スクリーンショット"</string>
     <string name="l_60c6319ba596" formatted="false">"名前とチャットを検索"</string>
     <string name="l_611a74dfa63a" formatted="false">"ボットを読み込み中…"</string>
     <string name="l_612e12d29278" formatted="false">"結果"</string>
@@ -843,6 +847,7 @@
     <string name="l_6512ee1541e9" formatted="false">"接続"</string>
     <string name="l_654efd2f9fa8" formatted="false">"API の再試行回数"</string>
     <string name="l_655ae9d9ce38" formatted="false">"哲学者"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermesが新しいチャットを開始できなかったため、スクリーンショットはこのチャットに残っています。"</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes がこのスキルをスキャンできなかったため、ここからはインストールできません。"</string>
     <string name="l_660cb8155d48" formatted="false">"サインインが必要"</string>
     <string name="l_66639f7d455d" formatted="false">"バイナリ"</string>
@@ -868,6 +873,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s件の質問"</string>
     <string name="l_69782a569bf4" formatted="false">"添付画像"</string>
     <string name="l_6988b16a8fd2" formatted="false">"再接続"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduitはショートカットで指定されたプロファイルを開けなかったため、スクリーンショットはこのプロファイルに追加されました。"</string>
     <string name="l_6a598ceaaabf" formatted="false">"上限 %s"</string>
     <string name="l_6a6fee240369" formatted="false">"ホストの応答を読み取れませんでした。Conduit プラグインを更新してもう一度お試しください。"</string>
     <string name="l_6a72085653e4" formatted="false">"すべて"</string>
@@ -1249,7 +1255,6 @@
     <string name="l_9819a4b5bcbe" formatted="false">"完全なHTTPSリレーURLを入力してください（例：https://push.example.com）。"</string>
     <string name="l_982b1040348a" formatted="false">"友人と家族"</string>
     <string name="l_9847b3ef4725" formatted="false">"選択済み"</string>
-    <string name="l_9869e506c38f" formatted="false">"拡大"</string>
     <string name="l_989feea01990" formatted="false">"%sは時間のかかるタスクには専用のチャットを開いてバックグラウンドで作業し、終わるとボットチャットで知らせます。"</string>
     <string name="l_992039ae89c7" formatted="false">"Hermesからの不在着信"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"遅すぎる"</string>
@@ -1867,6 +1872,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"委任エージェントによる調整"</string>
     <string name="l_deaba4404b37" formatted="false">"エージェント用のセットアップをコピー"</string>
     <string name="l_deb9d03cf06d" formatted="false">"承認"</string>
+    <string name="l_debe2cfa1146" formatted="false">"スクリーンショットを新しいチャットに移動します。"</string>
     <string name="l_dec1fccaba73" formatted="false">"知識"</string>
     <string name="l_df06982d09d2" formatted="false">"Hermes がアプリから自身を更新するとき、ローカルのソース変更を残すか破棄するかを選びます。ターミナルからの更新では毎回確認されます。"</string>
     <string name="l_df0ad373b7ff" formatted="false">"ティール"</string>
@@ -2068,12 +2074,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermesが連絡先を変更したがっています"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"現在のセッションの状態を表示"</string>
     <string name="l_f90ae3d712f7" formatted="false">"ConduitはHermesに接続されていません。自動的に再接続するので、しばらくしてからもう一度お試しください。"</string>
+    <string name="l_f9197b55df13" formatted="false">"この写真について質問中"</string>
     <string name="l_f92607d1cefd" formatted="false">"ConduitがTailscaleをインストールしたり設定したりすることはなく、アドレスやポートを推測することもありません。使用する値はHermesが案内します。"</string>
     <string name="l_f9312169efb2" formatted="false">"ピン固定済み"</string>
     <string name="l_f94225dae379" formatted="false">"身分証明書"</string>
     <string name="l_f9442961fd8c" formatted="false">"しばらく誰も触れていないチャットをアーカイブします。ピン留めしたチャットは残り、何も削除されません。"</string>
     <string name="l_f9504a1a3370" formatted="false">"新規ボット"</string>
     <string name="l_f9765235a857" formatted="false">"ボットチャットと同じ"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduitはその画像を読み込めませんでした。「画面についてHermesに質問」にはスクリーンショットまたはほかの画像が必要です。"</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"セッションがありません"</string>
     <string name="l_f9cf0fb32204" formatted="false">"HermesにHTTPSアドレスの確認を依頼"</string>
     <string name="l_f9d504bc5c82" formatted="false">"このチャットのファイル、ページ、リンクは Hermes が保存するとここに表示されます。"</string>

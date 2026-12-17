@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -44,6 +45,8 @@ class GeminiLiveConversationController(
     private val provider: DirectLiveProvider = tokens.provider,
     /** Grok only: opens the host's relay socket for one connection. */
     private val openRelay: (suspend (okhttp3.WebSocketListener) -> okhttp3.WebSocket?)? = null,
+    /** Waiting screenshot or photo on the attached chat at setup time (Ask Hermes About Screen). */
+    private val pendingPictureKind: () -> SharedPictureKind? = { null },
 ) : VoiceCall, GeminiLiveSession.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -81,8 +84,9 @@ class GeminiLiveConversationController(
     private var askJob: Job? = null
     private var ending = false
     private var endJob: Job? = null
-    /** Hermes' replies waiting for the call to be quiet. */
-    private val notices = ArrayDeque<String>()
+    /** Hermes' replies and quiet background context notes waiting for the call to be quiet. */
+    private data class QueuedNotice(val text: String, val turnComplete: Boolean)
+    private val notices = ArrayDeque<QueuedNotice>()
     private var userSpeaking = false
 
     override fun start() {
@@ -116,6 +120,7 @@ class GeminiLiveConversationController(
                                     DirectLiveProvider.Grok -> LiveSearch.Grok
                                     DirectLiveProvider.Qwen -> LiveSearch.None
                                 },
+                                pendingPictureKind = pendingPictureKind(),
                             ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
                             functions = GeminiLiveInstructions.functions,
                             googleSearch = provider == DirectLiveProvider.Gemini,
@@ -157,6 +162,7 @@ class GeminiLiveConversationController(
             microphone = mic
         }
         if (state == VoiceState.Thinking && !isBusyWithHermes()) state = VoiceState.Listening
+        flushNotices()
     }
 
     override fun onReconnecting() {
@@ -252,7 +258,8 @@ class GeminiLiveConversationController(
                     return@collect
                 }
                 val reply = watcher!!.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
-                notices += if (reply.text.isBlank()) GeminiLiveInstructions.EMPTY_REPLY_NOTICE else GeminiLiveInstructions.replyNotice(reply.text)
+                val text = if (reply.text.isBlank()) GeminiLiveInstructions.EMPTY_REPLY_NOTICE else GeminiLiveInstructions.replyNotice(reply.text)
+                notices += QueuedNotice(text, turnComplete = true)
                 askJob?.cancel()
                 flushNotices()
             }
@@ -261,13 +268,29 @@ class GeminiLiveConversationController(
 
     private fun isBusyWithHermes() = askJob?.isActive == true
 
+    /** Notifies an active live call quietly (`turnComplete = false`) when a screenshot arrives or is removed mid-call. */
+    fun notePendingPicture(notice: String) {
+        if (!isActive || ending) return
+        notices += QueuedNotice(notice, turnComplete = false)
+        flushNotices()
+    }
+
     /** Hermes' news goes out only while the call is quiet: the model is done and the user isn't talking. */
     private fun flushNotices() {
         if (notices.isEmpty() || ending || !modelDone || speaker.isPlaying || userSpeaking) return
         val live = session ?: return
         if (!live.isOpen) return
-        live.send(GeminiLiveProtocol.textTurnMessage(notices.removeFirst()))
-        modelDone = false
+        // Drain silent context notes without triggering a model turn, then emit at most one prompt turn.
+        while (notices.isNotEmpty()) {
+            val next = notices.removeFirst()
+            if (next.turnComplete) {
+                live.send(GeminiLiveProtocol.textTurnMessage(next.text))
+                modelDone = false
+                break
+            } else {
+                live.send(GeminiLiveProtocol.contextNoteMessage(next.text))
+            }
+        }
     }
 
     // --- controls ---

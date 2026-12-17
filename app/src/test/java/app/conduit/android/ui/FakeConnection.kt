@@ -212,7 +212,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         setMainModelCalls += Triple(provider, model, reasoning)
         setMainModelError?.let { throw it }
     }
-    override suspend fun createSession(): ChatIds = ChatIds(live = "live-new", stored = "stored-new")
+    var createSessionError: Throwable? = null
+    var createSessionResult: ChatIds = ChatIds(live = "live-new", stored = "stored-new")
+
+    override suspend fun createSession(): ChatIds {
+        createSessionError?.let { throw it }
+        return createSessionResult
+    }
 
     override suspend fun resume(stored: String, profile: String?): Resumed {
         resumeCalls += stored

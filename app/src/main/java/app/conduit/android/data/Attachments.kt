@@ -905,6 +905,168 @@ object AttachmentStaging {
     }
 
     /**
+     * Stages a screenshot (bytes) for Ask Hermes About Screen (port of iOS
+     * `AttachmentStaging.stageScreenshot`). Verifies image magic bytes, enforces
+     * [limitMegabytes], and preserves PNG/JPEG/GIF/WebP losslessly without JPEG
+     * re-encoding so UI text stays sharp. Non-images are refused.
+     */
+    fun stageScreenshot(
+        context: Context,
+        bytes: ByteArray,
+        filename: String? = null,
+        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+    ): StageResult = stageScreenshotToDir(directory(context), bytes, filename, limitMegabytes, allowBitmapFallback = true)
+
+    /** Stages a screenshot already written to [file] without loading oversized files into memory. */
+    fun stageScreenshot(
+        context: Context,
+        file: File,
+        filename: String? = null,
+        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+    ): StageResult = stageScreenshotFileToDir(directory(context), file, filename, limitMegabytes, allowBitmapFallback = true)
+
+    internal fun stageScreenshotToDir(
+        dir: File,
+        bytes: ByteArray,
+        filename: String? = null,
+        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+        allowBitmapFallback: Boolean = false,
+    ): StageResult = stageScreenshotStream(
+        dir = dir,
+        size = bytes.size.toLong(),
+        header = bytes,
+        filename = filename,
+        limitMegabytes = limitMegabytes,
+        allowBitmapFallback = allowBitmapFallback,
+    ) { dest, _ ->
+        try {
+            dest.writeBytes(bytes)
+            CopyOutcome.Copied
+        } catch (_: Throwable) {
+            CopyOutcome.Failed
+        }
+    }
+
+    internal fun stageScreenshotFileToDir(
+        dir: File,
+        file: File,
+        filename: String? = null,
+        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+        allowBitmapFallback: Boolean = false,
+    ): StageResult {
+        if (!file.exists() || !file.isFile) return StageResult.Failed(screenshotUnreadableMessage())
+        val header = try {
+            file.inputStream().use { input ->
+                val buf = ByteArray(16)
+                val n = input.read(buf)
+                if (n <= 0) ByteArray(0) else buf.copyOf(n)
+            }
+        } catch (_: Throwable) {
+            return StageResult.Failed(screenshotUnreadableMessage())
+        }
+        return stageScreenshotStream(
+            dir = dir,
+            size = file.length(),
+            header = header,
+            filename = filename ?: file.name,
+            limitMegabytes = limitMegabytes,
+            allowBitmapFallback = allowBitmapFallback,
+        ) { dest, limit ->
+            try {
+                file.inputStream().use { input ->
+                    dest.outputStream().use { output -> AttachmentCopy.copyBounded(input, output, limit) }
+                }
+            } catch (_: Throwable) {
+                CopyOutcome.Failed
+            }
+        }
+    }
+
+    private fun stageScreenshotStream(
+        dir: File,
+        size: Long,
+        header: ByteArray,
+        filename: String?,
+        limitMegabytes: Int,
+        allowBitmapFallback: Boolean,
+        writeTo: (File, Long) -> CopyOutcome,
+    ): StageResult {
+        val baseName = screenshotBaseName(filename)
+        if (size <= 0L) return StageResult.Failed(screenshotUnreadableMessage())
+        val limit = AttachmentSizeLimit.byteLimit(limitMegabytes)
+        if (size > limit) return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(baseName), limitMegabytes))
+        val magicMime = sniffImageMagic(header)
+        if (magicMime == null && !allowBitmapFallback) return StageResult.Failed(screenshotUnreadableMessage())
+        val targetName = if (magicMime != null) AttachmentTypePolicy.pictureFilename(baseName, magicMime) else baseName
+        val dest = destination(dir, targetName)
+        when (writeTo(dest, limit)) {
+            CopyOutcome.Copied -> Unit
+            CopyOutcome.TooLarge -> {
+                dest.delete()
+                return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(baseName), limitMegabytes))
+            }
+            CopyOutcome.Failed -> {
+                dest.delete()
+                return StageResult.Failed(screenshotUnreadableMessage())
+            }
+        }
+        if (magicMime != null) {
+            // On Android runtime, verify BitmapFactory can parse bounds without re-encoding,
+            // rejecting corrupt/truncated files that only share leading magic bytes.
+            if (allowBitmapFallback && sniffImage(dest) == null) {
+                dest.delete()
+                return StageResult.Failed(screenshotUnreadableMessage())
+            }
+            return StageResult.Staged(
+                Attachment(
+                    id = UUID.randomUUID().toString(),
+                    name = targetName,
+                    uri = java.net.URI("file", "", dest.absolutePath, null).toASCIIString(),
+                    mimeType = magicMime,
+                    kind = AttachmentKind.Image,
+                    byteCount = dest.length(),
+                ),
+            )
+        }
+        val sniffed = sniffImage(dest) ?: run {
+            dest.delete()
+            return StageResult.Failed(screenshotUnreadableMessage())
+        }
+        return when (val result = finishStaging(dest, AttachmentTypePolicy.filename(baseName, sniffed), sniffed, limitMegabytes)) {
+            is StageResult.Staged -> if (result.attachment.kind == AttachmentKind.Image) {
+                result
+            } else {
+                delete(result.attachment)
+                StageResult.Failed(screenshotUnreadableMessage())
+            }
+            is StageResult.TooLarge -> result
+            is StageResult.Failed -> StageResult.Failed(screenshotUnreadableMessage())
+        }
+    }
+
+    /** Verifies leading image magic bytes for provider-native formats (PNG, JPEG, GIF, WebP). */
+    internal fun sniffImageMagic(bytes: ByteArray): String? = when {
+        bytes.matchesAt(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+        bytes.matchesAt(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+        bytes.matchesAt(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) ||
+            bytes.matchesAt(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61) -> "image/gif"
+        bytes.matchesAt(0, 0x52, 0x49, 0x46, 0x46) && bytes.matchesAt(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
+        else -> null
+    }
+
+    private fun ByteArray.matchesAt(offset: Int, vararg sig: Int): Boolean =
+        size >= offset + sig.size && sig.indices.all { this[offset + it] == sig[it].toByte() }
+
+    private fun screenshotBaseName(filename: String?): String {
+        val leaf = (filename ?: "").trim().substringAfterLast('/').substringAfterLast('\\')
+        val stem = leaf.substringBeforeLast('.', leaf)
+        return stem.trim().ifEmpty { "Screenshot" }
+    }
+
+    private fun screenshotUnreadableMessage(): String =
+        tr("Conduit couldn't read that image. Ask Hermes About Screen needs a screenshot or another image.")
+
+    /**
      * A long paste written to its own `.txt` file, checked against the
      * attachment limit like a picked file (iOS `PastedText.stage`).
      */

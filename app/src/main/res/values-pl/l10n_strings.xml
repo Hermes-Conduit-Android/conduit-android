@@ -111,6 +111,7 @@
     <string name="l_0a915a5987c7" formatted="false">"Odblokuj %s"</string>
     <string name="l_0aa1dddfe22c" formatted="false">"Użyj wyniku poprzedniego uruchomienia"</string>
     <string name="l_0aa701170603" formatted="false">"Użyj istniejącej domeny HTTPS"</string>
+    <string name="l_0b09326eddde" formatted="false">"Trwa połączenie, więc zrzut ekranu jest w tym profilu, a nie w tym, o który prosił skrót."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduitowi zabrakło czasu, zanim zdążył to wysłać. Nic nie wysłano; spróbuj ponownie."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Przygotowywanie…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Wątki pracy proszą o zatwierdzenie tak jak czaty tego bota w Hermesie."</string>
@@ -246,6 +247,7 @@
     <string name="l_191cf102e73e" formatted="false">"Nie udało się zarchiwizować tej rozmowy: %s"</string>
     <string name="l_19221935e180" formatted="false">"Nie udało się dołączyć: %s"</string>
     <string name="l_192daf174210" formatted="false">"Znasz lokalny adres IP komputera z Hermesem."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Pytanie o ten zrzut ekranu"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Jutro"</string>
     <string name="l_1993488e3b46" formatted="false">"Głośniej"</string>
     <string name="l_19adc47be34b" formatted="false">"Foldery"</string>
@@ -692,6 +694,7 @@
     <string name="l_4ca88ea465a9" formatted="false">"Boty"</string>
     <string name="l_4ca981da138c" formatted="false">"Przekazywanie zmiennych środowiskowych"</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Czat z %s"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes nie mógł rozpocząć czatu dla zrzutu ekranu. Zrzut został zachowany i zostanie załączony, gdy Hermes będzie gotowy."</string>
     <string name="l_4cd5be38c664" formatted="false">"Logowanie"</string>
     <string name="l_4d064726954a" formatted="false">"Zaawansowane"</string>
     <string name="l_4d2148b4405b" formatted="false">"Spowoduje to trwałe usunięcie rozmowy. Tej operacji nie można cofnąć."</string>
@@ -857,6 +860,7 @@
     <string name="l_6085227ed009" formatted="false">"Co pominął Pulse"</string>
     <string name="l_60907e38f7ac" formatted="false">"Zeskanuj kod"</string>
     <string name="l_60b8cd047274" formatted="false">"Pozostaw puste, aby dziedziczyć katalog projektu tablicy: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Zrzut ekranu"</string>
     <string name="l_60c6319ba596" formatted="false">"Szukaj nazw i czatów"</string>
     <string name="l_611a74dfa63a" formatted="false">"Wczytywanie botów…"</string>
     <string name="l_612e12d29278" formatted="false">"Wyniki"</string>
@@ -891,6 +895,7 @@
     <string name="l_6512ee1541e9" formatted="false">"Połączenie"</string>
     <string name="l_654efd2f9fa8" formatted="false">"Ponowienia API"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Filozof"</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes nie mógł rozpocząć nowego czatu, więc zrzut ekranu pozostał w tym."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes nie mógł przeskanować tej umiejętności, więc nie da się jej tu zainstalować."</string>
     <string name="l_660cb8155d48" formatted="false">"Wymaga zalogowania"</string>
     <string name="l_66639f7d455d" formatted="false">"Binarny"</string>
@@ -919,6 +924,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"%s pytania"</string>
     <string name="l_69782a569bf4" formatted="false">"Załączony obraz"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Połącz ponownie"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit nie mógł otworzyć profilu wskazanego w skrócie, więc zrzut ekranu jest w tym profilu."</string>
     <string name="l_6a598ceaaabf" formatted="false">"Limit %s"</string>
     <string name="l_6a6fee240369" formatted="false">"Nie udało się odczytać odpowiedzi hosta. Zaktualizuj wtyczkę Conduit i spróbuj ponownie."</string>
     <string name="l_6a72085653e4" formatted="false">"Wszystkie"</string>
@@ -1315,7 +1321,6 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Wpisz pełny adres URL przekaźnika HTTPS, np. https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Przyjaciele i rodzina"</string>
     <string name="l_9847b3ef4725" formatted="false">"Wybrano"</string>
-    <string name="l_9869e506c38f" formatted="false">"Rozwiń"</string>
     <string name="l_989feea01990" formatted="false">"%s zaczyna osobny czat dla dłuższych zadań, pracuje nad nimi w tle i daje znać w czacie z botem, gdy skończy."</string>
     <string name="l_992039ae89c7" formatted="false">"Nieodebrane połączenie od Hermesa"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Za późno"</string>
@@ -1954,6 +1959,7 @@
     <string name="l_deaa9cd223ce" formatted="false">"Koordynujący agenci delegowani"</string>
     <string name="l_deaba4404b37" formatted="false">"Kopiuj konfigurację dla agenta"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Zatwierdzenia"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Przenosi zrzut ekranu do nowego czatu."</string>
     <string name="l_dec1fccaba73" formatted="false">"Wiedza"</string>
     <string name="l_df06982d09d2" formatted="false">"Gdy Hermes aktualizuje się z aplikacji: zachowaj lub odrzuć lokalne zmiany w kodzie. Aktualizacje z terminala zawsze pytają."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Morski"</string>
@@ -2158,12 +2164,14 @@
     <string name="l_f8ca9098aaeb" formatted="false">"Hermes chce zmienić kontakt"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Pokaż stan bieżącej sesji"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit nie jest teraz połączony z Hermesem. Połączy się ponownie samodzielnie, więc spróbuj ponownie za chwilę."</string>
+    <string name="l_f9197b55df13" formatted="false">"Pytanie o to zdjęcie"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit nigdy nie instaluje ani nie konfiguruje Tailscale i nie zakłada żadnego adresu ani portu — Hermes powie Ci, czego użyć."</string>
     <string name="l_f9312169efb2" formatted="false">"Przypięte"</string>
     <string name="l_f94225dae379" formatted="false">"Dokumenty tożsamości"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archiwizuj czaty, których nikt od dawna nie ruszał. Przypięte czaty zostają, a nic nie jest usuwane."</string>
     <string name="l_f9504a1a3370" formatted="false">"Nowy bot"</string>
     <string name="l_f9765235a857" formatted="false">"Jak w czacie bota"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit nie mógł odczytać tego obrazu. „Zapytaj Hermesa o ekran” wymaga zrzutu ekranu lub innego obrazu."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"Brak sesji"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Poproś Hermesa o potwierdzenie adresu HTTPS"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Pliki, strony i linki z tego czatu pojawią się tutaj, gdy Hermes go zapisze."</string>

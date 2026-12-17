@@ -149,6 +149,7 @@
     <string name="l_0aa701170603" formatted="false">"Use your existing HTTPS domain"</string>
     <string name="l_0af9d1d9d310" formatted="false">"%s on %s"</string>
     <string name="l_0b081a8ef476" formatted="false">"Free to use"</string>
+    <string name="l_0b09326eddde" formatted="false">"A call is running, so the screenshot is in this profile, not the one the shortcut asked for."</string>
     <string name="l_0b1580469d34" formatted="false">"Conduit ran out of time before it could send this. Nothing was sent; try again."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Preparing…"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Workstreams ask for approval as this bot’s chats do in Hermes."</string>
@@ -325,6 +326,7 @@
     <string name="l_191cf102e73e" formatted="false">"Could not archive this conversation: %s"</string>
     <string name="l_19221935e180" formatted="false">"Could not join: %s"</string>
     <string name="l_192daf174210" formatted="false">"You know the Hermes machine’s local IP address."</string>
+    <string name="l_192f0e0c6036" formatted="false">"Asking about this screenshot"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Tomorrow"</string>
     <string name="l_1993488e3b46" formatted="false">"Louder"</string>
     <string name="l_19adc47be34b" formatted="false">"Folders"</string>
@@ -935,6 +937,7 @@
     <string name="l_4ca981da138c" formatted="false">"Environment passthrough"</string>
     <string name="l_4cb4a9e29a76" formatted="false">"This permanently deletes “%s” and cannot be undone."</string>
     <string name="l_4cbcb8afed8a" formatted="false">"Chat with %s"</string>
+    <string name="l_4ccd7517f50f" formatted="false">"Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready."</string>
     <string name="l_4cd5be38c664" formatted="false">"Sign-in"</string>
     <string name="l_4ce8f3f21380" formatted="false">"Could not install connector: %s"</string>
     <string name="l_4d064726954a" formatted="false">"Advanced"</string>
@@ -1159,6 +1162,7 @@
     <string name="l_6085227ed009" formatted="false">"What Pulse left out"</string>
     <string name="l_60907e38f7ac" formatted="false">"Scan Code"</string>
     <string name="l_60b8cd047274" formatted="false">"Leave empty to inherit the board's project directory: %s"</string>
+    <string name="l_60c152d92dff" formatted="false">"Screenshot"</string>
     <string name="l_60c6319ba596" formatted="false">"Search names and chats"</string>
     <string name="l_611a74dfa63a" formatted="false">"Loading bots…"</string>
     <string name="l_611af0cb9c84" formatted="false">"Female · Korea"</string>
@@ -1206,6 +1210,7 @@
     <string name="l_654efd2f9fa8" formatted="false">"API retries"</string>
     <string name="l_655ae9d9ce38" formatted="false">"Philosopher"</string>
     <string name="l_6570c8c7f65e" formatted="false">"No paired gateway found for this profile."</string>
+    <string name="l_65754a098c3f" formatted="false">"Hermes could not start a new chat, so the screenshot is still in this one."</string>
     <string name="l_65a4970ce856" formatted="false">"Takes part"</string>
     <string name="l_65bfc9cee585" formatted="false">"Brought up"</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes couldn't scan this skill, so it can't be installed from here."</string>
@@ -1245,6 +1250,7 @@
     <string name="l_69782a569bf4" formatted="false">"Attached image"</string>
     <string name="l_6988b16a8fd2" formatted="false">"Reconnect"</string>
     <string name="l_6990f01ad9d2" formatted="false">"LIVE"</string>
+    <string name="l_69bbb6aa2742" formatted="false">"Conduit could not open the profile the shortcut asked for, so the screenshot is in this one."</string>
     <string name="l_6a0e66a55b9c" formatted="false">"The host rings the phone calls go to at once, with no chat and no model, and says where it went."</string>
     <string name="l_6a598ceaaabf" formatted="false">"Limit %s"</string>
     <string name="l_6a6fee240369" formatted="false">"The host's answer couldn't be read. Update the Conduit plugin and try again."</string>
@@ -2648,6 +2654,7 @@
     <string name="l_deaba4404b37" formatted="false">"Copy setup for your agent"</string>
     <string name="l_deb65dccb4cb" formatted="false">"Theme, accent color &amp; avatar shape"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Approvals"</string>
+    <string name="l_debe2cfa1146" formatted="false">"Moves the screenshot to a new chat."</string>
     <string name="l_dec1fccaba73" formatted="false">"Knowledge"</string>
     <string name="l_dedf4871ad71" formatted="false">"Gemini Live currently requires GEMINI_API_KEY or GOOGLE_API_KEY on your Hermes server. The conduit_push plugin does not yet mint Live tokens from a Google AI Ultra OAuth sign-in."</string>
     <string name="l_df06982d09d2" formatted="false">"When Hermes updates itself from an app, keep local source edits or throw them away. Terminal updates always ask."</string>
@@ -2927,6 +2934,7 @@
     <string name="l_f8dfaad6cf91" formatted="false">"Server error (HTTP %s)"</string>
     <string name="l_f8f8163dcf4b" formatted="false">"Show current session status"</string>
     <string name="l_f90ae3d712f7" formatted="false">"Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."</string>
+    <string name="l_f9197b55df13" formatted="false">"Asking about this photo"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit never installs or configures Tailscale, and it doesn’t assume an address or port — Hermes tells you what to use."</string>
     <string name="l_f92c73b039e7" formatted="false">"A scheduled job's report appears in its chat when it runs."</string>
     <string name="l_f9312169efb2" formatted="false">"Pinned"</string>
@@ -2936,6 +2944,7 @@
     <string name="l_f9547866358e" formatted="false">"Select a UnifiedPush distributor below (ntfy, NextPush, or Sunup) to receive self-hosted pushes."</string>
     <string name="l_f971209e2e1b" formatted="false">"Out of it: %s"</string>
     <string name="l_f9765235a857" formatted="false">"Same as Bot Chat"</string>
+    <string name="l_f98f1e90a700" formatted="false">"Conduit couldn't read that image. Ask Hermes About Screen needs a screenshot or another image."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"No Sessions"</string>
     <string name="l_f9a4440fa3c1" formatted="false">"Connect anyway"</string>
     <string name="l_f9b1f400d23f" formatted="false">"Private place"</string>

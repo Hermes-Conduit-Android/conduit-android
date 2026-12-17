@@ -34,6 +34,8 @@ import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ChatIndexContext
 import app.conduit.android.launch.ChatShortcutIndexer
+import app.conduit.android.launch.ScreenQuestionStore
+import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
@@ -106,6 +108,10 @@ class ConduitApp : Application() {
 
     /** Debounced (2 s) index of pinned, recent and bot chats as long-lived launcher shortcuts. */
     lateinit var chatShortcuts: ChatShortcutIndexer
+        private set
+
+    /** Ask Hermes About Screen state: pending screenshots, parked capture, foreground tracking, last-used. */
+    lateinit var screenQuestions: ScreenQuestionStore
         private set
 
     /** Encrypted credential persistence (the active dashboard's sign-in). */
@@ -423,6 +429,7 @@ class ConduitApp : Application() {
         )
 
         conduitConnection = ConnectionAdapter(connection)
+        screenQuestions = ScreenQuestionStore.create(this)
         chatShortcuts = ChatShortcutIndexer(
             scope = appScope,
             contextProvider = ::chatIndexContext,
@@ -718,6 +725,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
             chatShortcuts.clear()
+            screenQuestions.discardAll()
+            ThingLookupBus.consume()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -729,6 +738,8 @@ class ConduitApp : Application() {
             VoiceLaunch.clear()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()
+            screenQuestions.discardAll()
+            ThingLookupBus.consume()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
             appScope.launch { shortcutInbox.drainShortcutInbox() }
