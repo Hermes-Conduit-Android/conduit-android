@@ -128,6 +128,10 @@
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
+            <!-- Indexed chat shortcuts: GET_THING capability for the assistant. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <!-- The share sheet: text, links, pictures and files go into a new chat's composer. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

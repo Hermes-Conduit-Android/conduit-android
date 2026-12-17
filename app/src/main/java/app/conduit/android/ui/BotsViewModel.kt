@@ -122,6 +122,8 @@ class BotsViewModel(
     private val dashboardIdProvider: (() -> String?)? = null,
     /** Whether the connected plugin reports `bot-workstreams` capability. */
     private val servesBotWorkstreamsProvider: () -> Boolean = { connection.servesBotWorkstreams },
+    /** Receives the bot roster for the launcher chat index. */
+    private val onBotsIndexed: ((List<BotProfile>) -> Unit)? = null,
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
@@ -390,6 +392,7 @@ class BotsViewModel(
                     recomputeStatuses()
                     scheduleOrderSync(delayMillis = 0)
                     scheduleCategorySync(delayMillis = 0)
+                    onBotsIndexed?.invoke(snapshot.bots)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -596,6 +599,7 @@ class BotsViewModel(
             connection.botRoster()?.let { snapshot ->
                 _state.update { it.copy(roster = snapshot.bots) }
                 loadPictures(snapshot.bots)
+                onBotsIndexed?.invoke(snapshot.bots)
             }
         } catch (e: CancellationException) {
             throw e

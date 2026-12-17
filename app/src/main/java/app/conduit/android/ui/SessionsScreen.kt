@@ -395,6 +395,7 @@ fun SessionsScreen(
                     needsYouStore = effectiveNeedsYouStore ?: app.needsYouStore,
                     dashboardIdProvider = { app.activeWorkDashboardScope() },
                     servesBotWorkstreamsProvider = { servesBotWorkstreams ?: connection.servesBotWorkstreams },
+                    onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
                 )
             }
         },

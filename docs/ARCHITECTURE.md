@@ -21,7 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
-| `launch/` | Shortcuts, widget, Quick Settings tile, share sheet, deep links, pending voice launches | `AppShortcuts.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
+| `launch/` | Shortcuts, indexed chat shortcuts, widget, Quick Settings tile, share sheet, deep links, pending voice launches | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -34,8 +34,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## App entry and lifecycle
 
 - **App entry** (`ConduitApp.kt`, `MainActivity.kt`, both in `app.conduit.android`). `ConduitApp` (`Application`) is the process wiring
-  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes the launcher
-  shortcuts (`AppShortcuts.publish`) and refreshes the launcher widget. It builds **one shared OkHttp client** for both REST and WebSockets
+  point. In `onCreate` it runs `AppLanguageController.init` first, then loads `AppearanceSettings`, publishes launcher shortcuts
+  (`AppShortcuts.publish`), refreshes the launcher widget, and wires the debounced `ChatShortcutIndexer` (fed by
+  `SessionsViewModel`, `BotsViewModel`, `connection.onBotRosterLoaded`, cleared on `onSignedOut`, `onDashboardChanged`, and biometric-locked sign-ins). It builds **one shared OkHttp client** for both REST and WebSockets
   (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
   `CloudflareAccessInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
   (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
@@ -104,11 +105,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
   app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
-- **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk),
-  `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService` (one-shot Quick Settings tile opening New Chat),
-  `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with profile/dashboard ids, backing `VoiceLaunch`),
-  `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link parsers/buses
-  (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
+- **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and the long-lived indexed chat shortcuts
+  published through `ShortcutManagerCompat` with the `actions.intent.GET_THING` capability from `res/xml/shortcuts.xml`),
+  `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`
+  for the 2-second debounce and stale/sign-out/lock clearing), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
+  (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
+  profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
+  parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
   `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only

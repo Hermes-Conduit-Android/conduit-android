@@ -85,6 +85,10 @@ class SessionsViewModel(
     private val botWorkCache: BotWorkDiskCache? = null,
     /** Clears delivered notifications when a chat is marked done, archived, or deleted from the list. */
     private val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
+    /** Receives the visible dashboard chats and pin order for the launcher chat index. */
+    private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
+    /** Called when the active sign-in's biometric lock setting toggles. */
+    private val onBiometricLockChanged: (() -> Unit)? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -346,6 +350,7 @@ class SessionsViewModel(
                 chatPreviews = chatPreviewsFor(visible + visibleCron),
             )
         }
+        onChatListChanged?.invoke(visible, order)
     }
 
     /**
@@ -682,7 +687,10 @@ class SessionsViewModel(
     /** Settings > Connection > Use biometrics: guards (or stops guarding) the saved sign-in. */
     fun setRequireBiometric(on: Boolean) {
         val current = connection.savedCredentials() ?: credentialStore.load() ?: return
-        if (current.requireBiometric != on) credentialStore.save(current.copy(requireBiometric = on))
+        if (current.requireBiometric != on) {
+            credentialStore.save(current.copy(requireBiometric = on))
+            onBiometricLockChanged?.invoke()
+        }
     }
 
     /**

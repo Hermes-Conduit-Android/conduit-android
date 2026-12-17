@@ -30,6 +30,10 @@ import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
+import app.conduit.android.launch.AppShortcuts
+import app.conduit.android.launch.ChatIndex
+import app.conduit.android.launch.ChatIndexContext
+import app.conduit.android.launch.ChatShortcutIndexer
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
@@ -90,6 +94,10 @@ class ConduitApp : Application() {
 
     /** [ConduitConnection] adapter over [connection]. */
     lateinit var conduitConnection: ConduitConnection
+        private set
+
+    /** Debounced (2 s) index of pinned, recent and bot chats as long-lived launcher shortcuts. */
+    lateinit var chatShortcuts: ChatShortcutIndexer
         private set
 
     /** Encrypted credential persistence (the active dashboard's sign-in). */
@@ -367,6 +375,13 @@ class ConduitApp : Application() {
         )
 
         conduitConnection = ConnectionAdapter(connection)
+        chatShortcuts = ChatShortcutIndexer(
+            scope = appScope,
+            contextProvider = ::chatIndexContext,
+            publish = { AppShortcuts.publishChatShortcuts(this, it) },
+            maxEntriesProvider = { AppShortcuts.maxChatShortcuts(this) },
+        )
+        if (chatIndexContext() == null) chatShortcuts.clear()
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the
@@ -512,6 +527,7 @@ class ConduitApp : Application() {
                 }
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
+            chatShortcuts.updateBots(snapshot.bots)
         }
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -639,6 +655,7 @@ class ConduitApp : Application() {
             needsYouStore.reset()
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
+            chatShortcuts.clear()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -649,6 +666,7 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
             directPushWatcher.clearReplyCursors()
+            chatShortcuts.clear()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
         }
@@ -826,6 +844,10 @@ class ConduitApp : Application() {
             }
         }
     }
+
+    /** Signed-in dashboard and profile labels for the chat index, or null when signed out or biometric-locked. */
+    private fun chatIndexContext(): ChatIndexContext? =
+        ChatIndex.contextFor(connection.savedCredentials() ?: credentialStore.load(), dashboardRegistry.active())
 
     private fun clearDashboardNotificationCaches() {
         pushStore.directKnownProfiles = emptyList()
