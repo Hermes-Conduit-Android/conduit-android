@@ -69,7 +69,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -130,6 +129,7 @@ import app.conduit.android.ui.theme.ConduitAddButton
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitHairlineDivider
@@ -362,7 +362,7 @@ fun TasksScreen(connection: ConduitConnection) {
                                     showAdminMenu = true
                                 },
                             )
-                            DropdownMenu(
+                            ConduitDropdownMenu(
                                 expanded = showAdminMenu,
                                 onDismissRequest = { showAdminMenu = false },
                             ) {
@@ -792,7 +792,7 @@ private fun KanbanWorkspaceBody(
                             }
                         }
 
-                        DropdownMenu(
+                        ConduitDropdownMenu(
                             expanded = showBoardMenu,
                             onDismissRequest = { onShowBoardMenuChange(false) },
                         ) {
@@ -1197,7 +1197,7 @@ private fun KanbanTaskCard(
                             )
                         }
 
-                        DropdownMenu(
+                        ConduitDropdownMenu(
                             expanded = showMoveMenu,
                             onDismissRequest = { showMoveMenu = false },
                         ) {
@@ -1458,7 +1458,7 @@ private fun TaskDetailSheet(
                             onClick = { moveOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        DropdownMenu(expanded = moveOpen, onDismissRequest = { moveOpen = false }) {
+                        ConduitDropdownMenu(expanded = moveOpen, onDismissRequest = { moveOpen = false }) {
                             KanbanStatusPresentation.manuallySelectableStatuses
                                 .filter { it.rawValue != shown.status }
                                 .forEach { status ->

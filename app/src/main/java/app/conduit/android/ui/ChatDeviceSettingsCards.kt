@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -49,6 +48,7 @@ import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
 import app.conduit.android.data.ChatTextSize
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 /**
  * Settings › Chat's device-only cards, in the iOS app's grouping: Text,
@@ -120,7 +120,7 @@ fun ChatDeviceSettingsCards() {
 
         DeviceSettingsCard(
             title = "Attachments",
-            help = "The largest file this phone stages for an upload.",
+            help = "Conduit sends an attachment inside one message, so the largest file it can send is 16 MB.",
         ) {
             ChoiceRow(
                 label = "Attachment limit",
@@ -129,17 +129,6 @@ fun ChatDeviceSettingsCards() {
             ) { raw ->
                 val megabytes = raw.toIntOrNull() ?: ChatAttachmentLimitPolicy.DEFAULT_MEGABYTES
                 update { it.copy(attachmentLimitMegabytes = ChatAttachmentLimitPolicy.fromStored(megabytes)) }
-            }
-            if (ChatAttachmentLimitPolicy.isRisky(values.attachmentLimitMegabytes)) {
-                Text(
-                    text = tr(
-                        "Above the default, a large file is held in memory while it uploads, " +
-                            "so the app can run out of memory on this phone.",
-                    ),
-                    color = ConduitColors.Attention,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                )
             }
         }
 
@@ -287,7 +276,7 @@ private fun ChoiceRow(
                     modifier = Modifier.size(14.dp),
                 )
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ConduitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (value, text) ->
                     DropdownMenuItem(
                         text = { Text(text, color = ConduitColors.TextPrimary) },

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.voice.ReadAloudController
 import app.conduit.android.voice.ReadAloudSpeed
 
@@ -104,7 +104,7 @@ fun ReadAloudControls(controller: ReadAloudController) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Text(controller.speed.label, color = ConduitColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
-            DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
+            ConduitDropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
                 ReadAloudSpeed.entries.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(option.label) },

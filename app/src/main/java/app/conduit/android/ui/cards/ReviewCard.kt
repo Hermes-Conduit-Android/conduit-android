@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,6 +77,7 @@ import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.WebRender
 import app.conduit.android.ui.css
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import coil3.compose.AsyncImage
 import kotlin.math.max
 import kotlin.math.min
@@ -859,7 +859,7 @@ private fun SheetBar(title: String, state: ReviewSheetState, onClose: () -> Unit
                     .clickable { menuOpen = true },
                 tint = ConduitColors.Accent,
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 MenuLabel(tr("Width"))
                 ReviewWidth.entries.forEach { width ->
                     DropdownMenuItem(

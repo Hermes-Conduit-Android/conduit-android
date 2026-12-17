@@ -58,6 +58,7 @@ import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
+import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -635,6 +636,7 @@ class ConduitApp : Application() {
             botWorkCache.wipeAll()
             needsYouStore.reset()
             clearDashboardNotificationCaches()
+            VoiceLaunch.clear()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -643,6 +645,7 @@ class ConduitApp : Application() {
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
+            VoiceLaunch.clear()
             directPushWatcher.clearReplyCursors()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)

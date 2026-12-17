@@ -60,12 +60,32 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
 | `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable and the app says so when notifications are turned on |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications), which then becomes the default Firebase app. A *baked* config disables that override instead — see [#260](https://github.com/Hermes-Conduit-Android/conduit-android/issues/260) |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the
 upload key and storing the GitHub release secrets is covered in
 [RELEASE-GITHUB.md](RELEASE-GITHUB.md).
+
+#### A local `app/google-services.json` breaks the unit tests
+
+The row above says debug builds fail without a matching client. What that looks like:
+
+```text
+Execution failed for task ':app:processDebugGoogleServices'.
+> No matching client found for package name 'app.conduit.android.debug' in .../app/google-services.json
+```
+
+The `google-services` plugin runs that task whenever the file exists, so the failure lands before
+a single test executes and `:app:testDebugUnitTest` never starts. Move the file aside for the test
+run, or add an `app.conduit.android.debug` client to it:
+
+```sh
+mv app/google-services.json /tmp/gs.json && ./gradlew :app:testDebugUnitTest; mv /tmp/gs.json app/google-services.json
+```
+
+This only bites locally: on a GitHub-hosted runner the checkout is clean, and `release.yml` clears
+any stray copy before it runs the unit tests.
 
 ## Local Checks & CI Pipeline
 
@@ -120,12 +140,18 @@ The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`)
 | Changed path | `repo_checks` | `relay` | `android` |
 | --- | --- | --- | --- |
 | `.github/workflows/ci.yml` | yes | yes | yes |
+| `.github/workflows/*` (other workflows) | yes | no | no |
+| `docs/*`, `*.md` | yes | no | no |
 | `relay/*` | no | yes | no |
 | `tools/*`, `*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*keystore.properties`, `*google-services.json`, `*local.properties` | yes | no | no |
 | `app/*`, `gradle/*`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradlew.bat` | yes | no | yes |
-| Anything else (for example `docs/*`, `README.md`) | no | no | no |
+| Anything else | no | no | no |
 
-That is why docs-only, relay-only, and tooling-only PRs skip the Android Gradle build: the
+Workflow and documentation changes are mapped to `repo_checks` on purpose: they run no Gradle
+build, but they must not show a green board that ran nothing. The repo checks parse the workflow
+YAML (group 3 above), which is the only place that happens.
+
+That is why relay-only and tooling-only PRs skip the Android Gradle build: the
 `android` job's `if` condition is false, so the job is skipped, and the single stable `CI` check
 still reports success (it treats `skipped` as passing). Manual `workflow_dispatch` runs (and
 pushes whose `before` SHA is unavailable) set all three outputs to `true` and run everything.
@@ -143,8 +169,9 @@ Results should agree; under memory pressure the builds can still fail differentl
 
 ## Repo Invariant Checks (`tools/ci/check_repo.py`)
 
-`tools/ci/check_repo.py` is a fast, zero-dependency Python check (standard library only). Run it
-and its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
+`tools/ci/check_repo.py` is a fast Python check that uses the standard library only, plus PyYAML
+when it happens to be installed (it turns on full workflow parsing; see group 3 below). Run it and
+its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
 
 ```sh
 python3 tools/ci/check_repo.py
@@ -153,7 +180,7 @@ python3 -m unittest discover -s tools/l10n -p "test_*.py" -v
 ```
 
 On failure it prints every issue to stderr and exits 1; on success it prints a one-line pass
-message. It enforces three groups of invariants:
+message. It enforces six groups of invariants:
 
 ### 1. Localization XML resources
 
@@ -191,15 +218,67 @@ From `app/src/main/AndroidManifest.xml`:
   requires `android.permission.BIND_TELECOM_CONNECTION_SERVICE`, and
   `ViewPermissionUsageActivity` requires `android.permission.START_VIEW_PERMISSION_USAGE`.
 
-### 3. Forbidden tracked files
+### 3. Workflow YAML
+
+Every `.github/workflows/*.yml` must be a workflow, not just a file with that extension:
+
+- it parses (with PyYAML when available; otherwise the structural rules below), with no tab
+  characters anywhere - YAML indents with spaces;
+- it has top-level `on:` and a non-empty `jobs:` mapping, with no duplicate top-level keys;
+- every job declares `runs-on` or `uses`, and every step declares `run` or `uses`.
+
+Without PyYAML the check falls back to the tab, indentation, duplicate-key and required-key rules
+and says so in its pass line (`workflow YAML (structure only ...)`). GitHub-hosted runners ship
+PyYAML, so CI parses for real; a local run without it is the only case that reports the fallback.
+
+This group exists because a docs-only or workflow-only PR used to light up CI green without
+running anything (see the path table below) - a green board that means "nothing ran" is worse than
+a red one.
+
+### 4. The `CI` aggregator job
+
+A branch ruleset can require the status check named `CI`. GitHub compares that string
+literally, and a required check only exists at all if the workflow reports it on pull requests,
+so the aggregator's shape is frozen:
+
+- the job id stays `ci`, and its `name:` stays exactly `CI` (matched with hard indentation —
+  the workflow's own `name: CI` on line 1 is a different string);
+- `if: always()` stays: it is the only reason the aggregator still reports when a job it needs
+  was skipped. The check accepts that spelling only — rewriting it as `if: ${{ always() }}`
+  fails the check on purpose, so the change gets a human look instead of silently altering
+  what a required check depends on;
+- `on:` keeps a `pull_request` trigger, or the check never appears on a pull request;
+- every job id declared under `jobs:` appears in `ci.needs`. A new job nobody wires in is
+  neither waited for nor read, so its failure never blocks a merge while `CI` stays green;
+- only one job in the file is named `CI`, since a required check with two contexts is
+  ambiguous.
+
+The job scan starts at the top-level `jobs:` key on purpose: triggers such as `push:` sit at
+the same two-space indent as a job id, and reading them as jobs would report a permanent,
+unfixable error. The whole group is textual, so it also runs without PyYAML.
+
+### 5. Forbidden tracked files
 
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
-`local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
-`git ls-files` itself fails, this one check is silently skipped; the other two groups still run.
+`local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`.
+
+Tracked build artifacts are rejected for the same reason a different one: `.pyc` files and
+`__pycache__/` paths are in `.gitignore`, so the only way one gets tracked is by predating that
+rule — and from then on every run of the tool rewrites it, so it lands in unrelated diffs and
+conflicts. Remove such a file with `git rm --cached <path>`; the ignore rule already covers it.
+
+If `git ls-files` itself fails, this one check is silently skipped; the other groups still run.
+
+### 6. Themed dropdown menus
+
+Every `.kt` file under `app/src/main/java` except `theme/ConduitChrome.kt` uses `ConduitDropdownMenu`, not raw `DropdownMenu`, so menus keep the app's theme.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
-XML parsing detects duplicate keys and malformed XML; and a live-repo test asserts all three
-guardrail groups currently pass with zero errors.
+XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a
+runner, a step without `run`/`uses`, and a non-mapping document; the aggregator check fails on a renamed `CI` job, a missing
+`if: always()`, a job missing from `ci.needs`, a missing `pull_request` trigger and a second job
+named `CI`; and a live-repo test asserts all guardrail groups
+currently pass with zero errors.
 
 ## Testing, Lint & Fixtures
 
@@ -400,6 +479,15 @@ python3 tools/l10n/l10n.py gen --ios <hermes-conduit checkout>
    entries (`stale_scope` hits in `ui/`), which a language change cannot reach. Review that
    report diff together with the resource diff.
 
+**Keys iOS dropped are kept, not silently dropped** (`preserved_entries`). Because a pattern only
+counts as *used* when the iOS catalogs also have it, a key that is still `tr()`'d on the Android
+side but was removed or reworded iOS-side used to vanish from every locale file on the next `gen`
+— the UI fell back to English and the diff looked like ordinary churn. Such a key now keeps its
+existing default and locale entries verbatim, and `gen` prints
+`kept (iOS catalog dropped this key): l_… = <English pattern>` plus a `· kept: N` count. A key
+whose `tr()` was genuinely removed from the sources is still dropped — that is dead cleanup, not
+drift. Delete the Android string, or restore the iOS key, to retire a kept entry.
+
 Adding a language means keeping four lists in sync: `catalog.py` `LANGS`, `l10n.py` `FOLDER`
 (and the `tags` list in `cmd_gen`), and `check_repo.py` `LOCALE_FOLDERS`.
 
@@ -483,6 +571,3 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-
-
-

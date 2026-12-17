@@ -39,12 +39,32 @@ class AttachmentsTest {
     }
 
     @Test
-    fun theLimitClampsToTheHostMaximum() {
+    fun theLimitClampsToTheInlineMaximum() {
         assertEquals(16, AttachmentSizeLimit.clampedMegabytes(0))
         assertEquals(16, AttachmentSizeLimit.clampedMegabytes(-4))
-        assertEquals(256, AttachmentSizeLimit.clampedMegabytes(1_000))
-        assertTrue(AttachmentSizeLimit.isRisky(32))
+        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(500))
+        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(1_000))
+        assertEquals(listOf(8, 16), AttachmentSizeLimit.CHOICES)
+        assertFalse(AttachmentSizeLimit.isRisky(32))
         assertFalse(AttachmentSizeLimit.isRisky(16))
+    }
+
+    @Test
+    fun anOversizeInlineMessageNamesTheFilesAndTheCeiling() {
+        val one = AttachmentSizeLimit.inlineTooLargeMessage(listOf("clip.mp4"))
+        assertEquals(
+            "clip.mp4 is larger than the 16 MB Conduit can send. " +
+                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
+            one,
+        )
+        assertFalse(one.contains("read", ignoreCase = true))
+        val many = AttachmentSizeLimit.inlineTooLargeMessage(listOf("a.mov", "b.pdf"))
+        assertEquals(
+            "These files are larger than the 16 MB Conduit can send: a.mov, b.pdf. " +
+                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
+            many,
+        )
+        assertFalse(many.contains("read", ignoreCase = true))
     }
 
     @Test

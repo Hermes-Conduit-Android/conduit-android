@@ -78,7 +78,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -152,6 +151,7 @@ import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitGlassSurface
@@ -2477,7 +2477,7 @@ private fun LevelPickerRow(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ConduitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PulseLevel.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.title) },

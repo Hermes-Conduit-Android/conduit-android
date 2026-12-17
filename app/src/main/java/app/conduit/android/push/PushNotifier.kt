@@ -45,6 +45,8 @@ data class PushTap(
     val alternateSessionIds: List<String> = emptyList(),
     /** The workstream this wait is in (the row's `work` ref); null for ordinary chats (#145). */
     val workRef: String? = null,
+    /** The group room the push is about; a tap opens this room, not the member chat it also names. */
+    val roomId: String? = null,
     /** The structured decision the push carried, when it carried one (the approval a dead-end resume draws inline). */
     val decision: JsonObject? = null,
     /** The raw command an approval push/row carried, when it carried one. */
@@ -1018,6 +1020,7 @@ class PushNotifier(
             putStringArrayListExtra(EXTRA_ALTERNATE_SESSION_IDS, ArrayList(tap.alternateSessionIds))
         }
         tap.workRef?.let { putExtra(EXTRA_WORK_REF, it) }
+        tap.roomId?.let { putExtra(EXTRA_ROOM_ID, it) }
         tap.decision?.let { putExtra(EXTRA_DECISION, it.toString()) }
         tap.command?.let { putExtra(EXTRA_COMMAND, it) }
         tap.description?.let { putExtra(EXTRA_DESCRIPTION, it) }
@@ -1032,6 +1035,7 @@ class PushNotifier(
         const val EXTRA_HAS_DECISION = "app.conduit.android.push.has_decision"
         const val EXTRA_HAS_CALL = "app.conduit.android.push.has_call"
         const val EXTRA_WORK_REF = "app.conduit.android.push.work_ref"
+        const val EXTRA_ROOM_ID = "app.conduit.android.push.room_id"
         const val EXTRA_DECISION = "app.conduit.android.push.decision"
         const val EXTRA_COMMAND = "app.conduit.android.push.command"
         const val EXTRA_DESCRIPTION = "app.conduit.android.push.description"

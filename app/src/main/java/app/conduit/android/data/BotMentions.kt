@@ -22,9 +22,13 @@ object BotMentions {
     private const val ANNOTATION_LEAD =
         "\n\n[@mentions resolved from the Bot Mode roster — the user is referring to: "
 
-    /** `(^|\s)@token(@qualifier)?`: the leading boundary is the e-mail guard. */
+    /**
+     * `(?<![A-Za-z0-9._:/-])@token(@qualifier)?`: the lookbehind is the e-mail guard.
+     * A lookbehind rather than a capture keeps CJK prose and full-width punctuation from
+     * blocking a mention, and keeps the token and qualifier in groups 1 and 2.
+     */
     private val mentionScan = Regex(
-        "(^|\\s)@([a-z0-9][a-z0-9_-]*)(?:@([a-z0-9][a-z0-9_-]*))?",
+        "(?<![A-Za-z0-9._:/-])@([a-z0-9][a-z0-9_-]*)(?:@([a-z0-9][a-z0-9_-]*))?",
         setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
     )
     private val fencedCode = Regex("```[\\s\\S]*?```")
@@ -63,8 +67,8 @@ object BotMentions {
         val seen = HashSet<String>()
         for (match in mentionScan.findAll(prose)) {
             // A `@tag@connection` qualifier has no meaning on a single-gateway roster: stays plain text.
-            if (match.groups[3] != null) continue
-            val token = match.groupValues[2].lowercase()
+            if (match.groups[2] != null) continue
+            val token = match.groupValues[1].lowercase()
             val owner = owners[token] as? Owner.Bot ?: continue
             if (seen.add(owner.bot.name)) {
                 mentioned += owner.bot
@@ -174,7 +178,7 @@ object BotMentions {
     fun suggestions(draft: String, roster: List<BotProfile>, activeProfileName: String?): List<BotProfile> {
         val at = draft.lastIndexOf('@')
         if (at < 0) return emptyList()
-        if (at > 0 && !draft[at - 1].isWhitespace()) return emptyList()
+        if (at > 0 && blocksMentionBoundary(draft[at - 1])) return emptyList()
         val typed = draft.substring(at + 1)
         if (typed.any { it.isWhitespace() }) return emptyList()
         val query = typed.lowercase()
@@ -222,6 +226,10 @@ object BotMentions {
     }
 
     private fun isTokenChar(c: Char): Boolean = c in 'a'..'z' || c in '0'..'9' || c == '_' || c == '-'
+
+    /** ASCII word, dot, underscore, colon, slash or dash blocks a mention; CJK prose and full-width punctuation don't. */
+    private fun blocksMentionBoundary(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "._:/-"
 
     /** Upstream strips fenced blocks and inline code before scanning so a `@tag` inside them is content. */
     fun proseStrippingCode(text: String): String =

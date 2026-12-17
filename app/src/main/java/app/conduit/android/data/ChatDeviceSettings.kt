@@ -113,11 +113,11 @@ object ChatAttachmentLimitPolicy {
     val CHOICES = AttachmentSizeLimit.CHOICES
     const val DEFAULT_MEGABYTES = AttachmentSizeLimit.DEFAULT_MEGABYTES
 
-    /** A saved limit, clamped to what the host accepts; absent or nonsense is the default. */
+    /** A saved limit, clamped to what the phone can send; absent or nonsense is the default. */
     fun fromStored(value: Int?): Int =
         if (value == null) DEFAULT_MEGABYTES else AttachmentSizeLimit.clampedMegabytes(value)
 
-    /** Above the default the phone may run out of memory on a big file, as on Desktop. */
+    /** No selectable limit is above the default; kept for callers that still ask. */
     fun isRisky(megabytes: Int): Boolean = AttachmentSizeLimit.isRisky(megabytes)
 }
 

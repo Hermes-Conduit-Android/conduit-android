@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.BotFaceStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.CustomAccentColor
@@ -283,7 +283,7 @@ private fun LanguageMenuRow(selected: String, onSelect: (String) -> Unit) {
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (tag, name) ->
                 val isSelected = tag == selected
                 DropdownMenuItem(

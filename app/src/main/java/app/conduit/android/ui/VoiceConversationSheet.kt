@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.tr
+import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -111,15 +113,14 @@ class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
  * the conversation in the profile's current or a new chat).
  */
 object VoiceLaunch {
-    @Volatile var pending = false
+    private val pending = PendingVoiceLaunch()
 
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun request() { pending = true }
-
-    /** True once, when a request is waiting. */
-    fun take(): Boolean = pending.also { pending = false }
+    fun request(profile: String? = null, dashboardId: String? = null) { pending.request(profile, dashboardId) }
+    fun take(profile: String? = null, dashboardId: String? = null): Boolean = pending.take(profile, dashboardId) != null
+    fun clear() = pending.clear()
 }
 
 /** One spoken turn accumulated for the call screen's captions and transcript drawer. */
@@ -139,6 +140,22 @@ internal fun formatCallClock(seconds: Int): String {
         String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, secs)
     } else {
         String.format(java.util.Locale.US, "%d:%02d", minutes, secs)
+    }
+}
+
+/**
+ * Swallows every pointer event under this node so a full-screen overlay does not
+ * leak presses to the screen behind it. An empty `pointerInput` block does not
+ * do this: the suspending block returns at once, the node stops waiting for
+ * events, and the hit test falls through to the content underneath.
+ */
+private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            // Final pass: children have already had Initial and Main, so their
+            // buttons and scrolls are unaffected; this only keeps the node live.
+            awaitPointerEvent(PointerEventPass.Final)
+        }
     }
 }
 
@@ -280,9 +297,9 @@ fun VoiceConversationSheet(
         }
     }
 
-    // The sheet shares the chat's window: without a pointer handler here, a press between
-    // controls reaches the chat below and a long press selects its hidden text.
-    ConduitBackdrop(modifier = Modifier.pointerInput(Unit) {}) {
+    // The sheet shares the chat's window: a live handler here keeps the node in the hit test
+    // so presses between controls do not fall through to the chat below.
+    ConduitBackdrop(modifier = Modifier.blockTouches()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

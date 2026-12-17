@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import app.conduit.android.data.ArtifactKind
 import app.conduit.android.data.ArtifactSource
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import android.text.format.DateFormat
@@ -291,7 +291,7 @@ internal fun ArtifactMenu(
     onShare: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ConduitDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(tr("Open")) },
             onClick = { onDismiss(); onOpen() },

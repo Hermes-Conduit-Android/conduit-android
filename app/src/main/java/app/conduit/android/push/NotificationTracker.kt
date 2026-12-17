@@ -300,7 +300,11 @@ class NotificationTracker {
 
     private fun trimLocked() {
         while (active.size > MAX_TRACKED) {
-            active.remove(active.entries.iterator().next().key)
+            // Prefer evicting a settled entry: a dropped waiting notification can
+            // never be cleared later, so it would linger in the shade. If every
+            // entry is waiting, fall back to the oldest to keep the map bounded.
+            val victim = active.entries.firstOrNull { !it.value.isWaiting } ?: active.entries.first()
+            active.remove(victim.key)
         }
     }
 

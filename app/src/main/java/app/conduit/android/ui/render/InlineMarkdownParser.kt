@@ -89,7 +89,11 @@ object InlineMarkdownParser {
 
     private val HREF_ATTR_REGEX = Regex("""href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", RegexOption.IGNORE_CASE)
 
-    fun parse(text: String, palette: InlineMarkdownPalette): AnnotatedString {
+    fun parse(
+        text: String,
+        palette: InlineMarkdownPalette,
+        codeSpans: MutableList<IntRange>? = null,
+    ): AnnotatedString {
         if (text.isEmpty()) return AnnotatedString("")
         val linkStyle = TextLinkStyles(
             style = SpanStyle(
@@ -106,6 +110,7 @@ object InlineMarkdownParser {
                 linkStyle = linkStyle,
                 depth = 0,
                 activeDecorations = emptySet(),
+                codeSpans = codeSpans,
             )
         }
     }
@@ -118,6 +123,7 @@ object InlineMarkdownParser {
         linkStyle: TextLinkStyles,
         depth: Int,
         activeDecorations: Set<TextDecoration>,
+        codeSpans: MutableList<IntRange>?,
     ) {
         var i = start
         while (i < end) {
@@ -152,6 +158,7 @@ object InlineMarkdownParser {
                         spanStart,
                         length,
                     )
+                    codeSpans?.add(spanStart until length)
                     i = close + ticks
                     continue
                 }
@@ -167,7 +174,7 @@ object InlineMarkdownParser {
                     i = autolinkEnd
                     continue
                 }
-                val htmlEnd = tryConsumeInlineHtml(s, i, end, palette, linkStyle, depth, activeDecorations)
+                val htmlEnd = tryConsumeInlineHtml(s, i, end, palette, linkStyle, depth, activeDecorations, codeSpans)
                 if (htmlEnd > i) {
                     i = htmlEnd
                     continue
@@ -204,7 +211,7 @@ object InlineMarkdownParser {
                         pushLink(LinkAnnotation.Url(safeUrl, linkStyle))
                         pushStringAnnotation(tag = "URL", annotation = safeUrl)
                         if (depth < MAX_DEPTH) {
-                            appendInline(s, parsed.labelStart, parsed.labelEnd, palette, linkStyle, depth + 1, nextDec)
+                            appendInline(s, parsed.labelStart, parsed.labelEnd, palette, linkStyle, depth + 1, nextDec, codeSpans)
                         } else {
                             append(s, parsed.labelStart, parsed.labelEnd)
                         }
@@ -212,7 +219,7 @@ object InlineMarkdownParser {
                         pop()
                     } else {
                         if (depth < MAX_DEPTH) {
-                            appendInline(s, parsed.labelStart, parsed.labelEnd, palette, linkStyle, depth + 1, activeDecorations)
+                            appendInline(s, parsed.labelStart, parsed.labelEnd, palette, linkStyle, depth + 1, activeDecorations, codeSpans)
                         } else {
                             append(s, parsed.labelStart, parsed.labelEnd)
                         }
@@ -227,7 +234,7 @@ object InlineMarkdownParser {
 
             // 6. Bold+Italic / Bold / Italic with * or _
             if ((ch == '*' || ch == '_') && depth < MAX_DEPTH) {
-                val consumed = tryConsumeEmphasis(s, i, end, ch, palette, linkStyle, depth, activeDecorations)
+                val consumed = tryConsumeEmphasis(s, i, end, ch, palette, linkStyle, depth, activeDecorations, codeSpans)
                 if (consumed > i) {
                     i = consumed
                     continue
@@ -240,7 +247,7 @@ object InlineMarkdownParser {
                 if (close > i + 2) {
                     val spanStart = length
                     val nextDec = activeDecorations + TextDecoration.LineThrough
-                    appendInline(s, i + 2, close, palette, linkStyle, depth + 1, nextDec)
+                    appendInline(s, i + 2, close, palette, linkStyle, depth + 1, nextDec, codeSpans)
                     addStyle(SpanStyle(textDecoration = combineDecorations(nextDec)), spanStart, length)
                     i = close + 2
                     continue
@@ -310,6 +317,7 @@ object InlineMarkdownParser {
         linkStyle: TextLinkStyles,
         depth: Int,
         activeDecorations: Set<TextDecoration>,
+        codeSpans: MutableList<IntRange>?,
     ): Int {
         val isUnderscore = marker == '_'
         if (isUnderscore && start > 0 && (s[start - 1].isLetterOrDigit() || s[start - 1] == '_')) return start
@@ -329,7 +337,7 @@ object InlineMarkdownParser {
             val close = findClosingDelimiter(s, start + len, end, delim, checkWordBoundary = isUnderscore)
             if (close > start + len) {
                 val spanStart = length
-                appendInline(s, start + len, close, palette, linkStyle, depth + 1, activeDecorations)
+                appendInline(s, start + len, close, palette, linkStyle, depth + 1, activeDecorations, codeSpans)
                 val style = when (len) {
                     3 -> SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
                     2 -> SpanStyle(fontWeight = FontWeight.Bold)
@@ -420,6 +428,7 @@ object InlineMarkdownParser {
         linkStyle: TextLinkStyles,
         depth: Int,
         activeDecorations: Set<TextDecoration>,
+        codeSpans: MutableList<IntRange>?,
     ): Int {
         val tagEnd = s.indexOf('>', start + 1)
         if (tagEnd < 0 || tagEnd >= end) return start
@@ -462,6 +471,7 @@ object InlineMarkdownParser {
                     spanStart,
                     length,
                 )
+                codeSpans?.add(spanStart until length)
             }
             "a" -> {
                 val attrs = cleanContent.substring(tagName.length)
@@ -475,21 +485,21 @@ object InlineMarkdownParser {
                     if (depth < MAX_DEPTH) {
                         appendInline(
                             s, innerStart, innerEnd, palette, linkStyle, depth + 1,
-                            activeDecorations + TextDecoration.Underline,
+                            activeDecorations + TextDecoration.Underline, codeSpans,
                         )
                     } else {
                         append(s, innerStart, innerEnd)
                     }
                     pop()
                 } else if (depth < MAX_DEPTH) {
-                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, activeDecorations)
+                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, activeDecorations, codeSpans)
                 } else {
                     append(s, innerStart, innerEnd)
                 }
             }
             "span", "p", "div" -> {
                 if (depth < MAX_DEPTH) {
-                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, activeDecorations)
+                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, activeDecorations, codeSpans)
                 } else {
                     append(s, innerStart, innerEnd)
                 }
@@ -518,7 +528,7 @@ object InlineMarkdownParser {
                 }
                 val spanStart = length
                 if (depth < MAX_DEPTH) {
-                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, nextDec)
+                    appendInline(s, innerStart, innerEnd, palette, linkStyle, depth + 1, nextDec, codeSpans)
                 } else {
                     append(s, innerStart, innerEnd)
                 }

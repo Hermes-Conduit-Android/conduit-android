@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +73,7 @@ import app.conduit.android.proto.ComposedCard
 import app.conduit.android.proto.ComposedCards
 import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import coil3.compose.AsyncImage
 import java.util.Calendar
 import kotlinx.coroutines.delay
@@ -413,7 +413,7 @@ private fun ChoiceField(field: CardField, value: String, onChange: (String) -> U
             )
             Icon(ConduitIcons.ChevronDown, null, Modifier.size(14.dp), tint = ConduitColors.TextSecondary)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ConduitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             field.options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option) },

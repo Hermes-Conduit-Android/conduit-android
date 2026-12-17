@@ -221,6 +221,7 @@ object NotificationActions {
             hasCall = routing["call"] is JsonObject,
             alternateSessionIds = TapChat.sanitizeAlternates(chat, routingSessionIds),
             workRef = workRef,
+            roomId = roomId,
             decision = decision,
             command = decision?.raw("command")?.takeIf { it.isNotBlank() } ?: routing.raw("command")?.takeIf { it.isNotBlank() },
             description = decision?.text("description") ?: routing.text("summary") ?: routing.text("description"),

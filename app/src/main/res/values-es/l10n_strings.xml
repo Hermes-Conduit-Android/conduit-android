@@ -114,6 +114,7 @@
     <string name="l_0c2b8a08d205" formatted="false">"Añade una clave de API de Gemini en tu servidor Hermes."</string>
     <string name="l_0c474fd24fbf" formatted="false">"Te necesita en la pantalla del bot"</string>
     <string name="l_0cb9572fce90" formatted="false">"Devolver por esa persona"</string>
+    <string name="l_0cd3597453ab" formatted="false">"Lugares"</string>
     <string name="l_0d14bd071603" formatted="false">"Lecturas en las últimas 24 horas: %s"</string>
     <string name="l_0d18b4610c43" formatted="false">"Silenciar"</string>
     <string name="l_0d54b8391cd9" formatted="false">"Tiempo límite de compresión"</string>
@@ -1247,6 +1248,7 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Escribe una URL HTTPS completa del relay, como https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Amigos y familia"</string>
     <string name="l_9847b3ef4725" formatted="false">"Elegido"</string>
+    <string name="l_9869e506c38f" formatted="false">"Expandir"</string>
     <string name="l_989feea01990" formatted="false">"%s abre un chat propio para las tareas más largas, trabaja en ellas en segundo plano y te avisa en su chat de bot cuando terminan."</string>
     <string name="l_992039ae89c7" formatted="false">"Llamada perdida de Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Demasiado tarde"</string>

@@ -57,6 +57,39 @@ class NotificationParityTest {
     }
 
     @Test
+    fun `a waiting notification outlives settled ones when the tracker is full`() {
+        val tracker = NotificationTracker()
+        val approvalId = 1
+        tracker.record(approvalId, "approval.needed", "default", listOf("s-approval"), null)
+        for (i in 1..127) {
+            tracker.record(1000 + i, "response.ready", "default", listOf("s-$i"), null)
+        }
+        // One more settled entry exceeds MAX_TRACKED; a settled entry must be evicted.
+        tracker.record(2000, "response.ready", "default", listOf("s-new"), null)
+
+        // Opening the approval's chat must not clear it, and it must still count as waiting.
+        assertEquals(emptyList<Int>(), tracker.takeClearableForChat("default", listOf("s-approval")))
+        assertEquals(1, tracker.badgeCount(NotificationBadgeMode.NeedsYou))
+        // The oldest settled entry (1001) was evicted, while a newer settled one is still cleared.
+        assertEquals(emptyList<Int>(), tracker.takeClearableForChat("default", listOf("s-1")))
+        assertEquals(listOf(1002), tracker.takeClearableForChat("default", listOf("s-2")))
+        assertEquals(1, tracker.badgeCount(NotificationBadgeMode.NeedsYou))
+    }
+
+    @Test
+    fun `the map stays bounded when every entry is waiting`() {
+        val tracker = NotificationTracker()
+        for (i in 1..200) {
+            tracker.record(i, "approval.needed", "default", listOf("s-wait-$i"), null)
+        }
+
+        // Bounded at MAX_TRACKED: oldest waiting entries evicted, newest ones kept.
+        assertEquals(128, tracker.badgeCount(NotificationBadgeMode.NeedsYou))
+        tracker.reconcile(setOf(1, 200))
+        assertEquals(1, tracker.badgeCount(NotificationBadgeMode.NeedsYou))
+    }
+
+    @Test
     fun `NotificationPreferences filters every event category and serializes call_requested`() {
         val prefs = NotificationPreferences(
             approvalNeeded = true,

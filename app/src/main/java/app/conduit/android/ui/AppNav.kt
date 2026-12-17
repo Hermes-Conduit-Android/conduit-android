@@ -36,7 +36,6 @@ import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
-import app.conduit.android.launch.WidgetLaunchAction
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.data.BotCategoryOps
 import app.conduit.android.data.BotChatGateway
@@ -157,6 +156,13 @@ fun AppNav(
             PushTapBus.consume()
             return@LaunchedEffect
         }
+        // A room's notification opens the room itself, not the member chat the payload also names.
+        val roomRoute = roomTapRoute(tap)
+        if (roomRoute != null) {
+            nav.navigate(roomRoute) { launchSingleTop = true }
+            PushTapBus.consume()
+            return@LaunchedEffect
+        }
         // A reply Pulse pushed from its own chat opens the Pulse screen,
         // where it is a card (iOS `opensPulseScreen`); decisions, calls and
         // answered replies still open the chat.
@@ -250,26 +256,50 @@ fun AppNav(
     val profile = app.credentialStore.load()?.profile
 
     // The home-screen widget, a launcher shortcut or a conduit://widget link
-    // (iOS `WidgetLaunchCoordinator`): open, resume a chat, a new chat, or talk.
-    // Held until the app is signed in.
+    // (iOS `WidgetLaunchCoordinator`): open, resume a chat, a new chat, or talk,
+    // switching to the link's saved workspace when needed. Held until signed in.
     val launchLink by WidgetLaunchBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(launchLink, currentRoute?.destination?.route) {
         val link = launchLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        when (link.action) {
-            WidgetLaunchAction.Open -> Unit
-            WidgetLaunchAction.Resume -> link.reference?.let {
-                nav.navigate(ChatStoredRoute.build(it.sessionId, it.scopeProfile)) { launchSingleTop = true }
-            }
-            WidgetLaunchAction.NewChat -> nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
-            WidgetLaunchAction.Talk ->
-                if (route.startsWith("chat") || route.startsWith("project-chat")) {
-                    VoiceLaunch.requests.tryEmit(Unit)
-                } else {
-                    VoiceLaunch.request()
-                    nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
+        when (
+            val outcome = resolveWidgetLaunch(
+                link = link,
+                currentRoute = route,
+                activeDashboardId = app.dashboardRegistry.activeId(),
+                credentialsForDashboard = { app.dashboardRegistry.entry(it)?.credentials() },
+                currentCredentials = { connection.savedCredentials() ?: app.credentialStore.load() },
+                needsUnlock = app.appLock::needsUnlock,
+                requestUnlock = { app.appLock.lockIfNeeded(it) },
+                switchDashboard = { id, creds ->
+                    // Leave the outgoing dashboard without marking it signed out (matches SessionsViewModel.switchDashboard).
+                    app.dashboardRegistry.setActive(null)
+                    app.connection.signOut()
+                    app.dashboardRegistry.setActive(id)
+                    app.connection.resumeSaved(creds)
+                },
+                switchProfile = connection::switchProfile,
+                saveCredentials = app.credentialStore::save,
+                currentChatProfile = when (route) {
+                    ROUTE_CHAT_STORED -> ChatStoredRoute.profile(currentRoute?.arguments?.getString(ARG_PROFILE))
+                    ROUTE_CHAT_IN_FOLDER -> currentRoute?.arguments?.getString(ARG_PROFILE)?.ifBlank { null }
+                    else -> null
+                },
+            )
+        ) {
+            WidgetLaunchOutcome.AwaitingUnlock -> return@LaunchedEffect
+            WidgetLaunchOutcome.Ignore -> Unit
+            is WidgetLaunchOutcome.OpenStoredChat -> nav.navigate(
+                ChatStoredRoute.build(outcome.reference.sessionId, outcome.reference.scopeProfile),
+            ) { launchSingleTop = true }
+            is WidgetLaunchOutcome.OpenNewChat -> {
+                if (outcome.requestVoice) VoiceLaunch.request(outcome.voiceProfile, outcome.voiceDashboardId)
+                nav.navigate(ROUTE_CHAT_NEW) {
+                    if (route == ROUTE_CHAT_NEW) popUpTo(ROUTE_CHAT_NEW) { inclusive = true } else launchSingleTop = true
                 }
+            }
+            WidgetLaunchOutcome.VoiceInCurrentChat -> VoiceLaunch.requests.tryEmit(Unit)
         }
         WidgetLaunchBus.consume()
     }
@@ -1325,6 +1355,17 @@ private fun botScreenRoute(profile: String): String =
 
 private fun groupChatsRoute(roomId: String? = null): String =
     "groups?$ARG_ROOM=${Uri.encode(roomId.orEmpty())}"
+
+/**
+ * The group-room route a notification tap should open, or null when it should
+ * keep going to a chat. A room invite is excluded: the room is not on this
+ * phone until it is joined, so that tap keeps landing on the home surface.
+ */
+internal fun roomTapRoute(tap: PushTap): String? {
+    if (tap.type == "room.invite") return null
+    val roomId = tap.roomId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return groupChatsRoute(roomId)
+}
 
 private const val ARG_SETTINGS = "settings"
 private const val ARG_PATH = "path"

@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,6 +57,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.dashboardStatusCode
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -150,7 +150,7 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
                             if (saving == category.category) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             else Text(category.level.title, color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge)
                         }
-                        DropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
+                        ConduitDropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
                             BotDirectoryLevel.entries.forEach { level ->
                                 DropdownMenuItem(
                                     text = { Text((if (level == category.level) "✓ " else "") + level.title) },
@@ -325,7 +325,7 @@ fun BotHoldsSheet(connection: ConduitConnection, profile: String, botName: Strin
                             color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.clickable(enabled = hold.id !in busy) { menuFor = hold.id }.padding(vertical = 4.dp),
                         )
-                        DropdownMenu(expanded = menuFor == hold.id, onDismissRequest = { menuFor = null }) {
+                        ConduitDropdownMenu(expanded = menuFor == hold.id, onDismissRequest = { menuFor = null }) {
                             @Composable
                             fun item(label: String, on: Boolean, action: () -> Unit) = DropdownMenuItem(
                                 text = { Text((if (on) "✓ " else "") + label) },
