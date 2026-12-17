@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -660,6 +661,10 @@ fun SessionsScreen(
                         onDeleteSavedChats = viewModel::deleteSavedChats,
                         onBack = { openInfoPage = null },
                     )
+                }
+                openInfoPage == "diagnostics" -> {
+                    BackHandler { openInfoPage = null }
+                    DiagnosticsScreen(onBack = { openInfoPage = null })
                 }
                 openInfoPage == "connection" -> {
                     BackHandler { openInfoPage = null }
@@ -3076,13 +3081,23 @@ private fun SettingsTab(
                         horizontalPadding = 0.dp,
                     )
                     ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        SettingsBadgeRow(
-                            title = tr("About Hermes Conduit"),
-                            subtitle = tr("App information, privacy & saved chats"),
-                            icon = Icons.Rounded.Info,
-                            iconTint = ConduitColors.TextSecondary,
-                            onClick = { onOpenInfo("help") },
-                        )
+                        Column {
+                            SettingsBadgeRow(
+                                title = tr("About Hermes Conduit"),
+                                subtitle = tr("App information, privacy & saved chats"),
+                                icon = Icons.Rounded.Info,
+                                iconTint = ConduitColors.TextSecondary,
+                                onClick = { onOpenInfo("help") },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Diagnostics"),
+                                subtitle = tr("Recent app events, for troubleshooting"),
+                                icon = Icons.Rounded.BugReport,
+                                iconTint = ConduitColors.TextSecondary,
+                                onClick = { onOpenInfo("diagnostics") },
+                            )
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(

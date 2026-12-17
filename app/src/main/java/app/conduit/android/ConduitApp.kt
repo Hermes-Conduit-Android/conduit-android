@@ -18,6 +18,7 @@ import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.CronPins
 import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.NeedsYouStore
@@ -317,6 +318,7 @@ class ConduitApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagLog.installCrashHandler(this)
         // The app language first: every string and date below follows it.
         app.conduit.android.ui.AppLanguageController.init(this)
         // Theme and accent first: the first frame already draws in them.
@@ -696,6 +698,15 @@ class ConduitApp : Application() {
             connection.status.collect { status ->
                 if (wasConnected && !status.connected && status.recovering && directPushWatcher.isRunning) directPushWatcher.wake()
                 wasConnected = status.connected
+            }
+        }
+        appScope.launch {
+            var lastState: SocketState? = null
+            connection.state.collect { state ->
+                if (state != lastState) {
+                    lastState = state
+                    DiagLog.record("conn", "state=${state.name}")
+                }
             }
         }
 

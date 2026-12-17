@@ -19,6 +19,7 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.LocalChatNote
 import app.conduit.android.data.LocalChatNoteStore
 import app.conduit.android.data.ModelConfirmRequired
@@ -561,6 +562,7 @@ class ChatViewModel(
                             _folder.value = resumed.cwd
                             seedContext(resumed)
                             val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
+                            DiagLog.markRunning(resumed.running)
                             applyImmediate {
                                 val seeded = it.copy(
                                     messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
@@ -2330,6 +2332,7 @@ class ChatViewModel(
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
+                    DiagLog.markRunning(resumed.running)
                     applyImmediate {
                         val seeded = it.copy(
                             messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
@@ -2548,6 +2551,7 @@ class ChatViewModel(
                     // about the turn state", AppState+Reconciliation.swift:3390-3411).
                     // A send this phone still holds goes out below and keeps the
                     // chat busy the way sending does.
+                    DiagLog.markRunning(resumed.running)
                     val busy = resumed.running || stillHeld.isNotEmpty()
                     // continue an in-flight assistant message instead of a duplicate
                     val streaming = resumed.running && lastIsAssistant
