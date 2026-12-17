@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.semantics.contentDescription
@@ -51,7 +52,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.BotWorkAction
 import app.conduit.android.data.BotWorkItem
 import app.conduit.android.data.BotWorkStore
@@ -70,6 +73,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.BotPictureCache
 import app.conduit.android.ui.ChatWorkingLine
 import app.conduit.android.ui.ConduitConnection
@@ -200,7 +204,40 @@ fun BotWorkBesidePane(
     val silenceFilter = remember(item.sessionId, profile) { SilenceMarkerStreamFilter() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val view = LocalView.current
+    val paneOwner = remember(item.sessionId, profile) { Any() }
+    var paneStarted by remember { mutableStateOf(false) }
+
+    LifecycleStartEffect(item.sessionId, profile) {
+        paneStarted = true
+        onStopOrDispose {
+            paneStarted = false
+            VisibleChat.clearBeside(owner = paneOwner)
+        }
+    }
+    LaunchedEffect(paneStarted, chatIds, profile, item.ref, item.sessionId) {
+        if (!paneStarted) return@LaunchedEffect
+        val visibleIds = listOfNotNull(chatIds.live, chatIds.stored, item.sessionId)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val app = context.applicationContext as? ConduitApp
+        VisibleChat.showBeside(
+            live = chatIds.live,
+            stored = chatIds.stored.ifBlank { item.sessionId },
+            profile = profile,
+            extraSessionIds = visibleIds,
+            workRef = item.ref,
+            dashboardId = app?.pushService?.signedInDashboardId(),
+            owner = paneOwner,
+        )
+        app?.pushNotifier?.clearForChat(
+            profile = profile,
+            sessionIds = visibleIds,
+            workRef = item.ref,
+        )
+    }
 
     BackHandler(onBack = onBack)
 

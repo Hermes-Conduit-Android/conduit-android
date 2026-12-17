@@ -213,6 +213,32 @@ scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
 
+### Selective notification auto-dismissal
+
+Opening Conduit does not sweep the notification shade; notifications are
+dismissed only when you view or act on the specific thread they belong to:
+
+- **Chats and missed calls:** opening a chat (or marking it Done) clears its
+  delivered reply, failure, and missed-call notifications for that chat while
+  leaving pending approvals and questions active until answered. Archiving or
+  deleting a chat clears all notifications for that chat.
+- **Approvals and questions:** answering an approval, finishing a clarify
+  prompt, or answering/dismissing an **Asked you** coordination question
+  dismisses that waiting notification (and any failed-answer retry notice).
+  Server withdrawals (`approval.settled`, `request.cancel`, `clarify.expire`)
+  and resuming a chat whose prompt already cleared also retire stale approval
+  or clarify notifications without disturbing unrelated waits.
+- **Workstreams:** opening a workstream chat, viewing it in the wide-screen
+  beside pane, or expanding its row in the Work panel clears completion and
+  failure notifications for that workstream; approving/denying clears its
+  approval notification, and continuing, checking, sending, stopping, or
+  resolving clears its workstream wait.
+- **Group rooms and Pulse:** opening a group room clears non-waiting room
+  replies while keeping pending room approvals until answered (or cleared on
+  disband); answering or removing a room invite clears its invite notification;
+  opening **Pulse** clears delivered Pulse notifications while leaving chat
+  and workstream notifications untouched.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,

@@ -74,6 +74,10 @@ data class DirectAlert(
     val room: JsonObject? = null,
     /** Feed report metadata (`{ id, report, name, severity }`) for `feed.report`. */
     val feed: JsonObject? = null,
+    /** Server-side wait/request/question identifier for targeted notification dismissal. */
+    val waitId: String? = null,
+    /** Sub-kind (`approval`, `clarify`, `asked`, `workstream`) for targeted notification dismissal. */
+    val waitKind: String? = null,
 ) {
     /** Whether this alert supports inline approval answering (honors explicit `decision.push_answers = false`). */
     val allowsPushAnswers: Boolean
@@ -1372,6 +1376,18 @@ class DirectHostPushWatcher(
                 // Preserve raw untrimmed command so SHA-256 matches host `/waiting/approval`.
                 val command = row.rawNonBlank("command") ?: decision?.rawNonBlank("command")
                 val roomId = row.str("room")
+                val waitKind = when (kind) {
+                    "approval" -> NotificationTracker.WAIT_KIND_APPROVAL
+                    "question" -> NotificationTracker.WAIT_KIND_CLARIFY
+                    "workstream" -> NotificationTracker.WAIT_KIND_WORKSTREAM
+                    else -> null
+                }
+                val waitId = when (waitKind) {
+                    NotificationTracker.WAIT_KIND_APPROVAL, NotificationTracker.WAIT_KIND_CLARIFY ->
+                        decision?.str("request_id") ?: row.str("request_id")
+                    NotificationTracker.WAIT_KIND_WORKSTREAM -> id
+                    else -> null
+                }
                 alerts += DirectAlert(
                     id = alertId,
                     type = type,
@@ -1390,6 +1406,8 @@ class DirectHostPushWatcher(
                     workRef = row.str("work"),
                     command = command,
                     place = row.str("place"),
+                    waitId = waitId,
+                    waitKind = waitKind,
                 )
             }
 
@@ -1413,6 +1431,8 @@ class DirectHostPushWatcher(
                     body = row.str("text") ?: row.str("summary"),
                     collapseId = "direct-asked-$profile-$id",
                     sessionIds = allSessionIds(row),
+                    waitId = id,
+                    waitKind = NotificationTracker.WAIT_KIND_ASKED,
                 )
             }
 
@@ -1585,6 +1605,8 @@ class DirectHostPushWatcher(
                     command = command,
                     decision = decision,
                     collapseId = "direct-room-approval-$runId-$requestId",
+                    waitId = requestId,
+                    waitKind = NotificationTracker.WAIT_KIND_APPROVAL,
                 )
             }
             return alerts

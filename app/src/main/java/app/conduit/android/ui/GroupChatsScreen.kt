@@ -91,7 +91,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.GroupMemberStatus
@@ -119,6 +121,7 @@ import app.conduit.android.proto.GroupPendingApproval
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.GroupRoomLimits
 import app.conduit.android.proto.GroupRouting
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -254,6 +257,7 @@ fun GroupChatsScreen(
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val pushNotifier = (LocalContext.current.applicationContext as? ConduitApp)?.pushNotifier
 
     LaunchedEffect(controller) { controller.load() }
     LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId, openRoomId) {
@@ -396,10 +400,14 @@ fun GroupChatsScreen(
                 invite = invite,
                 api = invitesApi,
                 roster = { connection.botRoster()?.bots.orEmpty() },
-                onChanged = { answered -> controller.invites = controller.invites.adopting(answered) },
+                onChanged = { answered ->
+                    controller.invites = controller.invites.adopting(answered)
+                    pushNotifier?.clearForRoom(invite.roomId, invitesOnly = true)
+                },
                 onRemoved = { removed ->
                     controller.invites = controller.invites.adopting(removed)
                     controller.dismissedInvites = controller.dismissedInvites + removed.id
+                    pushNotifier?.clearForRoom(invite.roomId, invitesOnly = true)
                 },
                 onDismiss = { openInvite = null },
             )
@@ -638,10 +646,28 @@ private fun GroupRoomScreen(
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val app = LocalContext.current.applicationContext as? ConduitApp
+    val pushNotifier = app?.pushNotifier
     val listState = rememberLazyListState()
+    var roomStarted by remember { mutableStateOf(false) }
+    LifecycleStartEffect(room.roomId) {
+        roomStarted = true
+        VisibleChat.showRoom(room.roomId, dashboardId = app?.pushService?.signedInDashboardId())
+        pushNotifier?.clearForRoom(room.roomId, includeWaiting = false)
+        onStopOrDispose {
+            roomStarted = false
+            VisibleChat.clearRoom(room.roomId)
+        }
+    }
+    LaunchedEffect(roomStarted, state.loading, state.driver, state.pendingApprovals.size) {
+        if (!roomStarted || state.loading || state.driver == null) return@LaunchedEffect
+        if (state.pendingApprovals.isEmpty()) {
+            pushNotifier?.clearApproval(roomId = room.roomId)
+        }
+    }
     val pictures = rememberBotPictures(
         { botName -> connection.botAvatar(botName) },
-        (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
+        app?.botPictureStore,
     )
     var roster by remember { mutableStateOf<List<BotProfile>>(emptyList()) }
     var draft by rememberSaveable(room.roomId) { mutableStateOf("") }
@@ -684,7 +710,12 @@ private fun GroupRoomScreen(
             session.poll()
         }
     }
-    LaunchedEffect(state.gone) { if (state.gone) onBack() }
+    LaunchedEffect(state.gone) {
+        if (state.gone) {
+            pushNotifier?.clearForRoom(room.roomId, includeWaiting = true)
+            onBack()
+        }
+    }
     LaunchedEffect(state.rows.size) {
         if (state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
     }
@@ -861,7 +892,13 @@ private fun GroupRoomScreen(
                         it.memberId.equals(approval.memberId, true) || it.profile.equals(approval.memberId, true)
                     }?.label ?: approval.memberId,
                     enabled = session.canApprove,
-                    onAnswer = { choice -> scope.launch { session.approve(approval, choice) } },
+                    onAnswer = { choice ->
+                        scope.launch {
+                            if (session.approve(approval, choice)) {
+                                pushNotifier?.clearApproval(roomId = room.roomId, requestId = approval.requestId)
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
                 )
             }
@@ -1071,7 +1108,14 @@ private fun GroupRoomScreen(
             message = tr("It stops the room's work and can't be reopened."),
             confirmLabel = tr("Delete"),
             isDestructive = true,
-            onConfirm = { confirmDisband = false; scope.launch { session.disband() } },
+            onConfirm = {
+                confirmDisband = false
+                scope.launch {
+                    if (session.disband()) {
+                        pushNotifier?.clearForRoom(room.roomId, includeWaiting = true)
+                    }
+                }
+            },
             onDismiss = { confirmDisband = false },
         )
     }

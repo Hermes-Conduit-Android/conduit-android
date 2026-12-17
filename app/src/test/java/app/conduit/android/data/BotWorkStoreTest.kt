@@ -554,4 +554,35 @@ class BotWorkStoreTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun `acting on a workstream and answering a question fire notification settlement callbacks`() = runTest {
+        val acted = mutableListOf<Triple<String, String, String?>>()
+        val answered = mutableListOf<Pair<String, String>>()
+        val api = BotWorkApi(
+            transport = { _, path, _, _, _, _ ->
+                if (path.contains("/act")) {
+                    obj("""{"ok":true,"work":{"ref":"W1","kind":"workstream","status":"running","title":"Login bug","session_id":"20261101_w1"}}""")
+                } else {
+                    obj("""{"ok":true}""")
+                }
+            },
+            usesConduitProfileParam = true,
+        )
+        val store = BotWorkStore(
+            api = { api },
+            onWorkstreamActed = { _, ref, actionWire, _, requestId -> acted += Triple(ref, actionWire, requestId) },
+            onQuestionAnswered = { prof, qid -> answered += prof to qid },
+        )
+        store.setSnapshot(BotWorkSnapshot.parse(obj(sampleResponseJson()), profile = "furina")!!)
+
+        assertEquals(
+            WorkstreamActOutcome.DONE,
+            store.act(profile = "furina", ref = "W1", action = BotWorkAction.APPROVE, requestId = "req-w1"),
+        )
+        assertEquals(listOf(Triple("W1", BotWorkAction.APPROVE.wire, "req-w1")), acted)
+
+        assertTrue(store.answerQuestion(profile = "furina", questionId = "P1", answer = BotQuestionAnswer.Approve))
+        assertEquals(listOf("furina" to "P1"), answered)
+    }
 }

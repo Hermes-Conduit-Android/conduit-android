@@ -278,6 +278,17 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setAutoCancel(true)
             .setContentIntent(open)
+            .addExtras(
+                PushNotifier.buildTrackingExtras(
+                    app.conduit.android.push.NotificationTracker.ActiveEntry(
+                        notificationId = id,
+                        type = app.conduit.android.push.NotificationTracker.TYPE_CALL_MISSED,
+                        profile = ring.profile,
+                        sessionIds = (ring.call.sessionIds + listOfNotNull(ring.sessionId)).toSet(),
+                        dashboardId = ring.dashboardId,
+                    ),
+                ),
+            )
             .setWhen(ring.sentAtMillis ?: System.currentTimeMillis())
         if (!ring.isTest) {
             builder.addAction(0, HermesCallCopy.CALL_BACK_ACTION, open)

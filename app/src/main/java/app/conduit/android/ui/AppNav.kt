@@ -467,6 +467,14 @@ fun AppNav(
                             cache = app.chatCache,
                             botWorkStore = app.botWorkStore,
                             botWorkCache = app.botWorkCache,
+                            onChatCleared = { chatProfile, sessionId, includeWaiting ->
+                                app.pushNotifier.clearForChat(
+                                    profile = chatProfile,
+                                    sessionIds = listOf(sessionId),
+                                    workRef = chatWorkRef(app, chatProfile, setOf(sessionId)),
+                                    includeWaiting = includeWaiting,
+                                )
+                            },
                         )
                     }
                 },
@@ -584,8 +592,14 @@ fun AppNav(
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
             val vm: ChatViewModel = viewModel(
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
-                factory = viewModelFactory {
-                    initializer { ChatViewModel.forNew(connection, cwd = cwd, profile = folderProfile, cache = app.chatCache) }
+                factory = chatViewModelFactory {
+                    ChatViewModel.forNew(
+                        connection = connection,
+                        cwd = cwd,
+                        profile = folderProfile,
+                        cache = app.chatCache,
+                        onNotificationEvent = { handleChatNotification(app, it) },
+                    )
                 },
             )
             ChatRoute(
@@ -604,8 +618,12 @@ fun AppNav(
         composable(ROUTE_CHAT_NEW) {
             val vm: ChatViewModel = viewModel(
                 key = ROUTE_CHAT_NEW,
-                factory = viewModelFactory {
-                    initializer { ChatViewModel.forNew(connection, cache = app.chatCache) }
+                factory = chatViewModelFactory {
+                    ChatViewModel.forNew(
+                        connection = connection,
+                        cache = app.chatCache,
+                        onNotificationEvent = { handleChatNotification(app, it) },
+                    )
                 },
             )
             ChatRoute(
@@ -635,16 +653,15 @@ fun AppNav(
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
             val vm: ChatViewModel = viewModel(
                 key = "chat-$stored",
-                factory = viewModelFactory {
-                    initializer {
-                        ChatViewModel.forStored(
-                            connection,
-                            stored,
-                            app.chatCache,
-                            profile = chatProfile,
-                            alternateSessionIds = ChatAlternateIds.take(stored),
-                        )
-                    }
+                factory = chatViewModelFactory {
+                    ChatViewModel.forStored(
+                        connection,
+                        stored,
+                        app.chatCache,
+                        profile = chatProfile,
+                        alternateSessionIds = ChatAlternateIds.take(stored),
+                        onNotificationEvent = { handleChatNotification(app, it) },
+                    )
                 },
             )
             ChatRoute(
@@ -923,6 +940,14 @@ private fun ChatRoute(
     // every remote push quiet while the app is in front).
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
+    val workState by app.botWorkStore.state.collectAsStateWithLifecycle()
+    val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
+        viewModel.trackedSessionIds(stored).toList()
+    }
+    val activeWorkRef = remember(workState, visibleIds, viewModel.activeProfile) {
+        ChatWorkstreamsLogic.resolveActiveWorkstream(workState, visibleIds.toSet(), viewModel.activeProfile)?.second?.ref
+    }
     var chatStarted by remember { mutableStateOf(false) }
     LifecycleStartEffect(viewModel) {
         chatStarted = true
@@ -930,23 +955,26 @@ private fun ChatRoute(
         onStopOrDispose {
             chatStarted = false
             viewModel.setOnScreen(false)
-            VisibleChat.clear()
+            VisibleChat.clear(owner = viewModel)
             app.chatOnScreenSync.clear()
         }
     }
     // Disposed only on leaving this chat: drop any pending voice request if still loading, and refresh wake.
     DisposableEffect(viewModel) { onDispose { if (viewModel.loading.value) VoiceLaunch.take(); app.wake.refresh() } }
-    LaunchedEffect(chatStarted, viewModel, loading, resolvedIds) {
+    LaunchedEffect(chatStarted, viewModel, loading, visibleIds, activeWorkRef) {
         if (!chatStarted) return@LaunchedEffect
-        val visibleIds = listOfNotNull(resolvedIds.live, resolvedIds.stored)
         VisibleChat.show(
             live = resolvedIds.live,
             stored = resolvedIds.stored,
             profile = viewModel.activeProfile,
+            extraSessionIds = visibleIds,
+            workRef = activeWorkRef,
+            dashboardId = app.pushService.signedInDashboardId(),
+            owner = viewModel,
         )
         if (!loading) app.voicePrefs.setLastChat(connection.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
-        // Clear delivered non-waiting notifications for this chat and tell the host it is on screen.
-        app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds)
+        // Clear delivered non-waiting notifications for this chat/workstream and tell the host it is on screen.
+        app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds, workRef = activeWorkRef)
         app.chatOnScreenSync.show(viewModel.activeProfile, visibleIds)
     }
     // A Reply's words for THIS chat, taken once (iOS issue 3607): the effect
@@ -1362,4 +1390,31 @@ private const val ROUTE_BOT_EDITOR = "bot-editor/{$ARG_PROFILE}"
 private const val ROUTE_BOT_WORK_SETTINGS = "bot-work-settings/{$ARG_PROFILE}?$ARG_NAME={$ARG_NAME}"
 private const val ROUTE_WORK_WATCH_MODEL = "bot-work-watch-model/{$ARG_PROFILE}"
 private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
+private fun chatViewModelFactory(create: () -> ChatViewModel) =
+    viewModelFactory { initializer { create() } }
+
+private fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
+    when (event) {
+        is ChatNotificationEvent.ApprovalSettled -> app.pushNotifier.clearApproval(
+            profile = event.profile,
+            sessionIds = event.sessionIds,
+            // Passive resume must not clear host-only workstream approvals (#145).
+            workRef = if (event.passiveResume) null else chatWorkRef(app, event.profile, event.sessionIds),
+            requestId = event.requestId,
+            excludeWorkstreams = event.passiveResume,
+        )
+        is ChatNotificationEvent.ClarifySettled ->
+            app.pushNotifier.clearClarify(event.profile, event.sessionIds, event.requestId)
+        is ChatNotificationEvent.ChatRemoved -> app.pushNotifier.clearForChat(
+            profile = event.profile,
+            sessionIds = event.sessionIds,
+            workRef = chatWorkRef(app, event.profile, event.sessionIds),
+            includeWaiting = true,
+        )
+    }
+}
+
+private fun chatWorkRef(app: ConduitApp, profile: String, sessionIds: Set<String>): String? =
+    ChatWorkstreamsLogic.resolveActiveWorkstream(app.botWorkStore.state.value, sessionIds, profile)?.second?.ref
+
 private const val ROUTE_GROUP_CHATS = "groups?$ARG_ROOM={$ARG_ROOM}"

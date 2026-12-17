@@ -1,11 +1,15 @@
 package app.conduit.android.push
 
+internal fun String?.clean(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun Collection<String>.cleanSet(): Set<String> =
+    mapNotNullTo(LinkedHashSet()) { it.clean() }
+
 /**
- * Tracks active Conduit notifications so opening a chat clears its delivered
- * non-waiting notifications (iOS `ReadChatHint` / `ReadChatNotifications`),
- * collapses group-room completions to one notification per room (iOS
- * `RoomHandoffs`), and computes the app icon badge count for
- * [NotificationBadgeMode] (iOS `AppIconBadge`).
+ * Tracks active Conduit notifications so opening or acting on a thread clears
+ * only the notifications it supersedes (iOS `ReadChatNotifications`), collapses
+ * group-room completions to one per room (iOS `RoomHandoffs`), and computes the
+ * app icon badge count for [NotificationBadgeMode] (iOS `AppIconBadge`).
  *
  * Pure Kotlin/JVM for direct unit testing.
  */
@@ -15,43 +19,286 @@ class NotificationTracker {
         val notificationId: Int,
         val type: String?,
         val profile: String?,
-        val sessionIds: Set<String>,
-        val roomId: String?,
+        val sessionIds: Set<String> = emptySet(),
+        val roomId: String? = null,
+        val workRef: String? = null,
+        val waitId: String? = null,
+        val waitKind: String? = null,
+        val dashboardId: String? = null,
     ) {
-        val isWaiting: Boolean
-            get() = type in WAITING_TYPES
+        val isWaiting: Boolean get() = type in WAITING_TYPES
 
-        /** Unique chat/room key used for badge deduplication (order-independent across live/stored IDs). */
+        /** Unique chat/room/work key used for badge deduplication (order-independent). */
         val badgeKey: String
-            get() = when {
-                !roomId.isNullOrBlank() -> "room:${roomId.trim()}"
-                sessionIds.isNotEmpty() -> "chat:${profile.orEmpty().lowercase()}:${sessionIds.min()}"
-                else -> "notif:$notificationId"
+            get() {
+                val dash = dashboardId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { "$it:" }.orEmpty()
+                return when {
+                    !roomId.isNullOrBlank() -> "${dash}room:${roomId.trim()}"
+                    sessionIds.isNotEmpty() -> "${dash}chat:${profile.orEmpty().lowercase()}:${sessionIds.min()}"
+                    !workRef.isNullOrBlank() -> "${dash}work:${profile.orEmpty().lowercase()}:${workRef.trim().lowercase()}"
+                    else -> "notif:$notificationId"
+                }
             }
+
+        fun matchesDashboard(targetDashboardId: String?): Boolean {
+            val wanted = targetDashboardId.clean() ?: return true
+            val own = dashboardId.clean() ?: return true
+            return own.equals(wanted, ignoreCase = true)
+        }
+
+        fun matchesProfile(targetProfile: String?): Boolean {
+            val wanted = targetProfile.clean() ?: return true
+            val own = profile.clean() ?: return true
+            return own.equals(wanted, ignoreCase = true)
+        }
+
+        fun matchesSessionsOrWork(wantedSessions: Set<String>, wantedWorkRef: String?): Boolean {
+            if (wantedSessions.isNotEmpty() && sessionIds.any { it in wantedSessions }) return true
+            val cleanWork = wantedWorkRef.clean() ?: return false
+            return workRef?.equals(cleanWork, ignoreCase = true) == true
+        }
     }
 
     private val lock = Any()
     private val active = LinkedHashMap<Int, ActiveEntry>()
 
-    /** Records a newly posted notification so it can later be cleared or counted. */
+    /** Records a normalized [ActiveEntry] so it can later be cleared or counted. */
+    fun record(entry: ActiveEntry) = synchronized(lock) {
+        active[entry.notificationId] = ActiveEntry(
+            notificationId = entry.notificationId,
+            type = entry.type.clean(),
+            profile = entry.profile.clean(),
+            sessionIds = entry.sessionIds.cleanSet(),
+            roomId = entry.roomId.clean(),
+            workRef = entry.workRef.clean(),
+            waitId = entry.waitId.clean(),
+            waitKind = entry.waitKind.clean(),
+            dashboardId = entry.dashboardId.clean(),
+        )
+        trimLocked()
+    }
+
+    /** Convenience overload for callers/tests passing individual fields. */
     fun record(
         notificationId: Int,
         type: String?,
         profile: String?,
         sessionIds: Collection<String>,
         roomId: String?,
-    ) = synchronized(lock) {
-        val cleanSessions = sessionIds
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toCollection(LinkedHashSet())
-        active[notificationId] = ActiveEntry(
-            notificationId = notificationId,
-            type = type?.trim()?.takeIf { it.isNotEmpty() },
-            profile = profile?.trim()?.takeIf { it.isNotEmpty() },
-            sessionIds = cleanSessions,
-            roomId = roomId?.trim()?.takeIf { it.isNotEmpty() },
-        )
+        workRef: String? = null,
+        waitId: String? = null,
+        waitKind: String? = null,
+        dashboardId: String? = null,
+    ) = record(
+        ActiveEntry(notificationId, type, profile, sessionIds.cleanSet(), roomId, workRef, waitId, waitKind, dashboardId),
+    )
+
+    /** Reconciles tracked IDs against the system shade and hydrates any surviving pre-restart entries. */
+    fun reconcile(activeNotificationIds: Set<Int>, hydrated: Collection<ActiveEntry> = emptyList()) = synchronized(lock) {
+        active.keys.retainAll(activeNotificationIds)
+        for (entry in hydrated) {
+            if (entry.notificationId in activeNotificationIds && entry.notificationId !in active) {
+                active[entry.notificationId] = entry
+            }
+        }
+        trimLocked()
+    }
+
+    /** Removes a cancelled/dismissed notification from tracking. */
+    fun remove(notificationId: Int) = synchronized(lock) {
+        active.remove(notificationId)
+    }
+
+    /** Removes and returns every tracked notification ID matching [predicate]. */
+    fun takeMatching(predicate: (ActiveEntry) -> Boolean): List<Int> = synchronized(lock) {
+        val toCancel = active.values.filter(predicate).map { it.notificationId }
+        toCancel.forEach { active.remove(it) }
+        toCancel
+    }
+
+    /** Clears notifications for a chat/workstream; keeps waiting alerts unless [includeWaiting] is true. */
+    fun takeForChat(
+        profile: String?,
+        sessionIds: Collection<String>,
+        workRef: String? = null,
+        includeWaiting: Boolean = false,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val wanted = sessionIds.cleanSet()
+        val cleanWork = workRef.clean()
+        if (wanted.isEmpty() && cleanWork == null) return emptyList()
+        return takeMatching { entry ->
+            entry.roomId == null &&
+                (includeWaiting || !entry.isWaiting) &&
+                entry.matchesDashboard(dashboardId) &&
+                entry.matchesProfile(profile) &&
+                entry.matchesSessionsOrWork(wanted, cleanWork)
+        }
+    }
+
+    /** Compatibility alias for clearing non-waiting notifications when opening a chat. */
+    fun takeClearableForChat(profile: String?, sessionIds: Collection<String>): List<Int> =
+        takeForChat(profile, sessionIds, includeWaiting = false)
+
+    /** Clears pending approval (and `approval.not_sent`) notifications once answered or settled. */
+    fun takeApprovals(
+        profile: String? = null,
+        sessionIds: Collection<String> = emptyList(),
+        workRef: String? = null,
+        roomId: String? = null,
+        requestId: String? = null,
+        excludeWorkstreams: Boolean = false,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val wantedSessions = sessionIds.cleanSet()
+        val cleanWork = workRef.clean()
+        val cleanRoom = roomId.clean()
+        val cleanReq = requestId.clean()
+        if (wantedSessions.isEmpty() && cleanWork == null && cleanRoom == null && cleanReq == null) return emptyList()
+        return takeMatching { entry ->
+            if (entry.type != "approval.needed" && entry.type != TYPE_APPROVAL_NOT_SENT) return@takeMatching false
+            if (!entry.matchesDashboard(dashboardId)) return@takeMatching false
+            if (cleanRoom != null) {
+                if (entry.roomId?.equals(cleanRoom, ignoreCase = true) != true) return@takeMatching false
+                entry.type == TYPE_APPROVAL_NOT_SENT || cleanReq == null || entry.waitId == null || entry.waitId == cleanReq
+            } else {
+                if (entry.roomId != null || !entry.matchesProfile(profile)) return@takeMatching false
+                if (excludeWorkstreams && entry.workRef != null) return@takeMatching false
+                if (entry.type == TYPE_APPROVAL_NOT_SENT) return@takeMatching entry.matchesSessionsOrWork(wantedSessions, cleanWork)
+                val hasScope = entry.sessionIds.isNotEmpty() || entry.workRef != null
+                val scopeOk = if (wantedSessions.isNotEmpty() || cleanWork != null) {
+                    !hasScope || entry.matchesSessionsOrWork(wantedSessions, cleanWork)
+                } else {
+                    true
+                }
+                if (cleanReq != null && entry.waitId != null) {
+                    entry.waitId == cleanReq && scopeOk
+                } else {
+                    entry.matchesSessionsOrWork(wantedSessions, cleanWork)
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears in-chat clarify `input.needed` notifications once answered, expired, or settled.
+     * Never clears "Asked you" questions ([WAIT_KIND_ASKED]) or workstream waits ([WAIT_KIND_WORKSTREAM]).
+     */
+    fun takeClarifies(
+        profile: String?,
+        sessionIds: Collection<String>,
+        requestId: String? = null,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val wantedSessions = sessionIds.cleanSet()
+        val cleanReq = requestId.clean()
+        if (wantedSessions.isEmpty() && cleanReq == null) return emptyList()
+        return takeMatching { entry ->
+            if (entry.roomId != null || entry.type != "input.needed") return@takeMatching false
+            if (!entry.matchesDashboard(dashboardId) || !entry.matchesProfile(profile)) return@takeMatching false
+            if (entry.waitKind == WAIT_KIND_ASKED || entry.waitKind == WAIT_KIND_WORKSTREAM) return@takeMatching false
+            val sessionOk = wantedSessions.isEmpty() || entry.sessionIds.isEmpty() || entry.sessionIds.any { it in wantedSessions }
+            if (cleanReq != null) {
+                if (entry.waitId != null) {
+                    entry.waitId == cleanReq && sessionOk
+                } else {
+                    wantedSessions.isNotEmpty() && entry.sessionIds.any { it in wantedSessions }
+                }
+            } else {
+                // Passive resume check leaves untagged relay workstream waits untouched.
+                (entry.waitKind != null || entry.workRef == null) &&
+                    wantedSessions.isNotEmpty() && entry.sessionIds.any { it in wantedSessions }
+            }
+        }
+    }
+
+    /** Clears an "Asked you" coordination question notification once answered or dismissed. */
+    fun takeQuestion(profile: String?, questionId: String, dashboardId: String? = null): List<Int> {
+        val cleanId = questionId.clean() ?: return emptyList()
+        return takeMatching {
+            it.type == "input.needed" &&
+                it.waitKind != WAIT_KIND_CLARIFY &&
+                it.waitKind != WAIT_KIND_WORKSTREAM &&
+                it.matchesDashboard(dashboardId) &&
+                it.matchesProfile(profile) &&
+                it.waitId == cleanId
+        }
+    }
+
+    /** Clears notifications for workstream [workRef]; optionally includes its standalone workstream wait. */
+    fun takeForWorkstream(
+        profile: String?,
+        workRef: String,
+        sessionIds: Collection<String> = emptyList(),
+        includeWorkWait: Boolean = false,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val cleanWork = workRef.clean() ?: return emptyList()
+        val wantedSessions = sessionIds.cleanSet()
+        return takeMatching { entry ->
+            if (entry.roomId != null || !entry.matchesDashboard(dashboardId)) return@takeMatching false
+            if (!entry.matchesProfile(profile) || !entry.matchesSessionsOrWork(wantedSessions, cleanWork)) return@takeMatching false
+            !entry.isWaiting || (
+                includeWorkWait &&
+                    entry.type == "input.needed" &&
+                    (
+                        entry.waitKind == WAIT_KIND_WORKSTREAM ||
+                            (entry.waitKind == null && entry.workRef?.equals(cleanWork, ignoreCase = true) == true)
+                        )
+                )
+        }
+    }
+
+    /** Clears notifications for group room [roomId]: non-waiting on open, invites-only on answer, all on disband. */
+    fun takeForRoom(
+        roomId: String,
+        includeWaiting: Boolean = false,
+        invitesOnly: Boolean = false,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val cleanRoom = roomId.clean() ?: return emptyList()
+        return takeMatching { entry ->
+            if (!entry.matchesDashboard(dashboardId)) return@takeMatching false
+            if (entry.roomId?.equals(cleanRoom, ignoreCase = true) != true) return@takeMatching false
+            when {
+                invitesOnly -> entry.type == "room.invite"
+                includeWaiting -> true
+                else -> !entry.isWaiting
+            }
+        }
+    }
+
+    /** Clears Pulse notifications (`pulse.*`, quiet-retry, and Pulse home-chat replies) once Pulse is opened. */
+    fun takeForPulse(
+        homeChatId: String? = null,
+        profile: String? = null,
+        dashboardId: String? = null,
+    ): List<Int> {
+        val cleanHome = homeChatId.clean()
+        return takeMatching { entry ->
+            if (!entry.matchesDashboard(dashboardId)) return@takeMatching false
+            NotificationActions.isPulseType(entry.type) ||
+                entry.notificationId == NotificationActions.pulseQuietRetryId ||
+                (cleanHome != null && entry.type == "response.ready" && entry.matchesProfile(profile) && cleanHome in entry.sessionIds)
+        }
+    }
+
+    /** Computes the badge number for [mode] across all currently active notifications. */
+    fun badgeCount(mode: NotificationBadgeMode): Int = synchronized(lock) {
+        when (mode) {
+            NotificationBadgeMode.Off -> 0
+            NotificationBadgeMode.NeedsYou -> active.values
+                .filter { it.type == "approval.needed" || it.type == "input.needed" }
+                .map { it.badgeKey }.toSet().size
+            NotificationBadgeMode.Chats -> active.values
+                .map { it.badgeKey }.toSet().size
+        }
+    }
+
+    /** Clears all tracked entries (e.g. on sign out or disable). */
+    fun clear() = synchronized(lock) { active.clear() }
+
+    private fun trimLocked() {
         while (active.size > MAX_TRACKED) {
             // Prefer evicting a settled entry: a dropped waiting notification can
             // never be cleared later, so it would linger in the shade. If every
@@ -61,76 +308,27 @@ class NotificationTracker {
         }
     }
 
-    /** Prunes any tracked entries no longer present in the system notification shade. */
-    fun reconcile(activeNotificationIds: Set<Int>) = synchronized(lock) {
-        active.keys.retainAll(activeNotificationIds)
-    }
-
-    /** Removes a cancelled/dismissed notification from tracking. */
-    fun remove(notificationId: Int) = synchronized(lock) {
-        active.remove(notificationId)
-    }
-
-    /**
-     * Returns and removes notification IDs that should be cancelled when the
-     * user opens/reads a chat with [sessionIds] in [profile].
-     *
-     * Waiting notifications (`approval.needed`, `input.needed`, `call.requested`,
-     * `phone.changes`) stay active until answered (matching iOS `ReadChatNotifications`).
-     */
-    fun takeClearableForChat(profile: String?, sessionIds: Collection<String>): List<Int> = synchronized(lock) {
-        val wanted = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        if (wanted.isEmpty()) return emptyList()
-        val targetProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
-        val toCancel = active.values
-            .filter { entry ->
-                !entry.isWaiting &&
-                    (targetProfile == null || entry.profile == null || entry.profile.equals(targetProfile, ignoreCase = true)) &&
-                    entry.sessionIds.any { it in wanted }
-            }
-            .map { it.notificationId }
-        toCancel.forEach { active.remove(it) }
-        toCancel
-    }
-
-    /** Computes the badge number for [mode] across all currently active notifications. */
-    fun badgeCount(mode: NotificationBadgeMode): Int = synchronized(lock) {
-        when (mode) {
-            NotificationBadgeMode.Off -> 0
-            NotificationBadgeMode.NeedsYou -> active.values
-                .filter { it.type == "approval.needed" || it.type == "input.needed" }
-                .map { it.badgeKey }
-                .toSet()
-                .size
-            NotificationBadgeMode.Chats -> active.values
-                .map { it.badgeKey }
-                .toSet()
-                .size
-        }
-    }
-
-    /** Clears all tracked entries (e.g. on sign out or disable). */
-    fun clear() = synchronized(lock) {
-        active.clear()
-    }
-
     companion object {
         private const val MAX_TRACKED = 128
 
+        const val TYPE_APPROVAL_NOT_SENT = "approval.not_sent"
+        const val TYPE_CALL_MISSED = "call.missed"
+        const val TYPE_LEGACY_WAITING = "legacy.waiting"
+
+        const val WAIT_KIND_APPROVAL = "approval"
+        const val WAIT_KIND_CLARIFY = "clarify"
+        const val WAIT_KIND_ASKED = "asked"
+        const val WAIT_KIND_WORKSTREAM = "workstream"
+
         /** Types that remain in the shade even when their chat is opened, until answered. */
-        val WAITING_TYPES = setOf("approval.needed", "input.needed", "call.requested", "phone.changes")
+        val WAITING_TYPES = setOf("approval.needed", "input.needed", "call.requested", "phone.changes", TYPE_LEGACY_WAITING)
 
         /** Types that collapse to a single notification per group room (iOS `RoomHandoffs`). */
         val ROOM_COLLAPSE_TYPES = setOf("response.ready", "turn.failed", "background_task.finished")
 
         /** Stable notification ID for a notification; collapses group-room completions to one per room. */
-        fun notificationIdFor(
-            type: String?,
-            collapseId: String?,
-            threadId: String?,
-            roomId: String?,
-        ): Int {
-            val cleanRoom = roomId?.trim()?.takeIf { it.isNotEmpty() }
+        fun notificationIdFor(type: String?, collapseId: String?, threadId: String?, roomId: String?): Int {
+            val cleanRoom = roomId.clean()
             val key = if (cleanRoom != null && type in ROOM_COLLAPSE_TYPES) {
                 "room:$cleanRoom"
             } else {

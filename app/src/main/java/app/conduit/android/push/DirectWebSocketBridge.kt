@@ -21,10 +21,12 @@ import kotlinx.serialization.json.put
 class DirectWebSocketBridge(
     private val events: Flow<StreamEvent>,
     private val activeProfile: () -> String,
+    private val resolveProfile: (String) -> String = { activeProfile() },
     private val readProfileName: (String) -> String? = { null },
     private val isEnabled: () -> Boolean,
     private val memory: DirectPollMemory,
     private val memoryScope: () -> String = { "" },
+    private val resolveDurableSessionId: (String) -> String? = { null },
     private val onAlert: (DirectAlert) -> Unit,
     private val onTriggerSweep: (String) -> Unit,
 ) {
@@ -63,8 +65,16 @@ class DirectWebSocketBridge(
         return if (scope.isEmpty()) raw else "$scope|$raw"
     }
 
+    private fun resolveSession(raw: String?): Pair<String?, List<String>> {
+        val sessionId = raw.clean()
+        val durableId = sessionId?.let(resolveDurableSessionId).clean()
+        return durableId to listOfNotNull(durableId, sessionId).distinct()
+    }
+
     internal fun handleEvent(event: StreamEvent) {
-        val profile = activeProfile().trim().ifEmpty { DirectHostPushWatcher.DEFAULT_PROFILE }
+        val profile = (
+            event.sessionId.clean()?.let(resolveProfile) ?: activeProfile()
+            ).trim().ifEmpty { DirectHostPushWatcher.DEFAULT_PROFILE }
         val profileName = readProfileName(profile)
         when (event) {
             is StreamEvent.ApprovalRequest -> {
@@ -77,10 +87,12 @@ class DirectWebSocketBridge(
                 val wsKey = scopedKey("wsapproval:$profile:$key")
                 if (memory.hasSeen(waitKey) || !memory.claim(wsKey)) return
                 memory.claim(waitKey)
+                val (durableId, allIds) = resolveSession(sessionId)
                 val rawCommand = approval.command.takeIf { it.isNotBlank() }
                 val decision = buildJsonObject {
                     put("kind", "approval")
-                    put("session_key", sessionId)
+                    put("session_key", durableId ?: sessionId)
+                    approval.requestId.clean()?.let { put("request_id", it) }
                     approval.description?.let { put("description", it) }
                     put("push_answers", true)
                     if (rawCommand != null) {
@@ -94,18 +106,22 @@ class DirectWebSocketBridge(
                         type = "approval.needed",
                         profile = profile,
                         profileName = profileName,
-                        sessionId = sessionId.takeIf { it.isNotEmpty() },
-                        durableSessionId = sessionId.takeIf { it.isNotEmpty() },
+                        sessionId = sessionId.clean(),
+                        durableSessionId = durableId ?: sessionId.clean(),
+                        sessionIds = allIds,
                         body = approval.description,
                         command = rawCommand,
                         decision = decision,
                         collapseId = "direct-wait-$profile-$key",
+                        waitId = approval.requestId.clean(),
+                        waitKind = NotificationTracker.WAIT_KIND_APPROVAL,
                     ),
                 )
             }
             is StreamEvent.ClarifyRequest -> {
                 val clarify = event.activity
-                val sessionId = event.sessionId.trim().takeIf { it.isNotEmpty() }
+                val sessionId = event.sessionId.clean()
+                val (durableId, allIds) = resolveSession(sessionId)
                 val key = clarify.requestId.trim().ifEmpty { sessionId ?: "clarify" }
                 val waitKey = scopedKey("wait:$profile:$key")
                 val askedKey = scopedKey("asked:$profile:$key")
@@ -120,15 +136,19 @@ class DirectWebSocketBridge(
                         profile = profile,
                         profileName = profileName,
                         sessionId = sessionId,
-                        durableSessionId = sessionId,
+                        durableSessionId = durableId ?: sessionId,
+                        sessionIds = allIds,
                         body = clarify.displayQuestion,
                         collapseId = "direct-wait-$profile-$key",
+                        waitId = clarify.requestId.clean(),
+                        waitKind = NotificationTracker.WAIT_KIND_CLARIFY,
                     ),
                 )
             }
             is StreamEvent.Error -> {
-                val sessionId = event.sessionId.trim().takeIf { it.isNotEmpty() } ?: return
-                val message = event.message.trim().takeIf { it.isNotEmpty() }
+                val sessionId = event.sessionId.clean() ?: return
+                val (durableId, allIds) = resolveSession(sessionId)
+                val message = event.message.clean()
                 val digest = NotificationActions.commandSHA("$sessionId:${message.orEmpty()}").take(16)
                 val alertId = "wserror:$profile:$digest"
                 if (!memory.claim(scopedKey(alertId))) return
@@ -139,19 +159,16 @@ class DirectWebSocketBridge(
                         profile = profile,
                         profileName = profileName,
                         sessionId = sessionId,
-                        durableSessionId = sessionId,
+                        durableSessionId = durableId ?: sessionId,
+                        sessionIds = allIds,
                         body = message,
-                        collapseId = "direct-error-$profile-$sessionId",
+                        collapseId = "direct-error-$profile-${durableId ?: sessionId}",
                     ),
                 )
             }
             is StreamEvent.MessageComplete -> {
-                // Skip sweeping if the user is already reading this exact chat on screen.
-                if (VisibleChat.matches(sessionId = event.sessionId, storedSessionId = null, profile = profile)) {
-                    return
-                }
-                // Trigger an immediate active-profile sweep so mute/quiet-turn/Bot-Chat
-                // filtering runs within <1s without sweeping unrelated profiles.
+                val (durableId, _) = resolveSession(event.sessionId)
+                if (VisibleChat.matches(sessionId = event.sessionId, storedSessionId = durableId, profile = profile)) return
                 onTriggerSweep(profile)
             }
             else -> Unit

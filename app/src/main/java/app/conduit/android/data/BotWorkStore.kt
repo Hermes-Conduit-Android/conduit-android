@@ -96,6 +96,8 @@ class BotWorkStore(
     private val servesWorkstreams: () -> Boolean = { true },
     private val backgroundScope: CoroutineScope? = null,
     var onWorkstreamsChanged: (() -> Unit)? = null,
+    var onWorkstreamActed: ((profile: String, ref: String, actionWire: String, sessionIds: Set<String>, requestId: String?) -> Unit)? = null,
+    var onQuestionAnswered: ((profile: String, questionId: String) -> Unit)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     constructor(
@@ -141,6 +143,14 @@ class BotWorkStore(
     }
 
     // --- Direct state accessors & mutators ---
+
+    /** Returns all known session IDs for workstream [ref] in [profile] across open and resolved lists. */
+    fun sessionIdsForWork(profile: String, ref: String): Set<String> = buildSet {
+        snapshot(profile)?.items?.firstOrNull { it.ref.equals(ref, ignoreCase = true) }
+            ?.sessionId?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        resolvedList(profile)?.items?.firstOrNull { it.ref.equals(ref, ignoreCase = true) }
+            ?.sessionId?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+    }
 
     fun snapshot(profile: String): BotWorkSnapshot? = _state.value.snapshots[profile]
 
@@ -453,10 +463,14 @@ class BotWorkStore(
             )
             if (synchronized(lock) { epoch } != startEpoch) return WorkstreamActOutcome.DONE
             noteAction(profile)
+            val priorSessions = sessionIdsForWork(profile, ref)
             if (updated != null) {
                 replaceItem(updated, profile, reopened = isReopen)
                 fileResolved(updated, profile)
             }
+            val sessionIds = priorSessions + sessionIdsForWork(profile, ref) +
+                listOfNotNull(updated?.sessionId?.trim()?.takeIf { it.isNotEmpty() })
+            onWorkstreamActed?.invoke(profile, ref, actionWire, sessionIds, requestId)
             launchBackgroundRefresh(profile)
             return WorkstreamActOutcome.DONE
         } catch (e: Throwable) {
@@ -491,6 +505,7 @@ class BotWorkStore(
             if (synchronized(lock) { epoch } != startEpoch) return true
             noteAction(profile)
             applyAnswer(questionId, answer, profile)
+            onQuestionAnswered?.invoke(profile, questionId)
             launchBackgroundRefresh(profile)
             return true
         } catch (e: Throwable) {

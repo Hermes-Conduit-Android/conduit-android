@@ -1983,4 +1983,81 @@ class ChatViewModelTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `answering approval, finishing clarify, and archiving chat emit notification events`() = runTest {
+        val conn = FakeConnection()
+        val events = mutableListOf<ChatNotificationEvent>()
+
+        val vm = ChatViewModel(
+            connection = conn,
+            ids = ids,
+            ioDispatcher = dispatcher,
+            onNotificationEvent = { events += it },
+        )
+        advanceUntilIdle()
+
+        // 1. Approval arrives: failed answer does NOT emit, successful answer DOES emit with requestId.
+        val approval = Approval(sessionId = live, requestId = "req-42", command = "echo hi", description = "Greet")
+        conn.events.emit(StreamEvent.ApprovalRequest(sessionId = live, approval = approval))
+        advanceUntilIdle()
+
+        conn.approvalError = RpcSocketClosedException("offline")
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        conn.approvalError = null
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        val settledApproval = events.single() as ChatNotificationEvent.ApprovalSettled
+        assertEquals("req-42", settledApproval.requestId)
+        assertFalse(settledApproval.passiveResume)
+        assertTrue(stored in settledApproval.sessionIds)
+
+        // 2. Multi-question clarify only settles once remaining is empty.
+        val clarify = app.conduit.android.proto.ClarifyActivity(
+            requestId = "cl-9",
+            questions = listOf(
+                app.conduit.android.proto.ClarifyQuestion(id = "q1", text = "First?"),
+                app.conduit.android.proto.ClarifyQuestion(id = "q2", text = "Second?"),
+            ),
+        )
+        conn.events.emit(StreamEvent.ClarifyRequest(sessionId = live, activity = clarify))
+        advanceUntilIdle()
+
+        conn.clarifyOutcome = app.conduit.android.proto.ClarifyOutcome.Accepted(remaining = listOf("q2"))
+        vm.answerClarify("cl-9", "q1", "A")
+        advanceUntilIdle()
+        assertEquals(1, events.size)
+
+        conn.clarifyOutcome = app.conduit.android.proto.ClarifyOutcome.Accepted(remaining = emptyList())
+        vm.answerClarify("cl-9", "q2", "B")
+        advanceUntilIdle()
+        val settledClarify = events.last() as ChatNotificationEvent.ClarifySettled
+        assertEquals("cl-9", settledClarify.requestId)
+
+        // 3. Multi-question form submit must NOT settle after Q1 when Q2 is still Submitting (and fails).
+        val formClarify = app.conduit.android.proto.ClarifyActivity(
+            requestId = "cl-form",
+            questions = listOf(
+                app.conduit.android.proto.ClarifyQuestion(id = "f1", text = "One?"),
+                app.conduit.android.proto.ClarifyQuestion(id = "f2", text = "Two?"),
+            ),
+        )
+        conn.events.emit(StreamEvent.ClarifyRequest(sessionId = live, activity = formClarify))
+        advanceUntilIdle()
+        conn.clarifyOutcome = app.conduit.android.proto.ClarifyOutcome.Accepted(remaining = listOf("f2"))
+        conn.clarifyErrors += listOf(null, RpcSocketClosedException("dropped"))
+        val eventsBeforeForm = events.size
+        vm.submitClarifyForm("cl-form", mapOf("f1" to "yes", "f2" to "no"))
+        advanceUntilIdle()
+        assertEquals(eventsBeforeForm, events.size)
+
+        // 4. Archiving chat emits ChatRemoved.
+        vm.archive()
+        advanceUntilIdle()
+        val removed = events.last() as ChatNotificationEvent.ChatRemoved
+        assertTrue(stored in removed.sessionIds)
+    }
 }
