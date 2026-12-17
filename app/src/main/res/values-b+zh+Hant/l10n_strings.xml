@@ -2395,6 +2395,7 @@
     <string name="l_d0f1ad778f46" formatted="false">"以每秒 %s 個 token 寫成"</string>
     <string name="l_d10cc9c621c1" formatted="false">"瀏覽器登入"</string>
     <string name="l_d11e8ba3c9ce" formatted="false">"在 Skills Hub 中尋找技能。"</string>
+    <string name="l_d1301250833c" formatted="false">"直接連線也會涵蓋核准、問題、Pulse、工作流程等待與已完成的回覆。它會定期檢查你的 Hermes 主機，因此在背景找到的已完成回覆可能需要幾分鐘才會出現。"</string>
     <string name="l_d15dcb875a60" formatted="false">"分享"</string>
     <string name="l_d175a0a6ef8c" formatted="false">"Hermes 回報了錯誤。"</string>
     <string name="l_d1788f386fb5" formatted="false">"主機"</string>
