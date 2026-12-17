@@ -106,6 +106,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"打電話給你"</string>
     <string name="l_08de98d81472" formatted="false">"麥克風已暫停"</string>
     <string name="l_08e86860d654" formatted="false">"Conduit 預測"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduit 無法開始通話。請再試一次。"</string>
     <string name="l_090ec5f560fc" formatted="false">"任務"</string>
     <string name="l_0911cce79bf0" formatted="false">"標示為已完成"</string>
     <string name="l_091bd72f5876" formatted="false">"截止日期"</string>
@@ -941,6 +942,7 @@
     <string name="l_50e19fda0d5b" formatted="false">"影像"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"已暫停：主機拒絕了健康資料（%s）。"</string>
     <string name="l_50ed0dfa9c9f" formatted="false">"推播中繼器的位址不是 Conduit 可用的網址。"</string>
+    <string name="l_50f86c8849d2" formatted="false">"已有通話正在進行。請先結束，再重新撥打。"</string>
     <string name="l_50fbacc038cd" formatted="false">"機密值"</string>
     <string name="l_511a6780b180" formatted="false">"Qwen Live 事件無效。"</string>
     <string name="l_513421bea6e7" formatted="false">"%s：早上不發通知"</string>
@@ -2891,6 +2893,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"還剩 %s 項"</string>
     <string name="l_feb6253f94e6" formatted="false">"你知道儀表板的連接埠。"</string>
     <string name="l_febf99538481" formatted="false">"%s 發現"</string>
+    <string name="l_feff708248d9" formatted="false">"撥打給機器人"</string>
     <string name="l_ff1937b7c565" formatted="false">"%s 設定檔"</string>
     <string name="l_ff4fc0276e96" formatted="false">"設定檔"</string>
     <string name="l_ff7613e54fc9" formatted="false">"通用"</string>

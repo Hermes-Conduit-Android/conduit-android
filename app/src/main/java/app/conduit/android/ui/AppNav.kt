@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,7 +32,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.CallVoiceStart
+import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.launch.BotLinkBus
+import app.conduit.android.launch.CallBotAction
+import app.conduit.android.launch.CallBotBus
+import app.conduit.android.launch.CallBotLaunchResult
+import app.conduit.android.launch.CallBotPlan
+import app.conduit.android.launch.CallBotPrepareResult
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
@@ -62,6 +69,8 @@ import app.conduit.android.ui.work.BotWorkSettingsScreen
 import app.conduit.android.voice.VOICE_LOG_TAG
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** Navigation host. All ViewModels created via `viewModel(factory=…)`, scoped to their nav entry. */
@@ -304,6 +313,72 @@ fun AppNav(
             WidgetLaunchOutcome.VoiceInCurrentChat -> VoiceLaunch.requests.tryEmit(Unit)
         }
         WidgetLaunchBus.consume()
+    }
+
+    // Call a Bot: conduit://widget/v1/call?profile=…, or Assistant CALL_BOT.
+    // Consumed once if fresh before suspending, then gated behind explicit confirmation.
+    val signedInRoute = currentRoute?.destination?.route.let { it != null && it != ROUTE_SIGNIN }
+    var pendingCallBot by remember { mutableStateOf<CallBotPlan?>(null) }
+    var startingCallBot by remember { mutableStateOf(false) }
+    val hasActiveCall = { ConduitCallManager.hasActiveCall(app) || VoiceLaunch.active }
+    fun showCallBotError(alreadyInCall: Boolean) {
+        val msg = if (alreadyInCall) tr("There's already a call on. End it, then call again.")
+        else tr("Conduit couldn't start the call. Try again.")
+        Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(signedInRoute) {
+        if (!signedInRoute) {
+            pendingCallBot = null
+            startingCallBot = false
+            return@LaunchedEffect
+        }
+        CallBotBus.pending.filterNotNull().collectLatest { queued ->
+            when (
+                val outcome = CallBotAction.prepareQueued(
+                    queued = queued,
+                    connection = connection,
+                    credentialStore = app.credentialStore,
+                    fallbackProfiles = app.pushStore.directKnownProfiles,
+                    activeCall = hasActiveCall,
+                )
+            ) {
+                null -> Unit
+                is CallBotPrepareResult.Ready -> if (!startingCallBot) pendingCallBot = outcome.plan
+                CallBotPrepareResult.AlreadyInCall -> showCallBotError(alreadyInCall = true)
+                CallBotPrepareResult.Failed -> showCallBotError(alreadyInCall = false)
+            }
+        }
+    }
+    pendingCallBot?.let { plan ->
+        CallBotConfirmDialog(
+            plan = plan,
+            starting = startingCallBot,
+            onCancel = { pendingCallBot = null },
+            onConfirm = {
+                if (startingCallBot) return@CallBotConfirmDialog
+                startingCallBot = true
+                navScope.launch {
+                    val outcome = try {
+                        CallBotAction.confirm(connection, app.credentialStore, plan, activeCall = hasActiveCall)
+                    } finally {
+                        startingCallBot = false
+                    }
+                    if (pendingCallBot == plan) pendingCallBot = null
+                    when (outcome) {
+                        is CallBotLaunchResult.Started -> {
+                            val route = nav.currentDestination?.route
+                            if (route == null || route == ROUTE_SIGNIN) return@launch
+                            VoiceLaunch.request(outcome.profile, app.dashboardRegistry.activeId())
+                            nav.navigate(ROUTE_CHAT_NEW) {
+                                if (route == ROUTE_CHAT_NEW) popUpTo(ROUTE_CHAT_NEW) { inclusive = true } else launchSingleTop = true
+                            }
+                        }
+                        CallBotLaunchResult.AlreadyInCall -> showCallBotError(alreadyInCall = true)
+                        CallBotLaunchResult.Failed -> showCallBotError(alreadyInCall = false)
+                    }
+                }
+            },
+        )
     }
 
     // A conduit://session link (#167): another app's intent or an "Open Wn"

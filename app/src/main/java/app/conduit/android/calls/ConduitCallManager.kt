@@ -92,6 +92,11 @@ object ConduitCallManager {
         return true
     }
 
+    /** Whether a Hermes Telecom call or any other phone call is active. */
+    fun hasActiveCall(context: Context? = null): Boolean =
+        synchronized(connections) { connections.isNotEmpty() } ||
+            (context != null && IncomingCalls(context).inCall())
+
     private fun live(callId: Int): ConduitCallConnection? = synchronized(connections) { connections[callId] }
 
     internal fun register(callId: Int, connection: ConduitCallConnection) {

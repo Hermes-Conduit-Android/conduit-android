@@ -57,3 +57,42 @@ object BotLinkBus {
 
     fun consume() { _pending.value = null }
 }
+
+/** A Call a Bot request with a 30-second TTL ([PendingVoiceLaunch.DEFAULT_TTL_MS]), taken once by AppNav. */
+object CallBotBus {
+    private val _pending = MutableStateFlow<CallBotRequest?>(null)
+    val pending: StateFlow<CallBotRequest?> = _pending.asStateFlow()
+    private var waiting: PendingVoiceRequest? = null
+
+    @Synchronized
+    fun set(
+        request: CallBotRequest,
+        nowMs: Long = System.currentTimeMillis(),
+        ttlMs: Long = PendingVoiceLaunch.DEFAULT_TTL_MS,
+    ) {
+        waiting = PendingVoiceRequest(profile = request.profile, dashboardId = null, expiresAtMs = nowMs + ttlMs)
+        _pending.value = request
+    }
+
+    /** Takes the waiting request once if still fresh; expired requests are discarded. */
+    @Synchronized
+    fun take(
+        request: CallBotRequest? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): CallBotRequest? {
+        val current = _pending.value ?: return null
+        if (request != null && current != request) return null
+        val slot = waiting
+        _pending.value = null
+        waiting = null
+        return current.takeIf { slot?.isFresh(nowMs) == true }
+    }
+
+    @Synchronized
+    fun consume(request: CallBotRequest? = null) {
+        if (request == null || _pending.value == request) {
+            _pending.value = null
+            waiting = null
+        }
+    }
+}

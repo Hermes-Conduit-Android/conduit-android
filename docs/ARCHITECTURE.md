@@ -21,7 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
-| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
+| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -51,10 +51,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `setContent { ConduitTheme { … } }`: while `AppLock.locked` is set it shows the biometric **`LockScreen`** (`ui/LockScreen.kt`,
   prompt via `ui/BiometricAuth.kt`; unlock resumes the saved sign-in, sign-out clears it), otherwise it hosts **`AppNav`**
   (`ui/AppNav.kt`) plus `UpdateInstallPermissionDialog`. Intents go through `handleIntent` (on create and `onNewIntent`): deep
-  links (`conduit://connect…` via `ui/ConnectLink.kt`, `conduit://widget/v1/…`, `conduit://new`, `conduit://session/<id>?profile=…`,
-  `conduit://bot/<profile>`, with parsers and buses in `launch/`), share-sheet intents (`launch/ShareIntentReader.kt` copies the files into a
-  composer draft at once while the sender's read permission lasts), push-notification taps (`PushTapBus`, including answered-call extras
-  that open the chat's voice), and answered-call notification dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
+  links (`conduit://connect…` via `ui/ConnectLink.kt`, `conduit://widget/v1/…` including
+  `conduit://widget/v1/call?profile=…`, `conduit://new`, `conduit://session/<id>?profile=…`,
+  `conduit://bot/<profile>`, with parsers and buses in `launch/`), Call a Bot intents (`app.conduit.android.action.CALL_BOT`
+  with `extra_profile`, or `actions.intent.CREATE_CALL`; `CallBotAction`/`CallBotBus`), share-sheet intents
+  (`launch/ShareIntentReader.kt` copies the files into a composer draft at once while the sender's read permission lasts),
+  push-notification taps (`PushTapBus`, including answered-call extras that open the chat's voice), and answered-call notification
+  dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
   `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `chat/new`,
   `chat/{stored}?profile={profile}`, `project-chat?cwd={cwd}&profile={profile}`, `workspace?path={path}&profile={profile}`,
   `artifacts?sessions={sessions}&folder={folder}&profile={profile}`, `bot-editor/{profile}`,
@@ -119,10 +122,14 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   for the 2-second debounce and stale/sign-out/lock clearing), `ConduitActionActivity` +
   `SendToHermesAction` + `ShortcutSender`/`ShortcutSendRuntime` (the Send to Hermes App Action and external
   `SEND_TO_HERMES` action, confirmation-gated and App-Lock-aware; `ShortcutChatStore` persists up to 40 named-chat
-  pointers in `filesDir/shortcut-chats.json`), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
-  (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox
-  with profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
-  parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
+  pointers in `filesDir/shortcut-chats.json`), `CallBotAction` (Call a Bot parsing, unique bot resolution, read-only `prepare`
+  before `ui/CallBotConfirmDialog`, and post-confirmation profile switch for `conduit://widget/v1/call?profile=…`,
+  `CALL_BOT`/`CREATE_CALL` intents and `res/xml/shortcuts.xml`; queued through `CallBotBus` with the same 30-second
+  `PendingVoiceLaunch` TTL), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
+  (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
+  profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
+  parsers/buses
+  (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
   `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
@@ -261,6 +268,8 @@ connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`
 the app. If Telecom refuses the connection (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls`
 falls back to its full-screen ringing notification (and rings as a plain notification when even that is refused). `CallPlan`
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
+`ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
+`MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.
 
 ## Rendering, BotWork, and sealed phone data
 
@@ -292,10 +301,10 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
   (`HealthConnectSource`, `HealthSampleBuckets`) on the same sealing. Nothing sealed is sent anywhere but the bound host.
 - **`launch/` and `update/`**: `launch/` handles shortcuts, the Send to Hermes App Action (`res/xml/shortcuts.xml`,
-  `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), widget, Quick Settings tile, share sheet, and deep links (`conduit://connect…`,
-  `conduit://widget/v1/…`, `conduit://new`, `conduit://session/…`, `conduit://bot/…`); `update/` handles GitHub Releases self-update
-  with an HTTPS-host allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy, and SHA-256 verification
-  before install.
+  `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), Call a Bot (`res/xml/shortcuts.xml` and `CallBotAction`), widget,
+  Quick Settings tile, share sheet, and deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,
+  `conduit://new`, `conduit://session/…`, `conduit://bot/…`); `update/` handles GitHub Releases self-update with an HTTPS-host
+  allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy, and SHA-256 verification before install.
 
 ## Relay modules (`relay/src/`)
 

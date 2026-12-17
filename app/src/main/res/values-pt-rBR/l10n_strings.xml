@@ -83,6 +83,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"Liga para você"</string>
     <string name="l_08de98d81472" formatted="false">"Microfone pausado"</string>
     <string name="l_08e86860d654" formatted="false">"Previsões do Conduit"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"O Conduit não conseguiu iniciar a ligação. Tente de novo."</string>
     <string name="l_090ec5f560fc" formatted="false">"Tarefas"</string>
     <string name="l_0911cce79bf0" formatted="false">"Marcar como concluído"</string>
     <string name="l_091bd72f5876" formatted="false">"Prazos"</string>
@@ -713,6 +714,7 @@
     <string name="l_50c8d7e397c4" formatted="false">"Arquivar após (dias)"</string>
     <string name="l_50e19fda0d5b" formatted="false">"Imagem"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"Pausado: o host recusou os dados de saúde (%s)."</string>
+    <string name="l_50f86c8849d2" formatted="false">"Já há uma ligação em andamento. Encerre-a e ligue de novo."</string>
     <string name="l_50fbacc038cd" formatted="false">"Valor secreto"</string>
     <string name="l_511a6780b180" formatted="false">"Evento do Qwen Live inválido."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: Sem notificações de manhã"</string>
@@ -2166,6 +2168,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"Faltam %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Você sabe a porta do painel."</string>
     <string name="l_febf99538481" formatted="false">"%s descobriu"</string>
+    <string name="l_feff708248d9" formatted="false">"Ligar para um bot"</string>
     <string name="l_ff1937b7c565" formatted="false">"Perfil %s"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Perfil"</string>
     <string name="l_ff7613e54fc9" formatted="false">"Genérico"</string>

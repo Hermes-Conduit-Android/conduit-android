@@ -128,10 +128,15 @@
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
-            <!-- Indexed chat shortcuts: GET_THING capability for the assistant. -->
+            <!-- Assistant shortcuts: GET_THING chat indexing and CREATE_CALL Call a Bot. -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+            <!-- Call a Bot from Assistant or automation apps. -->
+            <intent-filter>
+                <action android:name="app.conduit.android.action.CALL_BOT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- The share sheet: text, links, pictures and files go into a new chat's composer. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -149,9 +154,6 @@
                 <data android:mimeType="application/*" />
                 <data android:mimeType="text/*" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Send to Hermes App Action and external action entry point. Always

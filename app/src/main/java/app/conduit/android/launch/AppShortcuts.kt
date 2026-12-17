@@ -13,9 +13,9 @@ import app.conduit.android.data.tr
 /**
  * Launcher shortcuts: New Chat, Talk, and long-lived dynamic shortcuts for
  * indexed chats bound to `actions.intent.GET_THING` (titles/labels only).
- * Send to Hermes lives in its own App Action entry point (`ConduitActionActivity`,
- * `res/xml/shortcuts.xml`); Log to Hermes, Call a bot, and Ask about the screen
- * are not ported yet.
+ * Send to Hermes and Call a Bot live in their own App Action entry points
+ * (`ConduitActionActivity`, `CallBotAction`, `res/xml/shortcuts.xml`);
+ * Log to Hermes and Ask about the screen are not ported yet.
  */
 object AppShortcuts {
     const val CHAT_INDEX_DEBOUNCE_MS = 2_000L

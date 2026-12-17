@@ -25,4 +25,12 @@
                 android:required="false" />
         </intent>
     </capability>
+    <capability android:name="actions.intent.CREATE_CALL">
+        <intent
+            android:action="app.conduit.android.action.CALL_BOT"
+            android:targetPackage="app.conduit.android.debug"
+            android:targetClass="app.conduit.android.MainActivity">
+            <parameter android:name="call.participant.name" android:key="extra_profile" />
+        </intent>
+    </capability>
 </shortcuts>

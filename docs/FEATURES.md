@@ -142,6 +142,13 @@ half-applied. Scheme and host matching is case-insensitive for the
   and Quick Settings tile (below) emit the unscoped `open`, `newChat`, and
   `talk` forms; a profile-scoped `newChat` or `talk` link may name a saved
   `dashboard` UUID and `profile`.
+- **`conduit://widget/v1/call?profile=<name>`** — **Call a Bot**: validates
+  the URL-decoded `profile` (unique name or display label) on the active
+  dashboard, asks for confirmation (noting any active-profile switch) before
+  switching profiles or opening the microphone, and then starts a fresh
+  chat's voice conversation. Malformed links are ignored, active calls are
+  blocked, pending requests wait behind sign-in and App Lock with a
+  30-second expiry, and unknown, ambiguous, or failed requests show a toast.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 
@@ -195,6 +202,18 @@ profile switch is needed while a chat for another profile is open, a new
 chat opens in the target profile. Unscoped links keep opening on the
 dashboard and profile in use.
 
+**Call a Bot** matches iOS's parameterised `CallBotIntent`: it answers
+Assistant's `actions.intent.CREATE_CALL` (`res/xml/shortcuts.xml`), the
+`app.conduit.android.action.CALL_BOT` intent (with `extra_profile`) for
+automation apps, and `conduit://widget/v1/call?profile=<name>` (above).
+It validates the bot uniquely by profile name or display label
+(case-insensitively, failing closed on ambiguity), blocks a second call
+while one is active, and shows a confirmation dialog (surfacing any active
+profile switch) before switching profiles or starting voice in a new chat;
+cancelling leaves the active profile untouched. Pending requests wait behind
+the lock screen and sign-in and expire after 30 seconds; intents carry only
+the bot's profile name, never message content.
+
 The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
 and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick
 Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot launcher,
@@ -219,8 +238,7 @@ characters, can wait up to 25 seconds for a reply, reuses named chats
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
 form, and the outcome. The other iOS Siri-style shortcuts (Log to Hermes,
-Call a bot, Ask about the screen) are not ported yet; they need Assistant
-App Actions.
+Ask about the screen) are not ported yet; they need Assistant App Actions.
 
 ### QR pairing scanner
 
@@ -544,6 +562,11 @@ call, and declining or missing is reported to the host so the chat's next
 turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
 
+**Call a Bot** starts an in-app voice conversation with a chosen bot
+(without an outgoing Telecom call) from Assistant, automation apps, or
+`conduit://widget/v1/call?profile=<name>` (see "App shortcuts and
+home-screen widget" above).
+
 Because the account is self-managed, the app draws the ringing UI itself:
 a high-priority call notification with a full-screen intent. Where the
 phone refuses a self-managed call (permission denied, registration
@@ -570,8 +593,9 @@ shortcuts to Android's own call-delivery settings.
 - **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
   dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
   decision on Android.
-- **Outgoing calls.** Conduit never places calls; the Settings test call
-  is a ring the host sends you, not a call you place.
+- **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
+  the Settings test call is a ring the host sends you, not a call you
+  place. Call a Bot starts an in-app voice conversation without one.
 - **Mid-call photos.** The still-photo input during a call is not ported.
 - **Live-call tools beyond the two above.** Jobs (`start_job`,
   `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions

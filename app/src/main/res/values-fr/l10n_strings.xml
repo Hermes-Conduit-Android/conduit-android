@@ -83,6 +83,7 @@
     <string name="l_08cdfcd5e675" formatted="false">"Vous appelle"</string>
     <string name="l_08de98d81472" formatted="false">"Micro en pause"</string>
     <string name="l_08e86860d654" formatted="false">"Prédictions de Conduit"</string>
+    <string name="l_08ec71b3c46c" formatted="false">"Conduit n'a pas pu lancer l'appel. Réessayez."</string>
     <string name="l_090ec5f560fc" formatted="false">"Tâches"</string>
     <string name="l_0911cce79bf0" formatted="false">"Marquer comme terminé"</string>
     <string name="l_091bd72f5876" formatted="false">"Échéances"</string>
@@ -713,6 +714,7 @@
     <string name="l_50c8d7e397c4" formatted="false">"Archiver après (jours)"</string>
     <string name="l_50e19fda0d5b" formatted="false">"Image"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"En pause : l'hôte a refusé les données de santé (%s)."</string>
+    <string name="l_50f86c8849d2" formatted="false">"Un appel est déjà en cours. Terminez-le, puis rappelez."</string>
     <string name="l_50fbacc038cd" formatted="false">"Valeur secrète"</string>
     <string name="l_511a6780b180" formatted="false">"Événement Qwen Live non valide."</string>
     <string name="l_513421bea6e7" formatted="false">"%s : Aucune notification le matin"</string>
@@ -2166,6 +2168,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"Encore %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Vous connaissez le port du tableau de bord."</string>
     <string name="l_febf99538481" formatted="false">"%s a trouvé"</string>
+    <string name="l_feff708248d9" formatted="false">"Appeler un bot"</string>
     <string name="l_ff1937b7c565" formatted="false">"Profil %s"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Profil"</string>
     <string name="l_ff7613e54fc9" formatted="false">"Générique"</string>
