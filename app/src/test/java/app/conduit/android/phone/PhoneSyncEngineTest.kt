@@ -7,6 +7,7 @@ import app.conduit.android.location.SealingScheme
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.NotificationE2E
 import app.conduit.android.ui.PhoneChangeWording
+import app.conduit.android.ui.pulseSyncFailureMessage
 import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.runBlocking
@@ -490,7 +491,7 @@ class PhoneSyncEngineTest {
         assertTrue(rrule.contains("UNTIL="))
         assertTrue(rrule.contains("FREQ=WEEKLY"))
         assertEquals("FREQ=WEEKLY;BYDAY=MO", CalendarContractPhoneSource.rruleWithoutCount("FREQ=WEEKLY;COUNT=10;BYDAY=MO"))
-        assertEquals("P3600S", CalendarContractPhoneSource.rfc5545Duration(0L, 3_600_000L, allDay = false))
+        assertEquals("PT3600S", CalendarContractPhoneSource.rfc5545Duration(0L, 3_600_000L, allDay = false))
         assertEquals("P2D", CalendarContractPhoneSource.rfc5545Duration(s, s + 2L * 86_400_000L, allDay = true))
 
         // Removal classification for confirmation cards.
@@ -540,5 +541,76 @@ class PhoneSyncEngineTest {
 
         val pending = PhoneSyncPendingDeletion(dest.dashboardId, dest.profile, "0123456789abcdef0123456789abcdef")
         assertEquals(pending, PhoneSyncPendingDeletion.fromJson(pending.toJson()))
+    }
+
+    @Test
+    fun `clearActivePrompts drops transient prompts and autoAdded without wiping keys or prefs`() = runBlocking {
+        val host = FakePhoneHost()
+        val keys = InMemoryKeyStore()
+        val engine = PhoneSyncEngine(
+            keys = keys,
+            host = host.call,
+            calendarSource = FakeCalendarSource(),
+            initialPreferences = PhoneSyncPreferences(destination = dest, calendar = PhoneCalendarAccess.FULL, autoAdd = true),
+            now = { clock },
+            zone = { ZoneOffset.UTC },
+        )
+        host.pendingChanges = listOf(
+            changeJson("ch_auto", "add_event", auto = true, title = "Standup"),
+            changeJson("ch_card", "delete_event", auto = false, title = "Old", eventId = "e_1"),
+        )
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertEquals(1, engine.prompts.value.size)
+        assertNotNull(engine.autoAdded.value)
+        assertNotNull(keys.key)
+
+        engine.clearActivePrompts()
+        assertTrue(engine.prompts.value.isEmpty())
+        assertNull(engine.autoAdded.value)
+        assertNotNull(keys.key)
+        assertTrue(engine.preferences.value.isOn)
+    }
+
+    @Test
+    fun `forgetLocal clears keys, prefs, state, prompts, and bumps sharingSession`() = runBlocking {
+        val host = FakePhoneHost()
+        val keys = InMemoryKeyStore()
+        val engine = PhoneSyncEngine(
+            keys = keys,
+            host = host.call,
+            calendarSource = FakeCalendarSource(),
+            initialPreferences = PhoneSyncPreferences(destination = dest, calendar = PhoneCalendarAccess.FULL),
+            now = { clock },
+            zone = { ZoneOffset.UTC },
+        )
+        host.pendingChanges = listOf(changeJson("ch_1", "add_event", title = "Lunch"))
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        val prevSession = engine.sharingSession
+        assertNotNull(keys.key)
+        assertEquals(1, engine.prompts.value.size)
+        assertEquals(dest, engine.preferences.value.destination)
+
+        engine.forgetLocal()
+        assertNull(keys.key)
+        assertFalse(engine.preferences.value.isOn)
+        assertNull(engine.state.value.destination)
+        assertTrue(engine.prompts.value.isEmpty())
+        assertNull(engine.autoAdded.value)
+        assertEquals(prevSession + 1, engine.sharingSession)
+    }
+
+    @Test
+    fun `pulseSyncFailureMessage surfaces paused, failed, off, unfinished, and failed receipts`() {
+        assertNull(pulseSyncFailureMessage(PhoneSyncOutcome.Synced))
+        assertNull(pulseSyncFailureMessage(PhoneSyncOutcome.Synced, PhoneChangeResult("c1", PhoneChangeResult.Outcome.APPLIED)))
+        assertEquals(
+            "Read only",
+            pulseSyncFailureMessage(PhoneSyncOutcome.Synced, PhoneChangeResult("c1", PhoneChangeResult.Outcome.FAILED, note = "Read only")),
+        )
+        assertTrue(pulseSyncFailureMessage(PhoneSyncOutcome.Paused(PhoneSyncPause.OtherDashboard))!!.contains("Waiting"))
+        assertEquals("Host unreachable", pulseSyncFailureMessage(PhoneSyncOutcome.Failed("Host unreachable")))
+        assertNotNull(pulseSyncFailureMessage(PhoneSyncOutcome.Off))
+        assertEquals("Timed out", pulseSyncFailureMessage(PhoneSyncOutcome.Unfinished, lastError = "Timed out"))
+        assertNotNull(pulseSyncFailureMessage(PhoneSyncOutcome.Unfinished))
     }
 }

@@ -144,6 +144,8 @@ import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeResult
+import app.conduit.android.phone.PhoneSyncOutcome
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -595,7 +597,13 @@ fun PulseScreen(
                     proposal.isEvent -> PhoneChange.Kind.ADD_EVENT
                     else -> PhoneChange.Kind.ADD_REMINDER
                 }
-                phoneSyncController.applyPulseApproval(id, kind, session)
+                val outcome = phoneSyncController.applyPulseApproval(id, kind, session)
+                val receipt = phoneSyncController.engine.state.value.answered[id]
+                val failure = pulseSyncFailureMessage(outcome, receipt, phoneSyncController.engine.lastError.value)
+                if (failure != null) {
+                    loadFeed()
+                    throw IllegalStateException(failure)
+                }
             }
         }
     }
@@ -3250,3 +3258,18 @@ private fun formatWireDate(date: LocalDate): String =
 
 private fun weekdayShortName(pluginDay: Int): String =
     DayOfWeek.of((pluginDay.coerceIn(0, 6)) + 1).getDisplayName(TextStyle.SHORT, formattingLocale())
+
+internal fun pulseSyncFailureMessage(
+    outcome: PhoneSyncOutcome,
+    receipt: PhoneChangeResult? = null,
+    lastError: String? = null,
+): String? = when (outcome) {
+    PhoneSyncOutcome.Synced ->
+        if (receipt?.outcome == PhoneChangeResult.Outcome.FAILED) {
+            receipt.note?.takeIf { it.isNotBlank() } ?: tr("Couldn't apply that change on this phone.")
+        } else null
+    is PhoneSyncOutcome.Paused -> PhoneSettingsText.pause(outcome.pause)
+    is PhoneSyncOutcome.Failed -> outcome.message.takeIf { it.isNotBlank() } ?: tr("Couldn't sync with this phone.")
+    PhoneSyncOutcome.Off -> tr("Calendar and phone sharing is turned off.")
+    PhoneSyncOutcome.Unfinished -> lastError?.takeIf { it.isNotBlank() } ?: tr("Couldn't sync with this phone.")
+}

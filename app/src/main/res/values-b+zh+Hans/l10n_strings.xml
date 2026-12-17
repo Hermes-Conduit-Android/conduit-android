@@ -1514,6 +1514,7 @@
     <string name="l_83b9391a2a69" formatted="false">"网关没有返回会话"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes 不会在 Conduit 聊天中运行 /%s。"</string>
     <string name="l_84069fb314d6" formatted="false">"你未接听的 Hermes 来电。"</string>
+    <string name="l_843e315bb42f" formatted="false">"整理一下"</string>
     <string name="l_8445ece2fda9" formatted="false">"%s 个聊天室"</string>
     <string name="l_84658f6793c5" formatted="false">"从 %s 上升"</string>
     <string name="l_846b7091c9a3" formatted="false">"今天晚些时候回来"</string>
@@ -2819,6 +2820,7 @@
     <string name="l_f2ff6dacaf1a" formatted="false">"定期运行、蓝图与日程安排"</string>
     <string name="l_f3055fc93a90" formatted="false">"无法暂停定时任务：%s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"支持"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"记住它"</string>
     <string name="l_f3624da2d495" formatted="false">"房间设置已更改。"</string>
     <string name="l_f39333badc61" formatted="false">"此配置文件的限制和运行默认值。大多数配置文件无需更改。"</string>
     <string name="l_f39634c38877" formatted="false">"你已批准"</string>
@@ -2904,6 +2906,7 @@
     <string name="l_fb06270f7c21" formatted="false">"页面"</string>
     <string name="l_fb28d6b441d1" formatted="false">"无法读取屏幕。"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"没有定时任务"</string>
+    <string name="l_fb710f5e7493" formatted="false">"聊聊这个"</string>
     <string name="l_fb87681bca01" formatted="false">"推送中继器未接受此请求（%s）。"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"你问的：%1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"更新"</string>

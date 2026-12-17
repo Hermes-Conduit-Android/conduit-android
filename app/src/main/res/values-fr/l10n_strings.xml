@@ -1139,6 +1139,7 @@
     <string name="l_834e52878428" formatted="false">"Ce qu’il fait lui-même"</string>
     <string name="l_838decec9174" formatted="false">"Tes bots enregistrent ce qu’ils ont, tiennent à jour ou peuvent obtenir, pour que les autres sachent à qui demander. L’annuaire contient des titres, de courtes descriptions et des emplacements, jamais le contenu, et trouver une entrée ne donne rien à un bot : il doit encore la demander au bot qui l’a. Un bot peut rendre une de ses entrées plus privée ; toi seul peux l’ouvrir, ici ou dans ce que détient un bot."</string>
     <string name="l_83e86e926459" formatted="false">"Hermes n’exécute pas /%s pour les discussions Conduit."</string>
+    <string name="l_843e315bb42f" formatted="false">"Le trier"</string>
     <string name="l_84658f6793c5" formatted="false">"En hausse depuis %s"</string>
     <string name="l_846b7091c9a3" formatted="false">"De retour plus tard aujourd'hui"</string>
     <string name="l_847427f517e1" formatted="false">"Votre job a échoué."</string>
@@ -2120,6 +2121,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"École"</string>
     <string name="l_f3055fc93a90" formatted="false">"Impossible de mettre en pause le job planifié : %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Assistance"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"S’en souvenir"</string>
     <string name="l_f3624da2d495" formatted="false">"Les réglages du salon ont changé."</string>
     <string name="l_f39333badc61" formatted="false">"Limites et réglages d'exécution par défaut de ce profil. La plupart des profils n'ont jamais besoin de les modifier."</string>
     <string name="l_f39634c38877" formatted="false">"Vous avez approuvé"</string>
@@ -2184,6 +2186,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Page"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Aucun job planifié"</string>
+    <string name="l_fb710f5e7493" formatted="false">"En discuter"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Ta demande : %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Mettre à jour"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Chemin côté serveur pour les nouveaux espaces de travail."</string>

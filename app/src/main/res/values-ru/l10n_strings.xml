@@ -1157,6 +1157,7 @@
     <string name="l_834e52878428" formatted="false">"Что он делает сам"</string>
     <string name="l_838decec9174" formatted="false">"Боты записывают сюда, что у них есть, чтобы другие знали, к кому обратиться. Само содержимое в справочнике не хранится: чтобы его получить, нужно попросить бота-владельца. Кто видит записи, вы задаёте для каждой категории. Бот может скрыть свою запись от части ботов, но показать её остальным можете только вы."</string>
     <string name="l_83e86e926459" formatted="false">"Hermes не выполняет /%s в чатах Conduit."</string>
+    <string name="l_843e315bb42f" formatted="false">"Разобрать"</string>
     <string name="l_84658f6793c5" formatted="false">"Выросло с %s"</string>
     <string name="l_846b7091c9a3" formatted="false">"Вернётся позже сегодня"</string>
     <string name="l_847427f517e1" formatted="false">"Ваше задание не удалось."</string>
@@ -2151,6 +2152,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"Школа"</string>
     <string name="l_f3055fc93a90" formatted="false">"Не удалось приостановить запланированное задание: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Поддержка"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"Запомнить"</string>
     <string name="l_f3624da2d495" formatted="false">"Настройки комнаты изменились."</string>
     <string name="l_f39333badc61" formatted="false">"Лимиты и параметры выполнения по умолчанию для этого профиля. Большинству профилей менять их не нужно."</string>
     <string name="l_f39634c38877" formatted="false">"Вы одобрили"</string>
@@ -2215,6 +2217,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Страница"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Нет запланированных заданий"</string>
+    <string name="l_fb710f5e7493" formatted="false">"Обсудить"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Вы спрашивали: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Обновить"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Путь на сервере для новых рабочих пространств."</string>
