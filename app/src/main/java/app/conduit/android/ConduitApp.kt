@@ -717,6 +717,7 @@ class ConduitApp : Application() {
             needsYouStore.reset()
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
+            DiagLog.beginChat()
             chatShortcuts.clear()
             syncDirectNotificationRuntime()
         }
@@ -727,6 +728,7 @@ class ConduitApp : Application() {
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             clearDashboardNotificationCaches()
             VoiceLaunch.clear()
+            DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()
             syncDirectNotificationRuntime(checkNow = true)

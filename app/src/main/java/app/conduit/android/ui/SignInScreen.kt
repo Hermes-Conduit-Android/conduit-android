@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -135,6 +136,7 @@ fun SignInScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmForget by remember { mutableStateOf(false) }
     var showSetup by remember { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var showPassword by remember(state.step) { mutableStateOf(false) }
     var showToken by remember(state.step) { mutableStateOf(false) }
@@ -186,6 +188,11 @@ fun SignInScreen(
             onClose = { showSetup = false },
             fromSignIn = true,
         )
+        return
+    }
+
+    if (showDiagnostics) {
+        DiagnosticsScreen(onBack = { showDiagnostics = false })
         return
     }
 
@@ -452,7 +459,10 @@ fun SignInScreen(
                             }
                         }
 
-                        ConnectionHelpCard(onOpenSetup = { showSetup = true })
+                        ConnectionHelpCard(
+                            onOpenSetup = { showSetup = true },
+                            onOpenDiagnostics = { showDiagnostics = true },
+                        )
 
                         Spacer(Modifier.height(16.dp))
                     }
@@ -1022,7 +1032,10 @@ private fun SessionTokenCard(
 }
 
 @Composable
-private fun ConnectionHelpCard(onOpenSetup: () -> Unit) {
+private fun ConnectionHelpCard(
+    onOpenSetup: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+) {
     val context = LocalContext.current
     var copiedPrompt by remember { mutableStateOf(false) }
 
@@ -1058,6 +1071,13 @@ private fun ConnectionHelpCard(onOpenSetup: () -> Unit) {
                 )
                 copiedPrompt = true
             },
+            style = AccentButtonStyle.TONAL,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ConduitAccentButton(
+            label = tr("Diagnostics"),
+            icon = Icons.Rounded.BugReport,
+            onClick = onOpenDiagnostics,
             style = AccentButtonStyle.TONAL,
             modifier = Modifier.fillMaxWidth(),
         )

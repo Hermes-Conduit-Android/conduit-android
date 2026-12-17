@@ -410,9 +410,23 @@ class ChatViewModel(
     /** Whether this chat is currently on screen; gates broadcast notices with an empty session id. */
     @Volatile
     private var onScreen = true
+    private var diagHostRunning: Boolean? = null
+    private var diagLastHostEventAt: Long? = null
 
     fun setOnScreen(visible: Boolean) {
         onScreen = visible
+        if (visible) DiagLog.restoreChat(this, diagHostRunning, diagLastHostEventAt)
+    }
+
+    private fun markDiagRunning(running: Boolean) {
+        diagHostRunning = running
+        DiagLog.markRunning(running, owner = this)
+    }
+
+    private fun noteDiagHostEvent() {
+        val now = System.currentTimeMillis()
+        diagLastHostEventAt = now
+        DiagLog.noteHostEvent(at = now, owner = this)
     }
 
     /** Serializes local-note disk reads/writes off the Main thread so rapid Notice/Clear events stay ordered. */
@@ -468,7 +482,11 @@ class ChatViewModel(
         loadMentionRoster()
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
-        if (source == null) openedChat.complete(true)
+        DiagLog.beginChat(owner = this)
+        if (source == null) {
+            markDiagRunning(initialBusy)
+            openedChat.complete(true)
+        }
         // when a nav source is supplied, the VM calls resume / createSession itself
         source?.let { src -> viewModelScope.launch { load(src) } }
         // collect connection.events; apply ChatReducer.reduce(state, ids, event)
@@ -553,6 +571,7 @@ class ChatViewModel(
                             if (rpc == null || !TapChat.isNotFound(rpc)) throw t
                             resumeNotFoundExhausted = true
                             val inline = waitingOpen?.approval ?: throw t
+                            markDiagRunning(false)
                             applyImmediate {
                                 it.copy(busy = false, streaming = false, error = null, approval = inline)
                             }
@@ -565,7 +584,7 @@ class ChatViewModel(
                             _folder.value = resumed.cwd
                             seedContext(resumed)
                             val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
-                            DiagLog.markRunning(resumed.running)
+                            markDiagRunning(resumed.running)
                             applyImmediate {
                                 val seeded = it.copy(
                                     messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
@@ -596,6 +615,7 @@ class ChatViewModel(
                         hasResumed = true
                         _folder.value = src.cwd?.trim()?.takeIf { it.isNotEmpty() }
                         _contextMeter.value = ContextMeter()
+                        markDiagRunning(false)
                         applyImmediate { it.copy(messages = emptyList(), busy = false, streaming = false, error = null) }
                     }
                 }
@@ -2416,7 +2436,7 @@ class ChatViewModel(
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
-                    DiagLog.markRunning(resumed.running)
+                    markDiagRunning(resumed.running)
                     applyImmediate {
                         val seeded = it.copy(
                             messages = mergeLocalSlashNotes(it.messages, merged, includeNotices = cache == null),
@@ -2469,9 +2489,11 @@ class ChatViewModel(
      * (`[SILENT]` / `NO_REPLY`) settled a hidden turn.
      */
     private fun applyStreamEvent(event: StreamEvent) {
+        val forThisChat = event.sessionId.isNotEmpty() && (event.sessionId == ids.live || event.sessionId == ids.stored)
+        if (forThisChat) noteDiagHostEvent()
         if (event is StreamEvent.Notice) return applyNotice(event)
         if (event is StreamEvent.NoticeClear) return applyNoticeClear(event)
-        if (event.sessionId != ids.live && event.sessionId != ids.stored) return
+        if (!forThisChat) return
         if (event is StreamEvent.TitleChanged) {
             event.title.trim().takeIf { it.isNotEmpty() }?.let { _title.value = it }
         }
@@ -2490,6 +2512,16 @@ class ChatViewModel(
                     ChatReducer.expireInputPrompt(next, released.requestId, released.reason, forceSubmitting = true)
                 }
                 else -> ChatReducer.reduce(next, ids, released)
+            }
+            when (released) {
+                is StreamEvent.Running -> markDiagRunning(released.running)
+                is StreamEvent.Busy -> markDiagRunning(released.busy)
+                is StreamEvent.MessageStart,
+                is StreamEvent.MessageDelta,
+                is StreamEvent.ReasoningDelta,
+                is StreamEvent.ToolStart -> markDiagRunning(true)
+                is StreamEvent.MessageComplete, is StreamEvent.Interrupted -> markDiagRunning(false)
+                else -> Unit
             }
             if (released is StreamEvent.MessageComplete) {
                 val tail = next.messages.lastOrNull()
@@ -2510,6 +2542,7 @@ class ChatViewModel(
     private fun applyNotice(e: StreamEvent.Notice) {
         if (e.sessionId.isEmpty()) {
             if (!onScreen) return
+            noteDiagHostEvent()
         } else if (e.sessionId != ids.live && e.sessionId != ids.stored) {
             return
         }
@@ -2650,7 +2683,7 @@ class ChatViewModel(
                     // about the turn state", AppState+Reconciliation.swift:3390-3411).
                     // A send this phone still holds goes out below and keeps the
                     // chat busy the way sending does.
-                    DiagLog.markRunning(resumed.running)
+                    markDiagRunning(resumed.running)
                     val busy = resumed.running || stillHeld.isNotEmpty()
                     // continue an in-flight assistant message instead of a duplicate
                     val streaming = resumed.running && lastIsAssistant
