@@ -403,7 +403,7 @@ fun AppNav(
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
     val dockTap by app.agentDock.taps.collectAsStateWithLifecycle()
-    LaunchedEffect(dockTap, currentRoute?.destination?.route == ROUTE_SIGNIN) {
+    LaunchedEffect(dockTap, currentRoute?.destination?.route) {
         val tap = dockTap ?: return@LaunchedEffect
         val entry = nav.currentBackStackEntry ?: return@LaunchedEffect
         val route = if (entry.destination.route == ROUTE_SIGNIN) null
@@ -513,7 +513,6 @@ fun AppNav(
                             connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
                             biometricsAvailable = BiometricAuth.isAvailable(app),
                             startEmptyForNewDashboard = hasExistingSessionBelow,
-                            onSignedIn = app.appLock::unlocked,
                         )
                     }
                 },

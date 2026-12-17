@@ -153,7 +153,7 @@ class WidgetAppearanceTest {
                 val label = "$theme $layout ${w}x$h"
                 assertEquals(label, plan.shown, view.all().count { it.id == R.id.dock_tile })
                 val bytes = view.all().filterIsInstance<ImageView>().sumOf { ((it.drawable as? BitmapDrawable)?.bitmap?.byteCount ?: 0) }
-                assertTrue("$label uses $bytes bytes of bitmaps", bytes < 6_000_000)
+                assertTrue("$label uses $bytes bytes of bitmaps", bytes < 2_000_000)
             }
         }
     }

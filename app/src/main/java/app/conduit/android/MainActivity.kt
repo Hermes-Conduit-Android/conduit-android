@@ -155,6 +155,7 @@ class MainActivity : FragmentActivity() {
         if (intent == null) return
         intent.data?.let(app.conduit.android.launch.DockTap::parse)?.let { tap ->
             (application as ConduitApp).agentDock.taps.value = tap
+            setIntent(Intent(intent).setData(null))
             return
         }
         intent.data?.toString()?.let { uri ->

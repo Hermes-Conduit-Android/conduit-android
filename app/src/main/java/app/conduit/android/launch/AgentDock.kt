@@ -24,8 +24,12 @@ import app.conduit.android.data.trf
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.ui.ChatStoredRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 internal const val DOCK_LIMIT = 6
@@ -96,6 +100,10 @@ internal class DockCache {
         avatars.put(name, bitmap)
     }
 
+    /** Names in the current roster that have a picture to show but none loaded yet. */
+    fun missingPictures(current: DockScope?): List<String> =
+        bots(current)?.filter { it.hasAvatar && avatars.get(it.name) == null }?.map { it.name }.orEmpty()
+
     /** Fills missing pictures of the current roster from [read] (the on-disk picture store). */
     fun hydrate(current: DockScope?, read: (String) -> Bitmap?): Boolean {
         var changed = false
@@ -121,8 +129,9 @@ internal class AgentDockState(private val app: ConduitApp) {
     private val prefs by lazy { app.getSharedPreferences("agent_dock_sign_in", Context.MODE_PRIVATE) }
     private val changes = MutableStateFlow(0)
     val revision: kotlinx.coroutines.flow.StateFlow<Int> = changes
-    private var currentGeneration = -1L
+    private var currentGeneration = app.connection.dockGeneration.get()
     private val cache = DockCache()
+    private var refresh: Job? = null
     val taps = MutableStateFlow<DockTap?>(null)
 
     @Synchronized fun scope(): DockScope? {
@@ -154,6 +163,7 @@ internal class AgentDockState(private val app: ConduitApp) {
             prefs.edit().putString("id", UUID.randomUUID().toString()).commit()
         }
         currentGeneration = if (prefs.contains("id")) app.connection.dockGeneration.get() else -1L
+        if (reset) taps.value = null
         cache.clear()
         changed()
     }
@@ -172,23 +182,36 @@ internal class AgentDockState(private val app: ConduitApp) {
         // A failed or dropped request is not a revocation: keep the last roster. Only a
         // loaded roster, sign-out or account change updates or clears what the widget shows.
         if (bots == null) return
-        val current = scope()
-        // Pictures Bots already keeps on disk are read here: a fresh copy never reaches onDockAvatar.
-        val updated = cache.update(current, bots)
-        if (cache.hydrate(current, ::storedPicture) || updated) changed()
+        if (cache.update(scope(), bots)) changed()
+        // Pictures Bots already keeps on disk are read off this thread: a fresh copy never reaches onDockAvatar.
+        app.appScope.launch(Dispatchers.IO) { hydrateStored(generation) }
     }
 
-    @Synchronized fun avatar(generation: Long, name: String, bytes: ByteArray) {
-        if (generation != currentGeneration) return
-        val manager = AppWidgetManager.getInstance(app)
-        val ids = manager.getAppWidgetIds(ComponentName(app, AgentDockWidget::class.java))
-        if (ids.isEmpty()) return
-        if (!cache.wantsAvatar(scope(), name)) return
-        decodeDockAvatar(bytes)?.let {
-            cache.putAvatar(name, it)
-            changed()
+    private fun hydrateStored(generation: Long) {
+        val names = synchronized(this) { if (generation == currentGeneration) cache.missingPictures(scope()) else return }
+        val read = names.associateWith(::storedPicture)
+        synchronized(this) {
+            if (generation == currentGeneration && cache.hydrate(scope()) { read[it] }) changed()
         }
     }
+
+    fun avatar(generation: Long, name: String, bytes: ByteArray) {
+        app.appScope.launch(Dispatchers.IO) {
+            val wanted = synchronized(this@AgentDockState) {
+                generation == currentGeneration && cache.wantsAvatar(scope(), name) && hasDocks()
+            }
+            if (!wanted) return@launch
+            val picture = decodeDockAvatar(bytes) ?: return@launch
+            synchronized(this@AgentDockState) {
+                if (generation == currentGeneration && cache.wantsAvatar(scope(), name)) {
+                    cache.putAvatar(name, picture)
+                    changed()
+                }
+            }
+        }
+    }
+
+    private fun hasDocks() = AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, AgentDockWidget::class.java)).isNotEmpty()
 
     @Synchronized fun bots(): List<BotProfile>? = cache.bots(scope())
 
@@ -196,9 +219,14 @@ internal class AgentDockState(private val app: ConduitApp) {
 
     fun connected() = app.connection.status.value.connected
 
+    /** Bumps the revision and redraws the docks once the burst of changes settles, off the calling thread. */
     @Synchronized fun changed() {
         changes.value += 1
-        AgentDockWidget.refreshAll(app)
+        refresh?.cancel()
+        refresh = app.appScope.launch(Dispatchers.Default) {
+            delay(REFRESH_DEBOUNCE_MS)
+            AgentDockWidget.refreshAll(app)
+        }
     }
 }
 
@@ -431,6 +459,7 @@ internal fun buildDock(
 }
 
 private const val PLACEHOLDER_PX = 128
+private const val REFRESH_DEBOUNCE_MS = 250L
 
 /** Names follow only the widget's privacy choice; app lock and biometrics guard chats, not this label. */
 internal fun dockLabel(showPrivate: Boolean, bot: BotProfile, slot: Int) =

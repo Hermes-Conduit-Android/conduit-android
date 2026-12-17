@@ -823,9 +823,8 @@ class ConduitApp : Application() {
             var wasConnected = false
             connection.status.collect { status ->
                 if (wasConnected && !status.connected && status.recovering && directPushWatcher.isRunning) directPushWatcher.wake()
-                if (wasConnected != status.connected) {
-                    if (!status.connected) agentDock.roster(connection.dockGeneration.get(), null) else agentDock.changed()
-                }
+                // Redraw either way: a dropped connection that ended the sign-in has no roster to send.
+                if (wasConnected != status.connected) agentDock.changed()
                 wasConnected = status.connected
             }
         }

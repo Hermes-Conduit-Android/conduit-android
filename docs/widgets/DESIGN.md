@@ -67,8 +67,10 @@ migrate as Material You with their appearance and privacy kept.
 ## Rendering
 
 RemoteViews only. A bounded panel bitmap sits behind the content and each
-picture is a framed bitmap, drawn at no more than 720 px (panel) and 320 px
-(tile) and sized in dp through the bitmap density. Text and taps stay real
+picture is a framed bitmap, drawn at no more than 512 px (panel) and 200 px
+(tile), which keeps even a six-agent dock under 2 MB of bitmaps, and sized in dp
+through the bitmap density. Disk reads, picture decoding and widget redraws run off
+the main thread, and redraws are debounced. Text and taps stay real
 views; the terminal's monospace font is a `TypefaceSpan` on the same TextView. No new
 dependency, service, polling or request.
 

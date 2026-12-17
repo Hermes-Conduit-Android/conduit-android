@@ -59,10 +59,9 @@ Unit tests, lint and the simulated gallery run in CI; **device acceptance is
 still open**: all four themes on a real launcher at compact and expanded sizes,
 resize, reconfigure, dynamic colour on Android 12+, API 26 fallback palette,
 TalkBack, large font and the preview's likeness to the home screen.
-Follow-ups after the first device test: the dock's roster is no longer lost to the app lock
-(a fresh sign-in counts as unlocked for the launch; Use biometrics applies at once), new docks
-are placed three cells tall so the header shows, names are capped at 130% font scale, and a
-locked dock shows a lock glyph.
+Follow-ups after the first device test: Use biometrics applies to the open connection at once,
+new docks are placed three cells tall so the header shows, names are capped at 130% font scale,
+and a locked dock shows a lock glyph.
 
 ## Device checks
 
