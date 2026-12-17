@@ -1,0 +1,273 @@
+package app.conduit.android.phone
+
+import android.content.Context
+import app.conduit.android.location.HostCall
+import app.conduit.android.location.LocationBinding
+import app.conduit.android.location.SealedHostClient
+import app.conduit.android.location.SharingStorage
+import app.conduit.android.location.StoredSealedKey
+import app.conduit.android.location.string
+import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+enum class PhoneSyncReason {
+    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
+}
+
+data class PhoneCalendarRow(val id: String, val title: String, val nativeId: String?, val isReminder: Boolean)
+
+data class PhoneSyncUiState(
+    val preferences: PhoneSyncPreferences = PhoneSyncPreferences(),
+    val syncState: PhoneSyncState = PhoneSyncState(),
+    val destination: LocationBinding? = null,
+    val isSyncing: Boolean = false,
+    val lastError: String? = null,
+    val deletePending: Boolean = false,
+    val calendars: List<PhoneCalendarRow> = emptyList(),
+)
+
+/** App-scoped coordinator for Calendar & Reminders sealed sync (`ConduitApp.phoneSyncController`). */
+class PhoneSyncController(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val request: DashboardRequest,
+    private val destination: () -> LocationBinding?,
+    private val deviceName: String,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val storage = SharingStorage(context)
+
+    val remindersSource = LocalRemindersPhoneSource(
+        loadRaw = { storage.get(KEY_REMINDERS) },
+        saveRaw = { storage.put(KEY_REMINDERS, it) },
+        now = now,
+        onChanged = { scheduleCalendarChangedSync() },
+    )
+
+    val calendarSource = CalendarContractPhoneSource(context, remindersSource)
+
+    private val deletionMutex = Mutex()
+    private val debounceLock = Any()
+
+    @Volatile
+    private var pendingDeletions: List<PhoneSyncPendingDeletion> = storage.get(KEY_PENDING_DELETIONS)
+        ?.let { runCatching { phoneStoreJson.decodeFromString<List<PhoneSyncPendingDeletion>>(it) }.getOrNull() }
+        .orEmpty()
+
+    @Volatile
+    private var cachedCalendars: List<PhoneCalendarRow> = emptyList()
+
+    val engine: PhoneSyncEngine = PhoneSyncEngine(
+        keys = StoredSealedKey(storage, KEY_SESSION),
+        host = HostCall { method, path, query, body ->
+            val profile = engine.preferences.value.destination?.profile
+                ?: engine.state.value.destination?.profile
+                ?: destination()?.profile
+                ?: "default"
+            request.request(method, path, profile, query, body)
+        },
+        calendarSource = calendarSource,
+        deviceName = { deviceName.ifBlank { "Android" } },
+        initialPreferences = PhoneSyncPreferences.fromJson(storage.getJson(KEY_PREFS)),
+        initialState = PhoneSyncState.fromJson(storage.getJson(KEY_STATE)),
+        onPreferences = { prefs -> storage.putJson(KEY_PREFS, prefs.toJson()); syncUi(reloadCalendars = true) },
+        onState = { st -> storage.putJson(KEY_STATE, st.toJson()); syncUi() },
+        now = now,
+    )
+
+    val prompts: StateFlow<List<PhoneChangePrompt>> get() = engine.prompts
+    val autoAdded: StateFlow<PhoneAutoAdded?> get() = engine.autoAdded
+    val preferences: StateFlow<PhoneSyncPreferences> get() = engine.preferences
+    val sharingSession: Int get() = engine.sharingSession
+
+    private val _uiState = MutableStateFlow(snapshot())
+    val uiState: StateFlow<PhoneSyncUiState> = _uiState.asStateFlow()
+
+    private var calendarDebounceJob: Job? = null
+
+    init {
+        scope.launch { engine.isSyncing.collect { syncUi() } }
+        scope.launch { engine.lastError.collect { syncUi() } }
+        if (engine.preferences.value.isOn) {
+            cachedCalendars = loadCalendarRows()
+            syncUi()
+            startObserving()
+        }
+    }
+
+    private fun snapshot() = PhoneSyncUiState(
+        preferences = engine.preferences.value,
+        syncState = engine.state.value,
+        destination = destination(),
+        isSyncing = engine.isSyncing.value,
+        lastError = engine.lastError.value,
+        deletePending = pendingDeletions.isNotEmpty(),
+        calendars = if (engine.preferences.value.isOn) cachedCalendars else emptyList(),
+    )
+
+    private fun syncUi(reloadCalendars: Boolean = false) {
+        if (reloadCalendars) {
+            cachedCalendars = if (engine.preferences.value.isOn) loadCalendarRows() else emptyList()
+        }
+        _uiState.value = snapshot()
+    }
+
+    fun refreshUiState() = syncUi(reloadCalendars = true)
+
+    private fun loadCalendarRows(): List<PhoneCalendarRow> =
+        calendarSource.calendars(calendarSource.eventAccess.reads, calendarSource.remindersAuthorized).mapNotNull { e ->
+            val id = e.string("id") ?: return@mapNotNull null
+            PhoneCalendarRow(id, e.string("title").orEmpty(), calendarSource.nativeCalendarId(id), e.string("kind") == "reminder")
+        }
+
+    fun startObserving() {
+        if (engine.preferences.value.isOn) calendarSource.startObservingChanges { scheduleCalendarChangedSync() }
+    }
+
+    private fun scheduleCalendarChangedSync() {
+        if (!engine.preferences.value.isOn) return
+        synchronized(debounceLock) {
+            calendarDebounceJob?.cancel()
+            calendarDebounceJob = scope.launch { delay(CALENDAR_CHANGE_DEBOUNCE_MS); runSync(PhoneSyncReason.CALENDAR_CHANGED) }
+        }
+    }
+
+    fun turnOn(choices: PhoneSyncPreferences): Boolean {
+        val dest = destination() ?: return false
+        val next = choices.copy(destination = dest, otherProfiles = false)
+        if (!next.sharesAnything) return false
+        engine.savePreferences(next)
+        startObserving()
+        launchSync(PhoneSyncReason.TURNED_ON, requireOn = false, reloadCalendars = true)
+        return true
+    }
+
+    fun updatePreferences(choices: PhoneSyncPreferences) {
+        val dest = engine.preferences.value.destination ?: return
+        val next = choices.copy(destination = dest)
+        if (!next.sharesAnything) { turnOff(deleteFromHost = true); return }
+        engine.savePreferences(next)
+        startObserving()
+        launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true)
+    }
+
+    fun turnOff(deleteFromHost: Boolean, onDone: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val dest = engine.preferences.value.destination
+            val deviceId = engine.state.value.deviceId
+            val canReach = deleteFromHost && dest != null && destination()?.dashboardId == dest.dashboardId
+            calendarSource.stopObservingChanges()
+            synchronized(debounceLock) { calendarDebounceJob?.cancel(); calendarDebounceJob = null }
+            engine.savePreferences(PhoneSyncPreferences())
+            val deleted = engine.turnOff(deleteFromHost = canReach)
+            if (deleteFromHost && !deleted && dest != null) {
+                val item = PhoneSyncPendingDeletion(dest.dashboardId, dest.profile, deviceId)
+                deletionMutex.withLock { savePendingDeletionsLocked(pendingDeletions.filterNot { it == item } + item) }
+            }
+            syncUi(reloadCalendars = true)
+            onDone(deleted || !deleteFromHost)
+        }
+    }
+
+    fun answerChange(prompt: PhoneChangePrompt, approve: Boolean) {
+        scope.launch { engine.answer(prompt, approve); runSync(PhoneSyncReason.ANSWERED) }
+    }
+
+    fun undoAutoAdded(added: PhoneAutoAdded) {
+        scope.launch { engine.undo(added); runSync(PhoneSyncReason.MANUAL) }
+    }
+
+    fun dismissAutoAdded(added: PhoneAutoAdded? = null) = engine.dismissAutoAdded(added)
+
+    suspend fun applyPulseApproval(changeId: String, kind: PhoneChange.Kind, sharing: Int): PhoneSyncOutcome {
+        engine.approveFromCard(changeId, kind, sharing)
+        val outcome = runSync(PhoneSyncReason.ANSWERED)
+        return if (engine.state.value.unreported.any { it.id == changeId }) runSync(PhoneSyncReason.ANSWERED) else outcome
+    }
+
+    fun onAppOpened() { startObserving(); launchSync(PhoneSyncReason.FOREGROUND, requireOn = false) }
+    fun onConnected() = launchSync(PhoneSyncReason.CONNECTED, requireOn = false)
+    fun onDashboardChanged() { syncUi(); launchSync(PhoneSyncReason.CONNECTED, requireOn = false) }
+    fun onMessageSent() = launchSync(PhoneSyncReason.MESSAGE_SENT)
+    fun onPhoneChangesPush() = launchSync(PhoneSyncReason.PUSH)
+    fun syncNow() = launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true)
+
+    private fun launchSync(reason: PhoneSyncReason, requireOn: Boolean = true, reloadCalendars: Boolean = false) {
+        if (requireOn && !engine.preferences.value.isOn) return
+        scope.launch { runSync(reason); if (reloadCalendars) syncUi(reloadCalendars = true) }
+    }
+
+    suspend fun runSync(reason: PhoneSyncReason): PhoneSyncOutcome {
+        finishPendingDeletions()
+        val prefs = engine.preferences.value
+        val bound = prefs.destination
+        if (!prefs.isOn || bound == null) return PhoneSyncOutcome.Off
+        val active = destination()
+        if (engine.state.value.pause == PhoneSyncPause.OtherDashboard && (active == null || active.dashboardId == bound.dashboardId)) {
+            engine.notePause(null)
+        }
+        if (active == null) return PhoneSyncOutcome.Unfinished
+        if (active.dashboardId != bound.dashboardId) {
+            engine.notePause(PhoneSyncPause.OtherDashboard)
+            return PhoneSyncOutcome.Paused(PhoneSyncPause.OtherDashboard)
+        }
+        val lastAttempt = engine.state.value.lastAttemptMillis
+        if (reason in ROUTINE_REASONS && lastAttempt != null && (now() - lastAttempt) in 0 until ROUTINE_SPACING_MS) {
+            return PhoneSyncOutcome.Unfinished
+        }
+        return engine.sync()
+    }
+
+    suspend fun finishPendingDeletions() {
+        deletionMutex.withLock {
+            val active = destination() ?: return
+            val matching = pendingDeletions.filter { it.dashboardId == active.dashboardId }
+            if (matching.isEmpty()) return
+            val confirmed = mutableSetOf<PhoneSyncPendingDeletion>()
+            for (item in matching) {
+                try {
+                    request.request("POST", "${PhoneSyncEngine.BASE}/wipe", item.profile, emptyList(), buildJsonObject { put("device_id", item.deviceId) })
+                    confirmed += item
+                } catch (e: DashboardHttpException) {
+                    if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) confirmed += item
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Retry on next connection.
+                }
+            }
+            if (confirmed.isNotEmpty()) savePendingDeletionsLocked(pendingDeletions.filterNot { it in confirmed })
+        }
+    }
+
+    private fun savePendingDeletionsLocked(items: List<PhoneSyncPendingDeletion>) {
+        pendingDeletions = items
+        if (items.isEmpty()) storage.remove(KEY_PENDING_DELETIONS)
+        else storage.put(KEY_PENDING_DELETIONS, phoneStoreJson.encodeToString(items))
+        syncUi()
+    }
+
+    companion object {
+        private const val KEY_PREFS = "phone.prefs"
+        private const val KEY_STATE = "phone.state"
+        private const val KEY_SESSION = "phone.key"
+        private const val KEY_REMINDERS = "phone.reminders"
+        private const val KEY_PENDING_DELETIONS = "phone.pendingDeletions"
+
+        private val ROUTINE_REASONS = setOf(PhoneSyncReason.FOREGROUND, PhoneSyncReason.MESSAGE_SENT, PhoneSyncReason.CALENDAR_CHANGED)
+        private const val ROUTINE_SPACING_MS = 30_000L
+        private const val CALENDAR_CHANGE_DEBOUNCE_MS = 5_000L
+    }
+}

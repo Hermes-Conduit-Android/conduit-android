@@ -157,6 +157,12 @@ fun AppNav(
         // A call answered on the phone: its chat opens its voice conversation
         // once, and its close ends the call (iOS' answer opens voice).
         if (tap.startVoice) CallVoiceStart.put(tap.sessionId, tap.callId)
+        // Phone change notification tap: run a sync pass immediately so the confirmation card appears.
+        if (tap.type == "phone.changes") {
+            app.phoneSyncController.onPhoneChangesPush()
+            PushTapBus.consume()
+            return@LaunchedEffect
+        }
         // Direct Pulse tap or Pulse quiet-retry tap opens the Pulse screen directly.
         if (NotificationActions.isPulseType(tap.type)) {
             nav.navigate(pulseRoute(showSettings = false)) { launchSingleTop = true }
@@ -465,10 +471,11 @@ fun AppNav(
         }
     }
 
-    NavHost(
-        navController = nav,
-        startDestination = signInStartDestination(startSignedIn),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = nav,
+            startDestination = signInStartDestination(startSignedIn),
+        ) {
         // --- Sign-in ---
         composable(ROUTE_SIGNIN) {
             // An existing session below this screen (Add Dashboard, or a
@@ -668,6 +675,15 @@ fun AppNav(
                 },
                 onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
                 initialShowSettings = showSettings,
+                onOpenPhoneSettings = { nav.navigate(ROUTE_PHONE_SETTINGS) { launchSingleTop = true } },
+            )
+        }
+
+        // --- Settings > Calendar & phone (reachable from Pulse suggestion cards) ---
+        composable(ROUTE_PHONE_SETTINGS) {
+            PhoneSettingsScreen(
+                onBack = { nav.popBackStack() },
+                pluginCapabilities = pluginCaps,
             )
         }
 
@@ -1028,6 +1044,13 @@ fun AppNav(
             )
         }
 
+        }
+        if (signedInRoute) {
+            PhoneChangeOverlay(
+                controller = app.phoneSyncController,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 }
 
@@ -1500,6 +1523,7 @@ private const val ROUTE_SESSIONS = "sessions"
 private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
 private const val ROUTE_INBOX = "inbox"
+private const val ROUTE_PHONE_SETTINGS = "phone-settings"
 private const val ROUTE_CHAT_STORED = ChatStoredRoute.PATTERN
 private const val ROUTE_CHAT_NEW = "chat/new"
 private const val ARG_STORED = ChatStoredRoute.ARG_STORED

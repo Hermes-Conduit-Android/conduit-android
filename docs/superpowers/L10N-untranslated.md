@@ -59,6 +59,13 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `net/NativeOAuth.kt`
 - browser sign-in stopped
 
+### `phone/PhoneSyncCrypto.kt`
+- missing %s key
+
+### `phone/PhoneSyncEngine.kt`
+- malformed exchange answer
+- exchange call_id mismatch
+
 ### `proto/Parse.kt`
 - Pulse report list.
 - Pulse look ahead.
