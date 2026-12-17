@@ -88,7 +88,6 @@ import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -185,6 +184,7 @@ import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitAddButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitHairlineDivider
@@ -3512,7 +3512,7 @@ private fun BotContextDropdownMenu(
     onDismiss: () -> Unit,
     callbacks: BotContextMenuCallbacks,
 ) {
-    DropdownMenu(
+    ConduitDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
     ) {
@@ -3708,7 +3708,7 @@ private fun CategoryHeading(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        DropdownMenu(
+                        ConduitDropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                         ) {

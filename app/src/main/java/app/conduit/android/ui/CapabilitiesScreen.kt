@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +81,7 @@ import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitRadius
@@ -809,7 +809,7 @@ private fun <T> FilterDropdownChip(
                 modifier = Modifier.size(16.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(tr(label)) }, onClick = { open = false; onPick(value) })
             }

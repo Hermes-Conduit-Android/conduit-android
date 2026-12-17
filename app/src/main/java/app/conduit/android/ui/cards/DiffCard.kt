@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -71,6 +70,7 @@ import app.conduit.android.proto.CardDiffStatus
 import app.conduit.android.proto.DiffCard
 import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -469,7 +469,7 @@ private fun DiffLineView(line: CardDiffLine, digits: Int, wraps: Boolean) {
                     .padding(end = 8.dp),
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        ConduitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text(tr("Copy Line")) },
                 leadingIcon = { Icon(ConduitIcons.Copy, contentDescription = null) },
@@ -593,7 +593,7 @@ private fun DiffSheet(card: DiffCard, diff: CardDiff, focus: Int?, onClose: () -
                                     contentDescription = tr("More"),
                                 )
                             }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
                                     text = { Text(tr("Wrap Lines")) },
                                     leadingIcon = { Icon(ConduitIcons.TextWordSpacing, contentDescription = null) },
@@ -734,7 +734,7 @@ private fun DiffFileHeader(
                         tint = ConduitColors.TextSecondary,
                     )
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                ConduitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text(tr("Copy Changes")) },
                         leadingIcon = { Icon(ConduitIcons.Copy, contentDescription = null) },

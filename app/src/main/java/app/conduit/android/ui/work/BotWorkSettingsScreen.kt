@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +70,7 @@ import app.conduit.android.ui.tabularNumbers
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import kotlinx.coroutines.CancellationException
@@ -1037,7 +1037,7 @@ private fun <T> WorkMenuRow(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(
+        ConduitDropdownMenu(
             expanded = open && enabled,
             onDismissRequest = { open = false },
         ) {

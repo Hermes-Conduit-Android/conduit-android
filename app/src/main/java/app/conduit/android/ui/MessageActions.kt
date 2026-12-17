@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,6 +63,7 @@ import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.ReplySpeeds
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.delay
 
 /**
@@ -212,7 +212,7 @@ fun MessageLongPressMenu(
     onQuote: () -> Unit,
     onReact: (String) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ConduitDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (role == Role.Assistant && canReact) {
             TapbackPicker(selected = selectedEmoji) { emoji ->
                 onReact(emoji)
@@ -483,7 +483,7 @@ private fun MessageMoreMenu(
             box = box,
             glyph = glyph,
         )
-        DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+        ConduitDropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
             if (role == Role.Assistant) {
                 DropdownMenuItem(
                     text = { Text(tr("Quote")) },

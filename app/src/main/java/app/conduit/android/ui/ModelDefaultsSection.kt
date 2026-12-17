@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import app.conduit.android.data.ProfileModelDefaults
 import app.conduit.android.data.ReasoningLevel
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -181,7 +181,7 @@ internal fun MenuRow(label: String, value: String, choices: List<Pair<String, St
             )
             Text("  ⌄", color = ConduitColors.TextSecondary, fontSize = 15.sp)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (id, title) ->
                 DropdownMenuItem(text = { Text(tr(title)) }, onClick = { open = false; onPick(id) })
             }

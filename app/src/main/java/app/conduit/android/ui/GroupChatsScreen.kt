@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -130,6 +129,7 @@ import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitLiveDot
 import app.conduit.android.ui.theme.ConduitRadius
@@ -737,7 +737,7 @@ private fun GroupRoomScreen(
                                     menuOpen = true
                                 },
                             )
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 if (session.canEditSettings) {
                                     DropdownMenuItem(
                                         leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },

@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -99,6 +98,7 @@ import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitRadius
@@ -760,7 +760,7 @@ private fun JobRowMenu(
                 modifier = Modifier.size(20.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(tr("Run now"), color = ConduitColors.TextPrimary) },
                 enabled = enabled,
@@ -1391,7 +1391,7 @@ private fun DeliveryPicker(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { onOpenChange(false) }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { onOpenChange(false) }) {
             choices.forEach { target ->
                 DropdownMenuItem(
                     text = { Text(CronDeliveryTarget.title(target.id, target.name), color = ConduitColors.TextPrimary) },

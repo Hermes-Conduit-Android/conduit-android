@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +50,7 @@ import app.conduit.android.data.KanbanDefaultWorkspace
 import app.conduit.android.data.KanbanProject
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -358,7 +358,7 @@ fun KanbanBoardEditorSheet(
                                     ?: tr("No Project"),
                             )
                         }
-                        DropdownMenu(expanded = projectPickerOpen, onDismissRequest = { projectPickerOpen = false }) {
+                        ConduitDropdownMenu(expanded = projectPickerOpen, onDismissRequest = { projectPickerOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(tr("No Project")) },
                                 onClick = { projectPickerOpen = false; chooseProject(null) },
@@ -389,7 +389,7 @@ fun KanbanBoardEditorSheet(
                         TextButton(enabled = !saving, onClick = { workspacePickerOpen = true }) {
                             Text(workspaceTitle)
                         }
-                        DropdownMenu(expanded = workspacePickerOpen, onDismissRequest = { workspacePickerOpen = false }) {
+                        ConduitDropdownMenu(expanded = workspacePickerOpen, onDismissRequest = { workspacePickerOpen = false }) {
                             // With a project selected, Scratch is not a legal
                             // combination upstream (the project's repo is
                             // mirrored), so the row is not offered.
@@ -476,7 +476,7 @@ internal fun KanbanBoardActionsMenu(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(tr("Board Settings…")) },
                 enabled = board != null,

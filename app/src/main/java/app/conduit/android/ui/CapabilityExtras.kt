@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +69,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -708,7 +708,7 @@ private fun ConnectorRow(
                 if (!server.isFromPlugin) {
                     Box {
                         Text("⋯", color = ConduitColors.TextSecondary, fontSize = 20.sp, modifier = Modifier.clickable { menu = true }.padding(8.dp))
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ConduitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (server.enabled) DropdownMenuItem(text = { Text(tr("Test Connection")) }, onClick = { menu = false; onRetest() })
                             DropdownMenuItem(text = { Text(tr("Remove")) }, onClick = { menu = false; onRemove() })
                         }
@@ -956,7 +956,7 @@ private fun PluginRow(plugin: AgentPluginRow, canChange: Boolean, onSwitch: (Boo
                 if (plugin.canUpdate || plugin.canRemove) {
                     Box {
                         Text("⋯", color = ConduitColors.TextSecondary, fontSize = 20.sp, modifier = Modifier.clickable(enabled = canChange) { menu = true }.padding(8.dp))
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ConduitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (plugin.canUpdate) DropdownMenuItem(text = { Text(tr("Update")) }, onClick = { menu = false; onUpdate() })
                             if (plugin.canRemove) DropdownMenuItem(text = { Text(tr("Remove")) }, onClick = { menu = false; onRemove() })
                         }
@@ -1027,7 +1027,7 @@ private fun <T> ExtraChip(title: String, choices: List<Pair<T, String>>, onPick:
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clickable { open = true }.padding(vertical = 6.dp, horizontal = 4.dp),
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(value) })
             }
