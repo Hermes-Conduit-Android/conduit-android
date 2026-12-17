@@ -252,4 +252,42 @@ class PulseTest {
         assertTrue(left[0].isKeptOut)
         assertEquals("You turned this kind off", left[0].reason)
     }
+
+    @Test
+    fun `proposal add, undo, and dismiss post to their routes and parse ids`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"proposal":{"id":42,"kind":"add_event","line":"Dentist Tue 10:00","state":"adding","change_id":"ch_add42"}}""",
+            ),
+        )
+        val added = api().addProposal(42)
+        val addReq = server.takeRequest()
+        assertEquals("POST", addReq.method)
+        assertEquals("/api/plugins/conduit_push/pulse/proposals/42/add", addReq.path)
+        assertEquals(PulseProposal.State.ADDING, added.state)
+        assertEquals("ch_add42", added.changeId)
+
+        server.enqueue(
+            MockResponse().setBody(
+                """{"proposal":{"id":42,"kind":"add_event","line":"Dentist Tue 10:00","state":"removing","undo_id":"ch_undo42"}}""",
+            ),
+        )
+        val undone = api().undoProposal(42)
+        val undoReq = server.takeRequest()
+        assertEquals("POST", undoReq.method)
+        assertEquals("/api/plugins/conduit_push/pulse/proposals/42/undo", undoReq.path)
+        assertEquals(PulseProposal.State.REMOVING, undone.state)
+        assertEquals("ch_undo42", undone.undoId)
+
+        server.enqueue(
+            MockResponse().setBody(
+                """{"proposal":{"id":42,"kind":"add_event","line":"Dentist Tue 10:00","state":"not_added"}}""",
+            ),
+        )
+        val dismissed = api().dismissProposal(42)
+        val dismissReq = server.takeRequest()
+        assertEquals("POST", dismissReq.method)
+        assertEquals("/api/plugins/conduit_push/pulse/proposals/42/dismiss", dismissReq.path)
+        assertEquals(PulseProposal.State.NOT_ADDED, dismissed.state)
+    }
 }

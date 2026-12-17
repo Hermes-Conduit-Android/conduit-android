@@ -475,6 +475,19 @@ class NotificationActionsTest {
         assertNull(NotificationActions.waitingApproval(bare, fallbackSessionId = "local-turn-1"))
     }
 
+    @Test
+    fun `phone changes push without a session id routes to the surface fallback`() {
+        val tap = NotificationActions.routingTap(
+            buildJsonObject {
+                put("type", "phone.changes")
+                put("profile", "default")
+            },
+        )
+        assertNotNull(tap)
+        assertEquals("phone.changes", tap!!.type)
+        assertEquals(NotificationActions.SURFACE_SESSION_ID, tap.sessionId)
+    }
+
     private fun status(value: String): JsonObject = buildJsonObject { put("status", value) }
 
     private fun JsonObject.text(key: String): String? =

@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.net.toUri
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.location.LocationIds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLDecoder
@@ -51,7 +52,7 @@ class AndroidShortcutRunner(
             return null
         }
         if (!PhoneShortcut.hasAllowedUriScheme(target)) throw PhoneShortcutError.CouldNotOpen()
-        val token = if (shortcut.targetType == PhoneShortcutTargetType.URI_CALLBACK) newPhoneId() else null
+        val token = if (shortcut.targetType == PhoneShortcutTargetType.URI_CALLBACK) LocationIds.hex(16) else null
         val resolved = resolveTemplate(target, input, token)
         if (!PhoneShortcut.hasAllowedUriScheme(resolved)) throw PhoneShortcutError.CouldNotOpen()
         if (token == null || !shortcut.expectsCallback) {

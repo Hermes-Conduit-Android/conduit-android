@@ -118,7 +118,7 @@ class PhoneFocusStore(
 
     fun saveManual(active: Boolean, label: String?, holdCalls: Boolean): PhoneFocusSnapshot {
         val clean = label?.trim()?.take(PhoneFocusSnapshot.MAX_LABEL_CHARS)?.takeIf { it.isNotEmpty() }
-        return PhoneFocusSnapshot(active = active, label = clean, holdCalls = holdCalls, atMs = now()).also {
+        return PhoneFocusSnapshot(active = active, label = clean, holdCalls = holdCalls, atMillis = now()).also {
             PhoneFocusSnapshot.save(storage, it)
         }
     }
@@ -136,8 +136,8 @@ class PhoneFocusStore(
             } else {
                 if (dndActive) "Do Not Disturb" else null
             }
-            val atMs = if (manual != null && manual.active == active && manual.label == label) manual.atMs else nowMs
-            return PhoneFocusSnapshot(active, label, active && manual?.holdCalls == true, atMs)
+            val atMillis = if (manual != null && manual.active == active && manual.label == label) manual.atMillis else nowMs
+            return PhoneFocusSnapshot(active, label, active && manual?.holdCalls == true, atMillis)
         }
     }
 }

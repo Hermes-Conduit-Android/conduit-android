@@ -136,9 +136,9 @@ class AndroidPhoneAlarmSource(
             PhoneChange.Kind.SET_ALARM -> {
                 val id = UUID.randomUUID().toString().lowercase(Locale.ROOT)
                 val record = when {
-                    f.atMs != null -> {
-                        if (f.atMs <= nowMs) throw PhoneAlarmError.Past()
-                        PhoneAlarmRecord(id, "alarm", f.label, f.atMs)
+                    f.atMillis != null -> {
+                        if (f.atMillis <= nowMs) throw PhoneAlarmError.Past()
+                        PhoneAlarmRecord(id, "alarm", f.label, f.atMillis)
                     }
                     f.time != null -> {
                         val next = PhoneAlarmSources.nextRing(f.time, f.repeats, nowMs, zoneId()) ?: throw PhoneAlarmError.NotFound()

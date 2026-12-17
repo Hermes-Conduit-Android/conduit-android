@@ -162,14 +162,17 @@ class PulseApi(private val http: DashboardHttp) {
             ?: throw IOException("Hermes brought the item up without its card.")
     }
 
-    /**
-     * Not now on a suggestion (POST /pulse/proposals/{id}/dismiss): it won't
-     * be added, and its card goes. Add and Undo stay unported on Android:
-     * the app doesn't apply calendar or reminder changes on the phone's
-     * behalf (see [PulseProposal]).
-     */
-    suspend fun dismissProposal(id: Int): PulseProposal {
-        val answer = http.json("POST", "$BASE/proposals/$id/dismiss", body = buildJsonObject {})
+    /** Add on a suggestion (POST /pulse/proposals/{id}/add): returns the proposal with its `change_id`. */
+    suspend fun addProposal(id: Int): PulseProposal = proposalAction(id, "add")
+
+    /** Not now on a suggestion (POST /pulse/proposals/{id}/dismiss): it won't be added, and its card goes. */
+    suspend fun dismissProposal(id: Int): PulseProposal = proposalAction(id, "dismiss")
+
+    /** Undo on an added suggestion (POST /pulse/proposals/{id}/undo): returns the proposal with its `undo_id`. */
+    suspend fun undoProposal(id: Int): PulseProposal = proposalAction(id, "undo")
+
+    private suspend fun proposalAction(id: Int, action: String): PulseProposal {
+        val answer = http.json("POST", "$BASE/proposals/$id/$action", body = buildJsonObject {})
         return PulseParse.proposal(answer["proposal"])
             ?: throw IOException("Hermes answered the suggestion without the suggestion.")
     }

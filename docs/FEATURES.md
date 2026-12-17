@@ -636,19 +636,19 @@ shortcuts to Android's own call-delivery settings.
   by voice, find/open/read chat, memory recall, and a Hermes web-search
   tool during the call are all unported.
 
-## Sealed phone data: location and Health Connect
+## Sealed phone data: location, Health Connect, and Calendar & reminders
 
-Both location and health are opt-in, off until you turn them on, and sealed
+Location, health, and calendar/reminders are opt-in, off until you turn them on, and sealed
 end to end **to your own host**. The phone and the Hermes profile agree a
 key with X25519 (HKDF-SHA256 derives the sealing key; every batch is
 ChaCha20-Poly1305 under Tink, with associated data binding it to the key
-id, this device, and the batch). Location and health use separate keys and
-labels, so either can be on, off, or wiped without the other. Batches go
+id, this device, and the batch). Location, health, and calendar/phone use separate keys and
+labels, so each can be on, off, or wiped without affecting the others. Batches go
 directly to the bound dashboard profile over the signed-in connection
 (never through the push relay), and the agreed key is kept encrypted on the
 phone. If the host loses or replaces the phone's key, the old data no
 longer opens and sync restarts cleanly; Settings names the reason sync is
-paused (sign-in required, plugin missing/off, host refused).
+paused (sign-in required, plugin missing/off, other dashboard, host refused).
 
 ### Location (**Settings > Location**)
 
@@ -701,11 +701,34 @@ dashboard and profile you bound it to when you turned sharing on; if
 another dashboard is signed in, nothing is sent. Turning sharing off can
 delete this phone's data on the host first.
 
-### Calendar & phone services (**Settings > Calendar & phone**)
+### Calendar and reminders (**Settings > Calendar & phone**)
 
-When the host plugin advertises `phone-sync`, **Settings > On this device >
-Calendar & phone** lets you opt into four sealed phone services on top of the
-`conduit-phone-v1` channel (each behind its own switch and host capability):
+Shown in **Settings > On this device** once the host's `conduit_push` plugin
+reports the `phone-sync` capability (or while sharing is already on). You
+choose calendar access (**Off**, **Read only**, **Add only**, or **Read and
+add**), future window (**Next 30 days**, **Next 60 days**, or **Next 6
+months**; past events always reach back 7 days), which calendars to share,
+and whether notes, attendees, links, and attendee email addresses are
+included. Because Android has no universal EventKit Reminders provider,
+Conduit keeps reminders in a private encrypted local store on the phone and
+syncs them under the same sealed schema (with a **Read only** option).
+
+When Hermes proposes an event or reminder addition, edit, completion, or
+deletion, Conduit shows an app-wide confirmation card (**Add** / **Update**
+/ **Delete** / **Mark done**, or **Not now**) and reports an idempotent
+receipt back to the host so changes are never applied twice. Turning on
+**Add without asking** applies new events and reminders immediately with a
+dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
+suggestion cards, tapping **Add** or **Undo** pre-approves the host's
+returned change id for 15 minutes and syncs immediately so it applies without
+showing a second confirmation card.
+
+### Phone services (**Settings > Calendar & phone**)
+
+On the same `conduit-phone-v1` sealed channel, **Settings > On this device >
+Calendar & phone** also lets you opt into four modular phone services (each
+behind its own switch and host capability, with prominent disclosure consent
+before turning sharing on or requesting Android Contacts permissions):
 
 - **Phone status & Focus / Do Not Disturb (`phone-sync`, `phone-turn-status`).**
   Shares live battery level (5% buckets above 20% to avoid noisy uploads, with
@@ -724,21 +747,21 @@ Calendar & phone** lets you opt into four sealed phone services on top of the
   alarms through `AlarmManager.setAlarmClock` (with an Android Settings prompt
   when `SCHEDULE_EXACT_ALARM` is denied), posts an insistent `USAGE_ALARM`
   notification with a **Stop** action (`ConduitAlarmReceiver`), and restores
-  active alarms after reboot (`DirectBootReceiver`). **Add without asking**
-  applies new alarms/timers with an **Undo** banner; cancellations always ask on
-  a destructive confirmation card.
+  active alarms after reboot or timezone changes (`DirectBootReceiver`). **Add
+  without asking** applies new alarms/timers with an **Undo** banner;
+  cancellations always ask on a destructive confirmation card.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
-  Lets you pick individual contacts via Android's system contact picker (no bulk
-  address-book access required), add a personal relation label (up to 40 chars),
-  and badge matched people on chat contact cards (**In your contacts**). With
-  `READ_CONTACTS`, Conduit refreshes picked contacts on sync and flags missing
-  entries. With **Let Hermes edit contacts** + `WRITE_CONTACTS`, Hermes can
-  propose adding, updating, or deleting contacts behind a confirmation card
-  (never auto-applied).
+  Lets you pick individual contacts via Android's system contact picker (reading
+  fields from the granted picker URI without bulk address-book access), add a
+  personal relation label (up to 40 chars), and badge matched people on chat
+  contact cards (**In your contacts**). With `READ_CONTACTS`, Conduit refreshes
+  picked contacts on sync and flags missing entries. With **Let Hermes edit
+  contacts** + `WRITE_CONTACTS`, Hermes can propose adding, updating, or
+  deleting contacts behind a confirmation card (never auto-applied).
 - **Shortcuts & automations (`phone-shortcuts`).** Lets you curate an allowlist
   of up to 50 named Android automations (callback URI templates supporting
   `{input}` and `conduit://shortcut-result/{done|cancelled|failed}`, fire-and-forget
-  app URIs, or explicit package-scoped broadcasts). Requests wait on a
+  app URIs, or explicit external package-scoped broadcasts). Requests wait on a
   confirmation card (with a **Show all** toggle for long inputs), or run
   immediately while Conduit is open when **Run without asking** is on. Results
   return up to 4,000 chars within the 16,000-byte per-exchange budget.

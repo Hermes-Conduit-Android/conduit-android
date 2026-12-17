@@ -13,6 +13,7 @@ import android.provider.ContactsContract.CommonDataKinds
 import androidx.core.content.ContextCompat
 import app.conduit.android.data.tr
 import app.conduit.android.location.SharingStorage
+import app.conduit.android.location.string
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -127,6 +128,7 @@ data class PhoneContactEdit(
     val birthday: String? = null,
 ) {
     val hasName: Boolean get() = givenName != null || familyName != null || organization != null
+    val hasAnyField: Boolean get() = hasName || nickname != null || relation != null || phones != null || emails != null || birthday != null
 
     /** Concise single-line summary for confirmation cards, matching iOS `PhoneContactEdit.summary`. */
     fun summary(): String = buildList {
@@ -146,19 +148,19 @@ data class PhoneContactEdit(
 
     companion object {
         fun fromJson(json: JsonObject): PhoneContactEdit? {
-            fun text(key: String, limit: Int) = json.str(key)?.trim()?.take(limit)?.takeIf { it.isNotEmpty() }
+            fun text(key: String, limit: Int) = json.string(key)?.trim()?.take(limit)?.takeIf { it.isNotEmpty() }
             val phones = (json["phones"] as? JsonArray)?.let { list ->
                 usable(list.size, list.mapNotNull { entry ->
                     val o = entry as? JsonObject ?: return@mapNotNull null
-                    val num = o.str("number")?.let(PhonePerson::plainNumber)?.takeIf(PhonePerson::isDialable) ?: return@mapNotNull null
-                    PhonePerson.Phone(num, o.str("label"))
+                    val num = o.string("number")?.let(PhonePerson::plainNumber)?.takeIf(PhonePerson::isDialable) ?: return@mapNotNull null
+                    PhonePerson.Phone(num, o.string("label"))
                 })
             }
             val emails = (json["emails"] as? JsonArray)?.let { list ->
                 usable(list.size, list.mapNotNull { entry ->
                     val o = entry as? JsonObject ?: return@mapNotNull null
-                    val addr = o.str("address")?.takeIf { '@' in it && ' ' !in it && it.length <= 254 } ?: return@mapNotNull null
-                    PhonePerson.Email(addr, o.str("label"))
+                    val addr = o.string("address")?.takeIf { '@' in it && ' ' !in it && it.length <= 254 } ?: return@mapNotNull null
+                    PhonePerson.Email(addr, o.string("label"))
                 })
             }
             val edit = PhoneContactEdit(
@@ -169,7 +171,7 @@ data class PhoneContactEdit(
                 relation = text("relation", PhonePerson.RELATION_LENGTH),
                 phones = phones,
                 emails = emails,
-                birthday = json.str("birthday")?.takeIf { parseBirthdayParts(it) != null },
+                birthday = json.string("birthday")?.takeIf { parseBirthdayParts(it) != null },
             )
             return edit.takeIf {
                 it.givenName != null || it.familyName != null || it.nickname != null || it.organization != null ||

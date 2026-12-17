@@ -2,40 +2,46 @@ package app.conduit.android.phone
 
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.HostKeyConflict
+import app.conduit.android.location.LocationIds
 import app.conduit.android.location.SealedHostClient
 import app.conduit.android.location.SealedKeyStore
 import app.conduit.android.location.SealingScheme
+import app.conduit.android.location.int
+import app.conduit.android.location.string
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.NotificationE2E
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.io.IOException
-import java.security.MessageDigest
-import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 
-/** Persisted hashes and receipt bookkeeping; never stores calendar/contact content. */
+/** Persisted sync state (hashes and change receipts only — never calendar content). */
 @Serializable
 data class PhoneSyncState(
-    val deviceId: String = newPhoneId(),
+    val deviceId: String = LocationIds.hex(16),
+    @Serializable(with = LocationBindingSerializer::class)
     val destination: PhoneSyncDestination? = null,
     val generation: String? = null,
     val fingerprint: String? = null,
@@ -43,730 +49,815 @@ data class PhoneSyncState(
     val reminderHashes: Map<String, String> = emptyMap(),
     val calendarsHash: String? = null,
     val statusHash: String? = null,
-    val statusSentAtMs: Long? = null,
+    val statusSentAtMillis: Long? = null,
     val focusHash: String? = null,
     val alarmsHash: String? = null,
     val contactsHash: String? = null,
     val shortcutsHash: String? = null,
-    val lastFullSyncMs: Long? = null,
+    val lastFullSyncMillis: Long? = null,
     val frameHash: String? = null,
-    val lastIngestMs: Long? = null,
-    val lastSyncMs: Long? = null,
-    val lastAttemptMs: Long? = null,
+    val lastIngestMillis: Long? = null,
+    val lastSyncMillis: Long? = null,
+    val lastAttemptMillis: Long? = null,
     val pause: PhoneSyncPause? = null,
     val unreported: List<PhoneChangeResult> = emptyList(),
     val answered: Map<String, PhoneChangeResult> = emptyMap(),
 ) {
-    fun startOver(keepingDevice: Boolean = true): PhoneSyncState =
-        PhoneSyncState(deviceId = if (keepingDevice) deviceId else newPhoneId())
+    fun startedOver(keepingDevice: Boolean = true): PhoneSyncState =
+        PhoneSyncState(deviceId = if (keepingDevice) deviceId else LocationIds.hex(16))
 
-    fun forgetSent(): PhoneSyncState = copy(
-        eventHashes = emptyMap(), reminderHashes = emptyMap(), calendarsHash = null, statusHash = null,
-        statusSentAtMs = null, focusHash = null, alarmsHash = null, contactsHash = null, shortcutsHash = null,
-        lastFullSyncMs = null, fingerprint = null, frameHash = null, lastIngestMs = null,
+    fun forgettingSent(): PhoneSyncState = PhoneSyncState(
+        deviceId = deviceId, destination = destination, generation = generation,
+        lastSyncMillis = lastSyncMillis, lastAttemptMillis = lastAttemptMillis,
+        pause = pause, unreported = unreported, answered = answered,
     )
 
+    fun toJson(): JsonObject = phoneStoreJson.encodeToJsonElement(this).jsonObject
+
     companion object {
-        const val STORAGE_KEY = "phone.state.v1"
+        fun fromJson(value: JsonElement?): PhoneSyncState {
+            val decoded = value?.let { runCatching { phoneStoreJson.decodeFromJsonElement<PhoneSyncState>(it) }.getOrNull() }
+                ?: return PhoneSyncState()
+            return if (LocationIds.isValidWireId(decoded.deviceId)) decoded else decoded.copy(deviceId = LocationIds.hex(16))
+        }
     }
 }
 
-/** Sealed phone-sync engine matching iOS `PhoneSyncEngine.swift` (`conduit-phone-v1`). */
+sealed interface PhoneSyncOutcome {
+    data object Synced : PhoneSyncOutcome
+    data object Unfinished : PhoneSyncOutcome
+    data class Paused(val pause: PhoneSyncPause) : PhoneSyncOutcome
+    data object Off : PhoneSyncOutcome
+    data class Failed(val message: String) : PhoneSyncOutcome
+}
+
+/** Optional plug-in for non-calendar/reminder changes (alarms, contacts, shortcuts) so sibling branches extend cleanly. */
+interface PhoneExtraChangeHandler {
+    suspend fun apply(change: PhoneChange): PhoneChangeResult?
+    fun alarmTitle(change: PhoneChange): String? = null
+    fun personName(change: PhoneChange): String? = null
+    suspend fun undoAlarm(itemId: String): Boolean = false
+}
+
+/** Core sealed phone sync engine (`conduit-phone-v1`, ported from iOS `PhoneSyncEngine.swift`). */
 class PhoneSyncEngine(
     private val keys: SealedKeyStore,
     private val host: HostCall,
-    val calendarSource: PhoneCalendarSource = PhoneCalendarSource.Empty,
-    val statusSource: PhoneStatusSource,
-    val alarmSource: PhoneAlarmSource,
-    val contactsSource: PhoneContactsSource,
-    val shortcutRunner: PhoneShortcutRunning,
-    private val focusProvider: () -> PhoneFocusSnapshot?,
-    private val deviceName: String,
+    val calendarSource: PhoneCalendarSource,
+    private val deviceName: () -> String = { "Android" },
     initialPreferences: PhoneSyncPreferences = PhoneSyncPreferences(),
     initialState: PhoneSyncState = PhoneSyncState(),
-    initialPeople: List<PhonePerson> = emptyList(),
     private val onPreferences: (PhoneSyncPreferences) -> Unit = {},
     private val onState: (PhoneSyncState) -> Unit = {},
-    private val onPeople: (List<PhonePerson>) -> Unit = {},
-    private val onPromptsChanged: () -> Unit = {},
-    private val asyncScope: CoroutineScope? = null,
     private val now: () -> Long = System::currentTimeMillis,
-    private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val extraChangeHandler: PhoneExtraChangeHandler? = null,
+    val statusSource: PhoneStatusSource = PhoneStatusSource.Empty,
+    val alarmSource: PhoneAlarmSource = PhoneAlarmSource.Empty,
+    val contactsSource: PhoneContactsSource = PhoneContactsSource.Empty,
+    val shortcutRunner: PhoneShortcutRunning = PhoneShortcutRunning.Empty,
+    private val focusProvider: () -> PhoneFocusSnapshot? = { null },
+    initialPeople: List<PhonePerson> = emptyList(),
+    private val onPeople: (List<PhonePerson>) -> Unit = {},
+    private val asyncScope: CoroutineScope? = null,
 ) {
-    sealed interface Outcome {
-        data object Synced : Outcome
-        data object Unfinished : Outcome
-        data class Paused(val pause: PhoneSyncPause) : Outcome
-        data object Off : Outcome
-        data class Failed(val message: String) : Outcome
-    }
-
-    data class DiffSection(val upsert: List<JsonObject>, val delete: List<String>, val hashes: Map<String, String>)
-    private data class CardApproval(val kind: PhoneChange.Kind, val untilMs: Long)
+    data class Section(val upsert: List<JsonObject>, val delete: List<String>, val hashes: Map<String, String>)
+    private data class CardApproval(val kind: PhoneChange.Kind, val untilMillis: Long)
     private data class ShortcutAsker(val deviceId: String, val turnOffs: Int, val destination: PhoneSyncDestination?)
 
     private val syncMutex = Mutex()
     private val stateLock = Any()
-    @Volatile var preferences: PhoneSyncPreferences = initialPreferences; private set
-    @Volatile var state: PhoneSyncState = initialState; private set
-    @Volatile var people: List<PhonePerson> = initialPeople; private set
-    @Volatile var peopleProblems: Map<String, PhonePersonProblem> = emptyMap(); private set
-    @Volatile var prompts: List<PhoneChangePrompt> = emptyList(); private set
-    @Volatile var autoAdded: PhoneAutoAdded? = null; private set
-    @Volatile var lastError: String? = null; private set
-    var onRanWithoutAsking: (suspend () -> Unit)? = null
-
-    @Volatile private var turnOffs = 0
-    val sharingSession: Int get() = turnOffs
-    @Volatile private var statusAsked = false
-    private val applying = ConcurrentHashMap.newKeySet<String>()
+    private val applying = mutableSetOf<String>()
     private val approvedOnCard = mutableMapOf<String, CardApproval>()
 
-    fun savePreferences(next: PhoneSyncPreferences) {
-        synchronized(stateLock) { preferences = next }
-        onPreferences(next); onPromptsChanged()
-    }
+    private val _preferences = MutableStateFlow(initialPreferences)
+    val preferences: StateFlow<PhoneSyncPreferences> = _preferences.asStateFlow()
+    private val _state = MutableStateFlow(initialState)
+    val state: StateFlow<PhoneSyncState> = _state.asStateFlow()
+    private val _people = MutableStateFlow(initialPeople)
+    val people: StateFlow<List<PhonePerson>> = _people.asStateFlow()
+    private val _peopleProblems = MutableStateFlow<Map<String, PhonePersonProblem>>(emptyMap())
+    val peopleProblems: StateFlow<Map<String, PhonePersonProblem>> = _peopleProblems.asStateFlow()
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    private val _prompts = MutableStateFlow<List<PhoneChangePrompt>>(emptyList())
+    val prompts: StateFlow<List<PhoneChangePrompt>> = _prompts.asStateFlow()
+    private val _autoAdded = MutableStateFlow<PhoneAutoAdded?>(null)
+    val autoAdded: StateFlow<PhoneAutoAdded?> = _autoAdded.asStateFlow()
+
+    var onRanWithoutAsking: (suspend () -> Unit)? = null
+    var deleteRefusedPluginOff: String? = null
+        private set
+
+    @Volatile
+    private var turnOffs = 0
+    val sharingSession: Int get() = turnOffs
+    @Volatile
+    private var statusAsked = false
+
+    fun savePreferences(prefs: PhoneSyncPreferences) { _preferences.value = prefs; onPreferences(prefs) }
+    fun dismissAutoAdded(added: PhoneAutoAdded? = null) { if (added == null || _autoAdded.value == added) _autoAdded.value = null }
+    fun sendStatusOnNextPass() { statusAsked = true }
 
     fun savePeople(next: List<PhonePerson>) {
         val kept = next.take(PhonePerson.MAXIMUM)
         synchronized(stateLock) {
-            people = kept
-            peopleProblems = peopleProblems.filterKeys { id -> kept.any { it.id == id } }
+            _people.value = kept
+            _peopleProblems.value = _peopleProblems.value.filterKeys { id -> kept.any { it.id == id } }
         }
-        onPeople(kept); onPromptsChanged()
-    }
-
-    fun sendStatusOnNextPass() { statusAsked = true }
-    fun dismissAutoAdded() { synchronized(stateLock) { autoAdded = null }; onPromptsChanged() }
-    fun note(pause: PhoneSyncPause?) { mutateState { if (it.pause == pause) it else it.copy(pause = pause) } }
-
-    fun clearTransientUi() {
-        synchronized(stateLock) { prompts = emptyList(); autoAdded = null; approvedOnCard.clear() }
-        onPromptsChanged()
+        onPeople(kept)
     }
 
     suspend fun refreshPeople() {
-        val access = contactsSource.access
-        if (!access.canRead || people.isEmpty()) { peopleProblems = emptyMap(); return }
-        val missing = people.filter { it.contactId == null }.map { it.id }.toSet()
+        val current = _people.value
+        if (!contactsSource.access.canRead || current.isEmpty()) { _peopleProblems.value = emptyMap(); return }
+        val missing = current.filter { it.contactId == null }.map { it.id }.toSet()
         val found = if (missing.isEmpty()) emptyMap() else contactsSource.identifiers(missing)
-        val reads = contactsSource.read(people.mapNotNull { it.contactId ?: found?.get(it.id) })
-        val (refreshed, problems) = PhonePeopleStore.refreshed(people, reads, found)
-        if (refreshed != people) savePeople(refreshed)
-        peopleProblems = problems
-        onPromptsChanged()
+        val reads = contactsSource.read(current.mapNotNull { it.contactId ?: found?.get(it.id) })
+        val (refreshed, problems) = PhonePeopleStore.refreshed(current, reads, found)
+        if (refreshed != current) savePeople(refreshed)
+        _peopleProblems.value = problems
     }
 
-    suspend fun sync(keepaliveMs: Long = DEFAULT_KEEPALIVE_MS): Outcome {
+    /** Clears transient in-memory prompts/banners on sign-out without wiping stored dashboard binding. */
+    fun clearActivePrompts() {
+        synchronized(stateLock) {
+            _prompts.value = emptyList()
+            approvedOnCard.clear()
+        }
+        _autoAdded.value = null
+    }
+
+    /** Clears all local state and keys synchronously when the bound dashboard is forgotten. */
+    fun forgetLocal() {
+        synchronized(stateLock) {
+            turnOffs += 1
+            _prompts.value = emptyList()
+            approvedOnCard.clear()
+            _preferences.value = PhoneSyncPreferences()
+            _state.value = PhoneSyncState()
+        }
+        _autoAdded.value = null
+        _lastError.value = null
+        deleteRefusedPluginOff = null
+        keys.clear()
+    }
+
+    fun notePause(pause: PhoneSyncPause?) {
+        if (pause == PhoneSyncPause.OtherDashboard) synchronized(stateLock) { _prompts.value = emptyList() }
+        if (_state.value.pause != pause) updateState { it.copy(pause = pause) }
+    }
+
+    fun currentWindow(): LongRange {
+        val z = zone()
+        val today = Instant.ofEpochMilli(now()).atZone(z).toLocalDate()
+        return today.minusDays(PhoneCalendarWindow.PAST_DAYS.toLong()).atStartOfDay(z).toInstant().toEpochMilli()..
+            today.plusDays(_preferences.value.window.days.toLong() + 1L).atStartOfDay(z).toInstant().toEpochMilli()
+    }
+
+    suspend fun sync(keepaliveMs: Long = PhoneSyncLimits.KEEPALIVE_MS): PhoneSyncOutcome {
         var ranAutoShortcut = false
         val outcome = syncMutex.withLock {
-            val startTurnOffs = turnOffs
-            val prefs = preferences
-            val dest = prefs.destination ?: return@withLock Outcome.Off
-            if (!prefs.isOn) return@withLock Outcome.Off
-            if (state.destination != dest) {
-                keys.clear()
-                mutateState { it.startOver().copy(destination = dest) }
-            }
-            mutateState { it.copy(lastAttemptMs = now(), pause = null) }
-            lastError = null
+            val session = turnOffs
+            val prefs = _preferences.value
+            val dest = prefs.destination
+            if (!prefs.isOn || dest == null) return@withLock PhoneSyncOutcome.Off
+            _isSyncing.value = true
             try {
-                val (key, hostPending) = ensureKey(startTurnOffs) ?: return@withLock Outcome.Off
-                if (turnOffs != startTurnOffs) return@withLock Outcome.Off
-                val pending = upload(prefs, key, hostPending, keepaliveMs, startTurnOffs)
-                if (turnOffs != startTurnOffs) return@withLock Outcome.Off
-                if (pending > 0 || state.unreported.isNotEmpty() || prompts.isNotEmpty()) {
-                    ranAutoShortcut = exchange(key, startTurnOffs)
+                if (_state.value.destination != dest) {
+                    keys.clear()
+                    updateState(session) { it.startedOver().copy(destination = dest) }
                 }
-                if (turnOffs != startTurnOffs) return@withLock Outcome.Off
-                mutateState { it.copy(lastSyncMs = now()) }
-                Outcome.Synced
+                updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
+                _lastError.value = null
+                val (key, hostPending) = ensureKey(session) ?: return@withLock PhoneSyncOutcome.Off
+                val pending = upload(prefs, key, hostPending, keepaliveMs, session) ?: return@withLock PhoneSyncOutcome.Off
+                if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
+                    ranAutoShortcut = exchange(key, session)
+                    // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
+                    if (turnOffs == session && _state.value.unreported.isNotEmpty()) {
+                        ranAutoShortcut = exchange(key, session) || ranAutoShortcut
+                    }
+                }
+                if (turnOffs != session) return@withLock PhoneSyncOutcome.Off
+                updateState(session) { it.copy(lastSyncMillis = now()) }
+                PhoneSyncOutcome.Synced
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DashboardHttpException) {
-                if (turnOffs != startTurnOffs) Outcome.Off else handleHttpError(e)
-            } catch (t: Throwable) {
-                if (turnOffs != startTurnOffs) return@withLock Outcome.Off
-                val msg = t.message ?: "Phone sync failed."
-                lastError = msg; onPromptsChanged()
-                Outcome.Failed(msg)
+                if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
+            } catch (e: Exception) {
+                if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
+            } finally {
+                _isSyncing.value = false
             }
         }
         if (ranAutoShortcut) onRanWithoutAsking?.invoke()
         return outcome
     }
 
-    private fun handleHttpError(e: DashboardHttpException): Outcome {
-        fun pause(p: PhoneSyncPause) = Outcome.Paused(p).also { mutateState { it.copy(pause = p) } }
-        return when {
-            e.status == 401 || e.status == 403 -> pause(PhoneSyncPause.SignInRequired)
-            e.status == 404 -> pause(SealedHostClient.pluginOffRemedy(e.detail)?.let(PhoneSyncPause::PluginOff) ?: PhoneSyncPause.PluginMissing)
-            e.status == 409 && HostKeyConflict.isKeyLoss(e.detail) -> {
-                keys.clear(); mutateState { it.forgetSent() }; lastError = e.detail; Outcome.Unfinished
+    suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {
+        synchronized(stateLock) {
+            turnOffs += 1
+            _prompts.value = emptyList()
+            approvedOnCard.clear()
+        }
+        _autoAdded.value = null
+        return syncMutex.withLock {
+            keys.clear()
+            deleteRefusedPluginOff = null
+            val deviceId = _state.value.deviceId
+            var deleted = false
+            if (deleteFromHost) {
+                try {
+                    if (wipeCall != null) wipeCall(deviceId)
+                    else host.call("POST", "$BASE/wipe", emptyList(), buildJsonObject { put("device_id", deviceId) })
+                    deleted = true
+                } catch (e: DashboardHttpException) {
+                    val remedy = SealedHostClient.pluginOffRemedy(e.detail)
+                    if (e.status == 404 && remedy == null) deleted = true
+                    else { _lastError.value = describe(e); deleteRefusedPluginOff = remedy }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _lastError.value = describe(e)
+                }
             }
-            e.status == 409 && HostKeyConflict.isNewerPluginStore(e.detail) -> pause(PhoneSyncPause.PluginMissing)
-            e.status == 400 || e.status == 409 || e.status == 413 -> pause(PhoneSyncPause.Refused(e.detail))
-            else -> (e.detail.ifBlank { e.message ?: "HTTP ${e.status}" }).let { lastError = it; Outcome.Failed(it) }
+            updateState { it.startedOver() }
+            deleted
         }
     }
 
-    private suspend fun ensureKey(startTurnOffs: Int): Pair<SealingScheme.SessionKey, Int?>? {
-        val status = host.call("GET", "$BASE/status", listOf("device_id" to state.deviceId), null)
-        if (turnOffs != startTurnOffs) return null
-        val generation = status.str("generation")
-        val device = status["device"] as? JsonObject
-        if (generation != null && state.generation != null && state.generation != generation) mutateState { it.forgetSent() }
-        keys.load()?.takeIf { it.deviceId == state.deviceId && it.kid == device?.str("kid") }?.let { existing ->
-            if (generation != null && generation != state.generation) mutateState { it.copy(generation = generation) }
-            return existing to device?.int("pending")
+    suspend fun approveFromCard(changeId: String, kind: PhoneChange.Kind, sharing: Int) {
+        val existing: PhoneChangePrompt? = synchronized(stateLock) {
+            if (kind !in PULSE_CARD_KINDS || sharing != turnOffs) return
+            val currentNow = now()
+            approvedOnCard.entries.removeAll { it.value.untilMillis <= currentNow }
+            val prompt = _prompts.value.firstOrNull { it.id == changeId }
+            if (prompt == null) {
+                approvedOnCard[changeId] = CardApproval(kind, currentNow + PhoneSyncLimits.CARD_APPROVAL_WINDOW_MS)
+            }
+            prompt
         }
-        val deviceKeys = PhoneCrypto.scheme.newDeviceKeys()
-        val answer = host.call("POST", "$BASE/key", emptyList(), buildJsonObject {
-            put("device_id", state.deviceId)
-            put("device_name", deviceName)
-            put("public_key", NotificationE2E.base64Url(deviceKeys.publicKey))
-        })
-        if (turnOffs != startTurnOffs) return null
-        val hostPublic = answer.str("host_public_key")
-        val kid = answer.str("kid")
-        if (hostPublic == null || kid == null) throw IOException("The host didn't return a key.")
-        val agreed = PhoneCrypto.scheme.agree(deviceKeys, state.deviceId, hostPublic, kid)
-        if (turnOffs != startTurnOffs) return null
-        keys.save(agreed)
-        mutateState { it.forgetSent().copy(generation = answer.str("generation") ?: generation) }
+        if (existing != null && existing.change.kind == kind) answer(existing, approve = true)
+    }
+
+    suspend fun answer(prompt: PhoneChangePrompt, approve: Boolean) {
+        val session = synchronized(stateLock) {
+            _prompts.value = _prompts.value.filterNot { it.id == prompt.id }
+            turnOffs
+        }
+        if (approve) applyNow(prompt.change, auto = false, expectedSession = session)
+        else recordResult(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession = session)
+    }
+
+    suspend fun undo(added: PhoneAutoAdded) {
+        dismissAutoAdded(added)
+        try {
+            if (added.isAlarm) {
+                if (extraChangeHandler != null) extraChangeHandler.undoAlarm(added.itemId)
+                else alarmSource.cancel(added.itemId)
+                return
+            }
+            calendarSource.removeAdded(added.itemId, added.isEvent, currentWindow())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _lastError.value = describe(e)
+        }
+    }
+
+    private suspend fun ensureKey(session: Int): Pair<SealingScheme.SessionKey, Int?>? {
+        val deviceId = _state.value.deviceId
+        val status = host.call("GET", "$BASE/status", listOf("device_id" to deviceId), null)
+        if (turnOffs != session) return null
+        val generation = status.string("generation")
+        val device = status["device"] as? JsonObject
+        val hostKid = device?.string("kid")
+        if (generation != null && _state.value.generation != null && _state.value.generation != generation) {
+            updateState(session) { it.forgettingSent() }
+        }
+        val existing = keys.load()
+        if (existing != null && existing.deviceId == deviceId && existing.kid == hostKid) {
+            if (generation != null && _state.value.generation != generation) updateState(session) { it.copy(generation = generation) }
+            return existing to device.int("pending")
+        }
+        val fresh = PhoneCrypto.scheme.newDeviceKeys()
+        val answer = host.call(
+            "POST", "$BASE/key", emptyList(),
+            buildJsonObject {
+                put("device_id", deviceId); put("device_name", deviceName().ifBlank { "Android" })
+                put("public_key", NotificationE2E.base64Url(fresh.publicKey))
+            },
+        )
+        if (turnOffs != session) return null
+        val hostPublic = answer.string("host_public_key") ?: throw IOException("The host didn't return a key.")
+        val kid = answer.string("kid") ?: throw IOException("The host didn't return a key.")
+        val agreed = PhoneCrypto.scheme.agree(fresh, deviceId, hostPublic, kid)
+        synchronized(stateLock) {
+            if (turnOffs != session) return null
+            keys.save(agreed)
+        }
+        updateState(session) { it.forgettingSent().copy(generation = answer.string("generation") ?: generation) }
         return agreed to null
     }
 
     private suspend fun upload(
-        prefs: PhoneSyncPreferences,
-        key: SealingScheme.SessionKey,
-        hostPending: Int?,
-        keepaliveMs: Long,
-        startTurnOffs: Int,
-    ): Int {
+        prefs: PhoneSyncPreferences, key: SealingScheme.SessionKey, hostPending: Int?, keepaliveMs: Long, session: Int,
+    ): Int? {
         val currentNow = now()
-        val zone = zoneId()
-        val full = state.fingerprint != prefs.fingerprint ||
-            state.lastFullSyncMs == null || (currentNow - state.lastFullSyncMs!!) > PhoneSyncLimits.FULL_SYNC_INTERVAL_MS
-        val batch = linkedMapOf<String, JsonElement>(
-            "sent_at" to JsonPrimitive(PhoneDates.format(currentNow, zone)),
-            "time_zone" to JsonPrimitive(zone.id),
+        val z = zone()
+        val cur = _state.value
+        val full = cur.fingerprint != prefs.fingerprint || cur.lastFullSyncMillis == null ||
+            (currentNow - cur.lastFullSyncMillis) > PhoneSyncLimits.FULL_SYNC_INTERVAL_MS
+        val window = currentWindow()
+        val access = calendarSource.eventAccess
+        val remindersAuth = calendarSource.remindersAuthorized
+        val batchMap = linkedMapOf<String, JsonElement>(
+            "sent_at" to JsonPrimitive(PhoneDates.format(currentNow, z)),
+            "time_zone" to JsonPrimitive(z.id),
             "sharing" to effectiveSharing(
                 preferences = prefs,
-                calendarAccess = calendarSource.eventAccess,
-                remindersAuthorized = calendarSource.remindersAuthorized,
+                access = access,
+                remindersAuthorized = remindersAuth,
                 alarmsAuthorized = alarmSource.authorized,
                 contactsEditable = contactsSource.access.canWrite,
             ),
         )
-        suspend fun putSection(keyName: String, enabled: Boolean, prev: String?, build: suspend () -> JsonElement?): String? {
-            if (!enabled) return null
-            val el = build() ?: return prev
-            val hash = hashJson(el)
-            if (full || hash != prev) batch[keyName] = el
-            return hash
+
+        val readsEvents = prefs.calendar.reads && access.reads
+        val readsReminders = prefs.reminders && remindersAuth
+        val hiddenShared = prefs.hiddenCalendars.map { PhoneHash.hashed("c_", it) }.toSet()
+        val calendarsArr = JsonArray(
+            withContext(Dispatchers.IO) { calendarSource.calendars(readsEvents, readsReminders) }
+                .filterNot { it.string("id") in hiddenShared },
+        )
+        val calendarsHash = PhoneHash.sha256Hex(calendarsArr)
+        if (full || calendarsHash != cur.calendarsHash) batchMap["calendars"] = calendarsArr
+
+        fun sectionJson(s: Section, range: LongRange? = null) = buildJsonObject {
+            put("full", full)
+            range?.let { put("from", PhoneDates.format(it.first, z)); put("to", PhoneDates.format(it.last, z)) }
+            put("upsert", JsonArray(s.upsert))
+            put("delete", JsonArray(s.delete.map(::JsonPrimitive)))
         }
-        fun putDiff(keyName: String, items: List<JsonObject>, sent: Map<String, String>, limit: Int, extra: Map<String, JsonElement> = emptyMap()): Map<String, String> {
-            val sec = diff(items, sent, full, truncated = items.size >= limit)
-            if (full || sec.upsert.isNotEmpty() || sec.delete.isNotEmpty()) {
-                batch[keyName] = JsonObject(extra + mapOf(
-                    "full" to JsonPrimitive(full), "upsert" to JsonArray(sec.upsert), "delete" to JsonArray(sec.delete.map(::JsonPrimitive)),
-                ))
-            }
-            return sec.hashes
-        }
 
-        val readsEvents = prefs.calendar.reads && calendarSource.eventAccess == PhoneCalendarAccess.FULL
-        val readsReminders = prefs.reminders && calendarSource.remindersAuthorized
-        val calendars = calendarSource.calendars(readsEvents, readsReminders)
-        val newCalendarsHash = putSection("calendars", calendars.isNotEmpty() || state.calendarsHash != null, state.calendarsHash) { JsonArray(calendars) }
+        val newEventHashes = if (readsEvents) {
+            val items = calendarSource.events(window.first, window.last, prefs.hiddenCalendars, prefs.details, prefs.details && prefs.attendeeEmails, PhoneSyncLimits.MAX_EVENTS)
+            diff(items, cur.eventHashes, full, items.size >= PhoneSyncLimits.MAX_EVENTS).also { s ->
+                if (full || s.upsert.isNotEmpty() || s.delete.isNotEmpty()) batchMap["events"] = sectionJson(s, window)
+            }.hashes
+        } else emptyMap()
 
-        val (windowFrom, windowTo) = calendarWindow(currentNow, zone, prefs.window)
-        val newEventHashes = if (readsEvents) putDiff(
-            "events",
-            calendarSource.events(windowFrom, windowTo, prefs.hiddenCalendars, prefs.details, prefs.details && prefs.attendeeEmails, PhoneSyncLimits.MAX_EVENTS),
-            state.eventHashes, PhoneSyncLimits.MAX_EVENTS,
-            mapOf("from" to JsonPrimitive(PhoneDates.format(windowFrom, zone)), "to" to JsonPrimitive(PhoneDates.format(windowTo, zone))),
-        ) else emptyMap()
-        val newReminderHashes = if (readsReminders) putDiff(
-            "reminders",
-            calendarSource.reminders(prefs.hiddenCalendars, prefs.details, currentNow - PhoneSyncLimits.COMPLETED_REMINDER_DAYS * 86_400_000L, PhoneSyncLimits.MAX_REMINDERS),
-            state.reminderHashes, PhoneSyncLimits.MAX_REMINDERS,
-        ) else emptyMap()
+        val newReminderHashes = if (readsReminders) {
+            val since = currentNow - PhoneSyncLimits.COMPLETED_REMINDER_DAYS.toLong() * 86_400_000L
+            val items = calendarSource.reminders(prefs.hiddenCalendars, prefs.details, since, PhoneSyncLimits.MAX_REMINDERS)
+            diff(items, cur.reminderHashes, full, items.size >= PhoneSyncLimits.MAX_REMINDERS).also { s ->
+                if (full || s.upsert.isNotEmpty() || s.delete.isNotEmpty()) batchMap["reminders"] = sectionJson(s)
+            }.hashes
+        } else emptyMap()
 
-        var newStatusHash = state.statusHash
+        var newStatusHash = cur.statusHash
         var statusSent = false
         if (prefs.status) {
             val rawStatus = statusSource.snapshot(currentNow)
-            val hash = hashJson(comparableStatus(rawStatus))
-            val stale = state.statusSentAtMs == null || (currentNow - state.statusSentAtMs!!) > PhoneSyncLimits.STATUS_REFRESH_MS
-            if (full || statusAsked || hash != state.statusHash || stale) {
-                batch["status"] = JsonObject(rawStatus + ("at" to JsonPrimitive(PhoneDates.format(currentNow, zone))))
-                newStatusHash = hash
-                statusSent = true
+            if (rawStatus != null) {
+                val hash = PhoneHash.sha256Hex(comparableStatus(rawStatus))
+                val stale = cur.statusSentAtMillis == null || (currentNow - cur.statusSentAtMillis) > PhoneSyncLimits.STATUS_REFRESH_MS
+                if (full || statusAsked || hash != cur.statusHash || stale) {
+                    batchMap["status"] = JsonObject(rawStatus + ("at" to JsonPrimitive(PhoneDates.format(currentNow, z))))
+                    newStatusHash = hash
+                    statusSent = true
+                }
             }
         } else newStatusHash = null
 
-        var newFocusHash = state.focusHash
+        var newFocusHash = cur.focusHash
         if (prefs.focus) {
-            val focusJson = focusProvider()?.toWireJson(zone)
+            val focusJson = focusProvider()?.toWireJson(z)
             if (focusJson != null) {
-                val hash = hashJson(JsonObject(focusJson.filterKeys { it != "at" }))
-                if (full || hash != state.focusHash) {
-                    batch["focus"] = focusJson
+                val hash = PhoneHash.sha256Hex(JsonObject(focusJson.filterKeys { it != "at" }))
+                if (full || hash != cur.focusHash) {
+                    batchMap["focus"] = focusJson
                     newFocusHash = hash
                 }
             }
         } else newFocusHash = null
 
-        val newAlarmsHash = putSection("alarms", prefs.alarms && alarmSource.authorized, state.alarmsHash) { alarmSource.alarms(currentNow, zone)?.let(::JsonArray) }
-        val newContactsHash = putSection("contacts", prefs.contacts, state.contactsHash) { refreshPeople(); JsonArray(people.map(PhonePerson::toWireJson)) }
-        val newShortcutsHash = putSection("shortcuts", prefs.shortcuts, state.shortcutsHash) { JsonArray(prefs.shortcutList.map(PhoneShortcut::toWireJson)) }
-
-        if (turnOffs != startTurnOffs) return 0
-        val batchObj = JsonObject(batch)
-        val frameHash = hashJson(frameOf(batchObj))
-        val shouldSend = carriesNews(batchObj) || frameHash != state.frameHash || hostPending == null ||
-            state.lastIngestMs == null || (currentNow - state.lastIngestMs!!) >= keepaliveMs
-        var pending = hostPending ?: 0
-        if (shouldSend) {
-            if (frameHash != state.frameHash && state.frameHash != null) mutateState { it.copy(frameHash = null) }
-            for (part in parts(batchObj, PhoneSyncLimits.BATCH_ITEMS, PhoneSyncLimits.BATCH_BYTES)) {
-                if (turnOffs != startTurnOffs) return 0
-                val batchId = newPhoneId()
-                val plaintext = canonicalJson(JsonObject(part + ("batch_id" to JsonPrimitive(batchId)))).toByteArray()
-                pending = host.call("POST", "$BASE/ingest", emptyList(), PhoneCrypto.scheme.envelope(plaintext, key, batchId, state.deviceId)).int("pending") ?: 0
-            }
-            if (turnOffs != startTurnOffs) return 0
-            mutateState { it.copy(frameHash = frameHash, lastIngestMs = currentNow) }
+        suspend fun putOptionalSection(keyName: String, enabled: Boolean, prev: String?, build: suspend () -> JsonElement?): String? {
+            if (!enabled) return null
+            val el = build() ?: return prev
+            val hash = PhoneHash.sha256Hex(el)
+            if (full || hash != prev) batchMap[keyName] = el
+            return hash
         }
-        if (turnOffs != startTurnOffs) return 0
-        mutateState {
+        val newAlarmsHash = putOptionalSection("alarms", prefs.alarms && alarmSource.authorized, cur.alarmsHash) {
+            alarmSource.alarms(currentNow, z)?.let(::JsonArray)
+        }
+        val newContactsHash = putOptionalSection("contacts", prefs.contacts, cur.contactsHash) {
+            refreshPeople()
+            JsonArray(_people.value.map(PhonePerson::toWireJson))
+        }
+        val newShortcutsHash = putOptionalSection("shortcuts", prefs.shortcuts, cur.shortcutsHash) {
+            JsonArray(prefs.shortcutList.map(PhoneShortcut::toWireJson))
+        }
+
+        if (turnOffs != session) return null
+        val batch = JsonObject(batchMap)
+        val frame = PhoneHash.sha256Hex(frameOf(batch))
+        val keepaliveDue = cur.lastIngestMillis == null || (currentNow - cur.lastIngestMillis) >= keepaliveMs
+        val send = carriesNews(batch) || frame != cur.frameHash || hostPending == null || keepaliveDue
+        var pending = hostPending ?: 0
+        if (send) {
+            val chunks = parts(batch, PhoneSyncLimits.BATCH_ITEMS, PhoneSyncLimits.BATCH_BYTES)
+            if (frame != cur.frameHash && cur.frameHash != null) updateState(session) { it.copy(frameHash = null) }
+            for (chunk in chunks) {
+                if (turnOffs != session) return null
+                val batchId = LocationIds.hex(16)
+                val plain = PhoneHash.canonicalJson(JsonObject(chunk + ("batch_id" to JsonPrimitive(batchId)))).toByteArray()
+                val env = PhoneCrypto.scheme.envelope(plain, key, batchId, _state.value.deviceId)
+                pending = host.call("POST", "$BASE/ingest", emptyList(), env).int("pending") ?: 0
+            }
+        }
+        if (turnOffs != session) return null
+        updateState(session) {
             it.copy(
-                eventHashes = newEventHashes, reminderHashes = newReminderHashes, calendarsHash = newCalendarsHash,
-                statusHash = newStatusHash, statusSentAtMs = if (statusSent) currentNow else it.statusSentAtMs,
+                eventHashes = newEventHashes, reminderHashes = newReminderHashes, calendarsHash = calendarsHash,
+                statusHash = newStatusHash, statusSentAtMillis = if (statusSent) currentNow else it.statusSentAtMillis,
                 focusHash = newFocusHash, alarmsHash = newAlarmsHash, contactsHash = newContactsHash, shortcutsHash = newShortcutsHash,
-                fingerprint = prefs.fingerprint, lastFullSyncMs = if (full) currentNow else it.lastFullSyncMs,
+                fingerprint = prefs.fingerprint,
+                frameHash = if (send) frame else it.frameHash,
+                lastIngestMillis = if (send) currentNow else it.lastIngestMillis,
+                lastFullSyncMillis = if (full) currentNow else it.lastFullSyncMillis,
             )
         }
         if (statusSent) statusAsked = false
         return pending
     }
 
-    /** Exchanges outcomes for waiting changes; follows up once if immediate outcomes were produced. */
-    private suspend fun exchange(key: SealingScheme.SessionKey, startTurnOffs: Int, depth: Int = 0): Boolean {
-        val callId = newPhoneId()
-        val reporting = synchronized(stateLock) { state.unreported.toList() }
-        val payload = buildJsonObject { put("call_id", callId); put("results", PhoneChangeResult.toWireJsonList(reporting)) }
-        val envelope = PhoneCrypto.exchangeEnvelope(canonicalJson(payload).toByteArray(), "changes", key, state.deviceId, callId)
-        val opened = PhoneCrypto.openExchangeAnswer(host.call("POST", "$BASE/exchange", emptyList(), envelope), "changes", key, state.deviceId, callId)
+    private suspend fun exchange(key: SealingScheme.SessionKey, session: Int): Boolean {
+        if (turnOffs != session) return false
+        val callId = LocationIds.hex(16)
+        val reporting = _state.value.unreported
+        val payload = buildJsonObject { put("call_id", callId); put("results", PhoneChangeResult.toWireJsonArray(reporting)) }
+        val body = PhoneCrypto.exchangeEnvelope(PhoneHash.canonicalJson(payload).toByteArray(), "changes", key, _state.value.deviceId, callId)
+        val answer = host.call("POST", "$BASE/exchange", emptyList(), body)
+        if (turnOffs != session) return false
+        val opened = PhoneCrypto.openExchangeAnswer(answer, "changes", key, _state.value.deviceId, callId)
             ?: throw SealingScheme.Failure("malformed exchange answer")
-        val json = runCatching { Json.parseToJsonElement(String(opened)) as? JsonObject }.getOrNull()
+        val json = Json.parseToJsonElement(opened.toString(Charsets.UTF_8)) as? JsonObject
             ?: throw SealingScheme.Failure("malformed exchange answer")
-        if (json.str("call_id") != callId) throw SealingScheme.Failure("mismatched exchange call_id")
-        if (turnOffs != startTurnOffs) return false
+        if (json.string("call_id") != callId) throw SealingScheme.Failure("exchange call_id mismatch")
 
-        val changes = (json["changes"] as? JsonArray)?.mapNotNull(PhoneChange::fromJson).orEmpty()
+        val reportedSet = reporting.toSet()
+        val changes = (json["changes"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(PhoneChange::fromJson) }
         val waitingIds = changes.map { it.id }.toSet()
-        mutateState { cur ->
-            val rem = cur.unreported.filterNot { it in reporting }
-            cur.copy(unreported = rem, answered = cur.answered.filter { (k, v) -> k in waitingIds || v in rem })
+        updateState(session) { cur ->
+            val rem = cur.unreported.filterNot { it in reportedSet }
+            val remSet = rem.toSet()
+            cur.copy(unreported = rem, answered = cur.answered.filter { (id, res) -> id in waitingIds || res in remSet })
         }
 
-        fun queueUnreported(r: PhoneChangeResult) = mutateState { cur ->
-            if (r in cur.unreported) cur else cur.copy(unreported = cur.unreported + r)
-        }
+        val prefs = _preferences.value
         var ranAutoShortcut = false
         val fresh = mutableListOf<PhoneChangePrompt>()
         for (change in changes) {
-            if (turnOffs != startTurnOffs) return false
-            if (change.id in applying) continue
-            state.answered[change.id]?.let { queueUnreported(it); continue }
-            if (!preferences.allows(change.kind)) {
-                queueUnreported(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = refusalNote(change.kind)))
-                continue
-            }
-            if (change.kind == PhoneChange.Kind.RUN_SHORTCUT && change.fields.shortcut?.let(preferences::listedShortcut) == null) {
-                record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = "The user doesn't let Hermes run a shortcut by that name any more"))
+            if (turnOffs != session) return false
+            val isApplying = synchronized(stateLock) { change.id in applying }
+            if (isApplying) continue
+            _state.value.answered[change.id]?.let { known -> queueUnreported(known, session); continue }
+            if (!prefs.allows(change.kind)) { queueUnreported(refusal(change), session); continue }
+            if (extraChangeHandler == null && change.kind == PhoneChange.Kind.RUN_SHORTCUT &&
+                change.fields.shortcut?.let(prefs::listedShortcut) == null
+            ) {
+                recordResult(
+                    PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = "The user doesn't let Hermes run a shortcut by that name any more"),
+                    expectedSession = session,
+                )
                 continue
             }
             val approved = synchronized(stateLock) { approvedOnCard.remove(change.id) }
             when {
-                approved != null && approved.untilMs > now() && approved.kind == change.kind -> applyNow(change, auto = false)
-                change.auto && change.kind.addsWithoutAsking && preferences.autoAdd -> applyNow(change, auto = true)
-                change.kind == PhoneChange.Kind.RUN_SHORTCUT && change.auto && preferences.effectiveShortcutsAuto && shortcutRunner.canRun -> {
+                approved != null && approved.untilMillis > now() && approved.kind == change.kind ->
+                    applyNow(change, auto = false, expectedSession = session)
+                change.auto && change.kind.addsWithoutAsking && prefs.autoAdd ->
+                    applyNow(change, auto = true, expectedSession = session)
+                extraChangeHandler == null && change.kind == PhoneChange.Kind.RUN_SHORTCUT &&
+                    change.auto && prefs.effectiveShortcutsAuto && shortcutRunner.canRun -> {
                     val scope = asyncScope
                     if (scope != null) {
-                        applying.add(change.id)
-                        scope.launch { applyNow(change, auto = true, alreadyClaimed = true); onRanWithoutAsking?.invoke() }
+                        val claimed = synchronized(stateLock) { applying.add(change.id) }
+                        if (claimed) {
+                            scope.launch {
+                                applyNow(change, auto = true, expectedSession = session, alreadyClaimed = true)
+                                onRanWithoutAsking?.invoke()
+                            }
+                        }
                     } else {
-                        applyNow(change, auto = true)
+                        applyNow(change, auto = true, expectedSession = session)
                         ranAutoShortcut = true
                     }
                 }
-                else -> fresh += PhoneChangePrompt(change, calendarTitle(change), alarmTitle(change), personName(change))
+                else -> fresh += PhoneChangePrompt(
+                    change = change, calendarTitle = calendarTitleFor(change),
+                    alarmTitle = alarmTitleFor(change), personName = personNameFor(change),
+                )
             }
         }
-        val t = now()
+        val currentNow = now()
         synchronized(stateLock) {
-            prompts = fresh.filter { p -> approvedOnCard[p.id]?.let { it.kind != p.change.kind || it.untilMs <= t } ?: true }
-        }
-        onPromptsChanged()
-        // Report immediate outcomes (auto-added alarms/timers, card approvals, refusals) in the same sync pass.
-        if (depth < 2 && turnOffs == startTurnOffs && state.unreported.isNotEmpty()) {
-            ranAutoShortcut = exchange(key, startTurnOffs, depth + 1) || ranAutoShortcut
+            if (session == turnOffs) {
+                _prompts.value = fresh.filter { p ->
+                    approvedOnCard[p.id]?.let { it.kind != p.change.kind || it.untilMillis <= currentNow } ?: true
+                }
+            }
         }
         return ranAutoShortcut
     }
 
-    suspend fun approveFromCard(changeId: String, kind: PhoneChange.Kind, sharing: Int) {
-        if (kind !in PULSE_CARD_KINDS || sharing != turnOffs) return
-        val t = now()
-        val existing = synchronized(stateLock) {
-            approvedOnCard.entries.removeAll { it.value.untilMs <= t }
-            prompts.firstOrNull { it.id == changeId } ?: run {
-                approvedOnCard[changeId] = CardApproval(kind, t + CARD_APPROVAL_WINDOW_MS)
-                null
-            }
+    private suspend fun applyNow(
+        change: PhoneChange,
+        auto: Boolean,
+        expectedSession: Int = turnOffs,
+        alreadyClaimed: Boolean = false,
+    ) {
+        val claimed = if (alreadyClaimed) true else synchronized(stateLock) {
+            if (expectedSession != turnOffs || _state.value.answered.containsKey(change.id)) false
+            else applying.add(change.id)
         }
-        if (existing != null && existing.change.kind == kind) answer(existing, approve = true)
-    }
-
-    suspend fun answer(prompt: PhoneChangePrompt, approve: Boolean) {
-        synchronized(stateLock) { prompts = prompts.filterNot { it.id == prompt.id } }
-        onPromptsChanged()
-        if (approve) applyNow(prompt.change, auto = false)
-        else record(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED))
-    }
-
-    suspend fun undoAutoAdded() {
-        val added = synchronized(stateLock) { autoAdded.also { autoAdded = null } } ?: return
-        onPromptsChanged()
+        if (!claimed) return
         try {
-            if (added.isAlarm) alarmSource.cancel(added.itemId) else calendarSource.removeAdded(added.itemId, added.isEvent)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            lastError = t.message; onPromptsChanged()
-        }
-    }
-
-    /** Immediately wipes local key, preferences, prompts, and sync state when a dashboard is removed. */
-    fun clearForForgottenDashboard() {
-        val cleared = PhoneSyncPreferences()
-        synchronized(stateLock) {
-            turnOffs += 1
-            prompts = emptyList(); approvedOnCard.clear(); autoAdded = null
-            preferences = cleared
-        }
-        onPreferences(cleared)
-        keys.clear()
-        mutateState { it.startOver(keepingDevice = false) }
-        onPromptsChanged()
-    }
-
-    suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {
-        synchronized(stateLock) {
-            turnOffs += 1
-            prompts = emptyList(); approvedOnCard.clear(); autoAdded = null
-        }
-        onPromptsChanged()
-        return syncMutex.withLock {
-            val deviceIdToWipe = synchronized(stateLock) { state.deviceId }
-            keys.clear()
-            var deleted = false
-            if (deleteFromHost) {
-                try {
-                    if (wipeCall != null) wipeCall(deviceIdToWipe)
-                    else host.call("POST", "$BASE/wipe", emptyList(), buildJsonObject { put("device_id", deviceIdToWipe) })
-                    deleted = true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: DashboardHttpException) {
-                    if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) deleted = true
-                    else lastError = e.detail.ifBlank { e.message }
-                } catch (t: Throwable) {
-                    lastError = t.message
+            if (!_preferences.value.allows(change.kind)) { recordResult(refusal(change), expectedSession); return }
+            if (!change.kind.isEvent && !change.kind.isReminder) {
+                if (extraChangeHandler != null) {
+                    recordResult(extraChangeHandler.apply(change) ?: refusal(change), expectedSession)
+                } else when {
+                    change.kind.isAlarm -> applyAlarm(change, auto, expectedSession)
+                    change.kind == PhoneChange.Kind.RUN_SHORTCUT -> applyShortcut(change, expectedSession)
+                    change.kind.isContact -> applyContact(change, expectedSession)
+                    else -> recordResult(refusal(change), expectedSession)
                 }
-            }
-            mutateState { it.startOver() }
-            onPromptsChanged()
-            deleted
-        }
-    }
-
-    private suspend fun applyNow(change: PhoneChange, auto: Boolean, alreadyClaimed: Boolean = false) {
-        if (state.answered[change.id] != null) { if (alreadyClaimed) applying.remove(change.id); return }
-        if (!alreadyClaimed && !applying.add(change.id)) return
-        try {
-            if (!preferences.allows(change.kind)) {
-                record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = refusalNote(change.kind)))
                 return
             }
-            when {
-                change.kind.isAlarm -> applyAlarm(change, auto)
-                change.kind == PhoneChange.Kind.RUN_SHORTCUT -> applyShortcut(change)
-                change.kind.isContact -> applyContact(change)
-                else -> applyCalendarOrReminder(change, auto)
+            try {
+                val itemId = calendarSource.apply(change, currentWindow())
+                recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId), expectedSession)
+                if (change.kind.isAddition && itemId != null && expectedSession == turnOffs) {
+                    updateState { cur ->
+                        if (change.kind.isEvent) cur.copy(eventHashes = mapOf(itemId to "") + cur.eventHashes)
+                        else cur.copy(reminderHashes = mapOf(itemId to "") + cur.reminderHashes)
+                    }
+                }
+                if (auto && itemId != null && expectedSession == turnOffs) {
+                    _autoAdded.value = PhoneAutoAdded(change.id, itemId, change.fields.title.orEmpty(), calendarTitleFor(change), change.kind.isEvent)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = describe(e)
+                recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+                if (!auto) _lastError.value = msg
             }
         } finally {
-            applying.remove(change.id)
+            synchronized(stateLock) { applying.remove(change.id) }
         }
     }
 
-    private suspend inline fun runChange(change: PhoneChange, auto: Boolean, fallback: String, block: () -> Unit) {
+    private suspend fun applyAlarm(change: PhoneChange, auto: Boolean, expectedSession: Int) {
         try {
-            block()
+            val id = alarmSource.apply(change, now())
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = id), expectedSession)
+            if (auto && (change.kind == PhoneChange.Kind.SET_ALARM || change.kind == PhoneChange.Kind.SET_TIMER) && expectedSession == turnOffs) {
+                val label = change.fields.label ?: if (change.kind == PhoneChange.Kind.SET_TIMER) "Timer" else "Alarm"
+                _autoAdded.value = PhoneAutoAdded(change.id, id, label, isEvent = false, isAlarm = true)
+            }
         } catch (e: CancellationException) {
             throw e
-        } catch (t: Throwable) {
-            val msg = t.message ?: fallback
-            record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg))
-            if (!auto) lastError = msg
-            onPromptsChanged()
+        } catch (e: Exception) {
+            val msg = describe(e)
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+            if (!auto) _lastError.value = msg
         }
     }
 
-    private suspend fun applyCalendarOrReminder(change: PhoneChange, auto: Boolean) = runChange(change, auto, "Change failed") {
-        val (fromMs, toMs) = calendarWindow(now(), zoneId(), preferences.window)
-        val itemId = calendarSource.apply(change, fromMs, toMs)
-        record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = itemId))
-        if (change.kind.isAddition && itemId != null) {
-            if (change.kind.isEvent) mutateState { if (itemId in it.eventHashes) it else it.copy(eventHashes = it.eventHashes + (itemId to "")) }
-            else mutateState { if (itemId in it.reminderHashes) it else it.copy(reminderHashes = it.reminderHashes + (itemId to "")) }
-        }
-        if (auto && itemId != null) {
-            synchronized(stateLock) {
-                autoAdded = PhoneAutoAdded(change.id, itemId, change.fields.title.orEmpty(), calendarSource.calendarTitle(change.fields.calendarId ?: change.fields.listId, change.kind.isEvent), change.kind.isEvent)
-            }
-            onPromptsChanged()
-        }
-    }
-
-    private suspend fun applyAlarm(change: PhoneChange, auto: Boolean) = runChange(change, auto, "Alarm failed") {
-        val alarmId = alarmSource.apply(change, now())
-        record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = alarmId))
-        if (auto) {
-            synchronized(stateLock) {
-                autoAdded = PhoneAutoAdded(change.id, alarmId, alarmSummaryText(change.fields, change.kind), isAlarm = true)
-            }
-            onPromptsChanged()
-        }
-    }
-
-    private suspend fun applyShortcut(change: PhoneChange) {
-        val listed = change.fields.shortcut?.let(preferences::listedShortcut) ?: run {
-            record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = "The user doesn't let Hermes run a shortcut by that name any more"))
+    private suspend fun applyShortcut(change: PhoneChange, expectedSession: Int) {
+        val shortcut = change.fields.shortcut?.let(_preferences.value::listedShortcut)
+        if (shortcut == null) {
+            recordResult(
+                PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = "The user doesn't let Hermes run a shortcut by that name any more"),
+                expectedSession,
+            )
             return
         }
-        val asker = ShortcutAsker(state.deviceId, turnOffs, preferences.destination)
+        val asker = synchronized(stateLock) { ShortcutAsker(_state.value.deviceId, turnOffs, _preferences.value.destination) }
+        fun sameAsker(): Boolean = synchronized(stateLock) {
+            _state.value.deviceId == asker.deviceId && turnOffs == asker.turnOffs &&
+                _preferences.value.destination == asker.destination && _preferences.value.shortcuts
+        }
         try {
-            val output = shortcutRunner.run(listed, change.fields.input)
-            if (stillAsked(asker)) record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, result = output?.take(PhoneChangeResult.RESULT_CHARS)))
+            val output = shortcutRunner.run(shortcut, change.fields.input)
+            if (!sameAsker()) return
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, result = output), expectedSession)
         } catch (e: CancellationException) {
             throw e
         } catch (_: PhoneShortcutError.Cancelled) {
-            if (stillAsked(asker)) record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.DISMISSED, note = "The user cancelled the shortcut"))
+            if (sameAsker()) recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession)
         } catch (_: PhoneShortcutError.NotOnScreen) {
-            return // Leave unanswered so the card comes back on the next exchange.
-        } catch (t: Throwable) {
-            if (!stillAsked(asker)) return
-            val note = shortcutNote(t)
-            record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = note))
-            lastError = t.message ?: note; onPromptsChanged()
+            // Leave unanswered so the card returns on the next exchange when Conduit is open.
+        } catch (e: Exception) {
+            if (!sameAsker()) return
+            val msg = describe(e)
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+            _lastError.value = msg
         }
     }
 
-    private fun stillAsked(a: ShortcutAsker): Boolean =
-        state.deviceId == a.deviceId && turnOffs == a.turnOffs && preferences.destination == a.destination && preferences.shortcuts
-
-    private suspend fun applyContact(change: PhoneChange) {
-        var person: PhonePerson? = null
-        var contactId: String? = null
-        if (change.kind != PhoneChange.Kind.ADD_CONTACT) {
-            person = change.contactId?.let { id -> people.firstOrNull { it.id == id } } ?: run {
-                record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = "That person isn't among the people the user picked any more"))
-                return
+    private suspend fun applyContact(change: PhoneChange, expectedSession: Int) {
+        try {
+            val target = change.contactId?.let { id -> _people.value.firstOrNull { it.id == id } }
+            val existingId = if (change.kind == PhoneChange.Kind.ADD_CONTACT) null else {
+                target?.contactId ?: change.contactId?.let { id -> contactsSource.identifiers(setOf(id))?.get(id) }
+                    ?: throw PhoneContactChangeError.NotFound()
             }
-            contactId = person.contactId ?: if (contactsSource.access.canRead) contactsSource.identifiers(setOf(person.id))?.get(person.id) else null
-        }
-        runChange(change, auto = false, fallback = "Contact update failed") {
-            val identifier = contactsSource.applyChange(change, contactId)
+            val nativeId = contactsSource.applyChange(change, existingId)
+            val sharedId = PhonePerson.idForContact(nativeId)
             when (change.kind) {
-                PhoneChange.Kind.ADD_CONTACT -> {
-                    val edit = change.fields.contact
-                    val base = (contactsSource.read(listOf(identifier))[identifier] as? PhoneContactRead.Person)?.person ?: PhonePerson(
-                        id = PhonePerson.idForContact(identifier),
-                        name = change.fields.personName ?: listOfNotNull(edit?.givenName, edit?.familyName).joinToString(" ").ifEmpty { edit?.organization ?: "Contact" },
-                        nickname = edit?.nickname, organization = edit?.organization,
-                        phones = edit?.phones.orEmpty(), emails = edit?.emails.orEmpty(), birthday = edit?.birthday,
-                    )
-                    val added = base.copy(contactId = identifier, relation = edit?.relation)
-                    savePeople(PhonePeopleStore.merging(listOf(added), people))
-                    record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = added.id))
-                }
                 PhoneChange.Kind.DELETE_CONTACT -> {
-                    savePeople(people.filterNot { it.id == person?.id })
-                    record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = person?.id))
+                    val removeId = change.contactId ?: sharedId
+                    savePeople(_people.value.filterNot { it.id == removeId || it.contactId == nativeId })
                 }
-                else -> {
-                    change.fields.contact?.relation?.let { rel ->
-                        if (person != null) savePeople(people.map { if (it.id == person.id) it.copy(relation = rel) else it })
+                PhoneChange.Kind.ADD_CONTACT, PhoneChange.Kind.UPDATE_CONTACT -> {
+                    val updated = (contactsSource.read(listOf(nativeId))[nativeId] as? PhoneContactRead.Person)?.person
+                    if (updated != null) {
+                        val rel = change.fields.contact?.relation ?: target?.relation
+                        val merged = updated.copy(relation = rel)
+                        val cur = _people.value
+                        val idx = cur.indexOfFirst { it.id == merged.id }
+                        savePeople(if (idx >= 0) cur.toMutableList().apply { set(idx, merged) } else cur + merged)
+                    } else if (target != null && change.fields.contact?.relation != null) {
+                        savePeople(_people.value.map { if (it.id == target.id) it.copy(relation = change.fields.contact.relation) else it })
                     }
-                    refreshPeople()
-                    record(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = person?.id))
                 }
+                else -> Unit
             }
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = sharedId), expectedSession)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = describe(e)
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+            _lastError.value = msg
         }
     }
 
-    private fun calendarTitle(c: PhoneChange): String? =
-        if (c.kind.isAlarm || c.kind == PhoneChange.Kind.RUN_SHORTCUT || c.kind.isContact || c.kind == PhoneChange.Kind.SEND_PHOTO) null
-        else calendarSource.calendarTitle(c.fields.calendarId ?: c.fields.listId, c.kind.isEvent)
+    private fun alarmTitleFor(change: PhoneChange): String? =
+        extraChangeHandler?.alarmTitle(change) ?: change.alarmId?.let(alarmSource::title)
 
-    private fun personName(c: PhoneChange): String? =
-        if (!c.kind.isContact || c.kind == PhoneChange.Kind.ADD_CONTACT) null else people.firstOrNull { it.id == c.contactId }?.name
+    private fun personNameFor(change: PhoneChange): String? =
+        extraChangeHandler?.personName(change) ?: change.contactId?.let { id -> _people.value.firstOrNull { it.id == id }?.name }
 
-    private fun alarmTitle(c: PhoneChange): String? {
-        if (c.kind != PhoneChange.Kind.CANCEL_ALARM) return null
-        val id = c.alarmId?.lowercase(Locale.ROOT) ?: return null
-        val alarm = alarmSource.alarms(now(), zoneId())?.firstOrNull { it.str("id")?.lowercase(Locale.ROOT) == id } ?: return null
-        val ring = alarm.str("fires_at")?.let(PhoneDates::parse)?.let(::formatDisplayDateTime)
-        return listOfNotNull(alarm.str("label"), ring).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    private fun refusal(change: PhoneChange) =
+        PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = refusalNote(change.kind))
+
+    private fun queueUnreported(result: PhoneChangeResult, expectedSession: Int? = null) = updateState(expectedSession) { cur ->
+        if (result in cur.unreported) cur else cur.copy(unreported = cur.unreported + result)
     }
 
-    private fun alarmSummaryText(f: PhoneChangeFields, kind: PhoneChange.Kind): String = buildList {
-        f.label?.let(::add)
-        when {
-            kind == PhoneChange.Kind.SET_TIMER && f.seconds != null -> add(formatDurationShort(f.seconds))
-            f.atMs != null -> add(formatDisplayDateTime(f.atMs))
-            f.time != null -> add(f.time.text)
-        }
-    }.ifEmpty { listOf(if (kind == PhoneChange.Kind.SET_TIMER) "Timer" else "Alarm") }.joinToString(" · ")
+    private suspend fun calendarTitleFor(change: PhoneChange): String? =
+        if (change.kind.isEvent || change.kind.isReminder) {
+            withContext(Dispatchers.IO) {
+                calendarSource.calendarTitle(change.fields.calendarId ?: change.fields.listId, change.kind.isEvent)
+            }
+        } else null
 
-    private fun formatDisplayDateTime(epochMs: Long): String =
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))
-
-    private fun record(result: PhoneChangeResult) = mutateState { cur ->
-        cur.copy(
-            answered = cur.answered + (result.id to result),
-            unreported = if (result in cur.unreported) cur.unreported else cur.unreported + result,
-        )
+    private fun recordResult(result: PhoneChangeResult, expectedSession: Int = turnOffs) {
+        updateState(expectedSession) { it.copy(answered = it.answered + (result.id to result), unreported = it.unreported + result) }
     }
 
-    private fun mutateState(transform: (PhoneSyncState) -> PhoneSyncState) {
-        val updated = synchronized(stateLock) {
-            val next = transform(state)
-            if (next == state) return
-            state = next
-            next
+    private fun handleHttpError(e: DashboardHttpException, session: Int): PhoneSyncOutcome {
+        fun pause(p: PhoneSyncPause) = PhoneSyncOutcome.Paused(p).also { updateState(session) { it.copy(pause = p) } }
+        return when {
+            e.status == 401 || e.status == 403 -> pause(PhoneSyncPause.SignInRequired)
+            e.status == 404 -> pause(SealedHostClient.pluginOffRemedy(e.detail)?.let(PhoneSyncPause::PluginOff) ?: PhoneSyncPause.PluginMissing)
+            e.status == 409 && HostKeyConflict.isKeyLoss(e.detail) -> {
+                keys.clear(); updateState(session) { it.forgettingSent() }; _lastError.value = e.detail; PhoneSyncOutcome.Unfinished
+            }
+            e.status == 409 && HostKeyConflict.isNewerPluginStore(e.detail) -> pause(PhoneSyncPause.PluginMissing)
+            e.status == 400 || e.status == 409 || e.status == 413 -> pause(PhoneSyncPause.Refused(e.detail))
+            else -> describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
         }
-        onState(updated)
+    }
+
+    private fun updateState(expectedSession: Int? = null, edit: (PhoneSyncState) -> PhoneSyncState) = synchronized(stateLock) {
+        if (expectedSession != null && expectedSession != turnOffs) return@synchronized
+        val next = edit(_state.value)
+        if (next != _state.value) { _state.value = next; onState(next) }
     }
 
     companion object {
         const val BASE = "/api/plugins/conduit_push/phone"
-        const val DEFAULT_KEEPALIVE_MS = 3L * 3600L * 1000L
-        const val CARD_APPROVAL_WINDOW_MS = 15L * 60L * 1000L
-        val PULSE_CARD_KINDS = setOf(PhoneChange.Kind.ADD_EVENT, PhoneChange.Kind.ADD_REMINDER, PhoneChange.Kind.DELETE_EVENT, PhoneChange.Kind.DELETE_REMINDER)
-        private val FRAME_KEYS = setOf("sent_at", "time_zone", "sharing", "batch_id")
-
-        fun calendarWindow(nowMs: Long, zoneId: ZoneId, window: PhoneCalendarWindow): Pair<Long, Long> {
-            val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
-            return today.minusDays(PhoneCalendarWindow.PAST_DAYS.toLong()).atStartOfDay(zoneId).toInstant().toEpochMilli() to
-                today.plusDays((window.days + 1).toLong()).atStartOfDay(zoneId).toInstant().toEpochMilli()
-        }
-
-        /** Drops `at` and rounds battery down to 5% buckets above 0.20 (exact at or below 0.20). */
-        fun comparableStatus(status: JsonObject): JsonObject = buildJsonObject {
-            for ((k, v) in status) {
-                if (k == "at") continue
-                val level = if (k == "battery") (v as? JsonPrimitive)?.doubleOrNull else null
-                if (level != null && level > 0.20) put(k, floor(level * 20.0) / 20.0) else put(k, v)
-            }
-        }
-
-        fun effectiveSharing(
-            preferences: PhoneSyncPreferences,
-            calendarAccess: PhoneCalendarAccess,
-            remindersAuthorized: Boolean,
-            alarmsAuthorized: Boolean = false,
-            photosAuthorized: Boolean = false,
-            contactsEditable: Boolean = false,
-        ): JsonObject {
-            val base = preferences.sharingJson().toMutableMap()
-            val r = preferences.calendar.reads && calendarAccess.reads
-            val a = preferences.calendar.adds && calendarAccess.adds
-            val cal = when { r && a -> PhoneCalendarAccess.FULL; r -> PhoneCalendarAccess.READ_ONLY; a -> PhoneCalendarAccess.WRITE_ONLY; else -> PhoneCalendarAccess.OFF }
-            base["calendar"] = JsonPrimitive(if (cal == PhoneCalendarAccess.READ_ONLY) PhoneCalendarAccess.FULL.wire else cal.wire)
-            base["calendar_read_only"] = JsonPrimitive(cal == PhoneCalendarAccess.READ_ONLY)
-            if (!cal.reads) base["attendee_emails"] = JsonPrimitive(false)
-            val reminders = preferences.reminders && remindersAuthorized
-            base["reminders"] = JsonPrimitive(reminders)
-            base["reminders_read_only"] = JsonPrimitive(reminders && preferences.remindersReadOnly)
-            if (!cal.reads && !reminders) base["details"] = JsonPrimitive(false)
-            base["alarms"] = JsonPrimitive(preferences.alarms && alarmsAuthorized)
-            base["contacts_edit"] = JsonPrimitive(preferences.effectiveContactsEdit && contactsEditable)
-            base["photos"] = JsonPrimitive(preferences.photos && photosAuthorized)
-            return JsonObject(base)
-        }
-
-        fun diff(items: List<JsonObject>, sent: Map<String, String>, full: Boolean, truncated: Boolean = false): DiffSection {
-            val hashes = linkedMapOf<String, String>()
-            val upsert = mutableListOf<JsonObject>()
-            for (item in items) {
-                val id = item.str("id") ?: continue
-                val hash = hashJson(item)
-                hashes[id] = hash
-                if (full || sent[id] != hash) upsert += item
-            }
-            return DiffSection(upsert, if (full || truncated) emptyList() else sent.keys.filter { it !in hashes }.sorted(), hashes)
-        }
+        val FRAME_KEYS = setOf("sent_at", "time_zone", "sharing", "batch_id")
+        val PULSE_CARD_KINDS: Set<PhoneChange.Kind> = setOf(
+            PhoneChange.Kind.ADD_EVENT, PhoneChange.Kind.ADD_REMINDER,
+            PhoneChange.Kind.DELETE_EVENT, PhoneChange.Kind.DELETE_REMINDER,
+        )
 
         fun frameOf(batch: JsonObject): JsonObject = JsonObject(batch.filterKeys { it == "time_zone" || it == "sharing" })
         fun carriesNews(batch: JsonObject): Boolean = batch.keys.any { it !in FRAME_KEYS }
 
-        /** Splits a large batch into parts within [maxItems] and [maxBytes] (deletions first). */
-        fun parts(batch: JsonObject, maxItems: Int, maxBytes: Int): List<JsonObject> {
-            fun jsonSize(el: JsonElement) = canonicalJson(el).toByteArray().size
-            val head = batch.toMutableMap()
-            val later = batch.filterKeys { it in FRAME_KEYS }.toMutableMap()
-            val entries = mutableListOf<Triple<String, String, JsonElement>>()
+        /** Normalizes a status snapshot for change detection (drops `at`, buckets battery >20% to 5%). */
+        fun comparableStatus(status: JsonObject): JsonObject {
+            val out = status.filterKeys { it != "at" }.toMutableMap()
+            val battery = (status["battery"] as? JsonPrimitive)?.doubleOrNull
+            if (battery != null && battery > 0.20) {
+                out["battery"] = JsonPrimitive(floor(battery * 20.0) / 20.0)
+            }
+            return JsonObject(out)
+        }
+
+        /** Narrows [preferences]'s `sharing` JSON against live OS permissions. */
+        fun effectiveSharing(
+            preferences: PhoneSyncPreferences, access: PhoneCalendarAccess, remindersAuthorized: Boolean,
+            alarmsAuthorized: Boolean = false, photosAuthorized: Boolean = false, contactsEditable: Boolean = true,
+        ): JsonObject {
+            val cal = when (preferences.calendar to access) {
+                PhoneCalendarAccess.FULL to PhoneCalendarAccess.FULL -> PhoneCalendarAccess.FULL
+                PhoneCalendarAccess.READ_ONLY to PhoneCalendarAccess.FULL,
+                PhoneCalendarAccess.READ_ONLY to PhoneCalendarAccess.READ_ONLY,
+                PhoneCalendarAccess.FULL to PhoneCalendarAccess.READ_ONLY -> PhoneCalendarAccess.READ_ONLY
+                PhoneCalendarAccess.FULL to PhoneCalendarAccess.WRITE_ONLY,
+                PhoneCalendarAccess.WRITE_ONLY to PhoneCalendarAccess.FULL,
+                PhoneCalendarAccess.WRITE_ONLY to PhoneCalendarAccess.WRITE_ONLY -> PhoneCalendarAccess.WRITE_ONLY
+                else -> PhoneCalendarAccess.OFF
+            }
+            val rem = preferences.reminders && remindersAuthorized
+            return preferences.copy(
+                calendar = cal, reminders = rem,
+                details = preferences.details && (cal.reads || rem),
+                attendeeEmails = preferences.attendeeEmails && cal.reads,
+                alarms = preferences.alarms && alarmsAuthorized,
+                contactsEdit = preferences.contactsEdit && contactsEditable,
+                photos = preferences.photos && photosAuthorized,
+            ).sharingJson()
+        }
+
+        fun diff(items: List<JsonObject>, sent: Map<String, String>, full: Boolean, truncated: Boolean = false): Section {
+            val hashes = LinkedHashMap<String, String>(items.size)
+            val upsert = mutableListOf<JsonObject>()
+            for (item in items) {
+                val id = item.string("id") ?: continue
+                val h = PhoneHash.sha256Hex(item)
+                hashes[id] = h
+                if (full || sent[id] != h) upsert += item
+            }
+            val delete = if (full || truncated) emptyList() else sent.keys.filter { it !in hashes }.sorted()
+            return Section(upsert, delete, hashes)
+        }
+
+        /** Splits a large upload into chunks bounded by [maxItems] and ~[maxBytes], deletions first. */
+        fun parts(batch: JsonObject, maxItems: Int = PhoneSyncLimits.BATCH_ITEMS, maxBytes: Int = PhoneSyncLimits.BATCH_BYTES): List<JsonObject> {
+            fun jsonSize(el: JsonElement) = PhoneHash.canonicalJson(el).toByteArray().size
+            val headMap = batch.toMutableMap()
+            val laterMap = batch.filterKeys { it in FRAME_KEYS }.toMutableMap()
+            val deletes = mutableListOf<Triple<String, String, JsonElement>>()
             val upserts = mutableListOf<Triple<String, String, JsonElement>>()
             for (sec in listOf("events", "reminders", "photos")) {
                 val body = batch[sec] as? JsonObject ?: continue
-                (body["delete"] as? JsonArray)?.forEach { entries += Triple(sec, "delete", it) }
-                (body["upsert"] as? JsonArray)?.forEach { upserts += Triple(sec, "upsert", it) }
-                head[sec] = JsonObject(body.toMutableMap().apply { put("upsert", JsonArray(emptyList())); if ("delete" in this) put("delete", JsonArray(emptyList())) })
-                later[sec] = JsonObject(buildMap {
-                    put("full", JsonPrimitive(false)); put("upsert", JsonArray(emptyList())); put("delete", JsonArray(emptyList()))
-                    body["from"]?.let { put("from", it) }; body["to"]?.let { put("to", it) }
-                })
+                (body["delete"] as? JsonArray).orEmpty().mapTo(deletes) { Triple(sec, "delete", it) }
+                (body["upsert"] as? JsonArray).orEmpty().mapTo(upserts) { Triple(sec, "upsert", it) }
+                headMap[sec] = JsonObject(body + ("upsert" to JsonArray(emptyList())) +
+                    if ("delete" in body) mapOf("delete" to JsonArray(emptyList())) else emptyMap())
+                laterMap[sec] = JsonObject(
+                    buildMap {
+                        put("full", JsonPrimitive(false)); put("upsert", JsonArray(emptyList())); put("delete", JsonArray(emptyList()))
+                        body["from"]?.let { put("from", it) }; body["to"]?.let { put("to", it) }
+                    },
+                )
             }
-            var items = listOf("calendars", "alarms", "contacts", "shortcuts").sumOf { (head[it] as? JsonArray)?.size ?: 0 }
-            var bytes = jsonSize(JsonObject(head))
-            var base = head
-            var taken = linkedMapOf<String, MutableMap<String, MutableList<JsonElement>>>()
-            val result = mutableListOf<JsonObject>()
-            fun close() {
+            val headObj = JsonObject(headMap); val laterObj = JsonObject(laterMap)
+            var items = listOf("calendars", "alarms", "contacts", "shortcuts").sumOf { (headMap[it] as? JsonArray)?.size ?: 0 }
+            var bytes = jsonSize(headObj); var base = headObj
+            val taken = linkedMapOf<String, MutableMap<String, MutableList<JsonElement>>>()
+            val out = mutableListOf<JsonObject>()
+            fun closePart() {
                 val part = base.toMutableMap()
                 for ((sec, lists) in taken) {
-                    val body = (part[sec] as? JsonObject)?.toMutableMap() ?: linkedMapOf()
-                    lists.forEach { (k, v) -> body[k] = JsonArray(v) }
-                    part[sec] = JsonObject(body)
+                    part[sec] = JsonObject((part[sec] as? JsonObject).orEmpty() + lists.mapValues { JsonArray(it.value.toList()) })
                 }
-                result += JsonObject(if (result.isNotEmpty()) part.filterKeys { it in FRAME_KEYS || it in taken } else part)
+                out += JsonObject(if (out.isNotEmpty()) part.filterKeys { it in FRAME_KEYS || it in taken } else part)
             }
-            for ((sec, listName, item) in entries + upserts) {
+            for ((sec, list, item) in deletes + upserts) {
                 val itemBytes = jsonSize(item) + 1
-                if (!(result.isNotEmpty() && taken.isEmpty()) && (items + 1 > maxItems || bytes + itemBytes > maxBytes)) {
-                    close(); base = later; taken = linkedMapOf(); items = 0; bytes = jsonSize(JsonObject(later))
+                if (!(out.isNotEmpty() && taken.isEmpty()) && (items + 1 > maxItems || bytes + itemBytes > maxBytes)) {
+                    closePart(); base = laterObj; taken.clear(); items = 0; bytes = jsonSize(laterObj)
                 }
-                taken.getOrPut(sec) { linkedMapOf() }.getOrPut(listName) { mutableListOf() }.add(item)
-                items++; bytes += itemBytes
+                taken.getOrPut(sec) { linkedMapOf() }.getOrPut(list) { mutableListOf() }.add(item)
+                items += 1; bytes += itemBytes
             }
-            close()
-            return result
+            closePart()
+            return out
         }
 
         fun refusalNote(kind: PhoneChange.Kind): String = when {
@@ -778,29 +869,6 @@ class PhoneSyncEngine(
             else -> "The user doesn't let Hermes change their reminders (read-only or not shared)"
         }
 
-        fun shortcutNote(error: Throwable): String = when (error) {
-            is PhoneShortcutError.CouldNotOpen -> "The automation couldn't be opened"
-            is PhoneShortcutError.Failed -> error.detail?.takeIf { it.isNotBlank() }?.let { "The shortcut stopped with an error: $it" } ?: "The shortcut stopped with an error"
-            is PhoneShortcutError.NoAnswer -> "The automation didn't report a result in time"
-            is PhoneShortcutError.Cancelled -> "The user cancelled the shortcut"
-            is PhoneShortcutError.NotOnScreen -> "Conduit wasn't open, so Android wouldn't start the automation"
-            else -> error.message ?: "The shortcut failed"
-        }
-
-        fun formatDurationShort(seconds: Int): String = buildList {
-            if (seconds >= 3600) add("${seconds / 3600}h")
-            if ((seconds % 3600) / 60 > 0) add("${(seconds % 3600) / 60}m")
-            if (seconds % 60 > 0 || isEmpty()) add("${seconds % 60}s")
-        }.joinToString(" ")
-
-        fun hashJson(element: JsonElement): String =
-            MessageDigest.getInstance("SHA-256").digest(canonicalJson(element).toByteArray()).joinToString("") { "%02x".format(it) }
-
-        fun canonicalJson(element: JsonElement): String = when (element) {
-            is JsonNull -> "null"
-            is JsonPrimitive -> element.toString()
-            is JsonArray -> element.joinToString(",", "[", "]") { canonicalJson(it) }
-            is JsonObject -> element.entries.sortedBy { it.key }.joinToString(",", "{", "}") { (k, v) -> "${JsonPrimitive(k)}:${canonicalJson(v)}" }
-        }
+        fun describe(error: Throwable): String = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
     }
 }

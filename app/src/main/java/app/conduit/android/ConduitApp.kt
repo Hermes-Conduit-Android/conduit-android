@@ -344,14 +344,12 @@ class ConduitApp : Application() {
         )
     }
 
-    /** Settings > Calendar & phone: sealed phone services (alarms, status/Focus, contacts, shortcuts). */
+    /** Settings > Calendar & phone: sealed calendar, reminders, alarms, status/Focus, contacts, and shortcuts sync. */
     val phoneSyncController: app.conduit.android.phone.PhoneSyncController by lazy {
         app.conduit.android.phone.PhoneSyncController(
-            context = this,
-            scope = appScope,
-            request = sharingRequest,
-            destination = { sharingDestination() },
-            deviceName = android.os.Build.MODEL.orEmpty(),
+            context = this, scope = appScope, request = sharingRequest,
+            destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+            isLocked = { appLock.locked.value },
             isForeground = { hasResumedActivity() && !appLock.locked.value },
         )
     }
@@ -558,6 +556,7 @@ class ConduitApp : Application() {
             avatarCache = notificationAvatarCache,
             dashboardIdProvider = { pushService.signedInDashboardId() },
             dashboardScopeProvider = currentDashboardScope,
+            onPhoneChangesPush = { if (!appLock.locked.value) phoneSyncController.onPhoneChangesPush() },
         )
         // Every notification category exists from the first launch, not only
         // once its first notification posts: Android Settings lists a channel
@@ -770,6 +769,7 @@ class ConduitApp : Application() {
             primeBotRosterIfEmpty(currentDashboardScope)
             phoneSyncController.onDashboardChanged()
             appScope.launch { shortcutInbox.drainShortcutInbox() }
+            phoneSyncController.onDashboardChanged()
         }
         connection.onProfileChanged = hermesInboxStore::onProfileChanged
         syncDirectNotificationRuntime()
@@ -854,19 +854,22 @@ class ConduitApp : Application() {
                 }
             }
         }
-        // Log to Hermes sends what waited after a reconnect.
+        // Log to Hermes and Calendar & phone sync catch up after a reconnect.
         appScope.launch {
-            connection.reconnected.collect { shortcutInbox.drainShortcutInbox() }
+            connection.reconnected.collect {
+                shortcutInbox.drainShortcutInbox()
+                phoneSyncController.onConnected()
+            }
         }
 
-        // Location and health send what the user turned on when Conduit comes to the front, and
-        // a sent message takes a location fix (both do nothing until sharing is on).
-        app.conduit.android.location.LocationHooks.messageSent = { locationController.onMessageSent() }
-        // Phone services hooks (status/Focus, alarms, picked people, shortcuts).
-        app.conduit.android.phone.PhoneSyncHooks.messageSent = { phoneSyncController.onMessageSent() }
-        app.conduit.android.phone.PhoneSyncHooks.onPhoneChangesPush = { phoneSyncController.onPhoneChangesPush() }
+        // Location, health, and calendar/phone sync when Conduit comes to the front, and
+        // a sent message takes a location fix / triggers phone sync (all do nothing until on).
+        app.conduit.android.location.LocationHooks.messageSent = {
+            locationController.onMessageSent()
+            phoneSyncController.onMessageSent()
+        }
         app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls = { phoneSyncController.shouldHoldIncomingCalls() }
-        app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.state }
+        app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.uiState }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->
             locationController.spotTransition(id, entered, atMillis)

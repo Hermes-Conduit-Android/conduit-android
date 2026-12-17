@@ -1,6 +1,8 @@
 package app.conduit.android.phone
 
 import app.conduit.android.calls.CallPlan
+import app.conduit.android.location.bool
+import app.conduit.android.location.string
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -44,12 +46,12 @@ class PhoneStatusAndShortcutTest {
 
     @Test
     fun focusSnapshotWireJsonAndCallHoldingPlan() {
-        val snap = PhoneFocusSnapshot(active = true, label = "Deep Work".repeat(10), holdCalls = true, atMs = 1_750_000_000_000L)
+        val snap = PhoneFocusSnapshot(active = true, label = "Deep Work".repeat(10), holdCalls = true, atMillis = 1_750_000_000_000L)
         val wire = snap.toWireJson()
         assertEquals(true, wire.bool("active"))
         assertEquals(true, wire.bool("hold_calls"))
-        assertEquals(40, wire.str("label")?.length)
-        assertNotNull(wire.str("at"))
+        assertEquals(40, wire.string("label")?.length)
+        assertNotNull(wire.string("at"))
 
         // DND active + manual holdCalls=true => holds calls; DND off & manual off => does not hold
         val combinedDnd = PhoneFocusStore.combine(dndActive = true, manual = null, nowMs = 1_000L)
@@ -59,7 +61,7 @@ class PhoneStatusAndShortcutTest {
 
         val combinedHold = PhoneFocusStore.combine(
             dndActive = false,
-            manual = PhoneFocusSnapshot(active = true, label = "Meeting", holdCalls = true, atMs = 900L),
+            manual = PhoneFocusSnapshot(active = true, label = "Meeting", holdCalls = true, atMillis = 900L),
             nowMs = 1_000L,
         )
         assertTrue(combinedHold.active)
@@ -69,7 +71,7 @@ class PhoneStatusAndShortcutTest {
         // Turning manual Focus off with a saved label keeps active=false and holdCalls=false when DND is off
         val manualOff = PhoneFocusStore.combine(
             dndActive = false,
-            manual = PhoneFocusSnapshot(active = false, label = "Work", holdCalls = true, atMs = 900L),
+            manual = PhoneFocusSnapshot(active = false, label = "Work", holdCalls = true, atMillis = 900L),
             nowMs = 1_000L,
         )
         assertFalse(manualOff.active)
@@ -79,7 +81,7 @@ class PhoneStatusAndShortcutTest {
         // When DND turns on while holdCalls preference is enabled, DND activates call holding with DND label
         val dndWithHold = PhoneFocusStore.combine(
             dndActive = true,
-            manual = PhoneFocusSnapshot(active = false, label = "Work", holdCalls = true, atMs = 900L),
+            manual = PhoneFocusSnapshot(active = false, label = "Work", holdCalls = true, atMillis = 900L),
             nowMs = 1_000L,
         )
         assertTrue(dndWithHold.active)
@@ -104,7 +106,7 @@ class PhoneStatusAndShortcutTest {
         val bigC = "c".repeat(3_500)
         val bigD = "d".repeat(3_500)
         val bigE = "e".repeat(3_500) // pushes total over 16,000 bytes
-        val encoded = PhoneChangeResult.toWireJsonList(
+        val encoded = PhoneChangeResult.toWireJsonArray(
             listOf(
                 PhoneChangeResult("1", PhoneChangeResult.Outcome.APPLIED, result = bigA),
                 PhoneChangeResult("2", PhoneChangeResult.Outcome.APPLIED, result = bigB),
@@ -113,15 +115,15 @@ class PhoneStatusAndShortcutTest {
                 PhoneChangeResult("5", PhoneChangeResult.Outcome.APPLIED, result = bigE),
             ),
         )
-        val lengths = encoded.map { (it as kotlinx.serialization.json.JsonObject).str("result")?.length ?: 0 }
+        val lengths = encoded.map { (it as kotlinx.serialization.json.JsonObject).string("result")?.length ?: 0 }
         assertEquals(listOf(3_500, 3_500, 3_500, 3_500, 2_000), lengths)
         assertEquals(16_000, lengths.sum())
 
         // Control chars stripped and escaped chars counted properly
-        val escaped = PhoneChangeResult.toWireJsonList(
+        val escaped = PhoneChangeResult.toWireJsonArray(
             listOf(PhoneChangeResult("x", PhoneChangeResult.Outcome.APPLIED, result = "hi\u0001\n\"ok\"")),
         )
-        assertEquals("hi\n\"ok\"", (escaped[0] as kotlinx.serialization.json.JsonObject).str("result"))
+        assertEquals("hi\n\"ok\"", (escaped[0] as kotlinx.serialization.json.JsonObject).string("result"))
     }
 
     @Test
@@ -190,7 +192,7 @@ class PhoneStatusAndShortcutTest {
             preferences = PhoneSyncPreferences(
                 destination = PhoneSyncDestination("d1", "default", "host.local"),
                 shortcuts = true,
-                shortcutsRunWithoutAsking = true,
+                shortcutsAuto = true,
                 shortcutList = listOf(shortcut),
             ),
             shortcutRunner = fakeRunner,
@@ -206,13 +208,13 @@ class PhoneStatusAndShortcutTest {
             },
         )
         harness.engine.sync()
-        assertEquals(1, harness.engine.prompts.size)
+        assertEquals(1, harness.engine.prompts.value.size)
         assertTrue(fakeRunner.calls.isEmpty())
 
         // Answering while still NotOnScreen leaves change unanswered so card returns next exchange
         fakeRunner.handler = { _, _ -> throw PhoneShortcutError.NotOnScreen() }
-        harness.engine.answer(harness.engine.prompts.single(), approve = true)
-        assertNull(harness.engine.state.answered["ch_sc_1"])
+        harness.engine.answer(harness.engine.prompts.value.single(), approve = true)
+        assertNull(harness.engine.state.value.answered["ch_sc_1"])
 
         // Unlisted shortcut is immediately refused during exchange without showing a confirmation card
         harness.enqueueChanges(
@@ -224,10 +226,10 @@ class PhoneStatusAndShortcutTest {
         )
         harness.engine.sync()
         // ch_sc_1 returned to prompts (unanswered after NotOnScreen), while ch_sc_unlisted got no card and failed immediately
-        assertEquals(listOf("ch_sc_1"), harness.engine.prompts.map { it.id })
+        assertEquals(listOf("ch_sc_1"), harness.engine.prompts.value.map { it.id })
         val lastExchange = harness.exchangedRequests.last()["results"] as kotlinx.serialization.json.JsonArray
-        assertEquals("failed", (lastExchange.first() as kotlinx.serialization.json.JsonObject).str("outcome"))
-        harness.engine.answer(harness.engine.prompts.single(), approve = false)
+        assertEquals("failed", (lastExchange.first() as kotlinx.serialization.json.JsonObject).string("outcome"))
+        harness.engine.answer(harness.engine.prompts.value.single(), approve = false)
 
         // Turn off while a shortcut run is in flight -> ShortcutAsker discards its result
         fakeRunner.canRun = true
@@ -240,14 +242,14 @@ class PhoneStatusAndShortcutTest {
             },
         )
         harness.engine.sync()
-        val inflightPrompt = harness.engine.prompts.single()
+        val inflightPrompt = harness.engine.prompts.value.single()
         val runJob = async { harness.engine.answer(inflightPrompt, approve = true) }
         testScheduler.runCurrent()
         harness.engine.turnOff(deleteFromHost = false)
         gate.complete("late secret output")
         runJob.await()
-        assertNull(harness.engine.state.answered["ch_sc_inflight"])
-        assertTrue(harness.engine.state.unreported.isEmpty())
+        assertNull(harness.engine.state.value.answered["ch_sc_inflight"])
+        assertTrue(harness.engine.state.value.unreported.isEmpty())
     }
 
     @Test
@@ -268,13 +270,13 @@ class PhoneStatusAndShortcutTest {
             deviceId = "dev1",
             callId = "c1",
         )
-        assertEquals("changes", env.str("op"))
-        assertEquals("c1", env.str("call_id"))
+        assertEquals("changes", env.string("op"))
+        assertEquals("c1", env.string("call_id"))
 
         val reqAad = PhoneCrypto.exchangeAad("request", "changes", kid, "dev1", "c1")
         val opened = app.conduit.android.location.SealingScheme.openSealed(
             env,
-            deviceKey.extras[PhoneCrypto.EXTRA_EXCHANGE_REQUEST]!!,
+            deviceKey.extras[PhoneCrypto.EXCHANGE_REQUEST_KEY]!!,
             reqAad,
         )
         assertEquals("""{"call_id":"c1","results":[]}""", opened?.let { String(it) })
@@ -283,7 +285,7 @@ class PhoneStatusAndShortcutTest {
         assertNull(
             app.conduit.android.location.SealingScheme.openSealed(
                 env,
-                deviceKey.extras[PhoneCrypto.EXTRA_EXCHANGE_REQUEST]!!,
+                deviceKey.extras[PhoneCrypto.EXCHANGE_REQUEST_KEY]!!,
                 badAad,
             ),
         )

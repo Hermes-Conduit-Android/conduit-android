@@ -1,5 +1,6 @@
 package app.conduit.android.phone
 
+import app.conduit.android.location.bool
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -136,16 +137,16 @@ class PhoneContactsTest {
             },
         )
         harness.engine.sync()
-        assertEquals(1, harness.engine.prompts.size)
-        val addPrompt = harness.engine.prompts.single()
+        assertEquals(1, harness.engine.prompts.value.size)
+        val addPrompt = harness.engine.prompts.value.single()
         harness.engine.answer(addPrompt, approve = true)
 
-        assertEquals(1, harness.engine.people.size)
-        val added = harness.engine.people.single()
+        assertEquals(1, harness.engine.people.value.size)
+        val added = harness.engine.people.value.single()
         assertEquals("Sam Lee", added.name)
         assertEquals("dentist", added.relation)
-        assertEquals(PhoneChangeResult.Outcome.APPLIED, harness.engine.state.answered["ch_add_c"]?.outcome)
-        assertEquals(added.id, harness.engine.state.answered["ch_add_c"]?.itemId)
+        assertEquals(PhoneChangeResult.Outcome.APPLIED, harness.engine.state.value.answered["ch_add_c"]?.outcome)
+        assertEquals(added.id, harness.engine.state.value.answered["ch_add_c"]?.itemId)
 
         // 2. Update contact — card carries phone's known personName and updates phone & relation
         harness.enqueueChanges(
@@ -162,11 +163,11 @@ class PhoneContactsTest {
             },
         )
         harness.engine.sync()
-        val updPrompt = harness.engine.prompts.single()
+        val updPrompt = harness.engine.prompts.value.single()
         assertEquals("Sam Lee", updPrompt.personName)
         harness.engine.answer(updPrompt, approve = true)
 
-        val updated = harness.engine.people.single()
+        val updated = harness.engine.people.value.single()
         assertEquals("family dentist", updated.relation)
         assertEquals("sam@clinic.test", updated.emails.single().address)
 
@@ -179,11 +180,11 @@ class PhoneContactsTest {
             },
         )
         harness.engine.sync()
-        val delPrompt = harness.engine.prompts.single()
+        val delPrompt = harness.engine.prompts.value.single()
         harness.engine.answer(delPrompt, approve = true)
 
-        assertTrue(harness.engine.people.isEmpty())
+        assertTrue(harness.engine.people.value.isEmpty())
         assertTrue(fakeContacts.store.isEmpty())
-        assertEquals(PhoneChangeResult.Outcome.APPLIED, harness.engine.state.answered["ch_del_c"]?.outcome)
+        assertEquals(PhoneChangeResult.Outcome.APPLIED, harness.engine.state.value.answered["ch_del_c"]?.outcome)
     }
 }

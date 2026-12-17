@@ -3,6 +3,7 @@ package app.conduit.android.phone
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.SealedKeyStore
 import app.conduit.android.location.SealingScheme
+import app.conduit.android.location.string
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -84,11 +85,11 @@ class PhoneAlarmSourceTest {
             state = PhoneAlarmRecord.STATE_SCHEDULED,
         )
         val wire = record.toWireJson(utc)
-        assertEquals("a1", wire.str("id"))
-        assertEquals("alarm", wire.str("kind"))
-        assertEquals("Wake up", wire.str("label"))
-        assertEquals("2026-06-11T06:30:00Z", wire.str("fires_at"))
-        assertEquals("scheduled", wire.str("state"))
+        assertEquals("a1", wire.string("id"))
+        assertEquals("alarm", wire.string("kind"))
+        assertEquals("Wake up", wire.string("label"))
+        assertEquals("2026-06-11T06:30:00Z", wire.string("fires_at"))
+        assertEquals("scheduled", wire.string("state"))
         assertEquals(listOf("mon", "wed", "fri"), (wire["repeats"] as JsonArray).map { (it as JsonPrimitive).content })
     }
 
@@ -130,27 +131,28 @@ class PhoneAlarmSourceTest {
         )
 
         val outcome = harness.engine.sync()
-        assertEquals(PhoneSyncEngine.Outcome.Synced, outcome)
+        assertEquals(PhoneSyncOutcome.Synced, outcome)
 
         // set_timer auto-added and reported immediately in the same sync pass; Undo banner populated
         assertEquals(1, fakeAlarms.scheduled.size)
         val addedId = fakeAlarms.scheduled.keys.single()
-        assertEquals(addedId, harness.engine.autoAdded?.itemId)
-        assertTrue(harness.engine.autoAdded?.isAlarm == true)
+        val autoAdded = harness.engine.autoAdded.value
+        assertEquals(addedId, autoAdded?.itemId)
+        assertTrue(autoAdded?.isAlarm == true)
         assertTrue(harness.exchangedRequests.size >= 2)
         val reportedResults = (harness.exchangedRequests[1]["results"] as JsonArray)
-            .associate { obj -> (obj as JsonObject).str("id")!! to obj.str("outcome") }
+            .associate { obj -> (obj as JsonObject).string("id")!! to obj.string("outcome") }
         assertEquals("applied", reportedResults["ch_set"])
         assertEquals("failed", reportedResults["ch_past"])
-        assertTrue(harness.engine.state.unreported.isEmpty())
+        assertTrue(harness.engine.state.value.unreported.isEmpty())
 
         // cancel_alarm NEVER auto-applies even when auto=true & autoAdd=true
-        assertEquals(1, harness.engine.prompts.size)
-        assertEquals("ch_cancel", harness.engine.prompts.single().id)
+        assertEquals(1, harness.engine.prompts.value.size)
+        assertEquals("ch_cancel", harness.engine.prompts.value.single().id)
 
         // Undo removes the auto-added timer
-        harness.engine.undoAutoAdded()
-        assertNull(harness.engine.autoAdded)
+        harness.engine.undo(autoAdded!!)
+        assertNull(harness.engine.autoAdded.value)
         assertTrue(fakeAlarms.scheduled.isEmpty())
     }
 
@@ -199,10 +201,10 @@ class PhoneAlarmSourceTest {
         testScheduler.runCurrent()
         keyGate.complete(Unit)
 
-        assertEquals(PhoneSyncEngine.Outcome.Off, syncJob.await())
+        assertEquals(PhoneSyncOutcome.Off, syncJob.await())
         offJob.await()
         assertNull(harness.keyStore.load())
-        assertNull(harness.engine.state.destination)
+        assertNull(harness.engine.state.value.destination)
     }
 
     @Test
@@ -214,18 +216,18 @@ class PhoneAlarmSourceTest {
                 status = true,
             ),
         )
-        assertEquals(PhoneSyncEngine.Outcome.Synced, harness.engine.sync())
-        val originalDeviceId = harness.engine.state.deviceId
+        assertEquals(PhoneSyncOutcome.Synced, harness.engine.sync())
+        val originalDeviceId = harness.engine.state.value.deviceId
         assertNotNull(harness.keyStore.load())
-        assertTrue(harness.engine.preferences.isOn)
+        assertTrue(harness.engine.preferences.value.isOn)
 
-        harness.engine.clearForForgottenDashboard()
+        harness.engine.forgetLocal()
 
         assertNull(harness.keyStore.load())
-        assertFalse(harness.engine.preferences.isOn)
-        assertNull(harness.engine.preferences.destination)
-        assertNull(harness.engine.state.destination)
-        assertTrue(harness.engine.state.deviceId != originalDeviceId)
+        assertFalse(harness.engine.preferences.value.isOn)
+        assertNull(harness.engine.preferences.value.destination)
+        assertNull(harness.engine.state.value.destination)
+        assertTrue(harness.engine.state.value.deviceId != originalDeviceId)
     }
 }
 
@@ -234,28 +236,28 @@ internal class FakeAlarmSource(override var authorized: Boolean = true) : PhoneA
     val scheduled = linkedMapOf<String, PhoneAlarmRecord>()
     private var counter = 0
 
-    override fun alarms(nowMs: Long, zoneId: ZoneId): List<JsonObject> =
-        scheduled.values.map { it.toWireJson(zoneId) }
+    override fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject> =
+        scheduled.values.map { it.toWireJson(zone) }
 
-    override suspend fun apply(change: PhoneChange, nowMs: Long): String {
+    override suspend fun apply(change: PhoneChange, nowMillis: Long): String {
         if (!authorized) throw PhoneAlarmError.Denied()
         return when (change.kind) {
             PhoneChange.Kind.SET_TIMER -> {
                 val seconds = change.fields.seconds?.takeIf { it in 5..86_400 } ?: throw PhoneAlarmError.NotFound()
                 val id = "al_${++counter}"
-                scheduled[id] = PhoneAlarmRecord(id, "timer", change.fields.label, nowMs + seconds * 1000L, state = "countdown")
+                scheduled[id] = PhoneAlarmRecord(id, "timer", change.fields.label, nowMillis + seconds * 1000L, state = "countdown")
                 id
             }
             PhoneChange.Kind.SET_ALARM -> {
-                val at = change.fields.atMs
+                val at = change.fields.atMillis
                 if (at != null) {
-                    if (at <= nowMs) throw PhoneAlarmError.Past()
+                    if (at <= nowMillis) throw PhoneAlarmError.Past()
                     val id = "al_${++counter}"
                     scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, at)
                     id
                 } else {
                     val time = change.fields.time ?: throw PhoneAlarmError.NotFound()
-                    val next = PhoneAlarmSources.nextRing(time, change.fields.repeats, nowMs, ZoneId.of("UTC"))
+                    val next = PhoneAlarmSources.nextRing(time, change.fields.repeats, nowMillis, ZoneId.of("UTC"))
                         ?: throw PhoneAlarmError.NotFound()
                     val id = "al_${++counter}"
                     scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, next, time.hour, time.minute, change.fields.repeats)
@@ -276,7 +278,7 @@ internal class FakeAlarmSource(override var authorized: Boolean = true) : PhoneA
     }
 }
 
-internal class InMemoryKeyStore : SealedKeyStore {
+internal class PhoneServiceKeyStore : SealedKeyStore {
     private var key: SealingScheme.SessionKey? = null
     override fun load(): SealingScheme.SessionKey? = key
     override fun save(key: SealingScheme.SessionKey): Boolean { this.key = key; return true }
@@ -377,7 +379,7 @@ internal class PhoneSyncTestHarness(
     private val hostKeys = PhoneCrypto.scheme.newDeviceKeys()
     private var agreed: SealingScheme.SessionKey? = null
     private val queuedChanges = mutableListOf<JsonObject>()
-    val keyStore = InMemoryKeyStore()
+    val keyStore = PhoneServiceKeyStore()
     val ingestedBatches = mutableListOf<JsonObject>()
     val exchangedRequests = mutableListOf<JsonObject>()
 
@@ -398,8 +400,8 @@ internal class PhoneSyncTestHarness(
             }
             method == "POST" && path.endsWith("/key") -> {
                 beforeKeyReply?.invoke()
-                val deviceId = body!!.str("device_id")!!
-                val devicePub = app.conduit.android.push.NotificationE2E.base64UrlDecoded(body.str("public_key")!!)!!
+                val deviceId = body!!.string("device_id")!!
+                val devicePub = app.conduit.android.push.NotificationE2E.base64UrlDecoded(body.string("public_key")!!)!!
                 val kid = PhoneCrypto.scheme.keyId(devicePub, hostKeys.publicKey)
                 val shared = com.google.crypto.tink.subtle.X25519.computeSharedSecret(hostKeys.privateKey, devicePub)
                 fun derive(purpose: String): ByteArray {
@@ -411,8 +413,8 @@ internal class PhoneSyncTestHarness(
                     key = derive("conduit-phone-v1 ingest device-to-host"),
                     deviceId = deviceId,
                     extras = mapOf(
-                        PhoneCrypto.EXTRA_EXCHANGE_REQUEST to derive("conduit-phone-v1 exchange device-to-host"),
-                        PhoneCrypto.EXTRA_EXCHANGE_ANSWER to derive("conduit-phone-v1 exchange host-to-device"),
+                        PhoneCrypto.EXCHANGE_REQUEST_KEY to derive("conduit-phone-v1 exchange device-to-host"),
+                        PhoneCrypto.EXCHANGE_ANSWER_KEY to derive("conduit-phone-v1 exchange host-to-device"),
                     ),
                 )
                 buildJsonObject {
@@ -429,21 +431,21 @@ internal class PhoneSyncTestHarness(
             }
             method == "POST" && path.endsWith("/exchange") -> {
                 val key = agreed!!
-                val callId = body!!.str("call_id")!!
-                val op = body.str("op")!!
+                val callId = body!!.string("call_id")!!
+                val op = body.string("op")!!
                 val reqAad = PhoneCrypto.exchangeAad("request", op, key.kid, key.deviceId, callId)
-                val reqBytes = SealingScheme.openSealed(body, key.extras[PhoneCrypto.EXTRA_EXCHANGE_REQUEST]!!, reqAad)!!
+                val reqBytes = SealingScheme.openSealed(body, key.extras[PhoneCrypto.EXCHANGE_REQUEST_KEY]!!, reqAad)!!
                 val reqObj = kotlinx.serialization.json.Json.parseToJsonElement(String(reqBytes)) as JsonObject
                 exchangedRequests += reqObj
                 val settledIds = (reqObj["results"] as? JsonArray)
-                    ?.mapNotNull { (it as? JsonObject)?.str("id") }.orEmpty().toSet()
-                queuedChanges.removeAll { it.str("id") in settledIds }
+                    ?.mapNotNull { (it as? JsonObject)?.string("id") }.orEmpty().toSet()
+                queuedChanges.removeAll { it.string("id") in settledIds }
                 val replyPlain = buildJsonObject {
                     put("call_id", callId)
                     put("changes", buildJsonArray { queuedChanges.forEach(::add) })
                 }.toString().toByteArray()
                 val ansAad = PhoneCrypto.exchangeAad("answer", op, key.kid, key.deviceId, callId)
-                val sealed = com.google.crypto.tink.subtle.ChaCha20Poly1305(key.extras[PhoneCrypto.EXTRA_EXCHANGE_ANSWER]!!)
+                val sealed = com.google.crypto.tink.subtle.ChaCha20Poly1305(key.extras[PhoneCrypto.EXCHANGE_ANSWER_KEY]!!)
                     .encrypt(replyPlain, ansAad)
                 buildJsonObject {
                     put("nonce", app.conduit.android.push.NotificationE2E.base64Url(sealed.copyOfRange(0, 12)))
@@ -455,20 +457,35 @@ internal class PhoneSyncTestHarness(
         }
     }
 
+    private val emptyCalendar = object : PhoneCalendarSource {
+        override val eventAccess: PhoneCalendarAccess = PhoneCalendarAccess.OFF
+        override val remindersAuthorized: Boolean = false
+        override fun calendars(eventsReadable: Boolean, reminders: Boolean): List<JsonObject> = emptyList()
+        override suspend fun events(fromMillis: Long, toMillis: Long, hidden: Set<String>, details: Boolean, emails: Boolean, limit: Int): List<JsonObject> = emptyList()
+        override suspend fun reminders(hidden: Set<String>, details: Boolean, completedSinceMillis: Long, limit: Int): List<JsonObject> = emptyList()
+        override suspend fun apply(change: PhoneChange, window: LongRange): String? = null
+        override suspend fun removeAdded(itemId: String, isEvent: Boolean, window: LongRange) {}
+        override fun calendarTitle(id: String?, forEvents: Boolean): String? = null
+        override fun nativeCalendarId(forShared: String): String? = null
+        override fun startObservingChanges(handler: () -> Unit) {}
+        override fun stopObservingChanges() {}
+    }
+
     val engine = PhoneSyncEngine(
         keys = keyStore,
         host = host,
+        calendarSource = emptyCalendar,
+        deviceName = { "Pixel Test" },
+        initialPreferences = preferences,
+        now = { nowMs },
+        zone = { ZoneId.of("UTC") },
         statusSource = object : PhoneStatusSource {
-            override suspend fun snapshot(nowMs: Long): JsonObject = statusProvider(nowMs)
+            override suspend fun snapshot(nowMillis: Long): JsonObject = statusProvider(nowMillis)
         },
         alarmSource = alarmSource,
         contactsSource = contactsSource,
         shortcutRunner = shortcutRunner,
         focusProvider = focusProvider,
-        deviceName = "Pixel Test",
-        initialPreferences = preferences,
         initialPeople = initialPeople,
-        now = { nowMs },
-        zoneId = { ZoneId.of("UTC") },
     )
 }
