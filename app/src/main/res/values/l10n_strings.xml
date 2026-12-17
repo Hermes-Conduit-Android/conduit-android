@@ -594,6 +594,7 @@
     <string name="l_2f7070299992" formatted="false">"Past a limit, a finished job sends its usual notification instead of calling. These settings are this profile's, kept on your Hermes host."</string>
     <string name="l_2f88ff1ff216" formatted="false">"How the agent's working is shown in the chat."</string>
     <string name="l_2f8deb809c7b" formatted="false">"No skills match."</string>
+    <string name="l_2f91e20f7019" formatted="false">"This is taking longer than usual."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Weekends"</string>
     <string name="l_2fab56cf1820" formatted="false">"Encryption keys rotated. New pushes will use the fresh key."</string>
     <string name="l_2facc1ab78e0" formatted="false">"Source: %s"</string>
@@ -796,6 +797,7 @@
     <string name="l_411c1790761f" formatted="false">"Switch dashboard"</string>
     <string name="l_4146ceec94f1" formatted="false">"Delegation in chats"</string>
     <string name="l_4155fd387d50" formatted="false">"The default profile's speaking voice"</string>
+    <string name="l_416dd611ca66" formatted="false">"Loading from Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Ringing…"</string>
     <string name="l_41826c683184" formatted="false">"Strong effect"</string>
     <string name="l_41884b286657" formatted="false">"Missed call from %s"</string>

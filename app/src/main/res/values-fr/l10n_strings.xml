@@ -436,6 +436,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Parcourir"</string>
     <string name="l_2f7070299992" formatted="false">"Au-delà d'une limite, un job terminé envoie sa notification habituelle au lieu d'appeler. Ces réglages sont propres à ce profil et conservés sur votre hôte Hermes."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Aucune compétence ne correspond."</string>
+    <string name="l_2f91e20f7019" formatted="false">"Cela prend plus de temps que d’habitude."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Week-ends"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Source : %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Un profil nommé %s existe déjà."</string>
@@ -581,6 +582,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Laisser vide"</string>
     <string name="l_40cd315bd470" formatted="false">"Autre chose…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Délégation dans les discussions"</string>
+    <string name="l_416dd611ca66" formatted="false">"Chargement depuis Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Appel en cours…"</string>
     <string name="l_41826c683184" formatted="false">"Effet fort"</string>
     <string name="l_41884b286657" formatted="false">"Appel manqué de %s"</string>

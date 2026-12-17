@@ -420,6 +420,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"ブラウズ"</string>
     <string name="l_2f7070299992" formatted="false">"上限を超えると、完了したジョブは電話の代わりに通常の通知を送ります。これらはこのプロファイルの設定で、Hermesホストに保存されます。"</string>
     <string name="l_2f8deb809c7b" formatted="false">"一致するスキルはありません。"</string>
+    <string name="l_2f91e20f7019" formatted="false">"いつもより時間がかかっています。"</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"週末"</string>
     <string name="l_2facc1ab78e0" formatted="false">"出典: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"「%s」という名前のプロファイルはすでに存在します。"</string>
@@ -561,6 +562,7 @@
     <string name="l_40bef7570dd2" formatted="false">"空欄にする"</string>
     <string name="l_40cd315bd470" formatted="false">"その他…"</string>
     <string name="l_4146ceec94f1" formatted="false">"チャットでの委任"</string>
+    <string name="l_416dd611ca66" formatted="false">"Hermes から読み込み中…"</string>
     <string name="l_417814b1a163" formatted="false">"呼び出し中…"</string>
     <string name="l_41826c683184" formatted="false">"効果：大"</string>
     <string name="l_41884b286657" formatted="false">"%sからの不在着信"</string>

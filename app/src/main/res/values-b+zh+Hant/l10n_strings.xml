@@ -570,6 +570,7 @@
     <string name="l_2f7070299992" formatted="false">"超過限制後，完成的工作會傳送平常的通知，而不是打電話。這些設定屬於此設定檔，儲存在你的 Hermes 主機上。"</string>
     <string name="l_2f88ff1ff216" formatted="false">"代理程式的執行過程在聊天中的顯示方式。"</string>
     <string name="l_2f8deb809c7b" formatted="false">"沒有符合的技能。"</string>
+    <string name="l_2f91e20f7019" formatted="false">"這比平常花的時間更久。"</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"週末"</string>
     <string name="l_2fab56cf1820" formatted="false">"加密金鑰已輪換。新的推播將使用新金鑰。"</string>
     <string name="l_2facc1ab78e0" formatted="false">"來源：%s"</string>
@@ -766,6 +767,7 @@
     <string name="l_411c1790761f" formatted="false">"切換主控台"</string>
     <string name="l_4146ceec94f1" formatted="false">"聊天中的委派"</string>
     <string name="l_4155fd387d50" formatted="false">"預設設定檔的說話聲音"</string>
+    <string name="l_416dd611ca66" formatted="false">"正在從 Hermes 載入…"</string>
     <string name="l_417814b1a163" formatted="false">"正在呼叫…"</string>
     <string name="l_41826c683184" formatted="false">"影響很大"</string>
     <string name="l_41884b286657" formatted="false">"%s 的未接來電"</string>

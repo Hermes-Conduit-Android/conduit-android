@@ -177,6 +177,8 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.push.PushPairingClient
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.ui.theme.AccentChoice
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.BottomActionMode
@@ -2759,8 +2761,17 @@ internal fun SessionRow(
                 // With the preview setting off the line goes entirely, unless
                 // a status word still has to show (issue #150).
                 if (showPreviewLine || needsApproval || isRunning) {
+                    val workingState = if (!needsApproval && isRunning && showPreviewLine) tr("Working") else null
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (workingState != null) {
+                                    Modifier.semantics { stateDescription = workingState }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -2771,12 +2782,9 @@ internal fun SessionRow(
                                 tint = ConduitColors.Attention,
                                 modifier = Modifier.size(14.dp),
                             )
-                            isRunning -> CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .semantics { stateDescription = tr("Working") },
-                                strokeWidth = 1.8.dp,
-                                color = ConduitColors.Accent,
+                            isRunning -> ConduitOrb(
+                                state = OrbState.Working,
+                                displaySize = 14.dp,
                             )
                         }
                         if (showPreviewLine) {
@@ -2803,7 +2811,7 @@ internal fun SessionRow(
                                 text = tr("Working"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ConduitColors.Accent,
+                                color = ConduitColors.WorkingOrb,
                                 maxLines = 1,
                             )
                         }
