@@ -66,6 +66,15 @@ jobs:
                   relay=true
                   android=true
                   ;;
+                .github/workflows/*)
+                  # Any workflow change: repo checks parse the YAML and validate its shape.
+                  repo_checks=true
+                  ;;
+                docs/*|*.md)
+                  # Documentation-only changes still get the repo checks, so a docs PR
+                  # cannot show a green board that ran nothing.
+                  repo_checks=true
+                  ;;
                 relay/*)
                   relay=true
                   ;;

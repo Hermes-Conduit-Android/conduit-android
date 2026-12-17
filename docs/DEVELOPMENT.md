@@ -120,12 +120,18 @@ The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`)
 | Changed path | `repo_checks` | `relay` | `android` |
 | --- | --- | --- | --- |
 | `.github/workflows/ci.yml` | yes | yes | yes |
+| `.github/workflows/*` (other workflows) | yes | no | no |
+| `docs/*`, `*.md` | yes | no | no |
 | `relay/*` | no | yes | no |
 | `tools/*`, `*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*keystore.properties`, `*google-services.json`, `*local.properties` | yes | no | no |
 | `app/*`, `gradle/*`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradlew.bat` | yes | no | yes |
-| Anything else (for example `docs/*`, `README.md`) | no | no | no |
+| Anything else | no | no | no |
 
-That is why docs-only, relay-only, and tooling-only PRs skip the Android Gradle build: the
+Workflow and documentation changes are mapped to `repo_checks` on purpose: they run no Gradle
+build, but they must not show a green board that ran nothing. The repo checks parse the workflow
+YAML (group 3 above), which is the only place that happens.
+
+That is why relay-only and tooling-only PRs skip the Android Gradle build: the
 `android` job's `if` condition is false, so the job is skipped, and the single stable `CI` check
 still reports success (it treats `skipped` as passing). Manual `workflow_dispatch` runs (and
 pushes whose `before` SHA is unavailable) set all three outputs to `true` and run everything.
@@ -143,8 +149,9 @@ Results should agree; under memory pressure the builds can still fail differentl
 
 ## Repo Invariant Checks (`tools/ci/check_repo.py`)
 
-`tools/ci/check_repo.py` is a fast, zero-dependency Python check (standard library only). Run it
-and its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
+`tools/ci/check_repo.py` is a fast Python check that uses the standard library only, plus PyYAML
+when it happens to be installed (it turns on full workflow parsing; see group 3 below). Run it and
+its unit tests directly, or via `./tools/check.sh --repo` / `--quick`:
 
 ```sh
 python3 tools/ci/check_repo.py
@@ -153,7 +160,7 @@ python3 -m unittest discover -s tools/l10n -p "test_*.py" -v
 ```
 
 On failure it prints every issue to stderr and exits 1; on success it prints a one-line pass
-message. It enforces three groups of invariants:
+message. It enforces five groups of invariants:
 
 ### 1. Localization XML resources
 
@@ -191,15 +198,57 @@ From `app/src/main/AndroidManifest.xml`:
   requires `android.permission.BIND_TELECOM_CONNECTION_SERVICE`, and
   `ViewPermissionUsageActivity` requires `android.permission.START_VIEW_PERMISSION_USAGE`.
 
-### 3. Forbidden tracked files
+### 3. Workflow YAML
+
+Every `.github/workflows/*.yml` must be a workflow, not just a file with that extension:
+
+- it parses (with PyYAML when available; otherwise the structural rules below), with no tab
+  characters anywhere - YAML indents with spaces;
+- it has top-level `on:` and a non-empty `jobs:` mapping, with no duplicate top-level keys;
+- every job declares `runs-on` or `uses`, and every step declares `run` or `uses`.
+
+Without PyYAML the check falls back to the tab, indentation, duplicate-key and required-key rules
+and says so in its pass line (`workflow YAML (structure only ...)`). GitHub-hosted runners ship
+PyYAML, so CI parses for real; a local run without it is the only case that reports the fallback.
+
+This group exists because a docs-only or workflow-only PR used to light up CI green without
+running anything (see the path table below) - a green board that means "nothing ran" is worse than
+a red one.
+
+### 4. The `CI` aggregator job
+
+A branch ruleset can require the status check named `CI`. GitHub compares that string
+literally, and a required check only exists at all if the workflow reports it on pull requests,
+so the aggregator's shape is frozen:
+
+- the job id stays `ci`, and its `name:` stays exactly `CI` (matched with hard indentation —
+  the workflow's own `name: CI` on line 1 is a different string);
+- `if: always()` stays: it is the only reason the aggregator still reports when a job it needs
+  was skipped. The check accepts that spelling only — rewriting it as `if: ${{ always() }}`
+  fails the check on purpose, so the change gets a human look instead of silently altering
+  what a required check depends on;
+- `on:` keeps a `pull_request` trigger, or the check never appears on a pull request;
+- every job id declared under `jobs:` appears in `ci.needs`. A new job nobody wires in is
+  neither waited for nor read, so its failure never blocks a merge while `CI` stays green;
+- only one job in the file is named `CI`, since a required check with two contexts is
+  ambiguous.
+
+The job scan starts at the top-level `jobs:` key on purpose: triggers such as `push:` sit at
+the same two-space indent as a job id, and reading them as jobs would report a permanent,
+unfixable error. The whole group is textual, so it also runs without PyYAML.
+
+### 5. Forbidden tracked files
 
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
 `local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
-`git ls-files` itself fails, this one check is silently skipped; the other two groups still run.
+`git ls-files` itself fails, this one check is silently skipped; the other groups still run.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
-XML parsing detects duplicate keys and malformed XML; and a live-repo test asserts all three
-guardrail groups currently pass with zero errors.
+XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a
+runner, a step without `run`/`uses`, and a non-mapping document; the aggregator check fails on a renamed `CI` job, a missing
+`if: always()`, a job missing from `ci.needs`, a missing `pull_request` trigger and a second job
+named `CI`; and a live-repo test asserts all guardrail groups
+currently pass with zero errors.
 
 ## Testing, Lint & Fixtures
 
@@ -483,6 +532,3 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-
-
-
