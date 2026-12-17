@@ -79,15 +79,14 @@ android {
         // Robolectric (src/test ...ChannelsTest): the merged manifest and
         // resources on the unit-test classpath, as Robolectric requires.
         unitTests.isIncludeAndroidResources = true
-        // The test JVM needs ~1 GB. The default 512 MB heap ran out in
-        // Robolectric/Compose tests, dying with OutOfMemoryError -- which surfaces
-        // as kotlinx.coroutines.test.UncaughtExceptionsBeforeTest on the next test,
-        // not as an OOM. On the 2-vCPU/7 GB CI runner a 2 GB test heap contended
-        // with the 3 GB Gradle daemon and 2 GB Kotlin daemon (the test task went
-        // from ~4 min to >16 min, blowing the 20-minute job timeout), so 1 GB is
-        // the sweet spot.
+        // Temporary diagnostic for PR #289 CI: print the full stack trace and causes
+        // for failing tests so the ApprovalCardUiTest UncaughtExceptionsBeforeTest
+        // leak (which only appears in a full-suite run) can be traced to its source.
         unitTests.all {
-            it.maxHeapSize = "1g"
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showCauses = true
+            }
         }
     }
 
