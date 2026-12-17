@@ -156,6 +156,13 @@ fun AppNav(
             PushTapBus.consume()
             return@LaunchedEffect
         }
+        // A room's notification opens the room itself, not the member chat the payload also names.
+        val roomRoute = roomTapRoute(tap)
+        if (roomRoute != null) {
+            nav.navigate(roomRoute) { launchSingleTop = true }
+            PushTapBus.consume()
+            return@LaunchedEffect
+        }
         // A reply Pulse pushed from its own chat opens the Pulse screen,
         // where it is a card (iOS `opensPulseScreen`); decisions, calls and
         // answered replies still open the chat.
@@ -1320,6 +1327,17 @@ private fun botScreenRoute(profile: String): String =
 
 private fun groupChatsRoute(roomId: String? = null): String =
     "groups?$ARG_ROOM=${Uri.encode(roomId.orEmpty())}"
+
+/**
+ * The group-room route a notification tap should open, or null when it should
+ * keep going to a chat. A room invite is excluded: the room is not on this
+ * phone until it is joined, so that tap keeps landing on the home surface.
+ */
+internal fun roomTapRoute(tap: PushTap): String? {
+    if (tap.type == "room.invite") return null
+    val roomId = tap.roomId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return groupChatsRoute(roomId)
+}
 
 private const val ARG_SETTINGS = "settings"
 private const val ARG_PATH = "path"

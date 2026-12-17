@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.app.Application
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
@@ -17,12 +18,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Where a bot-workstream approval tap lands (#145): the Bot Chat that owns
  * the workstream when it can be confirmed, and nowhere (the caller falls
  * back to the workstream's own chat and its resume chain) otherwise.
+ *
+ * Robolectric for `roomTapRoute`: its group-room route encodes the id with
+ * `android.net.Uri.encode`, which the plain JVM test runtime does not mock.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class PushTapRoutingTest {
 
     private fun connWithBots(vararg names: String): FakeConnection {
@@ -163,5 +172,45 @@ class PushTapRoutingTest {
         assertEquals(NotificationActions.SURFACE_SESSION_ID, tap?.sessionId)
         assertEquals("W7", tap?.workRef)
         assertEquals("mira", tap?.profile)
+    }
+
+    @Test
+    fun `a room push keeps the room id beside its member chat`() {
+        val routing = Json.parseToJsonElement(
+            """{"type":"response.ready","room":{"id":"room-1"},"session_id":"s-1"}""",
+        ) as JsonObject
+        val tap = NotificationActions.routingTap(routing)!!
+        assertEquals("room-1", tap.roomId)
+        assertEquals("s-1", tap.sessionId)
+        assertTrue(roomTapRoute(tap)!!.contains("room-1"))
+    }
+
+    @Test
+    fun `a room named as a plain string still lands on the room`() {
+        val routing = Json.parseToJsonElement(
+            """{"type":"response.ready","room":"room-2","session_id":"s-2"}""",
+        ) as JsonObject
+        val tap = NotificationActions.routingTap(routing)!!
+        assertEquals("room-2", tap.roomId)
+    }
+
+    @Test
+    fun `a push with no room routes nowhere special`() {
+        val routing = Json.parseToJsonElement(
+            """{"type":"response.ready","session_id":"s-3"}""",
+        ) as JsonObject
+        val tap = NotificationActions.routingTap(routing)!!
+        assertNull(tap.roomId)
+        assertNull(roomTapRoute(tap))
+    }
+
+    @Test
+    fun `a room invite keeps landing on the home surface`() {
+        val routing = Json.parseToJsonElement(
+            """{"type":"room.invite","room":{"id":"room-3"}}""",
+        ) as JsonObject
+        val tap = NotificationActions.routingTap(routing)!!
+        assertEquals("room-3", tap.roomId)
+        assertNull(roomTapRoute(tap))
     }
 }
