@@ -238,6 +238,7 @@ fun BotWorkBesidePane(
             sessionIds = visibleIds,
             workRef = item.ref,
         )
+        app?.liveTurnController?.clearFinishedForChat(visibleIds)
     }
 
     BackHandler(onBack = onBack)
@@ -450,8 +451,20 @@ fun BotWorkBesidePane(
                 sending = true
                 chatState = ChatReducer.userSent(chatState, trimmed)
                 scope.launch {
+                    val app = context.applicationContext as? ConduitApp
+                    val sessionIds = setOf(targetId, chatIds.stored, item.sessionId).filter { it.isNotBlank() }.toSet()
                     try {
+                        app?.liveTurnController?.turnSubmitting(sessionIds)
                         connection.send(targetId, trimmed)
+                        app?.liveTurnController?.turnStarted(
+                            sessionIds = sessionIds,
+                            primaryId = targetId,
+                            linkId = chatIds.stored.ifBlank { item.sessionId }.ifBlank { targetId },
+                            title = liveItem.shownTitle,
+                            profile = profile,
+                            profileName = agentName,
+                            dashboardId = app.pushService.signedInDashboardId(),
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {

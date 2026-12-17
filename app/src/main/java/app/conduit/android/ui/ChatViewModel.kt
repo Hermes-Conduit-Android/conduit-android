@@ -1297,7 +1297,7 @@ class ChatViewModel(
                 val outcome = connection.redirect(target, outbound)
                 if (outcome == RedirectOutcome.Rejected) {
                     try {
-                        connection.send(target, outbound)
+                        submitTurn(target, outbound)
                     } catch (t: Throwable) {
                         if (t is RpcSocketClosedException) {
                             hold(
@@ -1398,7 +1398,7 @@ class ChatViewModel(
             try {
                 connection.interrupt(target)
                 try {
-                    connection.send(target, outbound)
+                    submitTurn(target, outbound)
                 } catch (t: Throwable) {
                     if (t is RpcSocketClosedException) {
                         hold(
@@ -1633,18 +1633,35 @@ class ChatViewModel(
     /** One delivery of a message in [mode]: the RPC each composer action names. */
     private suspend fun deliver(target: String, mode: HeldSendMode, text: String) {
         when (mode) {
-            HeldSendMode.Send -> connection.send(target, text)
+            HeldSendMode.Send -> submitTurn(target, text)
             HeldSendMode.Queue -> connection.sendQueued(target, text)
             HeldSendMode.Steer -> {
                 if (connection.redirect(target, text) == RedirectOutcome.Rejected) {
-                    connection.send(target, text)
+                    submitTurn(target, text)
                 }
             }
             HeldSendMode.Interrupt -> {
                 connection.interrupt(target)
-                connection.send(target, text)
+                submitTurn(target, text)
             }
         }
+    }
+
+    private suspend fun submitTurn(target: String, text: String) {
+        onNotificationEvent(ChatNotificationEvent.TurnSubmitting(trackedSessionIds(target)))
+        connection.send(target, text)
+        val linkId = ids.stored.trim().takeIf { it.isNotEmpty() } ?: target
+        val chatTitle = _title.value?.trim()?.takeIf { it.isNotEmpty() } ?: tr("Chat")
+        onNotificationEvent(
+            ChatNotificationEvent.TurnStarted(
+                sessionIds = trackedSessionIds(target),
+                primaryId = target,
+                linkId = linkId,
+                title = chatTitle,
+                profile = activeProfile,
+                profileName = resolvedAgentName(),
+            ),
+        )
     }
 
     private fun failureMessage(mode: HeldSendMode, t: Throwable): String {
@@ -3194,6 +3211,17 @@ sealed interface ChatNotificationEvent {
     ) : ChatNotificationEvent
 
     data class ChatRemoved(val profile: String, val sessionIds: Set<String>) : ChatNotificationEvent
+
+    data class TurnSubmitting(val sessionIds: Set<String>) : ChatNotificationEvent
+
+    data class TurnStarted(
+        val sessionIds: Set<String>,
+        val primaryId: String,
+        val linkId: String?,
+        val title: String,
+        val profile: String,
+        val profileName: String?,
+    ) : ChatNotificationEvent
 }
 
 /**

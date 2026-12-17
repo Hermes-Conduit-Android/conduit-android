@@ -308,6 +308,30 @@ dismissed only when you view or act on the specific thread they belong to:
   opening **Pulse** clears delivered Pulse notifications while leaving chat
   and workstream notifications untouched.
 
+### Ongoing turn-progress notification
+
+While Hermes works on a turn sent from Conduit, an ongoing notification on the
+quiet **Turn progress** channel (`turn_progress`, low importance, no badge)
+shows what Hermes is doing (`Thinking`, `Writing`, coarse tool categories like
+`Running a command` or `Searching the web`, `Waiting for your approval`, or
+`Waiting for your answer`), a live elapsed timer, tool count, and context window
+progress bar.
+
+- Tapping the notification (or its **Review** / **Open chat** action while
+  waiting on you) opens that chat directly.
+- Honors **Lock-screen privacy**: under **Generic**, the chat title and bot
+  name are redacted to `Hermes`.
+- Updates throttle to every 2 seconds while bypassing immediately for user
+  waits (`approval` / `input`) and completion (`Finished`, `Turn failed`,
+  `Stopped`). Finished turns auto-clear after 5 minutes (or immediately on tap
+  or opening the chat), and turns reconcile against `session.active_list` so
+  finished turns do not linger.
+- Toggleable in **Settings > Notifications > Turn progress** (on by default);
+  turning it off immediately dismisses all turn-progress notifications. Live
+  updates run while Conduit is connected (foreground or Direct Connection
+  background service); FCM/UnifiedPush background relay updates for killed
+  processes are not yet wired.
+
 ### In-chat private-input cards (passwords, logins, and codes)
 
 When Hermes needs a `sudo` password, a skill/setup secret (`secret`), a

@@ -41,6 +41,7 @@ import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.AndroidLiveTurnNotifier
 import app.conduit.android.push.ChatOnScreenSync
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.push.DirectHostPushWatcher
@@ -52,6 +53,7 @@ import app.conduit.android.push.EncryptedPushStore
 import app.conduit.android.push.FileSeenStore
 import app.conduit.android.push.FirebaseMessagingToken
 import app.conduit.android.push.FirebaseRuntime
+import app.conduit.android.push.LiveTurnController
 import app.conduit.android.push.NotificationAvatarCache
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushPairingClient
@@ -185,6 +187,10 @@ class ConduitApp : Application() {
 
     /** Draws a delivered push on the notification channels. */
     lateinit var pushNotifier: PushNotifier
+        private set
+
+    /** Drives live ongoing turn-progress notifications for running replies. */
+    lateinit var liveTurnController: LiveTurnController
         private set
 
     /** Disk + memory cache of circular bot avatars for notifications. */
@@ -564,6 +570,22 @@ class ConduitApp : Application() {
         // only after creation, and a channel's settings lock at creation, so
         // these run the same idempotent ensures the post paths run.
         pushNotifier.ensureChannels()
+        liveTurnController = LiveTurnController(
+            scope = appScope,
+            isEnabled = { pushStore.liveTurnProgressEnabled && isSignedIn() },
+            notifier = AndroidLiveTurnNotifier(
+                context = this,
+                store = pushStore,
+                ensureChannels = pushNotifier::ensureChannels,
+                avatarCache = notificationAvatarCache,
+                dashboardScopeProvider = currentDashboardScope,
+            ),
+            requestActiveSessions = { profile -> connection.activeSessions(profile) },
+        )
+        liveTurnController.adoptExisting()
+        connection.onActiveSessionsLoaded = { profile, liveIds ->
+            liveTurnController.reconcile(liveIds, profile, pushService.signedInDashboardId())
+        }
         botWorkStore.onWorkstreamActed = { prof, ref, actionWire, sessionIds, requestId ->
             when (actionWire) {
                 BotWorkAction.APPROVE.wire, BotWorkAction.DENY.wire ->
@@ -702,6 +724,7 @@ class ConduitApp : Application() {
         )
         appScope.launch(Dispatchers.IO) {
             connection.events.collect { event ->
+                liveTurnController.observe(event, connection.sessionAliases(event.sessionId))
                 when (event) {
                     is StreamEvent.NoticeClear -> {
                         val dashboard = connection.savedCredentials()?.baseUrl ?: return@collect
@@ -738,6 +761,7 @@ class ConduitApp : Application() {
             onPaired = { connection.reportPresentedCapabilities() },
             unifiedPush = UnifiedPushConnector(this, pushStore),
             onDirectStateChanged = { syncDirectNotificationRuntime(checkNow = it) },
+            onLiveTurnProgressChanged = { enabled -> if (!enabled) liveTurnController.endAll() },
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
             listProfiles = { connection.profilesForBackground() },
         )
@@ -749,6 +773,7 @@ class ConduitApp : Application() {
             needsYouStore.reset()
             hermesInboxStore.resetForSignOut()
             clearDashboardNotificationCaches()
+            liveTurnController.endAll()
             VoiceLaunch.clear()
             DiagLog.beginChat()
             chatShortcuts.clear()
@@ -764,6 +789,7 @@ class ConduitApp : Application() {
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             hermesInboxStore.resetForDashboardSwitch(activeWorkDashboardScope())
             clearDashboardNotificationCaches()
+            liveTurnController.endAll()
             VoiceLaunch.clear()
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
@@ -858,11 +884,12 @@ class ConduitApp : Application() {
                 }
             }
         }
-        // Log to Hermes and Calendar & phone sync catch up after a reconnect.
+        // Log to Hermes and Calendar & phone sync catch up after a reconnect, and running turn notifications reconcile.
         appScope.launch {
             connection.reconnected.collect {
                 shortcutInbox.drainShortcutInbox()
                 phoneSyncController.onConnected()
+                liveTurnController.recheckActiveProfiles()
             }
         }
 

@@ -781,12 +781,18 @@ fun AppNav(
                             botWorkStore = app.botWorkStore,
                             botWorkCache = app.botWorkCache,
                             onChatCleared = { chatProfile, sessionId, includeWaiting ->
+                                val aliases = app.connection.sessionAliases(sessionId)
                                 app.pushNotifier.clearForChat(
                                     profile = chatProfile,
-                                    sessionIds = listOf(sessionId),
-                                    workRef = chatWorkRef(app, chatProfile, setOf(sessionId)),
+                                    sessionIds = aliases,
+                                    workRef = chatWorkRef(app, chatProfile, aliases),
                                     includeWaiting = includeWaiting,
                                 )
+                                if (includeWaiting) {
+                                    app.liveTurnController.clearForChat(aliases)
+                                } else {
+                                    app.liveTurnController.clearFinishedForChat(aliases)
+                                }
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
                             onBiometricLockChanged = { app.chatShortcuts.refresh() },
@@ -1361,6 +1367,7 @@ private fun ChatRoute(
         if (!loading) app.voicePrefs.setLastChat(connection.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
         // Clear delivered non-waiting notifications for this chat/workstream and tell the host it is on screen.
         app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds, workRef = activeWorkRef)
+        app.liveTurnController.clearFinishedForChat(visibleIds)
         app.chatOnScreenSync.show(viewModel.activeProfile, visibleIds)
     }
     // A Reply's words for THIS chat, taken once (iOS issue 3607): the effect
@@ -1806,11 +1813,24 @@ private fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent
         )
         is ChatNotificationEvent.ClarifySettled ->
             app.pushNotifier.clearClarify(event.profile, event.sessionIds, event.requestId)
-        is ChatNotificationEvent.ChatRemoved -> app.pushNotifier.clearForChat(
-            profile = event.profile,
+        is ChatNotificationEvent.ChatRemoved -> {
+            app.pushNotifier.clearForChat(
+                profile = event.profile,
+                sessionIds = event.sessionIds,
+                workRef = chatWorkRef(app, event.profile, event.sessionIds),
+                includeWaiting = true,
+            )
+            app.liveTurnController.clearForChat(event.sessionIds)
+        }
+        is ChatNotificationEvent.TurnSubmitting -> app.liveTurnController.turnSubmitting(event.sessionIds)
+        is ChatNotificationEvent.TurnStarted -> app.liveTurnController.turnStarted(
             sessionIds = event.sessionIds,
-            workRef = chatWorkRef(app, event.profile, event.sessionIds),
-            includeWaiting = true,
+            primaryId = event.primaryId,
+            linkId = event.linkId,
+            title = event.title,
+            profile = event.profile,
+            profileName = event.profileName,
+            dashboardId = app.pushService.signedInDashboardId(),
         )
     }
 }
