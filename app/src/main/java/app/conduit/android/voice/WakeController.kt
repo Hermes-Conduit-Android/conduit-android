@@ -3,6 +3,7 @@ package app.conduit.android.voice
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,23 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+
+/** Minimal seam over [SpeechRecognizer] so [WakeController] segment timing unit-tests cleanly. */
+internal interface WakeRecognizer {
+    fun setRecognitionListener(listener: RecognitionListener?)
+    fun startListening(intent: Intent)
+    fun stopListening()
+    fun cancel()
+    fun destroy()
+}
+
+private fun SpeechRecognizer.asWakeRecognizer(): WakeRecognizer = object : WakeRecognizer {
+    override fun setRecognitionListener(listener: RecognitionListener?) = this@asWakeRecognizer.setRecognitionListener(listener)
+    override fun startListening(intent: Intent) = this@asWakeRecognizer.startListening(intent)
+    override fun stopListening() = this@asWakeRecognizer.stopListening()
+    override fun cancel() = this@asWakeRecognizer.cancel()
+    override fun destroy() = this@asWakeRecognizer.destroy()
+}
 
 /**
  * Foreground wake phrase listening (iOS `AppleSpeechWakeWordService` and
@@ -35,11 +53,23 @@ import kotlinx.coroutines.flow.asSharedFlow
  * other-audio switches have no counterpart here yet.
  * **Not built or run:** see the PR.
  */
-class WakeController(
+class WakeController internal constructor(
     private val app: Application,
     private val prefs: VoicePrefs,
     private val profile: () -> String,
+    private val cueSuppressor: SpeechCueSuppressor = SpeechCueSuppressor.forContext(app),
+    private val makers: () -> List<Pair<String, () -> WakeRecognizer>> = {
+        SpeechRecognizers.makers(app).map { it.name to { it.make().asWakeRecognizer() } }
+    },
+    private val recognitionAvailable: () -> Boolean = {
+        runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false) ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false))
+    },
 ) {
+    constructor(app: Application, prefs: VoicePrefs, profile: () -> String) :
+        this(app, prefs, profile, SpeechCueSuppressor.forContext(app))
+
     private val handler = Handler(Looper.getMainLooper())
     private val _detections = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
@@ -48,18 +78,19 @@ class WakeController(
 
     private var started = 0
     private var held = 0
-    private var recognizer: SpeechRecognizer? = null
+    private var recognizer: WakeRecognizer? = null
     private var generation = 0L
     private var failures = 0
     /** Names of the recognizer in use and of the last one that worked, where [end] returns; null: the first. */
     private var currentMaker: String? = null
     private var workingMaker: String? = null
-    private val cueSuppressor = SpeechCueSuppressor.forContext(app)
     private var restartRunnable: Runnable? = null
+    private var watchdogRunnable: Runnable? = null
     private var restorePending = false
+    private var suppressedAtMs: Long? = null
     private val restoreAudioRunnable = Runnable {
         restorePending = false
-        cueSuppressor.restore()
+        restoreNow()
     }
 
     /** Set while a voice conversation (or a dictation) holds the microphone. */
@@ -84,9 +115,7 @@ class WakeController(
     private fun shouldListen(): Boolean =
         started > 0 && held == 0 && phrases().isNotEmpty() &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            (runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false) ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)))
+            recognitionAvailable()
 
     /** Starts or stops listening to match what should be happening now. */
     fun refresh() {
@@ -102,7 +131,15 @@ class WakeController(
     private fun suppressNow() {
         handler.removeCallbacks(restoreAudioRunnable)
         restorePending = false
+        if (!cueSuppressor.isSuppressed) {
+            suppressedAtMs = SystemClock.elapsedRealtime()
+        }
         cueSuppressor.suppress()
+    }
+
+    private fun restoreNow() {
+        suppressedAtMs = null
+        cueSuppressor.restore()
     }
 
     private fun scheduleAudioRestore(delayMillis: Long) {
@@ -124,14 +161,22 @@ class WakeController(
         runCatching { current.destroy() }
     }
 
-    private fun cancelPendingRestart() {
+    private fun cancelTimers() {
         restartRunnable?.let(handler::removeCallbacks)
         restartRunnable = null
+        watchdogRunnable?.let(handler::removeCallbacks)
+        watchdogRunnable = null
+    }
+
+    private fun logSegmentEnd(readyForSpeechAt: Long?, now: Long) {
+        val sinceReady = readyForSpeechAt?.let { (now - it).coerceAtLeast(0L) }
+        val suppressed = suppressedAtMs?.let { at -> if (readyForSpeechAt != null) at - readyForSpeechAt else at }
+        Log.i(VOICE_LOG_TAG, "wake segment end sinceReady=${sinceReady ?: -1} suppressedAt=${suppressed ?: "none"}")
     }
 
     private fun end() {
         generation++
-        cancelPendingRestart()
+        cancelTimers()
         currentMaker = workingMaker
         failures = 0
         val hadRecognizer = recognizer != null
@@ -139,27 +184,27 @@ class WakeController(
         if (hadRecognizer || restorePending) {
             scheduleAudioRestore(CHIME_TAIL_MILLIS)
         } else {
-            cueSuppressor.restore()
+            restoreNow()
         }
     }
 
     private fun begin() {
-        cancelPendingRestart()
-        // Suppress start/stop earcons BEFORE tearing down any prior recognizer or starting the next.
+        cancelTimers()
+        // Hold earcon suppression across the entire wake session; only end() releases it.
         suppressNow()
         val gen = ++generation
         // The same chain dictation uses, best first: one that keeps failing gives way to the next.
-        val makers = SpeechRecognizers.makers(app)
-        val index = makers.indexOfFirst { it.name == currentMaker }.coerceAtLeast(0)
-        val maker = makers.getOrNull(index)
-        val makerName = maker?.name
-        val nextMaker = makers.getOrNull(index + 1)?.name
+        val availableMakers = makers()
+        val index = availableMakers.indexOfFirst { it.first == currentMaker }.coerceAtLeast(0)
+        val maker = availableMakers.getOrNull(index)
+        val makerName = maker?.first
+        val nextMaker = availableMakers.getOrNull(index + 1)?.first
         // Kept across healthy short restarts: tearing down and rebinding at once disconnects on Android 16+.
         val reused = recognizer?.takeIf { makerName != null && makerName == currentMaker }
         currentMaker = makerName
         val r = reused ?: run {
             teardownRecognizer(suppressStopChime = false)
-            runCatching { maker?.make() }.getOrNull()
+            runCatching { maker?.second?.invoke() }.getOrNull()
                 ?: return fail("not created", nextMaker, switchNow = true)
         }
         recognizer = r
@@ -167,30 +212,65 @@ class WakeController(
         var readyForSpeechAt: Long? = null
         r.setRecognitionListener(object : RecognitionListener {
             private var heardPartial = false
+            private var speaking = false
+            private var proactiveEndPending = false
+
+            private fun armWatchdog() {
+                watchdogRunnable?.let(handler::removeCallbacks)
+                val task = Runnable {
+                    watchdogRunnable = null
+                    if (gen != generation) return@Runnable
+                    if (heardPartial || workingMaker == makerName) restart(1_000)
+                    else fail("stall", nextMaker, switchNow = true)
+                }
+                watchdogRunnable = task
+                handler.postDelayed(task, CYCLE_TIMEOUT_MILLIS)
+            }
+
+            private fun endSegmentNow() {
+                // Mute before stopListening() crosses binder so the stop chime cannot race the callback.
+                suppressNow()
+                runCatching { r.stopListening() }
+            }
 
             override fun onReadyForSpeech(params: Bundle?) {
                 if (gen != generation) return
                 val now = SystemClock.elapsedRealtime()
                 readyForSpeechAt = now
                 if (reused == null) Log.i(VOICE_LOG_TAG, "wake ready maker=$makerName bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
-                // Release mute after the start earcon finishes so normal media/TTS keeps working
-                // while wake listens quietly in the foreground.
-                scheduleAudioRestore(CHIME_TAIL_MILLIS)
-                // A cycle that never ends restarts fresh, or switches maker unless it heard words or already worked.
+                // Proactively mute and stop just before the 25 s segment expires so the service
+                // cannot emit its stop earcon ahead of our callback; defer while speech is active.
                 handler.postDelayed(
-                    { if (gen == generation) if (heardPartial || workingMaker == makerName) restart(1_000) else fail("stall", nextMaker, switchNow = true) },
-                    CYCLE_TIMEOUT_MILLIS,
+                    {
+                        if (gen != generation) return@postDelayed
+                        if (speaking) {
+                            suppressNow()
+                            proactiveEndPending = true
+                        } else {
+                            endSegmentNow()
+                        }
+                    },
+                    PROACTIVE_END_MILLIS,
                 )
+                armWatchdog()
             }
-            override fun onBeginningOfSpeech() = Unit
+
+            override fun onBeginningOfSpeech() {
+                if (gen != generation) return
+                speaking = true
+                // Speech extends when completeSilenceMillis is satisfied, so re-arm the stall watchdog.
+                armWatchdog()
+            }
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
                 if (gen != generation) return
-                // Mute the end-of-speech chime, then restore after the tail so segmented sessions
-                // do not leave media muted between utterances.
+                speaking = false
                 suppressNow()
-                scheduleAudioRestore(CHIME_TAIL_MILLIS)
+                if (proactiveEndPending) {
+                    proactiveEndPending = false
+                    endSegmentNow()
+                }
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) {
@@ -202,12 +282,17 @@ class WakeController(
             override fun onResults(results: Bundle?) {
                 if (gen != generation) return
                 worked()
-                if (!heard(candidates(results))) restart(300)
+                if (!heard(candidates(results))) {
+                    logSegmentEnd(readyForSpeechAt, SystemClock.elapsedRealtime())
+                    restart(300)
+                }
             }
             override fun onSegmentResults(segmentResults: Bundle) = onPartialResults(segmentResults)
             override fun onEndOfSegmentedSession() {
                 if (gen != generation) return
-                val sinceReadyMs = readyForSpeechAt?.let { SystemClock.elapsedRealtime() - it }
+                val now = SystemClock.elapsedRealtime()
+                val sinceReadyMs = readyForSpeechAt?.let { now - it }
+                logSegmentEnd(readyForSpeechAt, now)
                 if (!heardPartial && (sinceReadyMs == null || sinceReadyMs < RecognizerFallback.IMMEDIATE_FAILURE_WINDOW_MS)) {
                     fail("segment-end", nextMaker)
                 } else {
@@ -217,9 +302,12 @@ class WakeController(
             }
             override fun onError(error: Int) {
                 if (gen != generation) return
-                if (wakeErrorIsFailure(error, readyForSpeechAt?.let { SystemClock.elapsedRealtime() - it })) {
+                val now = SystemClock.elapsedRealtime()
+                val sinceReadyMs = readyForSpeechAt?.let { now - it }
+                if (wakeErrorIsFailure(error, sinceReadyMs)) {
                     fail("error=$error", nextMaker)
                 } else {
+                    logSegmentEnd(readyForSpeechAt, now)
                     worked()
                     restart(300)
                 }
@@ -262,13 +350,12 @@ class WakeController(
 
     private fun restart(delayMillis: Long) {
         val nextGen = ++generation
-        cancelPendingRestart()
+        cancelTimers()
         suppressNow()
         // Short restarts keep the bound recognizer (rebinding at once disconnects on Android 16+);
-        // longer backoffs tear it down and restore audio after the chime tail.
+        // longer backoffs tear it down while keeping suppression held until end().
         if (delayMillis > CHIME_TAIL_MILLIS) {
             teardownRecognizer(suppressStopChime = false)
-            scheduleAudioRestore(CHIME_TAIL_MILLIS)
         }
         val next = Runnable {
             restartRunnable = null
@@ -296,12 +383,19 @@ class WakeController(
         return false
     }
 
-    private companion object {
+    internal companion object {
         const val MAXIMUM_FAILURES = 3
         const val READY_TIMEOUT_MILLIS = 5_000L
-        const val CYCLE_TIMEOUT_MILLIS = 30_000L
         /** Keeps suppression through Android's remote recognition service start/stop earcon tail. */
         const val CHIME_TAIL_MILLIS = 600L
+        /** Proactively mute and stop just before [SpeechRecognizerProfile.Wake]'s 25 s segment expires. */
+        val PROACTIVE_END_MILLIS = SpeechRecognizerProfile.Wake.minimumLengthMillis - CHIME_TAIL_MILLIS
+        private const val WATCHDOG_SLACK_MILLIS = 5_000L
+        /** Derived from [SpeechRecognizerProfile.Wake] so speech mid-segment cannot trip the stall watchdog. */
+        val CYCLE_TIMEOUT_MILLIS =
+            SpeechRecognizerProfile.Wake.minimumLengthMillis +
+                SpeechRecognizerProfile.Wake.completeSilenceMillis +
+                WATCHDOG_SLACK_MILLIS
     }
 }
 

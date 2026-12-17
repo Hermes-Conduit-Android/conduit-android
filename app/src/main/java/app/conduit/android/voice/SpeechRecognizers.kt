@@ -47,7 +47,7 @@ enum class SpeechRecognizerProfile(
         minimumLengthMillis = 60_000L,
     ),
 
-    /** Foreground wake listener: 25 s window stays under WakeController's 30 s cycle. */
+    /** Foreground wake listener: 25 s segmented window recycled by WakeController before expiry. */
     Wake(
         partialResults = true,
         completeSilenceMillis = 25_000L,

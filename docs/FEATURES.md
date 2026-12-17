@@ -460,7 +460,10 @@ gold while speaking, honoring reduced-motion settings.
 While Conduit is on screen, a wake phrase opens the voice conversation in
 the chat on screen, or else in the last chat you had open on that
 dashboard, or else in the bot's Bot Chat. With **Start a new
-conversation** on, it opens a new chat instead.
+conversation** on, it opens a new chat instead. On Android 13+, wake
+listening uses segmented speech sessions (`SpeechRecognizerProfile.Wake`,
+25 s) and holds earcon suppression until wake listening stops, proactively
+ending each segment just before expiry so restart chimes stay muted.
 
 Queued voice launches from the Talk shortcut, widget, or wake phrase stay
 fresh for 30 seconds (matching iOS's external launch window) and check the
