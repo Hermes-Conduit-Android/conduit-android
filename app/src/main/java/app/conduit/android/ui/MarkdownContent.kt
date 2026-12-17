@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.GroupMentions
 import app.conduit.android.data.ReplyPictures
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -73,6 +74,7 @@ import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
+import app.conduit.android.proto.GroupMember
 import app.conduit.android.ui.render.CodeHighlighter
 import app.conduit.android.ui.render.CodePalette
 import app.conduit.android.ui.render.HtmlSegment
@@ -97,6 +99,7 @@ import android.net.Uri
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 
@@ -182,6 +185,26 @@ internal fun markdownHeadingColor(
     strongColor: Color,
 ): Color = if (compact && !usesAccentSurface) strongColor else textColor
 
+/**
+ * Highlights the room @mentions in this parsed inline text. [text] is the
+ * AnnotatedString's own text, so its offsets match the inline parser's spans;
+ * ranges inside [codeSpans] are left alone.
+ */
+internal fun AnnotatedString.withMentionSpans(
+    members: List<GroupMember>,
+    color: Color,
+    codeSpans: List<IntRange> = emptyList(),
+): AnnotatedString {
+    if (members.isEmpty()) return this
+    val builder = AnnotatedString.Builder(this)
+    val style = SpanStyle(color = color, fontWeight = FontWeight.SemiBold)
+    for ((range, _) in GroupMentions.spans(text, members)) {
+        if (codeSpans.any { !it.isEmpty() && range.first <= it.last && it.first <= range.last }) continue
+        builder.addStyle(style, range.first, range.last + 1)
+    }
+    return builder.toAnnotatedString()
+}
+
 @Composable
 fun MarkdownContent(
     content: String,
@@ -209,6 +232,10 @@ fun MarkdownContent(
      * the chat presentation, so existing callers are unchanged.
      */
     compact: Boolean = false,
+    /** Room @mention members to highlight; empty in direct chat. */
+    mentionMembers: List<GroupMember> = emptyList(),
+    /** Colour of a room @mention highlight. */
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
@@ -230,6 +257,8 @@ fun MarkdownContent(
                 readVideoBytes = readVideoBytes,
                 downloadVideoFile = downloadVideoFile,
                 compact = compact,
+                mentionMembers = mentionMembers,
+                mentionColor = mentionColor,
             )
         }
     }
@@ -249,6 +278,8 @@ private fun RenderSegment(
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     compact: Boolean = false,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -302,6 +333,8 @@ private fun RenderSegment(
                 downloadVideoFile = downloadVideoFile,
                 ramp = ramp,
                 headingColor = headingColor,
+                mentionMembers = mentionMembers,
+                mentionColor = mentionColor,
             )
         }
         is app.conduit.android.ui.render.VideoSegment -> {
@@ -458,6 +491,8 @@ private fun RenderMarkdownBlocks(
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     if (blocks.isEmpty()) return
     val colModifier = if (usesAccentSurface) Modifier else Modifier.fillMaxWidth()
@@ -474,8 +509,10 @@ private fun RenderMarkdownBlocks(
                         bodyFamily = bodyFamily,
                         ramp = ramp,
                     )
-                    val annotated = remember(block.text, palette) {
-                        InlineMarkdownParser.parse(block.text, palette)
+                    val annotated = remember(block.text, palette, mentionMembers, mentionColor) {
+                        val codeSpans = mutableListOf<IntRange>()
+                        InlineMarkdownParser.parse(block.text, palette, codeSpans)
+                            .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
                     SelectionContainer {
                         LinkTapText(
@@ -492,8 +529,10 @@ private fun RenderMarkdownBlocks(
                 }
 
                 is MarkdownBlock.Paragraph -> {
-                    val annotated = remember(block.text, palette) {
-                        InlineMarkdownParser.parse(block.text, palette)
+                    val annotated = remember(block.text, palette, mentionMembers, mentionColor) {
+                        val codeSpans = mutableListOf<IntRange>()
+                        InlineMarkdownParser.parse(block.text, palette, codeSpans)
+                            .withMentionSpans(mentionMembers, mentionColor, codeSpans)
                     }
                     SelectionContainer {
                         LinkTapText(
@@ -525,6 +564,8 @@ private fun RenderMarkdownBlocks(
                         readVideoBytes = readVideoBytes,
                         downloadVideoFile = downloadVideoFile,
                         ramp = ramp,
+                        mentionMembers = mentionMembers,
+                        mentionColor = mentionColor,
                     )
                 }
 
@@ -536,6 +577,8 @@ private fun RenderMarkdownBlocks(
                         palette = palette,
                         usesAccentSurface = usesAccentSurface,
                         itemSpacing = ramp.listItemSpacing,
+                        mentionMembers = mentionMembers,
+                        mentionColor = mentionColor,
                     )
                 }
 
@@ -547,6 +590,8 @@ private fun RenderMarkdownBlocks(
                         bodyFamily = bodyFamily,
                         palette = palette,
                         usesAccentSurface = usesAccentSurface,
+                        mentionMembers = mentionMembers,
+                        mentionColor = mentionColor,
                     )
                 }
 
@@ -608,6 +653,8 @@ private fun RenderMarkdownBlocks(
                         downloadVideoFile = downloadVideoFile,
                         ramp = ramp,
                         headingColor = headingColor,
+                        mentionMembers = mentionMembers,
+                        mentionColor = mentionColor,
                     )
                 }
 
@@ -647,6 +694,8 @@ private fun ConduitListBlock(
     palette: InlineMarkdownPalette,
     usesAccentSurface: Boolean,
     itemSpacing: Dp,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     val bulletColor = if (usesAccentSurface) {
         textColor.copy(alpha = 0.85f)
@@ -667,8 +716,10 @@ private fun ConduitListBlock(
     ) {
         block.items.forEach { item ->
             val indentDp = (item.indentLevel * 16).dp
-            val annotated = remember(item.text, palette) {
-                InlineMarkdownParser.parse(item.text, palette)
+            val annotated = remember(item.text, palette, mentionMembers, mentionColor) {
+                val codeSpans = mutableListOf<IntRange>()
+                InlineMarkdownParser.parse(item.text, palette, codeSpans)
+                    .withMentionSpans(mentionMembers, mentionColor, codeSpans)
             }
             Row(
                 verticalAlignment = Alignment.Top,
@@ -749,6 +800,8 @@ private fun ConduitBlockQuoteCard(
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     val isDark = AppearanceSettings.isDark
     val quoteColor = if (usesAccentSurface) {
@@ -804,6 +857,8 @@ private fun ConduitBlockQuoteCard(
                 readVideoBytes = readVideoBytes,
                 downloadVideoFile = downloadVideoFile,
                 ramp = ramp,
+                mentionMembers = mentionMembers,
+                mentionColor = mentionColor,
             )
         } else {
             SelectionContainer {
@@ -821,6 +876,8 @@ private fun ConduitTableBlock(
     bodyFamily: FontFamily,
     palette: InlineMarkdownPalette,
     usesAccentSurface: Boolean,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     val paged = block.rows.size > TABLE_PAGE_SIZE
     var visibleRows by remember(block) {
@@ -872,7 +929,11 @@ private fun ConduitTableBlock(
                         } else {
                             header
                         }
-                        val annotated = remember(safe, palette) { InlineMarkdownParser.parse(safe, palette) }
+                        val annotated = remember(safe, palette, mentionMembers, mentionColor) {
+                            val codeSpans = mutableListOf<IntRange>()
+                            InlineMarkdownParser.parse(safe, palette, codeSpans)
+                                .withMentionSpans(mentionMembers, mentionColor, codeSpans)
+                        }
                         val align = block.alignments.getOrNull(colIdx).toTextAlign()
                         SelectionContainer {
                             LinkTapText(
@@ -895,7 +956,11 @@ private fun ConduitTableBlock(
                             } else {
                                 cell
                             }
-                            val annotated = remember(safe, palette) { InlineMarkdownParser.parse(safe, palette) }
+                            val annotated = remember(safe, palette, mentionMembers, mentionColor) {
+                                val codeSpans = mutableListOf<IntRange>()
+                                InlineMarkdownParser.parse(safe, palette, codeSpans)
+                                    .withMentionSpans(mentionMembers, mentionColor, codeSpans)
+                            }
                             val align = block.alignments.getOrNull(colIdx).toTextAlign()
                             SelectionContainer {
                                 LinkTapText(
@@ -968,6 +1033,8 @@ private fun ConduitDetailsBlock(
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     ramp: MarkdownTypeRamp,
     headingColor: Color? = null,
+    mentionMembers: List<GroupMember> = emptyList(),
+    mentionColor: Color = ConduitColors.Accent,
 ) {
     var expanded by remember(block) { mutableStateOf(false) }
     val rotation by animateFloatAsState(
@@ -1026,6 +1093,8 @@ private fun ConduitDetailsBlock(
                     downloadVideoFile = downloadVideoFile,
                     ramp = ramp,
                     headingColor = headingColor,
+                    mentionMembers = mentionMembers,
+                    mentionColor = mentionColor,
                 )
             }
         }

@@ -80,21 +80,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1267,10 +1262,12 @@ private fun RoomMessage(
                         Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Text(
-                    text = mentioned(row.text, members, tagColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble),
-                    color = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
-                    style = MaterialTheme.typography.bodyMedium,
+                MarkdownContent(
+                    content = row.text,
+                    mentionMembers = members,
+                    mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                    usesAccentSurface = true,
+                    textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
                 )
             }
         }
@@ -1304,10 +1301,11 @@ private fun RoomMessage(
                         }
                     }
                     ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
-                        Text(
-                            text = mentioned(row.text, members, tagColor = ConduitColors.Accent),
-                            color = ConduitColors.TextPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
+                        MarkdownContent(
+                            content = row.text,
+                            mentionMembers = members,
+                            mentionColor = ConduitColors.Accent,
+                            textColor = ConduitColors.TextPrimary,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
@@ -1347,19 +1345,6 @@ private fun RoomMessage(
         }
     }
 }
-
-private fun mentioned(text: String, members: List<GroupMember>, tagColor: Color): AnnotatedString =
-    buildAnnotatedString {
-        var at = 0
-        for ((range, _) in GroupMentions.spans(text, members)) {
-            append(text.substring(at, range.first))
-            withStyle(SpanStyle(color = tagColor, fontWeight = FontWeight.SemiBold)) {
-                append(text.substring(range.first, range.last + 1))
-            }
-            at = range.last + 1
-        }
-        append(text.substring(at))
-    }
 
 @Composable
 private fun GroupApprovalCard(
