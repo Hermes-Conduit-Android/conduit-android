@@ -1514,6 +1514,7 @@
     <string name="l_83b9391a2a69" formatted="false">"閘道器沒有回傳工作階段"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes 不會在 Conduit 聊天中執行 /%s。"</string>
     <string name="l_84069fb314d6" formatted="false">"你未接聽的 Hermes 來電。"</string>
+    <string name="l_843e315bb42f" formatted="false">"整理一下"</string>
     <string name="l_8445ece2fda9" formatted="false">"%s 個聊天室"</string>
     <string name="l_84658f6793c5" formatted="false">"從 %s 上升"</string>
     <string name="l_846b7091c9a3" formatted="false">"今天稍後回來"</string>
@@ -2819,6 +2820,7 @@
     <string name="l_f2ff6dacaf1a" formatted="false">"定期執行、藍圖與排程"</string>
     <string name="l_f3055fc93a90" formatted="false">"無法暫停排程工作：%s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"支援"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"記住它"</string>
     <string name="l_f3624da2d495" formatted="false">"房間設定已變更。"</string>
     <string name="l_f39333badc61" formatted="false">"此設定檔的限制與執行預設值。大多數設定檔都不需要更改。"</string>
     <string name="l_f39634c38877" formatted="false">"你已核准"</string>
@@ -2904,6 +2906,7 @@
     <string name="l_fb06270f7c21" formatted="false">"頁面"</string>
     <string name="l_fb28d6b441d1" formatted="false">"無法讀取畫面。"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"沒有排程工作"</string>
+    <string name="l_fb710f5e7493" formatted="false">"聊聊這個"</string>
     <string name="l_fb87681bca01" formatted="false">"推播中繼器未接受此請求（%s）。"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"你問的：%1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"更新"</string>

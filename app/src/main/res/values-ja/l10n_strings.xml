@@ -1103,6 +1103,7 @@
     <string name="l_834e52878428" formatted="false">"自分で行うこと"</string>
     <string name="l_838decec9174" formatted="false">"ボットは、持っている・管理している・入手できるものを登録し、ほかのボットが誰に頼めばよいかわかるようにします。ディレクトリにはタイトル・短い説明・場所だけが入り、中身は入りません。項目を見つけてもボットは何も得られず、持っているボットに依頼する必要があります。ボットは自分の項目をより非公開にできますが、公開範囲を広げられるのはあなただけです(ここ、またはボットの保有一覧で)。"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes は Conduit のチャットでは /%s を実行しません。"</string>
+    <string name="l_843e315bb42f" formatted="false">"整理する"</string>
     <string name="l_84658f6793c5" formatted="false">"%sから上昇"</string>
     <string name="l_846b7091c9a3" formatted="false">"今日の後ほど戻ります"</string>
     <string name="l_847427f517e1" formatted="false">"ジョブが失敗しました。"</string>
@@ -2058,6 +2059,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"学校"</string>
     <string name="l_f3055fc93a90" formatted="false">"スケジュール済みジョブを一時停止できませんでした：%s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"サポート"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"覚えておく"</string>
     <string name="l_f3624da2d495" formatted="false">"ルームの設定が変更されました。"</string>
     <string name="l_f39333badc61" formatted="false">"このプロファイルの上限と実行時の既定値です。ほとんどのプロファイルでは変更する必要はありません。"</string>
     <string name="l_f39634c38877" formatted="false">"あなたが承認"</string>
@@ -2122,6 +2124,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"ワークツリー"</string>
     <string name="l_fb06270f7c21" formatted="false">"ページ"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"スケジュール済みジョブがありません"</string>
+    <string name="l_fb710f5e7493" formatted="false">"これについて話す"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"依頼内容: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"アップデート"</string>
     <string name="l_fb9bb960fff9" formatted="false">"新しいワークスペースに使用するサーバ側のパスです。"</string>

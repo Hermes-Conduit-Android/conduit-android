@@ -344,6 +344,7 @@ class ConduitApp : Application() {
         app.conduit.android.phone.PhoneSyncController(
             context = this, scope = appScope, request = sharingRequest,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+            isLocked = { appLock.locked.value },
         )
     }
 
@@ -462,7 +463,10 @@ class ConduitApp : Application() {
             requestForScope = ::shortcutInboxRequest,
             deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
         )
-        dashboardRegistry.onDashboardRemoved = { id -> shortcutInbox.forgetDashboard(id) }
+        dashboardRegistry.onDashboardRemoved = { id ->
+            shortcutInbox.forgetDashboard(id)
+            phoneSyncController.forgetDashboard(id)
+        }
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the
@@ -546,7 +550,7 @@ class ConduitApp : Application() {
             avatarCache = notificationAvatarCache,
             dashboardIdProvider = { pushService.signedInDashboardId() },
             dashboardScopeProvider = currentDashboardScope,
-            onPhoneChangesPush = { phoneSyncController.onPhoneChangesPush() },
+            onPhoneChangesPush = { if (!appLock.locked.value) phoneSyncController.onPhoneChangesPush() },
         )
         // Every notification category exists from the first launch, not only
         // once its first notification posts: Android Settings lists a channel
@@ -741,6 +745,7 @@ class ConduitApp : Application() {
             VoiceLaunch.clear()
             DiagLog.beginChat()
             chatShortcuts.clear()
+            phoneSyncController.onSignedOut()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -885,7 +890,7 @@ class ConduitApp : Application() {
                 if (credentialStore.load() == null) return
                 locationController.onAppOpened()
                 healthController.onAppOpened()
-                phoneSyncController.onAppOpened()
+                if (!appLock.locked.value) phoneSyncController.onAppOpened()
                 syncDirectNotificationRuntime(checkNow = true)
                 primeBotRosterIfEmpty(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {

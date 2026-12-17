@@ -11,11 +11,13 @@ import app.conduit.android.location.string
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.NotificationE2E
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -137,6 +139,31 @@ class PhoneSyncEngine(
 
     fun savePreferences(prefs: PhoneSyncPreferences) { _preferences.value = prefs; onPreferences(prefs) }
     fun dismissAutoAdded(added: PhoneAutoAdded? = null) { if (added == null || _autoAdded.value == added) _autoAdded.value = null }
+
+    /** Clears transient in-memory prompts/banners on sign-out without wiping stored dashboard binding. */
+    fun clearActivePrompts() {
+        synchronized(stateLock) {
+            _prompts.value = emptyList()
+            approvedOnCard.clear()
+        }
+        _autoAdded.value = null
+    }
+
+    /** Clears all local state and keys synchronously when the bound dashboard is forgotten. */
+    fun forgetLocal() {
+        synchronized(stateLock) {
+            turnOffs += 1
+            _prompts.value = emptyList()
+            approvedOnCard.clear()
+            _preferences.value = PhoneSyncPreferences()
+            _state.value = PhoneSyncState()
+        }
+        _autoAdded.value = null
+        _lastError.value = null
+        deleteRefusedPluginOff = null
+        keys.clear()
+    }
+
     fun notePause(pause: PhoneSyncPause?) {
         if (pause == PhoneSyncPause.OtherDashboard) synchronized(stateLock) { _prompts.value = emptyList() }
         if (_state.value.pause != pause) updateState { it.copy(pause = pause) }
@@ -150,6 +177,7 @@ class PhoneSyncEngine(
     }
 
     suspend fun sync(keepaliveMs: Long = PhoneSyncLimits.KEEPALIVE_MS): PhoneSyncOutcome = syncMutex.withLock {
+        val session = turnOffs
         val prefs = _preferences.value
         val dest = prefs.destination
         if (!prefs.isOn || dest == null) return PhoneSyncOutcome.Off
@@ -157,25 +185,26 @@ class PhoneSyncEngine(
         try {
             if (_state.value.destination != dest) {
                 keys.clear()
-                updateState { it.startedOver().copy(destination = dest) }
+                updateState(session) { it.startedOver().copy(destination = dest) }
             }
-            updateState { it.copy(lastAttemptMillis = now(), pause = null) }
+            updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
             _lastError.value = null
-            val (key, hostPending) = ensureKey()
-            val pending = upload(prefs, key, hostPending, keepaliveMs)
+            val (key, hostPending) = ensureKey(session) ?: return PhoneSyncOutcome.Off
+            val pending = upload(prefs, key, hostPending, keepaliveMs, session) ?: return PhoneSyncOutcome.Off
             if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
-                exchange(key)
+                exchange(key, session)
                 // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
-                if (_state.value.unreported.isNotEmpty()) exchange(key)
+                if (turnOffs == session && _state.value.unreported.isNotEmpty()) exchange(key, session)
             }
-            updateState { it.copy(lastSyncMillis = now()) }
+            if (turnOffs != session) return PhoneSyncOutcome.Off
+            updateState(session) { it.copy(lastSyncMillis = now()) }
             PhoneSyncOutcome.Synced
         } catch (e: CancellationException) {
             throw e
         } catch (e: DashboardHttpException) {
-            handleHttpError(e)
+            if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
         } catch (e: Exception) {
-            describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
+            if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
         } finally {
             _isSyncing.value = false
         }
@@ -245,18 +274,19 @@ class PhoneSyncEngine(
         }
     }
 
-    private suspend fun ensureKey(): Pair<SealingScheme.SessionKey, Int?> {
+    private suspend fun ensureKey(session: Int): Pair<SealingScheme.SessionKey, Int?>? {
         val deviceId = _state.value.deviceId
         val status = host.call("GET", "$BASE/status", listOf("device_id" to deviceId), null)
+        if (turnOffs != session) return null
         val generation = status.string("generation")
         val device = status["device"] as? JsonObject
         val hostKid = device?.string("kid")
         if (generation != null && _state.value.generation != null && _state.value.generation != generation) {
-            updateState { it.forgettingSent() }
+            updateState(session) { it.forgettingSent() }
         }
         val existing = keys.load()
         if (existing != null && existing.deviceId == deviceId && existing.kid == hostKid) {
-            if (generation != null && _state.value.generation != generation) updateState { it.copy(generation = generation) }
+            if (generation != null && _state.value.generation != generation) updateState(session) { it.copy(generation = generation) }
             return existing to device.int("pending")
         }
         val fresh = PhoneCrypto.scheme.newDeviceKeys()
@@ -267,17 +297,21 @@ class PhoneSyncEngine(
                 put("public_key", NotificationE2E.base64Url(fresh.publicKey))
             },
         )
+        if (turnOffs != session) return null
         val hostPublic = answer.string("host_public_key") ?: throw IOException("The host didn't return a key.")
         val kid = answer.string("kid") ?: throw IOException("The host didn't return a key.")
         val agreed = PhoneCrypto.scheme.agree(fresh, deviceId, hostPublic, kid)
-        keys.save(agreed)
-        updateState { it.forgettingSent().copy(generation = answer.string("generation") ?: generation) }
+        synchronized(stateLock) {
+            if (turnOffs != session) return null
+            keys.save(agreed)
+        }
+        updateState(session) { it.forgettingSent().copy(generation = answer.string("generation") ?: generation) }
         return agreed to null
     }
 
     private suspend fun upload(
-        prefs: PhoneSyncPreferences, key: SealingScheme.SessionKey, hostPending: Int?, keepaliveMs: Long,
-    ): Int {
+        prefs: PhoneSyncPreferences, key: SealingScheme.SessionKey, hostPending: Int?, keepaliveMs: Long, session: Int,
+    ): Int? {
         val currentNow = now()
         val z = zone()
         val cur = _state.value
@@ -296,7 +330,8 @@ class PhoneSyncEngine(
         val readsReminders = prefs.reminders && remindersAuth
         val hiddenShared = prefs.hiddenCalendars.map { PhoneHash.hashed("c_", it) }.toSet()
         val calendarsArr = JsonArray(
-            calendarSource.calendars(readsEvents, readsReminders).filterNot { it.string("id") in hiddenShared },
+            withContext(Dispatchers.IO) { calendarSource.calendars(readsEvents, readsReminders) }
+                .filterNot { it.string("id") in hiddenShared },
         )
         val calendarsHash = PhoneHash.sha256Hex(calendarsArr)
         if (full || calendarsHash != cur.calendarsHash) batchMap["calendars"] = calendarsArr
@@ -323,6 +358,7 @@ class PhoneSyncEngine(
             }.hashes
         } else emptyMap()
 
+        if (turnOffs != session) return null
         val batch = JsonObject(batchMap)
         val frame = PhoneHash.sha256Hex(frameOf(batch))
         val keepaliveDue = cur.lastIngestMillis == null || (currentNow - cur.lastIngestMillis) >= keepaliveMs
@@ -330,15 +366,17 @@ class PhoneSyncEngine(
         var pending = hostPending ?: 0
         if (send) {
             val chunks = parts(batch, PhoneSyncLimits.BATCH_ITEMS, PhoneSyncLimits.BATCH_BYTES)
-            if (frame != cur.frameHash && cur.frameHash != null) updateState { it.copy(frameHash = null) }
+            if (frame != cur.frameHash && cur.frameHash != null) updateState(session) { it.copy(frameHash = null) }
             for (chunk in chunks) {
+                if (turnOffs != session) return null
                 val batchId = LocationIds.hex(16)
                 val plain = PhoneHash.canonicalJson(JsonObject(chunk + ("batch_id" to JsonPrimitive(batchId)))).toByteArray()
                 val env = PhoneCrypto.scheme.envelope(plain, key, batchId, _state.value.deviceId)
                 pending = host.call("POST", "$BASE/ingest", emptyList(), env).int("pending") ?: 0
             }
         }
-        updateState {
+        if (turnOffs != session) return null
+        updateState(session) {
             it.copy(
                 eventHashes = newEventHashes, reminderHashes = newReminderHashes, calendarsHash = calendarsHash,
                 fingerprint = prefs.fingerprint,
@@ -350,12 +388,14 @@ class PhoneSyncEngine(
         return pending
     }
 
-    private suspend fun exchange(key: SealingScheme.SessionKey) {
+    private suspend fun exchange(key: SealingScheme.SessionKey, session: Int) {
+        if (turnOffs != session) return
         val callId = LocationIds.hex(16)
         val reporting = _state.value.unreported
         val payload = buildJsonObject { put("call_id", callId); put("results", PhoneChangeResult.toWireJsonArray(reporting)) }
         val body = PhoneCrypto.exchangeEnvelope(PhoneHash.canonicalJson(payload).toByteArray(), "changes", key, _state.value.deviceId, callId)
         val answer = host.call("POST", "$BASE/exchange", emptyList(), body)
+        if (turnOffs != session) return
         val opened = PhoneCrypto.openExchangeAnswer(answer, "changes", key, _state.value.deviceId, callId)
             ?: throw SealingScheme.Failure("malformed exchange answer")
         val json = Json.parseToJsonElement(opened.toString(Charsets.UTF_8)) as? JsonObject
@@ -365,20 +405,20 @@ class PhoneSyncEngine(
         val reportedSet = reporting.toSet()
         val changes = (json["changes"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(PhoneChange::fromJson) }
         val waitingIds = changes.map { it.id }.toSet()
-        updateState { cur ->
+        updateState(session) { cur ->
             val rem = cur.unreported.filterNot { it in reportedSet }
             val remSet = rem.toSet()
             cur.copy(unreported = rem, answered = cur.answered.filter { (id, res) -> id in waitingIds || res in remSet })
         }
 
         val prefs = _preferences.value
-        val session = turnOffs
         val fresh = mutableListOf<PhoneChangePrompt>()
         for (change in changes) {
+            if (turnOffs != session) return
             val isApplying = synchronized(stateLock) { change.id in applying }
             if (isApplying) continue
-            _state.value.answered[change.id]?.let { known -> queueUnreported(known); continue }
-            if (!prefs.allows(change.kind)) { queueUnreported(refusal(change)); continue }
+            _state.value.answered[change.id]?.let { known -> queueUnreported(known, session); continue }
+            if (!prefs.allows(change.kind)) { queueUnreported(refusal(change), session); continue }
             val approved = synchronized(stateLock) { approvedOnCard.remove(change.id) }
             when {
                 approved != null && approved.untilMillis > now() && approved.kind == change.kind ->
@@ -440,29 +480,28 @@ class PhoneSyncEngine(
     private fun refusal(change: PhoneChange) =
         PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = refusalNote(change.kind))
 
-    private fun queueUnreported(result: PhoneChangeResult) = updateState { cur ->
+    private fun queueUnreported(result: PhoneChangeResult, expectedSession: Int? = null) = updateState(expectedSession) { cur ->
         if (result in cur.unreported) cur else cur.copy(unreported = cur.unreported + result)
     }
 
-    private fun calendarTitleFor(change: PhoneChange): String? =
+    private suspend fun calendarTitleFor(change: PhoneChange): String? =
         if (change.kind.isEvent || change.kind.isReminder) {
-            calendarSource.calendarTitle(change.fields.calendarId ?: change.fields.listId, change.kind.isEvent)
+            withContext(Dispatchers.IO) {
+                calendarSource.calendarTitle(change.fields.calendarId ?: change.fields.listId, change.kind.isEvent)
+            }
         } else null
 
     private fun recordResult(result: PhoneChangeResult, expectedSession: Int = turnOffs) {
-        synchronized(stateLock) {
-            if (expectedSession != turnOffs) return
-            updateState { it.copy(answered = it.answered + (result.id to result), unreported = it.unreported + result) }
-        }
+        updateState(expectedSession) { it.copy(answered = it.answered + (result.id to result), unreported = it.unreported + result) }
     }
 
-    private fun handleHttpError(e: DashboardHttpException): PhoneSyncOutcome {
-        fun pause(p: PhoneSyncPause) = PhoneSyncOutcome.Paused(p).also { updateState { it.copy(pause = p) } }
+    private fun handleHttpError(e: DashboardHttpException, session: Int): PhoneSyncOutcome {
+        fun pause(p: PhoneSyncPause) = PhoneSyncOutcome.Paused(p).also { updateState(session) { it.copy(pause = p) } }
         return when {
             e.status == 401 || e.status == 403 -> pause(PhoneSyncPause.SignInRequired)
             e.status == 404 -> pause(SealedHostClient.pluginOffRemedy(e.detail)?.let(PhoneSyncPause::PluginOff) ?: PhoneSyncPause.PluginMissing)
             e.status == 409 && HostKeyConflict.isKeyLoss(e.detail) -> {
-                keys.clear(); updateState { it.forgettingSent() }; _lastError.value = e.detail; PhoneSyncOutcome.Unfinished
+                keys.clear(); updateState(session) { it.forgettingSent() }; _lastError.value = e.detail; PhoneSyncOutcome.Unfinished
             }
             e.status == 409 && HostKeyConflict.isNewerPluginStore(e.detail) -> pause(PhoneSyncPause.PluginMissing)
             e.status == 400 || e.status == 409 || e.status == 413 -> pause(PhoneSyncPause.Refused(e.detail))
@@ -470,7 +509,8 @@ class PhoneSyncEngine(
         }
     }
 
-    private fun updateState(edit: (PhoneSyncState) -> PhoneSyncState) = synchronized(stateLock) {
+    private fun updateState(expectedSession: Int? = null, edit: (PhoneSyncState) -> PhoneSyncState) = synchronized(stateLock) {
+        if (expectedSession != null && expectedSession != turnOffs) return@synchronized
         val next = edit(_state.value)
         if (next != _state.value) { _state.value = next; onState(next) }
     }

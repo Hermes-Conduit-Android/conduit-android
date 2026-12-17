@@ -1139,6 +1139,7 @@
     <string name="l_834e52878428" formatted="false">"O que faz sozinho"</string>
     <string name="l_838decec9174" formatted="false">"Seus bots registram o que têm, mantêm ou podem conseguir, para que os outros saibam a quem pedir. O diretório guarda títulos, descrições curtas e locais, nunca o conteúdo, e encontrar uma entrada não dá nada a um bot: ele ainda precisa pedir ao bot que tem. Um bot pode deixar uma entrada sua mais privada; só você pode abri-la, aqui ou no que um bot possui."</string>
     <string name="l_83e86e926459" formatted="false">"O Hermes não executa /%s em conversas do Conduit."</string>
+    <string name="l_843e315bb42f" formatted="false">"Organizar"</string>
     <string name="l_84658f6793c5" formatted="false">"Subiu de %s"</string>
     <string name="l_846b7091c9a3" formatted="false">"Volta mais tarde hoje"</string>
     <string name="l_847427f517e1" formatted="false">"Seu trabalho falhou."</string>
@@ -2120,6 +2121,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"Escola"</string>
     <string name="l_f3055fc93a90" formatted="false">"Não foi possível pausar o trabalho agendado: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Suporte"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"Lembrar"</string>
     <string name="l_f3624da2d495" formatted="false">"Os ajustes da sala mudaram."</string>
     <string name="l_f39333badc61" formatted="false">"Limites e padrões de execução deste perfil. A maioria dos perfis nunca precisa mudá-los."</string>
     <string name="l_f39634c38877" formatted="false">"Você aprovou"</string>
@@ -2184,6 +2186,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Página"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Nenhum Trabalho Agendado"</string>
+    <string name="l_fb710f5e7493" formatted="false">"Conversar sobre isso"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Você pediu: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Atualizar"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Caminho no servidor para novos espaços de trabalho."</string>

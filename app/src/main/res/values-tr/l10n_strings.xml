@@ -1121,6 +1121,7 @@
     <string name="l_834e52878428" formatted="false">"Kendi Yaptıkları"</string>
     <string name="l_838decec9174" formatted="false">"Botların sahip oldukları, güncel tuttukları ya da edinebildikleri şeyleri kaydeder; böylece diğerleri kime soracağını bilir. Dizinde yalnızca başlıklar, kısa açıklamalar ve konumlar bulunur, asla içerik değil; bir kaydı bulmak bota hiçbir şey vermez: yine de ona sahip olan bota sorması gerekir. Bir bot kendi kaydını daha özel yapabilir; açabilen yalnızca sensin, burada ya da bir botun sahip olduklarında."</string>
     <string name="l_83e86e926459" formatted="false">"Hermes, Conduit sohbetlerinde /%s komutunu çalıştırmaz."</string>
+    <string name="l_843e315bb42f" formatted="false">"Düzenle"</string>
     <string name="l_84658f6793c5" formatted="false">"%s değerinden yükseldi"</string>
     <string name="l_846b7091c9a3" formatted="false">"Bugün daha sonra geri gelir"</string>
     <string name="l_847427f517e1" formatted="false">"İşiniz başarısız oldu."</string>
@@ -2089,6 +2090,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"Okul"</string>
     <string name="l_f3055fc93a90" formatted="false">"Zamanlanmış iş duraklatılamadı: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Destek"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"Hatırla"</string>
     <string name="l_f3624da2d495" formatted="false">"Odanın ayarları değişti."</string>
     <string name="l_f39333badc61" formatted="false">"Bu profilin sınırları ve çalışma zamanı varsayılanları. Çoğu profilin bunları değiştirmesi gerekmez."</string>
     <string name="l_f39634c38877" formatted="false">"Onayladınız"</string>
@@ -2153,6 +2155,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Sayfa"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Zamanlanmış İş Yok"</string>
+    <string name="l_fb710f5e7493" formatted="false">"Bunun hakkında konuş"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Sorduğun: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Güncelle"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Yeni çalışma alanları için sunucu tarafı yol."</string>

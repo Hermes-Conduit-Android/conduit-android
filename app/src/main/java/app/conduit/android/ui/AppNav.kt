@@ -1495,7 +1495,7 @@ private fun groupChatsRoute(roomId: String? = null): String =
  */
 private fun pushTapSurface(tap: PushTap): String = when {
     tap.type != "room.invite" && !tap.roomId.isNullOrBlank() -> "room"
-    NotificationActions.isPulseType(tap.type) || tap.type == "room.invite" || tap.type == "feed.report" -> "home"
+    NotificationActions.isPulseType(tap.type) || tap.type == "room.invite" || tap.type == "feed.report" || tap.type == "phone.changes" -> "home"
     tap.sessionId == NotificationActions.SURFACE_SESSION_ID -> "home"
     else -> "session"
 }

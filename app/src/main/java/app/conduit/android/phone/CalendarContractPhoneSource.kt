@@ -16,6 +16,7 @@ import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
 import androidx.core.content.ContextCompat
+import app.conduit.android.location.string
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -132,6 +133,23 @@ class CalendarContractPhoneSource(
             out += remindersSource.lists().take((100 - out.size).coerceAtLeast(0))
         }
         return out
+    }
+
+    /** Single-pass background calendar & reminder-list query for Settings UI (avoids N+1 `nativeCalendarId` queries). */
+    suspend fun calendarRows(): List<PhoneCalendarRow> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<PhoneCalendarRow>()
+        if (eventAccess.reads && hasPermission(Manifest.permission.READ_CALENDAR)) {
+            queryCalendars().take(100).mapTo(out) { cal ->
+                PhoneCalendarRow(cal.sharedId, cal.title.take(100), cal.idString, isReminder = false)
+            }
+        }
+        if (remindersAuthorized) {
+            remindersSource.lists().take((100 - out.size).coerceAtLeast(0)).mapNotNullTo(out) { e ->
+                val id = e.string("id") ?: return@mapNotNullTo null
+                PhoneCalendarRow(id, e.string("title").orEmpty(), remindersSource.nativeListId(id), isReminder = true)
+            }
+        }
+        out
     }
 
     override suspend fun events(
@@ -450,7 +468,7 @@ class CalendarContractPhoneSource(
             val e = Instant.ofEpochMilli(endMillis).atZone(ZoneOffset.UTC).toLocalDate()
             "P${max(1L, e.toEpochDay() - s.toEpochDay())}D"
         } else {
-            "P${max(0L, (endMillis - startMillis) / 1000L)}S"
+            "PT${max(0L, (endMillis - startMillis) / 1000L)}S"
         }
 
         fun <T> moveDestination(id: String?, find: (String) -> T?, isWritable: (T) -> Boolean): T? {

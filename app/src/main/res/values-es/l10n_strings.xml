@@ -1139,6 +1139,7 @@
     <string name="l_834e52878428" formatted="false">"Lo que hace por sí mismo"</string>
     <string name="l_838decec9174" formatted="false">"Tus bots registran lo que tienen, mantienen o pueden conseguir, para que los demás sepan a quién pedírselo. El directorio guarda títulos, descripciones breves y ubicaciones, nunca contenidos, y encontrar una entrada no le da nada a un bot: aún tiene que pedírselo al bot que lo tiene. Un bot puede hacer más privada una de sus entradas; solo tú puedes abrirla, aquí o en lo que tiene un bot."</string>
     <string name="l_83e86e926459" formatted="false">"Hermes no ejecuta /%s en los chats de Conduit."</string>
+    <string name="l_843e315bb42f" formatted="false">"Organizarlo"</string>
     <string name="l_84658f6793c5" formatted="false">"Subió desde %s"</string>
     <string name="l_846b7091c9a3" formatted="false">"Vuelve más tarde hoy"</string>
     <string name="l_847427f517e1" formatted="false">"Tu trabajo falló."</string>
@@ -2121,6 +2122,7 @@
     <string name="l_f2f3d66a7978" formatted="false">"Escuela"</string>
     <string name="l_f3055fc93a90" formatted="false">"No se pudo pausar el trabajo programado: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Soporte"</string>
+    <string name="l_f341ad9a2b93" formatted="false">"Recordarlo"</string>
     <string name="l_f3624da2d495" formatted="false">"Los ajustes de la sala cambiaron."</string>
     <string name="l_f39333badc61" formatted="false">"Límites y valores de ejecución predeterminados de este perfil. La mayoría de los perfiles nunca necesita cambiarlos."</string>
     <string name="l_f39634c38877" formatted="false">"Lo aprobaste"</string>
@@ -2185,6 +2187,7 @@
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
     <string name="l_fb06270f7c21" formatted="false">"Página"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"No hay trabajos programados"</string>
+    <string name="l_fb710f5e7493" formatted="false">"Hablar de ello"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Preguntaste: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Actualizar"</string>
     <string name="l_fb9bb960fff9" formatted="false">"Ruta en el servidor para los espacios de trabajo nuevos."</string>
