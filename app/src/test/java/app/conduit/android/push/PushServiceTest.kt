@@ -1569,4 +1569,31 @@ class PushServiceTest {
         assertTrue(failure is PushException)
         assertTrue(failure!!.cause === cause)
     }
+
+    @Test
+    fun `setLiveTurnProgressEnabled persists to store and notifies callback`() {
+        val store = InMemoryPushStore()
+        val changes = mutableListOf<Boolean>()
+        val push = PushService(
+            store = store,
+            relay = RelayClient(OkHttpClient()),
+            tokens = FakeToken(available = false),
+            dashboard = FakeDashboard(),
+            deviceName = "Pixel",
+            baseUrl = { "https://example.test" },
+            onLiveTurnProgressChanged = { changes += it },
+        )
+        assertTrue(store.liveTurnProgressEnabled)
+        assertTrue(push.liveTurnProgressEnabled.value)
+
+        push.setLiveTurnProgressEnabled(false)
+        assertFalse(store.liveTurnProgressEnabled)
+        assertFalse(push.liveTurnProgressEnabled.value)
+        assertEquals(listOf(false), changes)
+
+        push.setLiveTurnProgressEnabled(true)
+        assertTrue(store.liveTurnProgressEnabled)
+        assertTrue(push.liveTurnProgressEnabled.value)
+        assertEquals(listOf(false, true), changes)
+    }
 }

@@ -62,6 +62,8 @@ class PushService(
     private val unifiedPush: UnifiedPushController = NoOpUnifiedPushController,
     /** Invoked whenever Direct Connection background/foreground polling should arm or disarm. */
     private val onDirectStateChanged: (Boolean) -> Unit = {},
+    /** Invoked whenever the turn-progress notification setting toggles on or off. */
+    private val onLiveTurnProgressChanged: (Boolean) -> Unit = {},
     /** Invoked by [sendLocalTestNotification] to post a real local Android notification. */
     private val onSendLocalTestNotification: () -> Boolean = { false },
     /** The signed-in profile roster when the connection can list it itself; null reads it over the dashboard. */
@@ -106,6 +108,9 @@ class PushService(
 
     private val _liveBackgroundEnabled = MutableStateFlow(store.liveBackgroundEnabled)
     override val liveBackgroundEnabled: StateFlow<Boolean> = _liveBackgroundEnabled.asStateFlow()
+
+    private val _liveTurnProgressEnabled = MutableStateFlow(store.liveTurnProgressEnabled)
+    override val liveTurnProgressEnabled: StateFlow<Boolean> = _liveTurnProgressEnabled.asStateFlow()
 
     private fun initialDetail(): NotificationDetail {
         val reg = store.registration
@@ -215,6 +220,12 @@ class PushService(
         if (store.directEnabled) {
             onDirectStateChanged(true)
         }
+    }
+
+    override fun setLiveTurnProgressEnabled(enabled: Boolean) {
+        store.liveTurnProgressEnabled = enabled
+        _liveTurnProgressEnabled.value = enabled
+        onLiveTurnProgressChanged(enabled)
     }
 
     override fun setBadgeMode(mode: NotificationBadgeMode) {

@@ -1,12 +1,15 @@
 package app.conduit.android.push
 
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +48,7 @@ class PushNotifierChannelsTest {
         assertNull(manager.getNotificationChannel("approvals"))
         assertNull(manager.getNotificationChannel("replies"))
         assertNull(manager.getNotificationChannel("passive"))
+        assertNull(manager.getNotificationChannel(PushNotifier.CHANNEL_TURN_PROGRESS))
         assertNull(manager.getNotificationChannel(DirectNotificationService.CHANNEL_LIVE_CONNECTION))
 
         notifier().ensureChannels()
@@ -61,6 +65,11 @@ class PushNotifierChannelsTest {
         val passive = manager.getNotificationChannel("passive")
         assertNotNull("passive channel", passive)
         assertEquals(NotificationManager.IMPORTANCE_LOW, passive!!.importance)
+
+        val turnProgress = manager.getNotificationChannel(PushNotifier.CHANNEL_TURN_PROGRESS)
+        assertNotNull("turn_progress channel", turnProgress)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, turnProgress!!.importance)
+        assertFalse("turn_progress must not show badge", turnProgress.canShowBadge())
 
         val live = manager.getNotificationChannel(DirectNotificationService.CHANNEL_LIVE_CONNECTION)
         assertNotNull("live_connection channel", live)
@@ -104,5 +113,94 @@ class PushNotifierChannelsTest {
             NotificationManager.IMPORTANCE_HIGH,
             manager.getNotificationChannel("replies")!!.importance,
         )
+    }
+
+    @Test
+    fun liveTurnNotificationRedactsTitleAndProfileWhenGeneric() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Generic }
+        var ensureCalls = 0
+        val liveNotifier = AndroidLiveTurnNotifier(context, store, { ensureCalls++; notifier().ensureChannels() })
+        val attrs = TurnProgressAttributes(
+            chatTitle = "Secret Project",
+            startedAtMs = 1_700_000_000_000L,
+            linkSessionId = "s-1",
+            sessionIds = setOf("s-1", "live-1"),
+            profile = "work",
+            profileName = "WorkBot",
+            dashboardId = "dash-1",
+        )
+        val state = TurnProgressState(phase = TurnPhase.TOOL, tool = ToolCategory.TERMINAL, tools = 2, contextPercent = 35)
+        val notif = liveNotifier.buildNotification(46_010, "key-1", attrs, state)
+
+        assertEquals("Running a command", notif.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Hermes", notif.extras.getString(Notification.EXTRA_SUB_TEXT))
+        assertEquals("2 tools · Context 35%", notif.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals(Notification.VISIBILITY_PRIVATE, notif.visibility)
+        assertNotNull(notif.publicVersion)
+        assertEquals("Hermes", notif.publicVersion.extras.getString(Notification.EXTRA_SUB_TEXT))
+        assertNull(notif.publicVersion.extras.getString(AndroidLiveTurnNotifier.EXTRA_TURN_STATE))
+        assertTrue((notif.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+        assertTrue(notif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(35, notif.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertFalse(notif.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+
+        // Generic mode must never write plaintext chat title or profile name into Notification.extras.
+        val rawExtrasJson = notif.extras.getString(AndroidLiveTurnNotifier.EXTRA_TURN_STATE).orEmpty()
+        assertFalse("chat title leaked into extras", rawExtrasJson.contains("Secret Project"))
+        assertFalse("profile name leaked into extras", rawExtrasJson.contains("WorkBot"))
+
+        val parsed = AndroidLiveTurnNotifier.parseExtras(notif.extras)
+        assertNotNull(parsed)
+        assertEquals("key-1", parsed!!.first)
+        assertEquals(attrs.copy(chatTitle = "Hermes", profileName = null), parsed.second)
+        assertEquals(state, parsed.third)
+        // Must stay isolated from PushNotifier's NotificationTracker (never counted in badge or swept as a push alert).
+        assertNull(PushNotifier.entryFromExtras(46_010, notif.extras))
+
+        // ensureChannels runs once across multiple post() calls.
+        liveNotifier.post(46_010, "key-1", attrs, state)
+        liveNotifier.post(46_010, "key-1", attrs, state.copy(tools = 3))
+        assertEquals(1, ensureCalls)
+    }
+
+    @Test
+    fun liveTurnNotificationShowsChatNamesActionsPublicRedactionAndFinishedFlags() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.ChatNames }
+        val liveNotifier = AndroidLiveTurnNotifier(context, store, notifier()::ensureChannels)
+        val attrs = TurnProgressAttributes(
+            chatTitle = "Release prep",
+            startedAtMs = 1_700_000_000_000L,
+            linkSessionId = "s-2",
+            sessionIds = setOf("s-2"),
+            profile = "work",
+            profileName = "Atlas",
+            dashboardId = "dash-1",
+        )
+        val approvalNotif = liveNotifier.buildNotification(
+            46_011,
+            "key-2",
+            attrs,
+            TurnProgressState(phase = TurnPhase.APPROVAL),
+        )
+        assertEquals("Atlas · Release prep", approvalNotif.extras.getString(Notification.EXTRA_SUB_TEXT))
+        assertEquals("Waiting for your approval", approvalNotif.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(Notification.VISIBILITY_PRIVATE, approvalNotif.visibility)
+        assertNotNull(approvalNotif.publicVersion)
+        assertEquals("Hermes", approvalNotif.publicVersion.extras.getString(Notification.EXTRA_SUB_TEXT))
+        assertNull(approvalNotif.publicVersion.extras.getString(AndroidLiveTurnNotifier.EXTRA_TURN_STATE))
+        assertEquals(attrs, AndroidLiveTurnNotifier.parseExtras(approvalNotif.extras)?.second)
+        assertEquals(1, approvalNotif.actions?.size)
+        assertEquals("Review", approvalNotif.actions[0].title.toString())
+
+        val doneNotif = liveNotifier.buildNotification(
+            46_011,
+            "key-2",
+            attrs,
+            TurnProgressState(phase = TurnPhase.DONE, endedAtMs = 1_700_000_010_000L),
+        )
+        assertEquals("Finished", doneNotif.extras.getString(Notification.EXTRA_TITLE))
+        assertFalse((doneNotif.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+        assertTrue((doneNotif.flags and Notification.FLAG_AUTO_CANCEL) != 0)
+        assertFalse(doneNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
     }
 }

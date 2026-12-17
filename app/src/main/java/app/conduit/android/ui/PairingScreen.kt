@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -412,7 +413,23 @@ fun PairingScreen(
             }
         }
 
-        // 7. App Icon Badge Mode
+        // 7. Turn Progress Notification
+        item(key = "pairing-turn-progress") {
+            ConduitSectionHeader(title = tr("Turn progress"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsToggleRow(
+                    title = tr("Turn progress notification"),
+                    subtitle = tr("While Hermes works on a message you sent: what it's doing, how long it has run, its tools and context."),
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = ConduitColors.Accent,
+                    checked = state.liveTurnProgressEnabled,
+                    enabled = !state.working,
+                    onCheckedChange = vm::setLiveTurnProgressEnabled,
+                )
+            }
+        }
+
+        // 8. App Icon Badge Mode
         item(key = "pairing-badge-mode") {
             ConduitSectionHeader(title = tr("App icon badge"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {

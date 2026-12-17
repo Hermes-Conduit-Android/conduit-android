@@ -260,6 +260,13 @@ transports. `VisibleChat` tracks the active chat (including canonical Bot Chat a
 `GroupRoomScreen` independently (with dashboard and owner guards) so incoming pushes never interrupt the surface currently on
 screen.
 
+**Ongoing turn-progress notifications:** `LiveTurnController` (`push/LiveTurnController.kt`) paired with the pure JVM reducer,
+17-category tool classifier, 2-second urgent-bypass throttle, and two-strike `session.active_list` absence reconciler
+(`push/LiveTurnProgress.kt`) drives ongoing notifications on the dedicated low-importance `turn_progress` channel
+(`PushNotifier.CHANNEL_TURN_PROGRESS`, no badge) directly from `Connection.events` and `Connection.activeSessions`. On cold
+restart `LiveTurnController.adoptExisting()` adopts recent active turn notifications and cancels stale ongoing (>15 min) or
+expired finished (>5 min) notifications to prevent zombie chronometers.
+
 ## Voice providers and calls
 
 `voice/VoiceMode.kt` has Classic plus four live modes: Gemini Live, Qwen Live, Grok Live, and Local Live (Hermes-turns only; Local
@@ -364,7 +371,7 @@ are in [`relay/README.md`](../relay/README.md). All 16 modules in `relay/src/`:
 | `token-proof.mjs` | Device-token possession proof: one-time nonce challenges pushed to the registering token (`RELAY_TOKEN_PROOF=required|optional`); in-memory only. |
 | `event-ledger.mjs` | In-memory 24 h dedupe of accepted event IDs (`EventLedger`); restart loses at most one duplicate, bounds forget old IDs instead of rejecting events. |
 | `rings.mjs` | Call-ring rendezvous for iOS/Watch parity: ring sessions, settle/control routes and short waits so devices answering the same call stop each other's ringing. Nothing persisted. |
-| `live-activities.mjs` | iOS Lock Screen Live Activity registration/progress forwarding (`POST /v1/live-activity` → `liveactivity` push with coarse phase/counts only). Retained for upstream parity; Android does not originate Live Activities. Nothing persisted. |
+| `live-activities.mjs` | iOS Lock Screen Live Activity registration/progress forwarding (`POST /v1/live-activity` → `liveactivity` push with coarse phase/counts only). Retained for upstream parity; Android drives its ongoing `turn_progress` notification on-device from the live socket (FCM/UnifiedPush relay forwarding for killed processes is a future follow-up). Nothing persisted. |
 | `maps-tokens.mjs` | Apple Maps brokering: trades the relay's Maps key (signed JWT) for a short-lived Maps Server API token at `POST /v1/maps/token`; paired hosts then call Maps themselves, so the relay never sees a lookup. |
 | `crash-reports.mjs` | Token-gated crash/freeze report intake (`/v1/crash-reports`, per-address + global budgets, size cap, file storage with age/count retention). Takes nothing and advertises no capability unless `CRASH_REPORTS_TOKEN` (≥32 chars) is configured. |
 | `watch-audio.mjs` | Watch-call audio bridge: minimal RFC 6455 WebSocket rendezvous copying sealed binary frames between host and Watch (`/v1/watch-audio/{grant}/host|watch`); the relay cannot read them. Retained for Watch/iOS parity. |
