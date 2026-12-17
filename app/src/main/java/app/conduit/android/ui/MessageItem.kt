@@ -107,6 +107,7 @@ import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
+import app.conduit.android.data.MarkdownPlainText
 import app.conduit.android.data.WorkstreamBrief
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -1464,7 +1465,7 @@ private fun toolCategoryVisual(rawName: String): Pair<ImageVector, Color> {
 
 private fun copyMessageText(context: android.content.Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", text))
+    clipboard?.setPrimaryClip(ClipData.newPlainText("Message", MarkdownPlainText.forCopy(text)))
 }
 
 private fun prettyToolName(raw: String): String = raw
