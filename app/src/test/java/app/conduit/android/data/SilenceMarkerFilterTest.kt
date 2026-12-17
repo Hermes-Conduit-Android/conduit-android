@@ -208,4 +208,21 @@ class SilenceMarkerFilterTest {
         assertFalse(SilenceMarkerStreamFilter.isMarker("[SILENT"))
         assertFalse(SilenceMarkerStreamFilter.isMarker("SILENT]"))
     }
+
+    @Test
+    fun busyFalseAndRunningFalseFlushHeldTailWithoutLeaking() {
+        for (endEvent in listOf(StreamEvent.Busy("s", busy = false), StreamEvent.Running("s", running = false))) {
+            val filter = SilenceMarkerStreamFilter()
+            assertEquals(emptyList<StreamEvent>(), filter.filter(StreamEvent.MessageDelta("s", "NO", turnId = "t-7")))
+            assertEquals(
+                listOf(StreamEvent.MessageDelta("s", "NO", turnId = "t-7"), endEvent),
+                filter.filter(endEvent),
+            )
+            // Buffer was cleared, so a later turn does not inherit held text.
+            assertEquals(
+                listOf(StreamEvent.MessageDelta("s", "Next")),
+                filter.filter(StreamEvent.MessageDelta("s", "Next")),
+            )
+        }
+    }
 }

@@ -147,6 +147,8 @@ class SilenceMarkerStreamFilter {
         is StreamEvent.Error,
         is StreamEvent.Interrupted,
         -> endSegment(event.sessionId) + event
+        is StreamEvent.Busy -> if (!event.busy) endSegment(event.sessionId) + event else listOf(event)
+        is StreamEvent.Running -> if (!event.running) endSegment(event.sessionId) + event else listOf(event)
         else -> listOf(event)
     }
 
