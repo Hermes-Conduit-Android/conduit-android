@@ -63,6 +63,14 @@ jobs:
         env:
           GRADLE_OPTS: "-Xmx3g"
         run: |
+          # Clear a stray file before the tests: the ordering above only guarantees
+          # the step has not written the release config yet, not that none was
+          # already here. On a reused or self-hosted runner a leftover copy fails
+          # this step and, once the build runs, is baked into the signed APK.
+          if [ -f app/google-services.json ]; then
+            rm -f app/google-services.json
+            echo "::warning::Removed a stray app/google-services.json before the unit tests; it would have failed this step and been baked into the signed APK."
+          fi
           ./gradlew :app:testDebugUnitTest --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
 
       - name: Firebase config (optional)
@@ -70,6 +78,9 @@ jobs:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            # Baking this file makes FirebaseRuntime's default app come from
+            # FirebaseInitProvider, so a config entered at runtime in
+            # Settings > Notifications is silently ignored - see #260.
             echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
           else
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
