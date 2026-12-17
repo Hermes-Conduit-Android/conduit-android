@@ -469,6 +469,15 @@ python3 tools/l10n/l10n.py gen --ios <hermes-conduit checkout>
    entries (`stale_scope` hits in `ui/`), which a language change cannot reach. Review that
    report diff together with the resource diff.
 
+**Keys iOS dropped are kept, not silently dropped** (`preserved_entries`). Because a pattern only
+counts as *used* when the iOS catalogs also have it, a key that is still `tr()`'d on the Android
+side but was removed or reworded iOS-side used to vanish from every locale file on the next `gen`
+— the UI fell back to English and the diff looked like ordinary churn. Such a key now keeps its
+existing default and locale entries verbatim, and `gen` prints
+`kept (iOS catalog dropped this key): l_… = <English pattern>` plus a `· kept: N` count. A key
+whose `tr()` was genuinely removed from the sources is still dropped — that is dead cleanup, not
+drift. Delete the Android string, or restore the iOS key, to retire a kept entry.
+
 Adding a language means keeping four lists in sync: `catalog.py` `LANGS`, `l10n.py` `FOLDER`
 (and the `tags` list in `cmd_gen`), and `check_repo.py` `LOCALE_FOLDERS`.
 

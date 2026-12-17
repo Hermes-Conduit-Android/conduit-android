@@ -86,6 +86,39 @@ class L10nHelpersTest(unittest.TestCase):
         self.assertFalse(l10n.stale_scope(src, src.index('"Dynamic"')))
         self.assertFalse(l10n.stale_scope(src, src.index('"InFun"')))
 
+    def test_preserved_entries_keeps_android_used_key_dropped_by_catalog(self):
+        pattern = "Hermes installs plugins for the host's default profile."
+        name = l10n.res_name(pattern)
+        default = {name: pattern}
+        locales = {'values-b+zh+Hant': {name: 'Hermes 會安裝外掛。'}, 'values-de': {}}
+        entries, kept = l10n.preserved_entries({pattern}, default, locales, {})
+        self.assertEqual(entries['values'], {name: pattern})
+        self.assertEqual(entries['values-b+zh+Hant'], {name: 'Hermes 會安裝外掛。'})
+        self.assertNotIn('values-de', entries)
+        self.assertEqual(kept, [(name, pattern)])
+
+    def test_preserved_entries_drops_name_no_longer_used_by_android(self):
+        pattern = 'Old wording'
+        name = l10n.res_name(pattern)
+        entries, kept = l10n.preserved_entries(set(), {name: pattern}, {'values-de': {name: 'Alter Text'}}, {})
+        self.assertEqual(entries, {'values': {}})
+        self.assertEqual(kept, [])
+
+    def test_preserved_entries_run_twice_is_noop(self):
+        pattern = 'Still shown'
+        name = l10n.res_name(pattern)
+        default = {name: pattern}
+        locales = {'values-de': {name: 'Noch sichtbar'}}
+        entries, kept = l10n.preserved_entries({pattern}, default, locales, {})
+        merged_default = dict(entries['values'])
+        merged_locales = {'values-de': dict(entries.get('values-de', {}))}
+        entries2, kept2 = l10n.preserved_entries({pattern}, merged_default, merged_locales, {})
+        self.assertEqual(entries2, entries)
+        self.assertEqual(kept2, kept)
+        render = lambda e: '\n'.join('%s: %s=%s' % (folder, n, e[folder][n])
+                                     for folder in sorted(e) for n in sorted(e[folder]))
+        self.assertEqual(render(entries2), render(entries))
+
 
 if __name__ == "__main__":
     unittest.main()

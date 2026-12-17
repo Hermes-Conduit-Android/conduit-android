@@ -112,6 +112,7 @@
     <string name="l_0c2b8a08d205" formatted="false">"Füge auf deinem Hermes-Server einen Gemini-API-Schlüssel hinzu."</string>
     <string name="l_0c474fd24fbf" formatted="false">"Braucht dich auf dem Bildschirm des Bots"</string>
     <string name="l_0cb9572fce90" formatted="false">"Für sie zurückgeben"</string>
+    <string name="l_0cd3597453ab" formatted="false">"Orte"</string>
     <string name="l_0d14bd071603" formatted="false">"Zugriffe in den letzten 24 Stunden: %s"</string>
     <string name="l_0d18b4610c43" formatted="false">"Stumm"</string>
     <string name="l_0d54b8391cd9" formatted="false">"Zeitlimit für Komprimierung"</string>
@@ -1225,6 +1226,7 @@
     <string name="l_9819a4b5bcbe" formatted="false">"Gib eine vollständige HTTPS-Relay-URL ein, z. B. https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Freunde und Familie"</string>
     <string name="l_9847b3ef4725" formatted="false">"Gewählt"</string>
+    <string name="l_9869e506c38f" formatted="false">"Erweitern"</string>
     <string name="l_989feea01990" formatted="false">"%s startet für längere Aufgaben einen eigenen Chat, arbeitet im Hintergrund daran und sagt dir im Bot-Chat, wenn sie fertig sind."</string>
     <string name="l_992039ae89c7" formatted="false">"Verpasster Anruf von Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Zu spät"</string>

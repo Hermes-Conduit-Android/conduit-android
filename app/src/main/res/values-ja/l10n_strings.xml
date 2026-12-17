@@ -110,6 +110,7 @@
     <string name="l_0c2b8a08d205" formatted="false">"HermesサーバにGemini APIキーを追加してください。"</string>
     <string name="l_0c474fd24fbf" formatted="false">"ボットの画面であなたの操作が必要"</string>
     <string name="l_0cb9572fce90" formatted="false">"代わりに返す"</string>
+    <string name="l_0cd3597453ab" formatted="false">"場所"</string>
     <string name="l_0d14bd071603" formatted="false">"過去24時間の読み取り：%s"</string>
     <string name="l_0d18b4610c43" formatted="false">"消音"</string>
     <string name="l_0d54b8391cd9" formatted="false">"圧縮のタイムアウト"</string>
@@ -1203,6 +1204,7 @@
     <string name="l_9819a4b5bcbe" formatted="false">"完全なHTTPSリレーURLを入力してください（例：https://push.example.com）。"</string>
     <string name="l_982b1040348a" formatted="false">"友人と家族"</string>
     <string name="l_9847b3ef4725" formatted="false">"選択済み"</string>
+    <string name="l_9869e506c38f" formatted="false">"拡大"</string>
     <string name="l_989feea01990" formatted="false">"%sは時間のかかるタスクには専用のチャットを開いてバックグラウンドで作業し、終わるとボットチャットで知らせます。"</string>
     <string name="l_992039ae89c7" formatted="false">"Hermesからの不在着信"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"遅すぎる"</string>
