@@ -639,6 +639,7 @@ private fun rememberAttachmentPickers(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cameraOutput by remember { mutableStateOf<File?>(null) }
+    val attachmentLimit = ChatDeviceSettings.attachmentLimitMegabytes()
 
     fun report(result: StageResult) {
         when (result) {
@@ -650,7 +651,7 @@ private fun rememberAttachmentPickers(
 
     fun stageUri(uri: android.net.Uri) {
         scope.launch {
-            val result = withContext(Dispatchers.IO) { AttachmentStaging.stage(context, uri) }
+            val result = withContext(Dispatchers.IO) { AttachmentStaging.stage(context, uri, attachmentLimit) }
             report(result)
         }
     }
@@ -660,7 +661,7 @@ private fun rememberAttachmentPickers(
     ) { uris ->
         scope.launch {
             val results = withContext(Dispatchers.IO) {
-                uris.map { uri -> AttachmentStaging.stage(context, uri) }
+                uris.map { uri -> AttachmentStaging.stage(context, uri, attachmentLimit) }
             }
             results.forEach(::report)
         }
@@ -676,7 +677,7 @@ private fun rememberAttachmentPickers(
         if (saved && file != null) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    AttachmentStaging.stageCameraShot(context, file)
+                    AttachmentStaging.stageCameraShot(context, file, attachmentLimit)
                 }
                 report(result)
             }

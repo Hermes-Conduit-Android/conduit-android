@@ -120,7 +120,7 @@ fun ChatDeviceSettingsCards() {
 
         DeviceSettingsCard(
             title = "Attachments",
-            help = "The largest file this phone stages for an upload.",
+            help = "Conduit sends an attachment inside one message, so the largest file it can send is 16 MB.",
         ) {
             ChoiceRow(
                 label = "Attachment limit",
@@ -129,17 +129,6 @@ fun ChatDeviceSettingsCards() {
             ) { raw ->
                 val megabytes = raw.toIntOrNull() ?: ChatAttachmentLimitPolicy.DEFAULT_MEGABYTES
                 update { it.copy(attachmentLimitMegabytes = ChatAttachmentLimitPolicy.fromStored(megabytes)) }
-            }
-            if (ChatAttachmentLimitPolicy.isRisky(values.attachmentLimitMegabytes)) {
-                Text(
-                    text = tr(
-                        "Above the default, a large file is held in memory while it uploads, " +
-                            "so the app can run out of memory on this phone.",
-                    ),
-                    color = ConduitColors.Attention,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                )
             }
         }
 

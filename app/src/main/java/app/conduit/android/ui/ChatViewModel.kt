@@ -1389,18 +1389,27 @@ class ChatViewModel(
     private suspend fun stageUploads(target: String, attachments: List<Attachment>): StagedUploads {
         val references = mutableListOf<String>()
         val images = mutableListOf<String>()
+        val limitMegabytes = app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()
+        fun failed(attachment: Attachment): Throwable {
+            val length = AttachmentStaging.fileOf(attachment)?.length() ?: 0L
+            return if (!AttachmentSizeLimit.allows(length, limitMegabytes)) {
+                AttachmentTooLarge(AttachmentSizeLimit.inlineTooLargeMessage(listOf(attachment.name), limitMegabytes))
+            } else {
+                IllegalStateException(AttachmentSizeLimit.unreadableMessage(attachment.name))
+            }
+        }
         try {
             for (attachment in attachments) {
                 // A file that grew past the limit since it was staged is
-                // refused with the iOS words, before anything is read.
+                // refused with the inline ceiling's words, before anything is read.
                 val size = attachment.byteCount
                     ?: AttachmentStaging.fileOf(attachment)?.length() ?: 0L
-                if (!AttachmentSizeLimit.allows(size, app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes())) {
-                    throw AttachmentTooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(attachment.name), app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()))
+                if (!AttachmentSizeLimit.allows(size, limitMegabytes)) {
+                    throw AttachmentTooLarge(AttachmentSizeLimit.inlineTooLargeMessage(listOf(attachment.name), limitMegabytes))
                 }
                 if (attachment.kind == AttachmentKind.Image) {
-                    val prepared = AttachmentStaging.preparePicture(attachment)
-                        ?: throw IllegalStateException(AttachmentSizeLimit.unreadableMessage(attachment.name))
+                    val prepared = AttachmentStaging.preparePicture(attachment, limitMegabytes)
+                        ?: throw failed(attachment)
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
                         connection.attachImage(target, base64, prepared.name)?.let { images += it }
@@ -1410,8 +1419,8 @@ class ChatViewModel(
                         connection.attachFile(target, dataUrl, prepared.name)?.let { references += it }
                     }
                 } else {
-                    val bytes = AttachmentStaging.readBytes(attachment)
-                        ?: throw IllegalStateException(AttachmentSizeLimit.unreadableMessage(attachment.name))
+                    val bytes = AttachmentStaging.readBytes(attachment, limitMegabytes)
+                        ?: throw failed(attachment)
                     val dataUrl = "data:" + AttachmentTypePolicy.mimeType(attachment.mimeType) +
                         ";base64," + Base64.getEncoder().encodeToString(bytes)
                     connection.attachFile(target, dataUrl, attachment.name)?.let { references += it }
@@ -2894,7 +2903,7 @@ object HeldSends {
     fun clear() = bySession.clear()
 }
 
-/** A file past the attachment limit, refused with iOS' own words. */
+/** A file past the attachment limit, refused with the ceiling's own words. */
 class AttachmentTooLarge(message: String) : Exception(message)
 
 /** How a held message goes out once the connection is back. */

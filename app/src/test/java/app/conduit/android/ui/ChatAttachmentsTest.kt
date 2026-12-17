@@ -9,6 +9,7 @@ import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Role
 import java.io.File
+import java.io.RandomAccessFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -54,6 +55,19 @@ class ChatAttachmentsTest {
             mimeType = "text/plain",
             kind = AttachmentKind.Document,
             byteCount = file.length(),
+        )
+    }
+
+    private fun sizedDocument(name: String, size: Long, byteCount: Long = size): Attachment {
+        val file = folder.newFile(name)
+        RandomAccessFile(file, "rw").use { it.setLength(size) }
+        return Attachment(
+            id = name,
+            name = name,
+            uri = file.toURI().toString(),
+            mimeType = "application/octet-stream",
+            kind = AttachmentKind.Document,
+            byteCount = byteCount,
         )
     }
 
@@ -134,7 +148,7 @@ class ChatAttachmentsTest {
     }
 
     @Test
-    fun `a file over the limit is refused with the iOS message and nothing is sent`() = runTest {
+    fun `a file over the limit is refused with the inline message and nothing is sent`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
         advanceUntilIdle()
@@ -144,7 +158,7 @@ class ChatAttachmentsTest {
             uri = File(folder.root, "clip.mp4").toURI().toString(),
             mimeType = "video/mp4",
             kind = AttachmentKind.Video,
-            byteCount = 40L * 1024 * 1024,
+            byteCount = 20L * 1024 * 1024,
         )
         vm.addAttachment(attachment)
 
@@ -152,7 +166,8 @@ class ChatAttachmentsTest {
         advanceUntilIdle()
 
         assertEquals(
-            "clip.mp4 is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
+            "clip.mp4 is larger than the 16 MB Conduit can send. " +
+                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
             vm.state.value.error,
         )
         assertTrue(conn.attachFileCalls.isEmpty())
@@ -160,6 +175,67 @@ class ChatAttachmentsTest {
         assertTrue(conn.sendCalls.isEmpty())
         assertEquals("watch", vm.composer.value)
         assertEquals(listOf(attachment), vm.attachments.value)
+    }
+
+    @Test
+    fun `a twelve megabyte file sends under the sixteen megabyte limit`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        val attachment = sizedDocument("twelve.bin", 12L * 1024 * 1024)
+        vm.addAttachment(attachment)
+
+        vm.send("send it")
+        advanceUntilIdle()
+
+        val call = conn.attachFileCalls.single()
+        assertEquals("twelve.bin", call.name)
+        assertTrue(call.dataUrl.startsWith("data:application/octet-stream;base64,"))
+        assertEquals(1, conn.sendCalls.size)
+        assertTrue(vm.attachments.value.isEmpty())
+    }
+
+    @Test
+    fun `a file that grew past the limit is refused as too large to send`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        val attachment = sizedDocument("grew.bin", 20L * 1024 * 1024, byteCount = 12L * 1024 * 1024)
+        vm.addAttachment(attachment)
+
+        vm.send("send it")
+        advanceUntilIdle()
+
+        assertEquals(
+            "grew.bin is larger than the 16 MB Conduit can send. " +
+                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
+            vm.state.value.error,
+        )
+        assertTrue(conn.attachFileCalls.isEmpty())
+        assertTrue(conn.sendCalls.isEmpty())
+    }
+
+    @Test
+    fun `a file within the limit that cannot be read still says so`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        val attachment = Attachment(
+            id = "gone",
+            name = "gone.txt",
+            uri = File(folder.root, "gone.txt").toURI().toString(),
+            mimeType = "text/plain",
+            kind = AttachmentKind.Document,
+            byteCount = 10,
+        )
+        vm.addAttachment(attachment)
+
+        vm.send("look")
+        advanceUntilIdle()
+
+        assertEquals("Attachment failed: Could not read gone.txt.", vm.state.value.error)
+        assertTrue(conn.attachFileCalls.isEmpty())
+        assertTrue(conn.sendCalls.isEmpty())
     }
 
     @Test

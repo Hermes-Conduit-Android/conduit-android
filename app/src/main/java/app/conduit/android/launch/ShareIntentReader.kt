@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import app.conduit.android.data.AttachmentStaging
+import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.StageResult
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -45,8 +46,9 @@ object ShareIntentReader {
 
         val staged = ArrayList<app.conduit.android.data.Attachment>()
         val problems = ArrayList<String>()
+        val limitMegabytes = ChatDeviceSettings.attachmentLimitMegabytes()
         for (uri in content.uris) {
-            when (val result = AttachmentStaging.stage(context, Uri.parse(uri))) {
+            when (val result = AttachmentStaging.stage(context, Uri.parse(uri), limitMegabytes)) {
                 is StageResult.Staged -> staged += result.attachment
                 is StageResult.TooLarge -> problems += result.message
                 is StageResult.Failed -> problems += result.message
