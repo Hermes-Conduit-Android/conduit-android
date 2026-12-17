@@ -68,6 +68,13 @@ fun ConduitTheme(
             onSurface = ConduitColors.TextPrimary,
             surfaceVariant = ConduitColors.SurfaceVariant,
             onSurfaceVariant = ConduitColors.TextSecondary,
+            surfaceContainerLowest = ConduitColors.Background,
+            surfaceContainerLow = ConduitColors.Background,
+            surfaceContainer = ConduitColors.Surface,
+            surfaceContainerHigh = ConduitColors.Surface,
+            surfaceContainerHighest = ConduitColors.SurfaceVariant,
+            outline = ConduitColors.CardStroke,
+            outlineVariant = ConduitColors.Divider,
             error = ConduitColors.Attention,
         )
     } else {
@@ -81,6 +88,13 @@ fun ConduitTheme(
             onSurface = ConduitColors.TextPrimary,
             surfaceVariant = ConduitColors.SurfaceVariant,
             onSurfaceVariant = ConduitColors.TextSecondary,
+            surfaceContainerLowest = ConduitColors.Background,
+            surfaceContainerLow = ConduitColors.Background,
+            surfaceContainer = ConduitColors.Surface,
+            surfaceContainerHigh = ConduitColors.Surface,
+            surfaceContainerHighest = ConduitColors.SurfaceVariant,
+            outline = ConduitColors.CardStroke,
+            outlineVariant = ConduitColors.Divider,
             error = ConduitColors.Attention,
         )
     }

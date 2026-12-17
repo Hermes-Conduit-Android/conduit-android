@@ -16,16 +16,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,12 +58,12 @@ import app.conduit.android.net.dashboardStatusCode
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitHairlineDivider
-import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSheetHeader
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
+import app.conduit.android.ui.theme.conduitMenuItemColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -125,9 +130,7 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
     }
 
     SettingsSubpageScaffold(title = tr("Bot directory"), onBack = onBack) {
-        item {
-            ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = ConduitSpacing.XS)
-        }
+        item { ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = ConduitSpacing.XS) }
         val read = policy
         if (read == null && failure == null) {
             item { CircularProgressIndicator(Modifier.padding(ConduitSpacing.ScreenHorizontal).size(24.dp)) }
@@ -143,49 +146,55 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
         if (read != null && read.categories.isNotEmpty()) {
             item {
                 ConduitSettingsCard {
-                    Column(Modifier.fillMaxWidth()) {
-                        read.categories.forEachIndexed { index, category ->
-                            if (index > 0) ConduitHairlineDivider(insetStart = ConduitSpacing.ScreenHorizontal, insetEnd = ConduitSpacing.ScreenHorizontal)
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 54.dp)
-                                    .clickable(enabled = saving == null) { menuFor = category.category }
-                                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.MD),
-                                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS),
-                            ) {
-                                Box {
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(BotDirectoryCategories.title(category.category), color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
-                                        if (category.sensitive) Text("🔒", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 6.dp))
-                                        if (saving == category.category) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        else Text(category.level.title, color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge)
+                    read.categories.forEachIndexed { index, category ->
+                        if (index > 0) ConduitHairlineDivider(insetStart = ConduitSpacing.ScreenHorizontal, insetEnd = ConduitSpacing.ScreenHorizontal)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .clickable(enabled = saving == null) { menuFor = category.category }
+                                .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.MD),
+                            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS),
+                        ) {
+                            Box {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(BotDirectoryCategories.title(category.category), color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
+                                    if (category.sensitive) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            tint = ConduitColors.TextSecondary,
+                                            modifier = Modifier.padding(end = ConduitSpacing.XS).size(15.dp),
+                                        )
                                     }
-                                    ConduitDropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
-                                        BotDirectoryLevel.entries.forEach { level ->
-                                            DropdownMenuItem(
-                                                text = { Text((if (level == category.level) "✓ " else "") + level.title) },
-                                                onClick = {
-                                                    menuFor = null
-                                                    if (level == BotDirectoryLevel.Selected) picking = category
-                                                    else if (level != category.level) save(category, level, emptyList())
-                                                },
-                                            )
-                                        }
+                                    if (saving == category.category) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    else Text(category.level.title, color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge)
+                                }
+                                ConduitDropdownMenu(expanded = menuFor == category.category, onDismissRequest = { menuFor = null }) {
+                                    BotDirectoryLevel.entries.forEach { level ->
+                                        DropdownMenuItem(
+                                            text = { Text(level.title) },
+                                            leadingIcon = if (level == category.level) {
+                                                { Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp)) }
+                                            } else null,
+                                            colors = conduitMenuItemColors(),
+                                            onClick = {
+                                                menuFor = null
+                                                if (level == BotDirectoryLevel.Selected) picking = category
+                                                else if (level != category.level) save(category, level, emptyList())
+                                            },
+                                        )
                                     }
                                 }
-                                Text(
-                                    if (category.level == BotDirectoryLevel.Selected && category.bots.isNotEmpty()) {
-                                        category.bots.joinToString(", ") { p -> read.bots.firstOrNull { it.profile == p }?.name ?: p }
-                                    } else {
-                                        category.level.caption
-                                    },
-                                    color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
-                                )
                             }
+                            Text(
+                                if (category.level == BotDirectoryLevel.Selected && category.bots.isNotEmpty()) {
+                                    category.bots.joinToString(", ") { p -> read.bots.firstOrNull { it.profile == p }?.name ?: p }
+                                } else {
+                                    category.level.caption
+                                },
+                                color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                     }
                 }
@@ -223,38 +232,44 @@ private fun BotsPickerSheet(
     onSave: (List<String>) -> Unit,
 ) {
     var picked by remember { mutableStateOf(initial) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = ConduitColors.Background,
-        shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
         dragHandle = null,
     ) {
-        Column(Modifier.navigationBarsPadding()) {
-            ConduitSheetHeader(title = title, onDismiss = onDismiss)
-            Column(
-                Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.SM),
-                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
-            ) {
-                LazyColumn(Modifier.height(280.dp)) {
-                    items(bots, key = { it.profile }) { bot ->
-                        val on = bot.profile in picked
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { picked = if (on) picked - bot.profile else picked + bot.profile }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(bot.name, color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
-                            if (on) Text("✓", color = ConduitColors.Accent, fontWeight = FontWeight.Bold)
-                        }
+        ConduitSheetHeader(title = title, onDismiss = onDismiss)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.SM),
+            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+        ) {
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(bots, key = { it.profile }) { bot ->
+                    val on = bot.profile in picked
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clickable { picked = if (on) picked - bot.profile else picked + bot.profile }
+                            .padding(vertical = ConduitSpacing.SM),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(bot.name, color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
+                        if (on) Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp))
                     }
                 }
-                Text(
-                    tr("These bots can find it in the directory. Finding it doesn't give them what it is: they still have to ask."),
-                    color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
-                )
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
-                    TextButton(enabled = picked.isNotEmpty(), onClick = { onSave(picked.sorted()) }) { Text(tr("Save")) }
-                }
+            }
+            Text(
+                tr("These bots can find it in the directory. Finding it doesn't give them what it is: they still have to ask."),
+                color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+            )
+            Row(Modifier.fillMaxWidth().padding(vertical = ConduitSpacing.XXS), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
+                TextButton(enabled = picked.isNotEmpty(), onClick = { onSave(picked.sorted()) }) { Text(tr("Save")) }
             }
         }
     }
@@ -270,6 +285,7 @@ fun BotHoldsSheet(connection: ConduitConnection, profile: String, botName: Strin
     val request = remember(connection) { connection.dashboardRequest() }
     val api = remember(request) { request?.let { BotDirectoryApi(it) } }
     val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var holds by remember { mutableStateOf<BotHolds?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -315,79 +331,106 @@ fun BotHoldsSheet(connection: ConduitConnection, profile: String, botName: Strin
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = ConduitColors.Background,
-        shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
         dragHandle = null,
     ) {
-        Column(Modifier.navigationBarsPadding()) {
-            ConduitSheetHeader(title = tr("Bot directory"), onDismiss = onDismiss)
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    trf("What %s told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents.", botName),
-                    color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
-                )
-                failure?.let {
-                    Text(it, color = ConduitColors.Attention, style = MaterialTheme.typography.bodySmall)
-                    if (holds == null) TextButton(onClick = { reload++ }) { Text(tr("Try again")) }
-                }
-                val read = holds
-                if (read == null && failure == null) CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp))
-                if (read != null && read.entries.isEmpty()) {
-                    Text(trf("Nothing registered yet. %s adds what it holds when another bot may need it.", botName), color = ConduitColors.TextSecondary)
-                }
-                read?.entries?.forEach { hold ->
-                    ConduitSettingsCard {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(hold.title, color = ConduitColors.TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                if (hold.id in busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text(
-                                    tr("Remove"), color = ConduitColors.Attention, style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.clickable { removing = hold }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-                                )
+        ConduitSheetHeader(title = tr("Bot directory"), onDismiss = onDismiss)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.SM),
+            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+        ) {
+            Text(
+                trf("What %s told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents.", botName),
+                color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+            )
+            failure?.let {
+                Text(it, color = ConduitColors.Attention, style = MaterialTheme.typography.bodySmall)
+                if (holds == null) TextButton(onClick = { reload++ }) { Text(tr("Try again")) }
+            }
+            val read = holds
+            if (read == null && failure == null) CircularProgressIndicator(Modifier.padding(ConduitSpacing.LG).size(24.dp))
+            if (read != null && read.entries.isEmpty()) {
+                Text(trf("Nothing registered yet. %s adds what it holds when another bot may need it.", botName), color = ConduitColors.TextSecondary)
+            }
+            read?.entries?.forEach { hold ->
+                ConduitSettingsCard {
+                    Column(Modifier.fillMaxWidth().padding(ConduitSpacing.MD), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XXS)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(hold.title, color = ConduitColors.TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            if (hold.id in busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Box(
+                                Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clickable { removing = hold }
+                                    .padding(start = ConduitSpacing.MD),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(tr("Remove"), color = ConduitColors.Destructive, style = MaterialTheme.typography.labelLarge)
                             }
-                            Text("${hold.relation.title} · ${BotDirectoryCategories.title(hold.category)}", color = ConduitColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
-                            if (hold.summary.isNotEmpty()) Text(hold.summary, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
-                            HoldStanding(hold, botName)
-                            hold.fileCheck?.let { check ->
+                        }
+                        Text("${hold.relation.title} · ${BotDirectoryCategories.title(hold.category)}", color = ConduitColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        if (hold.summary.isNotEmpty()) Text(hold.summary, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
+                        HoldStanding(hold, botName)
+                        hold.fileCheck?.let { check ->
+                            Text(
+                                if (check.present) trf("File there %s", whenLabel(check.atSeconds)) else trf("File missing %s", whenLabel(check.atSeconds)),
+                                color = if (check.present) ConduitColors.TextSecondary else ConduitColors.Attention,
+                                style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                            )
+                        }
+                        Box {
+                            Row(
+                                Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clickable(enabled = hold.id !in busy) { menuFor = hold.id },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    if (check.present) trf("File there %s", whenLabel(check.atSeconds)) else trf("File missing %s", whenLabel(check.atSeconds)),
-                                    color = if (check.present) ConduitColors.TextSecondary else ConduitColors.Attention,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    trf("Found by: %s", BotHold.foundBy(hold, read.bots)),
+                                    color = ConduitColors.Accent,
+                                    style = MaterialTheme.typography.labelLarge,
                                 )
+                                Icon(Icons.Rounded.ArrowDropDown, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp))
                             }
-                            Box {
-                                Text(
-                                    trf("Found by: %s", BotHold.foundBy(hold, read.bots)) + " ▾",
-                                    color = ConduitColors.Accent, style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.clickable(enabled = hold.id !in busy) { menuFor = hold.id }.padding(vertical = 4.dp),
+                            ConduitDropdownMenu(expanded = menuFor == hold.id, onDismissRequest = { menuFor = null }) {
+                                @Composable
+                                fun item(label: String, on: Boolean, action: () -> Unit) = DropdownMenuItem(
+                                    text = { Text(label) },
+                                    leadingIcon = if (on) {
+                                        { Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp)) }
+                                    } else null,
+                                    colors = conduitMenuItemColors(),
+                                    onClick = { menuFor = null; action() },
                                 )
-                                ConduitDropdownMenu(expanded = menuFor == hold.id, onDismissRequest = { menuFor = null }) {
-                                    @Composable
-                                    fun item(label: String, on: Boolean, action: () -> Unit) = DropdownMenuItem(
-                                        text = { Text((if (on) "✓ " else "") + label) },
-                                        onClick = { menuFor = null; action() },
-                                    )
-                                    item(tr("As its category"), hold.own.level == BotDirectoryVisibility.Level.Category) {
-                                        setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.Category))
-                                    }
-                                    item(BotDirectoryLevel.Private.title, hold.own.level == BotDirectoryVisibility.Level.Private) {
-                                        setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.Private))
-                                    }
-                                    item(tr("Selected bots…"), hold.own.level == BotDirectoryVisibility.Level.Selected) { picking = hold }
-                                    item(BotDirectoryLevel.MyBots.title, hold.own.level == BotDirectoryVisibility.Level.MyBots) {
-                                        setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.MyBots))
-                                    }
+                                item(tr("As its category"), hold.own.level == BotDirectoryVisibility.Level.Category) {
+                                    setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.Category))
+                                }
+                                item(BotDirectoryLevel.Private.title, hold.own.level == BotDirectoryVisibility.Level.Private) {
+                                    setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.Private))
+                                }
+                                item(tr("Selected bots…"), hold.own.level == BotDirectoryVisibility.Level.Selected) { picking = hold }
+                                item(BotDirectoryLevel.MyBots.title, hold.own.level == BotDirectoryVisibility.Level.MyBots) {
+                                    setVisibility(hold, BotDirectoryVisibility(BotDirectoryVisibility.Level.MyBots))
                                 }
                             }
                         }
                     }
                 }
-                if (read != null && read.entries.isNotEmpty()) {
-                    Text(trf("%s of %s", read.entries.size.toString(), read.limit.toString()), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.fillMaxWidth())
-                }
-                Spacer(Modifier.height(16.dp))
             }
+            if (read != null && read.entries.isNotEmpty()) {
+                Text(
+                    trf("%s of %s", read.entries.size.toString(), read.limit.toString()),
+                    color = ConduitColors.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(ConduitSpacing.LG))
         }
     }
 
@@ -415,7 +458,7 @@ fun BotHoldsSheet(connection: ConduitConnection, profile: String, botName: Strin
                             busy = busy - hold.id
                         }
                     }
-                }) { Text(tr("Remove"), color = ConduitColors.Attention) }
+                }) { Text(tr("Remove"), color = ConduitColors.Destructive) }
             },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
@@ -440,5 +483,5 @@ private fun HoldStanding(hold: BotHold, botName: String) {
         BotHold.Standing.NoLongerHeld -> trf("%s said it no longer has this", botName) to false
         is BotHold.Standing.Moved -> (standing.to?.let { trf("%s said it moved to %s", botName, it) } ?: trf("%s said it moved", botName)) to false
     }
-    Text(text, color = if (ok) ConduitColors.Success else ConduitColors.Attention, style = MaterialTheme.typography.labelMedium)
+    Text(text, color = if (ok) ConduitColors.Success else ConduitColors.Attention, style = MaterialTheme.typography.labelMedium.tabularNumbers())
 }
