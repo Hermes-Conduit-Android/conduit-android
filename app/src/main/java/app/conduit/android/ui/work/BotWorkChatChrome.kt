@@ -73,9 +73,9 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.Haptics
-import app.conduit.android.ui.LiquidOrb
-import app.conduit.android.ui.LiquidOrbState
 import app.conduit.android.ui.MarkdownContent
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.ui.tabularNumbers
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ClampedFontScale
@@ -551,10 +551,9 @@ fun BotWorkLinkCard(
             contentAlignment = Alignment.Center,
         ) {
             if (item != null && BotWorkLook.drawsOrb(item)) {
-                LiquidOrb(
-                    state = LiquidOrbState.LISTENING,
-                    modifier = Modifier.size(18.dp),
-                    animates = true,
+                ConduitOrb(
+                    state = OrbState.Working,
+                    displaySize = 18.dp,
                 )
             } else {
                 Icon(

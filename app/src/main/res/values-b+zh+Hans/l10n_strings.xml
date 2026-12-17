@@ -573,6 +573,7 @@
     <string name="l_2f7070299992" formatted="false">"超过限制后，完成的任务会发送平常的通知，而不是打电话。这些设置属于此档案，保存在你的 Hermes 主机上。"</string>
     <string name="l_2f88ff1ff216" formatted="false">"代理程序的执行过程在聊天中的显示方式。"</string>
     <string name="l_2f8deb809c7b" formatted="false">"没有匹配的技能。"</string>
+    <string name="l_2f91e20f7019" formatted="false">"这比平时花的时间更长。"</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"周末"</string>
     <string name="l_2fab56cf1820" formatted="false">"加密密钥已轮换。新的推送将使用新密钥。"</string>
     <string name="l_2facc1ab78e0" formatted="false">"来源：%s"</string>
@@ -771,6 +772,7 @@
     <string name="l_411c1790761f" formatted="false">"切换控制台"</string>
     <string name="l_4146ceec94f1" formatted="false">"聊天中的委派"</string>
     <string name="l_4155fd387d50" formatted="false">"默认配置文件的说话声音"</string>
+    <string name="l_416dd611ca66" formatted="false">"正在从 Hermes 载入…"</string>
     <string name="l_417814b1a163" formatted="false">"正在呼叫…"</string>
     <string name="l_41826c683184" formatted="false">"影响很大"</string>
     <string name="l_41884b286657" formatted="false">"%s 的未接来电"</string>

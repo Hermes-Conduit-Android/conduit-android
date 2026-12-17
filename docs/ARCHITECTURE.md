@@ -26,6 +26,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
+| `ui/orbs/` | Procedural dotted working-state orbs (`thinking-orbs` port) | `OrbCore.kt`, `OrbModes.kt`, `ThinkingOrb.kt`, `ConduitOrb.kt` |
 | `ui/render/` | Markdown parsing (parser/splitter Java-only; inline/highlighter use Compose types) | `MarkdownDocumentParser.kt`, `MarkdownSplitter.kt`, `InlineMarkdownParser.kt`, `CodeHighlighter.kt` |
 | `ui/theme/` | Colors, surfaces, appearance settings | `ConduitColors.kt`, `Appearance.kt` (`AppearanceSettings`) |
 | `ui/work/` | BotWork beside pane inside chat | `BotWorkPanel.kt`, `BotWorkBesidePane.kt`, `BotWorkQuestionCards.kt` |

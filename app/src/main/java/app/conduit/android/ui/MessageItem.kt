@@ -119,6 +119,8 @@ import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.Role
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.cards.CardBoardView
 import app.conduit.android.ui.cards.LiveUpdatedLine
@@ -471,7 +473,7 @@ internal fun ConduitAgentMark(
 }
 
 /**
- * Live turn status row: breathing [ConduitAgentMark],
+ * Live turn status row: static [ConduitAgentMark], activity-mapped [ConduitOrb],
  * cross-fading status phrase, and live tabular elapsed timer.
  */
 @Composable
@@ -488,20 +490,22 @@ internal fun ChatWorkingLine(
 ) {
     val density = LocalDensity.current
     val reduceMotion = rememberReduceMotion()
-    var elapsedSeconds by remember(turnStartedAtMillis) {
-        mutableLongStateOf(
-            turnStartedAtMillis?.let { ((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L) } ?: 0L,
-        )
+    val started = remember(turnStartedAtMillis) { turnStartedAtMillis ?: System.currentTimeMillis() }
+    var elapsedSeconds by remember(started) {
+        mutableLongStateOf(((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L))
     }
-
-    LaunchedEffect(turnStartedAtMillis) {
-        val started = turnStartedAtMillis ?: System.currentTimeMillis()
+    LaunchedEffect(started) {
         while (true) {
             elapsedSeconds = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
             delay(1_000L)
         }
     }
 
+    val orbState = when {
+        !activeToolName.isNullOrBlank() -> ConduitOrb.stateForTool(activeToolName)
+        hasReasoning -> OrbState.Composing
+        else -> OrbState.Working
+    }
     val phrase = when {
         !activeToolName.isNullOrBlank() -> trf("Running %s…", prettyToolName(activeToolName))
         hasReasoning -> tr("Thinking…")
@@ -511,77 +515,72 @@ internal fun ChatWorkingLine(
     val stackVertically = density.fontScale >= 1.35f
     val resolvedName = resolveMessageAgentName(agentName, agentBot, agentProfileName)
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ConduitAgentMark(
-            name = resolvedName,
-            agentBot = agentBot,
-            agentProfileName = agentProfileName,
-            botPictures = botPictures,
-            active = true,
+    val nameText: @Composable () -> Unit = {
+        Text(
+            text = resolvedName,
+            style = MaterialTheme.typography.titleSmall,
+            color = ConduitColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (stackVertically) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = resolvedName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ConduitColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                AnimatedContent(
-                    targetState = phrase,
-                    transitionSpec = {
-                        fadeIn(ConduitMotion.settleSpec(reduceMotion)) togetherWith
-                            fadeOut(ConduitMotion.settleSpec(reduceMotion))
-                    },
-                    label = "workingPhraseStacked",
-                ) { currentPhrase ->
-                    Text(
-                        text = currentPhrase,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ConduitColors.Accent,
-                    )
-                }
-                Text(
-                    text = elapsedText,
-                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                    color = ConduitColors.TextSecondary,
-                )
-            }
-        } else {
-            Text(
-                text = resolvedName,
-                style = MaterialTheme.typography.titleSmall,
-                color = ConduitColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    }
+    val statusRow: @Composable (Modifier) -> Unit = { rowModifier ->
+        Row(
+            modifier = rowModifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ConduitOrb(state = orbState)
             AnimatedContent(
                 targetState = phrase,
                 transitionSpec = {
                     fadeIn(ConduitMotion.settleSpec(reduceMotion)) togetherWith
                         fadeOut(ConduitMotion.settleSpec(reduceMotion))
                 },
-                modifier = Modifier.weight(1f),
+                modifier = if (stackVertically) Modifier else Modifier.weight(1f),
                 label = "workingPhrase",
             ) { currentPhrase ->
                 Text(
                     text = currentPhrase,
                     style = MaterialTheme.typography.bodySmall,
-                    color = ConduitColors.Accent,
-                    maxLines = 1,
+                    color = ConduitColors.WorkingOrb,
+                    maxLines = if (stackVertically) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = elapsedText,
-                style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                color = ConduitColors.TextSecondary,
-            )
+        }
+    }
+    val elapsedLabel: @Composable () -> Unit = {
+        Text(
+            text = elapsedText,
+            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+            color = ConduitColors.TextSecondary,
+        )
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // The orb carries the working motion now, so the avatar holds still (matches iOS ChatActivityRows).
+        ConduitAgentMark(
+            name = resolvedName,
+            agentBot = agentBot,
+            agentProfileName = agentProfileName,
+            botPictures = botPictures,
+            active = false,
+        )
+        if (stackVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                nameText()
+                statusRow(Modifier)
+                elapsedLabel()
+            }
+        } else {
+            nameText()
+            statusRow(Modifier.weight(1f))
+            elapsedLabel()
         }
     }
 }
@@ -931,7 +930,7 @@ private fun AssistantMessage(
                             agentBot = agentBot,
                             agentProfileName = agentProfileName,
                             botPictures = botPictures,
-                            active = isStreaming,
+                            active = false,
                         )
                         Text(
                             text = resolvedName,
@@ -947,18 +946,17 @@ private fun AssistantMessage(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(ConduitColors.Accent.copy(alpha = 0.13f))
+                                    .background(ConduitColors.WorkingOrb.copy(alpha = 0.13f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(11.dp),
-                                    strokeWidth = 1.6.dp,
-                                    color = ConduitColors.Accent,
+                                ConduitOrb(
+                                    state = OrbState.Working,
+                                    displaySize = 14.dp,
                                 )
                                 Text(
                                     text = tr("Responding"),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ConduitColors.Accent,
+                                    color = ConduitColors.WorkingOrb,
                                 )
                             }
                         } else {

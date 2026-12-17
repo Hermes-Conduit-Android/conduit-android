@@ -439,6 +439,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Explorar"</string>
     <string name="l_2f7070299992" formatted="false">"Acima de um limite, um trabalho concluído envia a notificação de sempre em vez de ligar. Estes ajustes são deste perfil e ficam guardados no seu host Hermes."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Nenhuma habilidade corresponde."</string>
+    <string name="l_2f91e20f7019" formatted="false">"Isso está demorando mais que o normal."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Fins de semana"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Fonte: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Já existe um perfil chamado %s."</string>
@@ -586,6 +587,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Deixar em branco"</string>
     <string name="l_40cd315bd470" formatted="false">"Outra coisa…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Delegação nas conversas"</string>
+    <string name="l_416dd611ca66" formatted="false">"Carregando do Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Chamando…"</string>
     <string name="l_41826c683184" formatted="false">"Efeito forte"</string>
     <string name="l_41884b286657" formatted="false">"Chamada perdida de %s"</string>

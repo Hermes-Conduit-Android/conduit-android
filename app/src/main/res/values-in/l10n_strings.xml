@@ -423,6 +423,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Jelajahi"</string>
     <string name="l_2f7070299992" formatted="false">"Jika melewati batas, pekerjaan yang selesai mengirim pemberitahuan biasa alih-alih menelepon. Pengaturan ini milik profil ini dan disimpan di host Hermes Anda."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Tidak ada skill yang cocok."</string>
+    <string name="l_2f91e20f7019" formatted="false">"Ini memakan waktu lebih lama dari biasanya."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Akhir pekan"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Sumber: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Profil bernama %s sudah ada."</string>
@@ -566,6 +567,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Biarkan kosong"</string>
     <string name="l_40cd315bd470" formatted="false">"Jawaban lain…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Delegasi di obrolan"</string>
+    <string name="l_416dd611ca66" formatted="false">"Memuat dari Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Memanggil…"</string>
     <string name="l_41826c683184" formatted="false">"Pengaruh besar"</string>
     <string name="l_41884b286657" formatted="false">"Panggilan tak terjawab dari %s"</string>

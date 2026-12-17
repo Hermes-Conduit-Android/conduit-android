@@ -439,6 +439,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Sfoglia"</string>
     <string name="l_2f7070299992" formatted="false">"Oltre un limite, un job terminato invia la solita notifica invece di chiamare. Queste impostazioni sono di questo profilo e restano sul tuo host Hermes."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Nessuna skill corrisponde."</string>
+    <string name="l_2f91e20f7019" formatted="false">"Sta impiegando più tempo del solito."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Fine settimana"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Fonte: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Esiste già un profilo chiamato %s."</string>
@@ -586,6 +587,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Lascia vuoto"</string>
     <string name="l_40cd315bd470" formatted="false">"Qualcos'altro…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Delega nelle chat"</string>
+    <string name="l_416dd611ca66" formatted="false">"Caricamento da Hermes…"</string>
     <string name="l_417814b1a163" formatted="false">"Chiamata in corso…"</string>
     <string name="l_41826c683184" formatted="false">"Effetto forte"</string>
     <string name="l_41884b286657" formatted="false">"Chiamata persa da %s"</string>

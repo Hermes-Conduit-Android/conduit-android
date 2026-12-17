@@ -115,8 +115,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.ConduitCodeTextStyle
 import app.conduit.android.ui.Haptics
-import app.conduit.android.ui.LiquidOrb
-import app.conduit.android.ui.LiquidOrbState
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.ui.render.InlineMarkdownPalette
 import app.conduit.android.ui.render.InlineMarkdownParser
 import app.conduit.android.ui.tabularNumbers
@@ -525,10 +525,10 @@ fun BotWorkMark(
         contentAlignment = Alignment.Center,
     ) {
         if (BotWorkLook.drawsOrb(item)) {
-            LiquidOrb(
-                state = LiquidOrbState.LISTENING,
-                modifier = Modifier.size(18.dp),
-                animates = moving,
+            ConduitOrb(
+                state = OrbState.Working,
+                displaySize = 18.dp,
+                moving = moving,
             )
         } else {
             Icon(
@@ -557,10 +557,10 @@ fun BotWorkGlyph(
         contentAlignment = Alignment.Center,
     ) {
         if (BotWorkLook.drawsOrb(item)) {
-            LiquidOrb(
-                state = LiquidOrbState.LISTENING,
-                modifier = Modifier.size(orbSize),
-                animates = moving,
+            ConduitOrb(
+                state = OrbState.Working,
+                displaySize = orbSize,
+                moving = moving,
             )
         } else {
             Icon(

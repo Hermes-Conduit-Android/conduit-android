@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -349,12 +347,9 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
                                     onClick = { reload += 1 },
                                 )
                             }
-                            skills == null || toolsets == null -> Box(
-                                modifier = Modifier.fillMaxWidth().height(160.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
-                            }
+                            skills == null || toolsets == null -> CapabilityLoadingRow(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            )
                             tab == CapabilityTab.SKILLS -> SkillsList(
                                 skills = skills.orEmpty(),
                                 query = trimmedQuery,

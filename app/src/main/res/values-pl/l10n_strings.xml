@@ -447,6 +447,7 @@
     <string name="l_2f3b5c55bc27" formatted="false">"Przeglądaj"</string>
     <string name="l_2f7070299992" formatted="false">"Po przekroczeniu limitu zakończone zlecenie wysyła zwykłe powiadomienie zamiast dzwonić. Te ustawienia dotyczą tego profilu i są przechowywane na Twoim hoście Hermes."</string>
     <string name="l_2f8deb809c7b" formatted="false">"Brak pasujących umiejętności."</string>
+    <string name="l_2f91e20f7019" formatted="false">"To trwa dłużej niż zwykle."</string>
     <string name="l_2f92a0aa8ae9" formatted="false">"Weekendy"</string>
     <string name="l_2facc1ab78e0" formatted="false">"Źródło: %s"</string>
     <string name="l_2fc3203693b6" formatted="false">"Profil o nazwie „%s” już istnieje."</string>
@@ -596,6 +597,7 @@
     <string name="l_40bef7570dd2" formatted="false">"Zostaw puste"</string>
     <string name="l_40cd315bd470" formatted="false">"Coś innego…"</string>
     <string name="l_4146ceec94f1" formatted="false">"Delegowanie w czatach"</string>
+    <string name="l_416dd611ca66" formatted="false">"Wczytywanie z Hermesa…"</string>
     <string name="l_417814b1a163" formatted="false">"Dzwonienie…"</string>
     <string name="l_41826c683184" formatted="false">"Silny wpływ"</string>
     <string name="l_41884b286657" formatted="false">"Nieodebrane połączenie: %s"</string>
