@@ -2602,7 +2602,7 @@ class ConnectionTest {
         conn.signIn(tokenCreds())
 
         val received = Channel<BotScreenEvent>(Channel.UNLIMITED)
-        val collector = launch { conn.botScreenEvents.collect { received.send(it) } }
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) { conn.botScreenEvents.collect { received.send(it) } }
         try {
             listener.awaitSocket().send(
                 """{"jsonrpc":"2.0","id":"sudo-1","method":"display.install.sudo","params":{"profile_key":"pk-ann"}}""",
@@ -2650,7 +2650,7 @@ class ConnectionTest {
         conn.signIn(tokenCreds())
 
         val received = Channel<BotScreenEvent>(Channel.UNLIMITED)
-        val collector = launch { conn.botScreenEvents.collect { received.send(it) } }
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) { conn.botScreenEvents.collect { received.send(it) } }
         try {
             listener.awaitSocket().send(
                 """{"jsonrpc":"2.0","method":"event","params":{"type":"display.lease","payload":{"profile_key":"pk-bob","lease":{"holder":"human","epoch":2}}}}""",
