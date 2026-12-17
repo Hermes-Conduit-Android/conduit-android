@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 /**
  * iOS `ConduitMenuPicker`: a labelled row, its current choice on the right
@@ -85,7 +85,7 @@ internal fun <T> CronPickerRow(
                 modifier = Modifier.size(14.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (value, title) ->
                 DropdownMenuItem(
                     text = { Text(title, color = ConduitColors.TextPrimary) },

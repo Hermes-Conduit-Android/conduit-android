@@ -40,6 +40,7 @@ class CheckRepoTest(unittest.TestCase):
         check_repo.check_manifest_invariants(errors)
         check_repo.check_workflows(errors)
         check_repo.check_ci_aggregator(errors)
+        check_repo.check_dropdown_menu_wrapper(errors)
         check_repo.check_tracked_secrets(errors)
         self.assertEqual(errors, [])
 
@@ -177,6 +178,33 @@ jobs:
             bad = []
             check_repo.check_workflows(bad, directory=tmp)
             self.assertTrue(bad)
+
+    def test_dropdown_menu_wrapper_guard(self):
+        def write(tmp, rel_path, body):
+            path = os.path.join(tmp, rel_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(body)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            write(
+                tmp,
+                os.path.join("theme", "ConduitChrome.kt"),
+                "fun ConduitDropdownMenu() { DropdownMenu(expanded = true) }\n",
+            )
+            write(
+                tmp,
+                "Screen.kt",
+                "fun Screen() { ConduitDropdownMenu(expanded = true) { } }\n",
+            )
+            errors = []
+            check_repo.check_dropdown_menu_wrapper(errors, directory=tmp)
+            self.assertEqual(errors, [])
+
+            write(tmp, "Screen.kt", "fun Screen() { DropdownMenu(expanded = true) { } }\n")
+            bad = []
+            check_repo.check_dropdown_menu_wrapper(bad, directory=tmp)
+            self.assertTrue(any("ConduitDropdownMenu" in e and "theme" in e for e in bad))
 
 
 if __name__ == "__main__":

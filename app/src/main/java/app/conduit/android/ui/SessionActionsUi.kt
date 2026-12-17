@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +47,7 @@ import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 // Chat management UI shared by the Chats list and a chat's ⋯ menu
 // (Plan 2, task 2.2). Every label is the iOS app's
@@ -78,7 +78,7 @@ fun SessionActionsMenu(
     done: Boolean,
     onAction: (SessionAction) -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ConduitDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(tr("Rename…")) },
             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -131,7 +131,7 @@ fun SessionsFilterButton(
                 tint = if (filter == SessionsFilter.All) ConduitColors.TextPrimary else ConduitColors.Accent,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             SessionsFilter.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(tr(option.label)) },

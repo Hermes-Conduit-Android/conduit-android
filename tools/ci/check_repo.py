@@ -11,6 +11,7 @@ Validates:
   4. The `CI` aggregator job in ci.yml keeps the exact job id, `name: CI` and
      `if: always()` a required branch status check depends on.
   5. No sensitive local build/signing/Firebase files tracked in git.
+  6. Kotlin UI code calls DropdownMenu only through the themed ConduitDropdownMenu wrapper.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import xml.etree.ElementTree as ET
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RES = os.path.join(ROOT, "app", "src", "main", "res")
 MANIFEST = os.path.join(ROOT, "app", "src", "main", "AndroidManifest.xml")
+JAVA_SOURCES = os.path.join(ROOT, "app", "src", "main", "java")
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
@@ -419,6 +421,33 @@ def check_ci_aggregator(errors: list[str], directory: str = WORKFLOWS) -> None:
         )
 
 
+RAW_DROPDOWN_MENU_RE = re.compile(r"(?<![A-Za-z0-9_])DropdownMenu\(")
+
+
+def check_dropdown_menu_wrapper(errors: list[str], directory: str = JAVA_SOURCES) -> None:
+    """Raw DropdownMenu() calls bypass ConduitDropdownMenu and lose the app's theme."""
+    for dirpath, dirnames, filenames in os.walk(directory):
+        dirnames.sort()
+        for filename in sorted(filenames):
+            if not filename.endswith(".kt"):
+                continue
+            path = os.path.join(dirpath, filename)
+            rel = os.path.relpath(path, directory).replace(os.sep, "/")
+            if rel.endswith("theme/ConduitChrome.kt"):
+                continue
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    text = fh.read()
+            except OSError as exc:
+                errors.append(f"{rel}: cannot read ({exc})")
+                continue
+            if RAW_DROPDOWN_MENU_RE.search(text):
+                errors.append(
+                    f"{rel}: raw DropdownMenu() is not themed; use ConduitDropdownMenu "
+                    "so the menu keeps the app's theme"
+                )
+
+
 def check_tracked_secrets(errors: list[str]) -> None:
     proc = subprocess.run(
         ["git", "ls-files"],
@@ -442,6 +471,7 @@ def main() -> int:
     check_manifest_invariants(errors)
     check_workflows(errors)
     check_ci_aggregator(errors)
+    check_dropdown_menu_wrapper(errors)
     check_tracked_secrets(errors)
 
     if errors:
@@ -453,7 +483,7 @@ def main() -> int:
     parser = "parsed" if yaml_parser_available() else "structure only (PyYAML unavailable)"
     print(
         "Repo checks passed: l10n XML resources, AndroidManifest invariants, "
-        f"workflow YAML ({parser}), CI aggregator job, tracked-secret guard."
+        f"workflow YAML ({parser}), CI aggregator job, dropdown menu wrapper, tracked-secret guard."
     )
     return 0
 

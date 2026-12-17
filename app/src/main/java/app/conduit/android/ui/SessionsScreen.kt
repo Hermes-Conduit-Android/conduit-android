@@ -89,7 +89,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -178,6 +177,7 @@ import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitHairlineDivider
@@ -1825,7 +1825,7 @@ private fun V2ChatsTopBar(
                         }
                     }
 
-                    DropdownMenu(
+                    ConduitDropdownMenu(
                         expanded = filterMenuOpen,
                         onDismissRequest = { filterMenuOpen = false },
                     ) {
@@ -1910,7 +1910,7 @@ private fun V2ChatsTopBar(
                         )
                     }
 
-                    DropdownMenu(
+                    ConduitDropdownMenu(
                         expanded = overflowMenuOpen,
                         onDismissRequest = { overflowMenuOpen = false },
                     ) {
@@ -2347,7 +2347,7 @@ private fun SessionRowWithMenu(
             subtitle = subtitle,
             showSubtitle = showSubtitle,
         )
-        DropdownMenu(
+        ConduitDropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {

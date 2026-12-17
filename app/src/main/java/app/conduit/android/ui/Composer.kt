@@ -62,7 +62,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WorkHistory
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -126,6 +125,7 @@ import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitMotion
 import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSheetHeader
@@ -896,7 +896,7 @@ private fun AttachButton(
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(tr("Photo library")) },
                 leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1182,7 +1182,7 @@ private fun ComposerActionButton(
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             modeChoices.forEach { choice ->
                 val selected = choice.mode == activeBusyMode
                 val choiceIcon = when (choice.mode) {

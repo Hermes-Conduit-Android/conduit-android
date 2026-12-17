@@ -180,7 +180,7 @@ python3 -m unittest discover -s tools/l10n -p "test_*.py" -v
 ```
 
 On failure it prints every issue to stderr and exits 1; on success it prints a one-line pass
-message. It enforces five groups of invariants:
+message. It enforces six groups of invariants:
 
 ### 1. Localization XML resources
 
@@ -262,6 +262,10 @@ unfixable error. The whole group is textual, so it also runs without PyYAML.
 Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.properties`,
 `local.properties` (in any directory), or end in `.jks`, `.keystore`, `.p12`, or `.pem`. If
 `git ls-files` itself fails, this one check is silently skipped; the other groups still run.
+
+### 6. Themed dropdown menus
+
+Every `.kt` file under `app/src/main/java` except `theme/ConduitChrome.kt` uses `ConduitDropdownMenu`, not raw `DropdownMenu`, so menus keep the app's theme.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
 XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a

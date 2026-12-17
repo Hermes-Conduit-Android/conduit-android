@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +55,7 @@ import app.conduit.android.proto.ClarifyChoice
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 
 // A clarification card, copied from iOS `ClarifyCard` and `ClarifyQuestionRow`
 // (`Conduit/Views/ChatView.swift:4493` and `:4735`): one question answered
@@ -563,7 +563,7 @@ private fun FormField(
                 modifier = Modifier.size(16.dp),
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             question.choices.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(choice.label.ifEmpty { choice.value }) },
