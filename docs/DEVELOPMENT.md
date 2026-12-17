@@ -217,17 +217,25 @@ a red one.
 
 ### 4. The `CI` aggregator job
 
-`ci.yml` must keep the exact shape a required branch status check depends on:
+A branch ruleset can require the status check named `CI`. GitHub compares that string
+literally, and a required check only exists at all if the workflow reports it on pull requests,
+so the aggregator's shape is frozen:
 
-- a job with the id `ci`;
-- `name: CI` on it, matching the check name a ruleset would require - GitHub compares the
-  string literally, so a rename does not error, it just stops matching;
-- `if: always()` on it, which is the only reason the job still reports when every job it needs
-  was skipped (a `needs:` job is skipped by default when its dependencies are).
+- the job id stays `ci`, and its `name:` stays exactly `CI` (matched with hard indentation —
+  the workflow's own `name: CI` on line 1 is a different string);
+- `if: always()` stays: it is the only reason the aggregator still reports when a job it needs
+  was skipped. The check accepts that spelling only — rewriting it as `if: ${{ always() }}`
+  fails the check on purpose, so the change gets a human look instead of silently altering
+  what a required check depends on;
+- `on:` keeps a `pull_request` trigger, or the check never appears on a pull request;
+- every job id declared under `jobs:` appears in `ci.needs`. A new job nobody wires in is
+  neither waited for nor read, so its failure never blocks a merge while `CI` stays green;
+- only one job in the file is named `CI`, since a required check with two contexts is
+  ambiguous.
 
-Breaking any of the three would leave every pull request waiting on a check that never appears,
-with no error from GitHub and no warning from the ruleset. This check is textual so that it also
-runs without PyYAML.
+The job scan starts at the top-level `jobs:` key on purpose: triggers such as `push:` sit at
+the same two-space indent as a job id, and reading them as jobs would report a permanent,
+unfixable error. The whole group is textual, so it also runs without PyYAML.
 
 ### 5. Forbidden tracked files
 
@@ -237,8 +245,9 @@ Via `git ls-files`, no tracked path may match `google-services.json`, `keystore.
 
 Unit tests live in `tools/ci/test_check_repo.py`: placeholder counting ignores escaped `%%`;
 XML parsing detects duplicate keys and malformed XML; workflow shape rules reject a job without a
-runner, a step without `run`/`uses`, and a non-mapping document; the aggregator check fails on a
-renamed `CI` job or a missing `if: always()`; and a live-repo test asserts all guardrail groups
+runner, a step without `run`/`uses`, and a non-mapping document; the aggregator check fails on a renamed `CI` job, a missing
+`if: always()`, a job missing from `ci.needs`, a missing `pull_request` trigger and a second job
+named `CI`; and a live-repo test asserts all guardrail groups
 currently pass with zero errors.
 
 ## Testing, Lint & Fixtures
@@ -523,4 +532,3 @@ above), and `check_repo.py` enforces placeholder parity only for keys that are p
 languages) until iOS has a translation to copy; every other language keeps English, so do not add
 translations of your own there. The current gaps are listed in
 `docs/superpowers/L10N-untranslated.md`; refresh it with `gen` whenever wrapped text changes.
-

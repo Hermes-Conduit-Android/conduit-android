@@ -318,14 +318,54 @@ def check_workflows(errors: list[str], directory: str = WORKFLOWS) -> None:
         errors.extend(_workflow_failures(name, document))
 
 
-def check_ci_aggregator(errors: list[str], directory: str = WORKFLOWS) -> None:
-    """The `CI` aggregator job must keep the exact shape a required check depends on.
+JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_.-]+):\s*$")
+JOB_NAME_RE = re.compile(r"^    name: (.+?)\s*$")
+NEEDS_RE = re.compile(r"^    needs: \[(.*?)\]\s*$")
 
-    A branch ruleset can require the status check named `CI`. GitHub matches that
-    string literally: rename the job, or drop `if: always()` (which is what makes the
-    job run when everything it needs was skipped), and the check stops appearing - so
-    every pull request waits forever without an error anywhere. This is a textual
-    check on purpose: it has to work without PyYAML as well.
+
+def _job_section(lines: list[str]) -> tuple[list[str], dict[str, list[str]]]:
+    """Job ids declared under `jobs:` (with their `name:` values), plus their block lines.
+
+    Only keys after the top-level `jobs:` count: a trigger such as `push:` sits at the
+    same two-space indent under `on:` and would otherwise look exactly like a job id.
+    """
+    order: list[str] = []
+    names: dict[str, str] = {}
+    blocks: dict[str, list[str]] = {}
+    in_jobs = False
+    current = None
+    for line in lines:
+        if not in_jobs:
+            if re.match(r"^jobs:\s*$", line):
+                in_jobs = True
+            continue
+        if line and not line.startswith(" "):
+            break  # the next top-level key ends `jobs:`
+        match = JOB_KEY_RE.match(line)
+        if match:
+            current = match.group(1)
+            order.append(current)
+            blocks[current] = [line]
+            continue
+        if current is not None:
+            blocks[current].append(line)
+    for job, block in blocks.items():
+        for line in block:
+            name = JOB_NAME_RE.match(line)
+            if name:
+                names[job] = name.group(1)
+                break
+    return order, names, blocks
+
+
+def check_ci_aggregator(errors: list[str], directory: str = WORKFLOWS) -> None:
+    """The `CI` aggregator must keep the shape a required branch status check depends on.
+
+    A ruleset can require the status check named `CI`. GitHub matches that string
+    literally, and a required check only exists if the workflow reports it on pull
+    requests, so every one of these has to hold - otherwise every PR waits forever, or
+    a job silently stops being covered, with no error anywhere. Textual on purpose: it
+    has to work without PyYAML.
     """
     path = os.path.join(directory, "ci.yml")
     try:
@@ -334,17 +374,49 @@ def check_ci_aggregator(errors: list[str], directory: str = WORKFLOWS) -> None:
     except OSError:
         errors.append(f"{os.path.join(directory, 'ci.yml')}: missing (the `CI` aggregator job lives there)")
         return
-    wanted = {
-        "job id `ci`": re.compile(r"^  ci:\s*$"),
-        "`name: CI`": re.compile(r"^    name: CI\s*$"),
-        "`if: always()`": re.compile(r"^    if: always\(\)\s*$"),
-    }
-    for label, pattern in wanted.items():
-        if not any(pattern.match(line) for line in lines):
-            errors.append(
-                f"ci.yml: the aggregator must keep {label}; a required status check "
-                "named `CI` silently stops matching otherwise"
-            )
+
+    order, names, blocks = _job_section(lines)
+
+    if "ci" not in blocks:
+        errors.append("ci.yml: the aggregator job id must stay `ci`; a required status check named `CI` silently stops matching otherwise")
+        return
+    if names.get("ci") != "CI":
+        errors.append(
+            f"ci.yml: job `ci` must keep `name: CI` exactly (found {names.get('ci')!r}); "
+            "GitHub compares the required check name literally"
+        )
+
+    ci_block = blocks["ci"]
+    if not any(re.match(r"^    if: always\(\)\s*$", line) for line in ci_block):
+        errors.append(
+            "ci.yml: job `ci` must keep `if: always()`; without it the aggregator is skipped "
+            "whenever a job it needs was skipped, and the required check stops reporting"
+        )
+
+    needs_line = next((line for line in ci_block if NEEDS_RE.match(line)), None)
+    if needs_line is None:
+        errors.append("ci.yml: job `ci` must declare `needs: [...]` on one line")
+    else:
+        needed = {item.strip() for item in NEEDS_RE.match(needs_line).group(1).split(",") if item.strip()}
+        for job in order:
+            if job != "ci" and job not in needed:
+                errors.append(
+                    f"ci.yml: job `{job}` is not in `ci.needs`; the aggregator neither waits for it "
+                    "nor reads its result, so a red there never blocks a merge"
+                )
+
+    if not any(re.match(r"^  pull_request:\s*$", line) for line in lines):
+        errors.append(
+            "ci.yml: `on:` must keep a `pull_request` trigger; without it the `CI` check never "
+            "appears on a pull request and a required check waits forever"
+        )
+
+    aggregator_names = [job for job, name in names.items() if name == "CI"]
+    if len(aggregator_names) > 1:
+        errors.append(
+            f"ci.yml: only one job may be named `CI` (found {sorted(aggregator_names)}); a required "
+            "check with two contexts does not say which one it means"
+        )
 
 
 def check_tracked_secrets(errors: list[str]) -> None:

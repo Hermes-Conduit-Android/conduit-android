@@ -2,6 +2,7 @@
 """Unit tests for tools/ci/check_repo.py guardrails."""
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -91,27 +92,73 @@ class CheckRepoTest(unittest.TestCase):
         check_repo.check_ci_aggregator(errors)
         self.assertEqual(errors, [])
 
+        def write(tmp, body):
+            with open(os.path.join(tmp, "ci.yml"), "w", encoding="utf-8") as fh:
+                fh.write(body)
+
+        good = """on:
+  pull_request:
+  push:
+    branches: [master]
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  ci:
+    name: CI
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+"""
+
         with tempfile.TemporaryDirectory() as tmp:
-            good = os.path.join(tmp, "ci.yml")
-            with open(good, "w", encoding="utf-8") as fh:
-                fh.write("jobs:\n  ci:\n    name: CI\n    if: always()\n    runs-on: ubuntu-latest\n")
+            write(tmp, good)
             ok = []
             check_repo.check_ci_aggregator(ok, directory=tmp)
             self.assertEqual(ok, [])
 
-            # Renaming the job, or losing always(), must fail: a required `CI`
-            # check would stop matching and every PR would wait forever.
-            with open(good, "w", encoding="utf-8") as fh:
-                fh.write("jobs:\n  ci:\n    name: Build\n    if: always()\n    runs-on: ubuntu-latest\n")
+            # A trigger (`push:`) sits at the same two-space indent as a job id; it must
+            # not be read as a job, or every run would report it as missing from `needs`.
+            self.assertTrue(any(re.match(r"^  push:$", line) for line in good.splitlines()))
+            self.assertFalse(any("`push`" in e for e in ok))
+
+            # Renaming the job: a required `CI` check would stop matching.
+            write(tmp, good.replace("    name: CI", "    name: Build"))
             renamed = []
             check_repo.check_ci_aggregator(renamed, directory=tmp)
             self.assertTrue(any("name: CI" in e for e in renamed))
 
-            with open(good, "w", encoding="utf-8") as fh:
-                fh.write("jobs:\n  ci:\n    name: CI\n    runs-on: ubuntu-latest\n")
+            # Losing always() skips the aggregator when a dependency was skipped.
+            write(tmp, good.replace("    if: always()\n", ""))
             no_always = []
             check_repo.check_ci_aggregator(no_always, directory=tmp)
             self.assertTrue(any("always()" in e for e in no_always))
+
+            # A new job that nobody wired into `needs` is invisible to the aggregator,
+            # so its failure never blocks a merge.
+            write(tmp, good.replace("  ci:\n", "  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n  ci:\n"))
+            unwired = []
+            check_repo.check_ci_aggregator(unwired, directory=tmp)
+            self.assertTrue(any("`extra` is not in `ci.needs`" in e for e in unwired))
+
+            # No pull_request trigger: the check never appears on a PR.
+            write(tmp, good.replace("  pull_request:\n", ""))
+            no_pr = []
+            check_repo.check_ci_aggregator(no_pr, directory=tmp)
+            self.assertTrue(any("pull_request" in e for e in no_pr))
+
+            # Two jobs named CI: a required check with two contexts is ambiguous.
+            write(tmp, good.replace("  build:\n    runs-on: ubuntu-latest", "  build:\n    name: CI\n    runs-on: ubuntu-latest"))
+            duplicate = []
+            check_repo.check_ci_aggregator(duplicate, directory=tmp)
+            self.assertTrue(any("only one job may be named `CI`" in e for e in duplicate))
 
             missing = []
             check_repo.check_ci_aggregator(missing, directory=os.path.join(tmp, "nope"))
