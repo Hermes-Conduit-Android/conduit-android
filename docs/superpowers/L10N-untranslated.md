@@ -59,6 +59,23 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `net/NativeOAuth.kt`
 - browser sign-in stopped
 
+### `phone/PhonePeople.kt`
+- MMM d
+- %s=? AND %s=? AND %s=?
+
+### `phone/PhoneSyncController.kt`
+- UnspecifiedRegisterReceiverFlag
+
+### `phone/PhoneSyncCrypto.kt`
+- missing exchange request key
+
+### `phone/PhoneSyncEngine.kt`
+- malformed exchange answer
+- mismatched exchange call_id
+
+### `phone/PhoneSyncModels.kt`
+- Calendar sync is not configured.
+
 ### `proto/Parse.kt`
 - Pulse report list.
 - Pulse look ahead.
@@ -98,6 +115,9 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `ui/Haptics.kt`
 - InlinedApi
+
+### `ui/PhoneSettingsScreen.kt`
+- Conduit Focus token
 
 ### `ui/PulseLookViews.kt`
 - EEEE, MMMM d, yyyy

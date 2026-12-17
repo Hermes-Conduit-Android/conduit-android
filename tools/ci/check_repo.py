@@ -58,6 +58,7 @@ NON_EXPORTED_COMPONENTS = {
     ".push.ApprovalActionReceiver",
     ".calls.CallActionReceiver",
     ".location.SpotGeofenceReceiver",
+    ".phone.ConduitAlarmReceiver",
     ".push.ReplyActivity",
     "androidx.core.content.FileProvider",
 }

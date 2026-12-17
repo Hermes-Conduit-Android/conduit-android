@@ -672,6 +672,48 @@ dashboard and profile you bound it to when you turned sharing on; if
 another dashboard is signed in, nothing is sent. Turning sharing off can
 delete this phone's data on the host first.
 
+### Calendar & phone services (**Settings > Calendar & phone**)
+
+When the host plugin advertises `phone-sync`, **Settings > On this device >
+Calendar & phone** lets you opt into four sealed phone services on top of the
+`conduit-phone-v1` channel (each behind its own switch and host capability):
+
+- **Phone status & Focus / Do Not Disturb (`phone-sync`, `phone-turn-status`).**
+  Shares live battery level (5% buckets above 20% to avoid noisy uploads, with
+  exact 15-minute refreshes), charging state, Power Save (`low_power`), Android
+  Auto/car mode, active audio route (`speaker`, `receiver`, `headphones`,
+  `bluetooth`, `car`, `other`), and network (`wifi`, `cellular`, `none`). Focus
+  combines Android's live Do Not Disturb filter with an optional manual Focus
+  label and **Hold calls from Hermes** toggle (which suppresses ringing calls in
+  `IncomingCalls`), plus a token-gated `app.conduit.android.action.SET_FOCUS`
+  broadcast for Tasker / Modes & Routines. **Include with messages** enables
+  compact status/Focus context on chat turns when the host advertises
+  `phone-turn-status`.
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms/timers Conduit
+  set and ask to set an alarm (fixed time or local `HH:MM` + optional weekly
+  repeats), start a timer (5–86,400 s), or cancel one. Conduit schedules exact
+  alarms through `AlarmManager.setAlarmClock` (with an Android Settings prompt
+  when `SCHEDULE_EXACT_ALARM` is denied), posts an insistent `USAGE_ALARM`
+  notification with a **Stop** action (`ConduitAlarmReceiver`), and restores
+  active alarms after reboot (`DirectBootReceiver`). **Add without asking**
+  applies new alarms/timers with an **Undo** banner; cancellations always ask on
+  a destructive confirmation card.
+- **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
+  Lets you pick individual contacts via Android's system contact picker (no bulk
+  address-book access required), add a personal relation label (up to 40 chars),
+  and badge matched people on chat contact cards (**In your contacts**). With
+  `READ_CONTACTS`, Conduit refreshes picked contacts on sync and flags missing
+  entries. With **Let Hermes edit contacts** + `WRITE_CONTACTS`, Hermes can
+  propose adding, updating, or deleting contacts behind a confirmation card
+  (never auto-applied).
+- **Shortcuts & automations (`phone-shortcuts`).** Lets you curate an allowlist
+  of up to 50 named Android automations (callback URI templates supporting
+  `{input}` and `conduit://shortcut-result/{done|cancelled|failed}`, fire-and-forget
+  app URIs, or explicit package-scoped broadcasts). Requests wait on a
+  confirmation card (with a **Show all** toggle for long inputs), or run
+  immediately while Conduit is open when **Run without asking** is on. Results
+  return up to 4,000 chars within the 16,000-byte per-exchange budget.
+
 ## Log to Hermes: sealed shortcut inbox
 
 Android automation apps (Tasker, MacroDroid, or your own) can log one event

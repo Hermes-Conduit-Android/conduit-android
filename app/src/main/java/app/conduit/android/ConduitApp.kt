@@ -195,7 +195,12 @@ class ConduitApp : Application() {
     @Volatile
     private var startedActivities: Int = 0
 
+    @Volatile
+    private var resumedActivities: Int = 0
+
     fun hasForegroundActivity(): Boolean = startedActivities > 0
+
+    fun hasResumedActivity(): Boolean = resumedActivities > 0
 
     /** This phone's voice choices (Settings > Voice). */
     lateinit var voicePrefs: app.conduit.android.voice.VoicePrefs
@@ -331,6 +336,18 @@ class ConduitApp : Application() {
         app.conduit.android.health.HealthController(
             context = this, scope = appScope, request = sharingRequest,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+        )
+    }
+
+    /** Settings > Calendar & phone: sealed phone services (alarms, status/Focus, contacts, shortcuts). */
+    val phoneSyncController: app.conduit.android.phone.PhoneSyncController by lazy {
+        app.conduit.android.phone.PhoneSyncController(
+            context = this,
+            scope = appScope,
+            request = sharingRequest,
+            destination = { sharingDestination() },
+            deviceName = android.os.Build.MODEL.orEmpty(),
+            isForeground = { hasResumedActivity() && !appLock.locked.value },
         )
     }
 
@@ -719,6 +736,7 @@ class ConduitApp : Application() {
             VoiceLaunch.clear()
             DiagLog.beginChat()
             chatShortcuts.clear()
+            phoneSyncController.onSignedOut()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardChanged = {
@@ -733,6 +751,7 @@ class ConduitApp : Application() {
             chatShortcuts.clear()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
+            phoneSyncController.onDashboardChanged()
             appScope.launch { shortcutInbox.drainShortcutInbox() }
         }
         syncDirectNotificationRuntime()
@@ -825,6 +844,11 @@ class ConduitApp : Application() {
         // Location and health send what the user turned on when Conduit comes to the front, and
         // a sent message takes a location fix (both do nothing until sharing is on).
         app.conduit.android.location.LocationHooks.messageSent = { locationController.onMessageSent() }
+        // Phone services hooks (status/Focus, alarms, picked people, shortcuts).
+        app.conduit.android.phone.PhoneSyncHooks.messageSent = { phoneSyncController.onMessageSent() }
+        app.conduit.android.phone.PhoneSyncHooks.onPhoneChangesPush = { phoneSyncController.onPhoneChangesPush() }
+        app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls = { phoneSyncController.shouldHoldIncomingCalls() }
+        app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.state }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->
             locationController.spotTransition(id, entered, atMillis)
@@ -853,6 +877,7 @@ class ConduitApp : Application() {
                 if (credentialStore.load() == null) return
                 locationController.onAppOpened()
                 healthController.onAppOpened()
+                if (!appLock.locked.value) phoneSyncController.onAppOpened()
                 syncDirectNotificationRuntime(checkNow = true)
                 primeBotRosterIfEmpty(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
@@ -862,8 +887,12 @@ class ConduitApp : Application() {
                 }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
-            override fun onActivityResumed(activity: android.app.Activity) {}
-            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityResumed(activity: android.app.Activity) {
+                resumedActivities += 1
+            }
+            override fun onActivityPaused(activity: android.app.Activity) {
+                resumedActivities = (resumedActivities - 1).coerceAtLeast(0)
+            }
             override fun onActivityStopped(activity: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {

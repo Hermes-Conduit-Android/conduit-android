@@ -204,7 +204,7 @@ object NotificationActions {
             ?: routing.text("session_id")
             ?: routingSessionIds.firstOrNull()
         val chat = when {
-            type == "room.invite" || isPulseType(type) || type == "feed.report" ->
+            type == "room.invite" || isPulseType(type) || type == "feed.report" || type == "phone.changes" ->
                 chatSession ?: SURFACE_SESSION_ID
             chatSession != null -> chatSession
             workRef != null -> SURFACE_SESSION_ID

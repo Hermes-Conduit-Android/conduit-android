@@ -29,10 +29,16 @@ enum class CallPlan {
         /** How long a call rings before it counts as missed. */
         const val UNANSWERED_AFTER_MILLIS = 45_000L
 
-        fun plan(sentAtMillis: Long?, nowMillis: Long, ringsLikeCall: Boolean, inCall: Boolean): CallPlan {
+        fun plan(
+            sentAtMillis: Long?,
+            nowMillis: Long,
+            ringsLikeCall: Boolean,
+            inCall: Boolean,
+            holdCalls: Boolean = false,
+        ): CallPlan {
             if (sentAtMillis != null && nowMillis - sentAtMillis > LATE_AFTER_MILLIS) return Missed
             if (!ringsLikeCall) return Notify
-            return if (inCall) Busy else Ring
+            return if (inCall || holdCalls) Busy else Ring
         }
 
         /**

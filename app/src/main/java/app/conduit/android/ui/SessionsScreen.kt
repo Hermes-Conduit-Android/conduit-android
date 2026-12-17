@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pending
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
@@ -362,6 +363,13 @@ fun SessionsScreen(
     }
     val localHasShortcutData = shortcutScope?.let { shortcutSnapshot.hasLocalData(it) } == true
     val showsShortcutInbox = pluginCaps.servesShortcutInbox || localHasShortcutData
+    val phoneController = (botContext.applicationContext as? ConduitApp)?.phoneSyncController
+    val phoneSyncFlow = remember(phoneController) {
+        phoneController?.state ?: kotlinx.coroutines.flow.MutableStateFlow(app.conduit.android.phone.PhoneUiState())
+    }
+    val phoneSyncUi by phoneSyncFlow.collectAsStateWithLifecycle()
+    val showsPhoneSettings = pluginCaps.reports(app.conduit.android.data.NotifierPluginCapabilities.CAPABILITY_PHONE_SYNC) ||
+        phoneSyncUi.preferences.isOn
     val effectiveServesBotWorkstreams = servesBotWorkstreams ?: pluginCaps.servesBotWorkstreams
     val handleOpenWorkstream: (String, String) -> Unit = { sessionId, profile ->
         (onOpenWorkstreamSession ?: onOpenChat)(sessionId, profile)
@@ -725,6 +733,10 @@ fun SessionsScreen(
                     BackHandler { openInfoPage = null }
                     LocationSettingsScreen(onBack = { openInfoPage = null })
                 }
+                openInfoPage == "phone" -> {
+                    BackHandler { openInfoPage = null }
+                    PhoneSettingsScreen(onBack = { openInfoPage = null })
+                }
                 openInfoPage == "shortcuts" -> {
                     BackHandler { openInfoPage = null }
                     ShortcutInboxScreen(onBack = { openInfoPage = null })
@@ -991,6 +1003,7 @@ fun SessionsScreen(
                                         biometricOn = biometricOn,
                                         notificationsAvailable = pushClient != null,
                                         showsShortcutInbox = showsShortcutInbox,
+                                        showsPhoneSettings = showsPhoneSettings,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,
                                         currentVersionName = appUpdater?.currentVersionName.orEmpty(),
@@ -2785,6 +2798,7 @@ private fun SettingsTab(
     biometricOn: Boolean,
     notificationsAvailable: Boolean,
     showsShortcutInbox: Boolean = false,
+    showsPhoneSettings: Boolean = false,
     updateState: UpdateState = UpdateState.Idle,
     hasAvailableUpdate: Boolean = false,
     currentVersionName: String = "",
@@ -3136,6 +3150,16 @@ private fun SettingsTab(
                                 iconTint = ConduitColors.Destructive,
                                 onClick = { onOpenInfo("health") },
                             )
+                            if (showsPhoneSettings) {
+                                ConduitHairlineDivider()
+                                SettingsBadgeRow(
+                                    title = tr("Calendar & phone"),
+                                    subtitle = tr("Alarms, status, Focus, picked people & shortcuts"),
+                                    icon = Icons.Rounded.PhoneAndroid,
+                                    iconTint = ConduitColors.Accent,
+                                    onClick = { onOpenInfo("phone") },
+                                )
+                            }
                             if (showsShortcutInbox) {
                                 ConduitHairlineDivider()
                                 SettingsBadgeRow(

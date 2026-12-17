@@ -157,6 +157,11 @@ fun AppNav(
         // once, and its close ends the call (iOS' answer opens voice).
         if (tap.startVoice) CallVoiceStart.put(tap.sessionId, tap.callId)
         // Direct Pulse tap or Pulse quiet-retry tap opens the Pulse screen directly.
+        if (tap.type == "phone.changes") {
+            app.phoneSyncController.onPhoneChangesPush()
+            PushTapBus.consume()
+            return@LaunchedEffect
+        }
         if (NotificationActions.isPulseType(tap.type)) {
             nav.navigate(pulseRoute(showSettings = false)) { launchSingleTop = true }
             PushTapBus.consume()
@@ -464,10 +469,11 @@ fun AppNav(
         }
     }
 
-    NavHost(
-        navController = nav,
-        startDestination = signInStartDestination(startSignedIn),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = nav,
+            startDestination = signInStartDestination(startSignedIn),
+        ) {
         // --- Sign-in ---
         composable(ROUTE_SIGNIN) {
             // An existing session below this screen (Add Dashboard, or a
@@ -1009,6 +1015,13 @@ fun AppNav(
             )
         }
 
+    }
+        if (signedInRoute) {
+            PhoneChangeOverlay(
+                controller = app.phoneSyncController,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 }
 

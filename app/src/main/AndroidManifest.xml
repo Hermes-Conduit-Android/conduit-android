@@ -33,6 +33,12 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
 
+    <!-- Settings > Calendar & phone: exact alarms/timers, vibration, and optional Contacts refresh/edits. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+
     <!-- Settings > Health: read-only, per group, from Health Connect, only after you turn it on and allow each in Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
@@ -123,6 +129,13 @@
                 <data android:scheme="conduit" />
                 <data android:host="session" />
                 <data android:host="bot" />
+            </intent-filter>
+            <!-- Automation callback result: conduit://shortcut-result/{done|cancelled|failed}?token=...&result=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="conduit" android:host="shortcut-result" />
             </intent-filter>
             <!-- Health Connect asks why Conduit reads health data (Android 13 and older). -->
             <intent-filter>
@@ -265,6 +278,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -296,6 +311,23 @@
         <receiver
             android:name=".location.SpotGeofenceReceiver"
             android:exported="false" />
+
+        <!-- Conduit-owned alarms and timers firing or stopped from notification action. -->
+        <receiver
+            android:name=".phone.ConduitAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Focus state updates from Tasker / Modes & Routines (app.conduit.android.action.SET_FOCUS).
+             Exported for automation apps; gated by the per-install broadcast token so untrusted apps
+             cannot spoof Focus or silence incoming calls. -->
+        <receiver
+            android:name=".phone.FocusStateReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="app.conduit.android.action.SET_FOCUS" />
+            </intent-filter>
+        </receiver>
 
         <!-- A call from Hermes as a self-managed Telecom call: the phone rings it
              with this service's connection (iOS `CXProvider`). -->

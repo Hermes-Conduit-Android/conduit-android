@@ -90,6 +90,7 @@ class MainActivity : FragmentActivity() {
             if (ok) {
                 app.appLock.unlocked()
                 app.credentialStore.load()?.let { app.connection.resumeSaved(it) }
+                app.phoneSyncController.onAppOpened()
             }
         }
     }
@@ -153,6 +154,10 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         intent.data?.toString()?.let { uri ->
+            if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(uri) == true) {
+                intent.data = null
+                return
+            }
             ConnectLink.parse(uri)?.let { ConnectLinkBus.set(it) }
             // The widget, a launcher shortcut or a link: open, resume, New Chat, Talk.
             WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }

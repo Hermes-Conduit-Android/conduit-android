@@ -1,0 +1,394 @@
+package app.conduit.android.phone
+
+import app.conduit.android.location.HostCall
+import app.conduit.android.location.SealedKeyStore
+import app.conduit.android.location.SealingScheme
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class PhoneAlarmSourceTest {
+
+    private val utc = ZoneId.of("UTC")
+
+    @Test
+    fun nextRingOneOffLaterTodayAndTomorrow() {
+        // Wednesday 2026-06-10 08:00:00 UTC
+        val now = ZonedDateTime.of(2026, 6, 10, 8, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val laterToday = PhoneAlarmSources.nextRing(PhoneClockTime(9, 30), repeats = null, afterMs = now, zoneId = utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 10, 9, 30, 0, 0, utc).toInstant().toEpochMilli(), laterToday)
+
+        // Exact same time or earlier today rolls to tomorrow
+        val exactNow = PhoneAlarmSources.nextRing(PhoneClockTime(8, 0), repeats = emptyList(), afterMs = now, zoneId = utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 11, 8, 0, 0, 0, utc).toInstant().toEpochMilli(), exactNow)
+
+        val earlierToday = PhoneAlarmSources.nextRing(PhoneClockTime(6, 15), repeats = null, afterMs = now, zoneId = utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 11, 6, 15, 0, 0, utc).toInstant().toEpochMilli(), earlierToday)
+    }
+
+    @Test
+    fun nextRingWeeklyRepeatsPicksEarliestMatchingDay() {
+        // Wednesday 2026-06-10 10:00:00 UTC
+        val now = ZonedDateTime.of(2026, 6, 10, 10, 0, 0, 0, utc).toInstant().toEpochMilli()
+        // Mon & Fri at 07:00 -> Friday 2026-06-12 07:00
+        val fri = PhoneAlarmSources.nextRing(PhoneClockTime(7, 0), listOf("mon", "fri"), now, utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 12, 7, 0, 0, 0, utc).toInstant().toEpochMilli(), fri)
+
+        // Wed only at 09:00 (already passed today) -> next Wednesday 2026-06-17 09:00
+        val nextWed = PhoneAlarmSources.nextRing(PhoneClockTime(9, 0), listOf("wed"), now, utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 17, 9, 0, 0, 0, utc).toInstant().toEpochMilli(), nextWed)
+
+        // Wed only at 10:30 (still ahead today) -> today 2026-06-10 10:30
+        val sameWed = PhoneAlarmSources.nextRing(PhoneClockTime(10, 30), listOf("wed"), now, utc)
+        assertEquals(ZonedDateTime.of(2026, 6, 10, 10, 30, 0, 0, utc).toInstant().toEpochMilli(), sameWed)
+    }
+
+    @Test
+    fun timerBoundsEnforcedByPhoneChangeParser() {
+        fun timerJson(seconds: Int) = buildJsonObject {
+            put("id", "ch_timer_$seconds")
+            put("kind", "set_timer")
+            put("fields", buildJsonObject { put("seconds", seconds) })
+        }
+        assertNull(PhoneChange.fromJson(timerJson(4)))
+        assertNotNull(PhoneChange.fromJson(timerJson(5)))
+        assertNotNull(PhoneChange.fromJson(timerJson(86_400)))
+        assertNull(PhoneChange.fromJson(timerJson(86_401)))
+    }
+
+    @Test
+    fun alarmRecordWireSerialization() {
+        val firesAt = ZonedDateTime.of(2026, 6, 11, 6, 30, 0, 0, utc).toInstant().toEpochMilli()
+        val record = PhoneAlarmRecord(
+            id = "a1",
+            kind = "alarm",
+            label = "Wake up",
+            firesAtMs = firesAt,
+            hour = 6,
+            minute = 30,
+            repeats = listOf("mon", "wed", "fri"),
+            state = PhoneAlarmRecord.STATE_SCHEDULED,
+        )
+        val wire = record.toWireJson(utc)
+        assertEquals("a1", wire.str("id"))
+        assertEquals("alarm", wire.str("kind"))
+        assertEquals("Wake up", wire.str("label"))
+        assertEquals("2026-06-11T06:30:00Z", wire.str("fires_at"))
+        assertEquals("scheduled", wire.str("state"))
+        assertEquals(listOf("mon", "wed", "fri"), (wire["repeats"] as JsonArray).map { (it as JsonPrimitive).content })
+    }
+
+    @Test
+    fun engineAutoAddsTimerWithUndoAndAlwaysAsksOnCancel() = runTest {
+        val nowMs = ZonedDateTime.of(2026, 6, 10, 12, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val fakeAlarms = FakeAlarmSource()
+        val harness = PhoneSyncTestHarness(
+            preferences = PhoneSyncPreferences(
+                destination = PhoneSyncDestination("d1", "default", "host.local"),
+                alarms = true,
+                autoAdd = true,
+            ),
+            alarmSource = fakeAlarms,
+            nowMs = nowMs,
+        )
+        harness.enqueueChanges(
+            buildJsonObject {
+                put("id", "ch_set")
+                put("kind", "set_timer")
+                put("auto", true)
+                put("fields", buildJsonObject {
+                    put("seconds", 300)
+                    put("label", "Tea")
+                })
+            },
+            buildJsonObject {
+                put("id", "ch_cancel")
+                put("kind", "cancel_alarm")
+                put("auto", true)
+                put("target", buildJsonObject { put("alarm_id", "al_1") })
+            },
+            buildJsonObject {
+                put("id", "ch_past")
+                put("kind", "set_alarm")
+                put("auto", true)
+                put("fields", buildJsonObject { put("at", "2026-06-10T11:00:00Z") })
+            },
+        )
+
+        val outcome = harness.engine.sync()
+        assertEquals(PhoneSyncEngine.Outcome.Synced, outcome)
+
+        // set_timer auto-added and reported immediately in the same sync pass; Undo banner populated
+        assertEquals(1, fakeAlarms.scheduled.size)
+        val addedId = fakeAlarms.scheduled.keys.single()
+        assertEquals(addedId, harness.engine.autoAdded?.itemId)
+        assertTrue(harness.engine.autoAdded?.isAlarm == true)
+        assertTrue(harness.exchangedRequests.size >= 2)
+        val reportedResults = (harness.exchangedRequests[1]["results"] as JsonArray)
+            .associate { obj -> (obj as JsonObject).str("id")!! to obj.str("outcome") }
+        assertEquals("applied", reportedResults["ch_set"])
+        assertEquals("failed", reportedResults["ch_past"])
+        assertTrue(harness.engine.state.unreported.isEmpty())
+
+        // cancel_alarm NEVER auto-applies even when auto=true & autoAdd=true
+        assertEquals(1, harness.engine.prompts.size)
+        assertEquals("ch_cancel", harness.engine.prompts.single().id)
+
+        // Undo removes the auto-added timer
+        harness.engine.undoAutoAdded()
+        assertNull(harness.engine.autoAdded)
+        assertTrue(fakeAlarms.scheduled.isEmpty())
+    }
+}
+
+internal class FakeAlarmSource(override var authorized: Boolean = true) : PhoneAlarmSource {
+    override val isSupported: Boolean = true
+    val scheduled = linkedMapOf<String, PhoneAlarmRecord>()
+    private var counter = 0
+
+    override fun alarms(nowMs: Long, zoneId: ZoneId): List<JsonObject> =
+        scheduled.values.map { it.toWireJson(zoneId) }
+
+    override suspend fun apply(change: PhoneChange, nowMs: Long): String {
+        if (!authorized) throw PhoneAlarmError.Denied()
+        return when (change.kind) {
+            PhoneChange.Kind.SET_TIMER -> {
+                val seconds = change.fields.seconds?.takeIf { it in 5..86_400 } ?: throw PhoneAlarmError.NotFound()
+                val id = "al_${++counter}"
+                scheduled[id] = PhoneAlarmRecord(id, "timer", change.fields.label, nowMs + seconds * 1000L, state = "countdown")
+                id
+            }
+            PhoneChange.Kind.SET_ALARM -> {
+                val at = change.fields.atMs
+                if (at != null) {
+                    if (at <= nowMs) throw PhoneAlarmError.Past()
+                    val id = "al_${++counter}"
+                    scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, at)
+                    id
+                } else {
+                    val time = change.fields.time ?: throw PhoneAlarmError.NotFound()
+                    val next = PhoneAlarmSources.nextRing(time, change.fields.repeats, nowMs, ZoneId.of("UTC"))
+                        ?: throw PhoneAlarmError.NotFound()
+                    val id = "al_${++counter}"
+                    scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, next, time.hour, time.minute, change.fields.repeats)
+                    id
+                }
+            }
+            PhoneChange.Kind.CANCEL_ALARM -> {
+                val id = change.alarmId ?: throw PhoneAlarmError.NotFound()
+                cancel(id)
+                id
+            }
+            else -> throw PhoneAlarmError.NotFound()
+        }
+    }
+
+    override fun cancel(id: String) {
+        if (scheduled.remove(id) == null) throw PhoneAlarmError.NotFound()
+    }
+}
+
+internal class InMemoryKeyStore : SealedKeyStore {
+    private var key: SealingScheme.SessionKey? = null
+    override fun load(): SealingScheme.SessionKey? = key
+    override fun save(key: SealingScheme.SessionKey): Boolean { this.key = key; return true }
+    override fun clear() { key = null }
+}
+
+internal class FakeContactsSource(
+    override var access: PhoneContactsAccess = PhoneContactsAccess.FULL,
+) : PhoneContactsSource {
+    val store = linkedMapOf<String, PhonePerson>()
+    var nextId = 1
+
+    override suspend fun read(identifiers: List<String>): Map<String, PhoneContactRead> =
+        identifiers.associateWith { id ->
+            store[id]?.let { PhoneContactRead.Person(it) } ?: PhoneContactRead.Problem(PhonePersonProblem.NOT_FOUND)
+        }
+
+    override suspend fun identifiers(forIds: Set<String>): Map<String, String> =
+        store.entries.filter { PhonePerson.idForContact(it.key) in forIds }
+            .associate { PhonePerson.idForContact(it.key) to it.key }
+
+    override suspend fun applyChange(change: PhoneChange, contactId: String?): String {
+        if (!access.canWrite) throw PhoneContactChangeError.NoAccess()
+        return when (change.kind) {
+            PhoneChange.Kind.ADD_CONTACT -> {
+                val edit = change.fields.contact ?: throw PhoneContactChangeError.NotFound()
+                val key = "cid_${nextId++}"
+                val name = listOfNotNull(edit.givenName, edit.familyName).joinToString(" ").ifEmpty { edit.organization.orEmpty() }
+                store[key] = PhonePerson(
+                    id = PhonePerson.idForContact(key),
+                    name = name,
+                    nickname = edit.nickname,
+                    organization = edit.organization,
+                    phones = edit.phones.orEmpty(),
+                    emails = edit.emails.orEmpty(),
+                    birthday = edit.birthday,
+                    contactId = key,
+                )
+                key
+            }
+            PhoneChange.Kind.UPDATE_CONTACT -> {
+                val key = contactId ?: throw PhoneContactChangeError.NotFound()
+                val existing = store[key] ?: throw PhoneContactChangeError.NotFound()
+                val edit = change.fields.contact ?: throw PhoneContactChangeError.NotFound()
+                val updatedName = listOfNotNull(edit.givenName, edit.familyName).joinToString(" ").ifEmpty { existing.name }
+                store[key] = existing.copy(
+                    name = updatedName,
+                    nickname = edit.nickname ?: existing.nickname,
+                    organization = edit.organization ?: existing.organization,
+                    phones = edit.phones ?: existing.phones,
+                    emails = edit.emails ?: existing.emails,
+                    birthday = edit.birthday ?: existing.birthday,
+                )
+                key
+            }
+            PhoneChange.Kind.DELETE_CONTACT -> {
+                val key = contactId ?: throw PhoneContactChangeError.NotFound()
+                if (store.remove(key) == null) throw PhoneContactChangeError.NotFound()
+                key
+            }
+            else -> throw PhoneContactChangeError.NotFound()
+        }
+    }
+}
+
+internal class FakeShortcutRunner(override var canRun: Boolean = true) : PhoneShortcutRunning {
+    var handler: suspend (PhoneShortcut, String?) -> String? = { _, _ -> "ok" }
+    val calls = mutableListOf<Pair<PhoneShortcut, String?>>()
+
+    override suspend fun run(shortcut: PhoneShortcut, input: String?): String? {
+        calls += shortcut to input
+        return handler(shortcut, input)
+    }
+}
+
+internal class PhoneSyncTestHarness(
+    preferences: PhoneSyncPreferences,
+    alarmSource: PhoneAlarmSource = FakeAlarmSource(),
+    contactsSource: PhoneContactsSource = FakeContactsSource(),
+    shortcutRunner: PhoneShortcutRunning = FakeShortcutRunner(),
+    initialPeople: List<PhonePerson> = emptyList(),
+    focusProvider: () -> PhoneFocusSnapshot? = { null },
+    statusProvider: suspend (Long) -> JsonObject = { now ->
+        buildJsonObject {
+            put("at", PhoneDates.format(now, ZoneId.of("UTC")))
+            put("battery", 0.85)
+            put("charging", false)
+            put("low_power", false)
+            put("carplay", false)
+            put("audio_route", "speaker")
+            put("network", "wifi")
+            put("activity", "unknown")
+        }
+    },
+    var nowMs: Long = 1_750_000_000_000L,
+) {
+    private val hostKeys = PhoneCrypto.scheme.newDeviceKeys()
+    private var agreed: SealingScheme.SessionKey? = null
+    private val queuedChanges = mutableListOf<JsonObject>()
+    val ingestedBatches = mutableListOf<JsonObject>()
+    val exchangedRequests = mutableListOf<JsonObject>()
+
+    fun enqueueChanges(vararg changes: JsonObject) {
+        queuedChanges += changes
+    }
+
+    private val host = HostCall { method, path, _, body ->
+        when {
+            method == "GET" && path.endsWith("/status") -> buildJsonObject {
+                put("generation", "gen1")
+                agreed?.let { k ->
+                    put("device", buildJsonObject {
+                        put("kid", k.kid)
+                        put("pending", queuedChanges.size)
+                    })
+                }
+            }
+            method == "POST" && path.endsWith("/key") -> {
+                val deviceId = body!!.str("device_id")!!
+                val devicePub = app.conduit.android.push.NotificationE2E.base64UrlDecoded(body.str("public_key")!!)!!
+                val kid = PhoneCrypto.scheme.keyId(devicePub, hostKeys.publicKey)
+                val shared = com.google.crypto.tink.subtle.X25519.computeSharedSecret(hostKeys.privateKey, devicePub)
+                fun derive(purpose: String): ByteArray {
+                    val info = purpose.toByteArray() + "\n$deviceId\n".toByteArray() + devicePub + hostKeys.publicKey
+                    return com.google.crypto.tink.subtle.Hkdf.computeHkdf("HmacSha256", shared, "conduit-phone-v1".toByteArray(), info, 32)
+                }
+                agreed = SealingScheme.SessionKey(
+                    kid = kid,
+                    key = derive("conduit-phone-v1 ingest device-to-host"),
+                    deviceId = deviceId,
+                    extras = mapOf(
+                        PhoneCrypto.EXTRA_EXCHANGE_REQUEST to derive("conduit-phone-v1 exchange device-to-host"),
+                        PhoneCrypto.EXTRA_EXCHANGE_ANSWER to derive("conduit-phone-v1 exchange host-to-device"),
+                    ),
+                )
+                buildJsonObject {
+                    put("host_public_key", app.conduit.android.push.NotificationE2E.base64Url(hostKeys.publicKey))
+                    put("kid", kid)
+                    put("generation", "gen1")
+                }
+            }
+            method == "POST" && path.endsWith("/ingest") -> {
+                val key = agreed!!
+                val opened = PhoneCrypto.scheme.open(body!!, key)!!
+                ingestedBatches += kotlinx.serialization.json.Json.parseToJsonElement(String(opened)) as JsonObject
+                buildJsonObject { put("pending", queuedChanges.size) }
+            }
+            method == "POST" && path.endsWith("/exchange") -> {
+                val key = agreed!!
+                val callId = body!!.str("call_id")!!
+                val op = body.str("op")!!
+                val reqAad = PhoneCrypto.exchangeAad("request", op, key.kid, key.deviceId, callId)
+                val reqBytes = SealingScheme.openSealed(body, key.extras[PhoneCrypto.EXTRA_EXCHANGE_REQUEST]!!, reqAad)!!
+                val reqObj = kotlinx.serialization.json.Json.parseToJsonElement(String(reqBytes)) as JsonObject
+                exchangedRequests += reqObj
+                val settledIds = (reqObj["results"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonObject)?.str("id") }.orEmpty().toSet()
+                queuedChanges.removeAll { it.str("id") in settledIds }
+                val replyPlain = buildJsonObject {
+                    put("call_id", callId)
+                    put("changes", buildJsonArray { queuedChanges.forEach(::add) })
+                }.toString().toByteArray()
+                val ansAad = PhoneCrypto.exchangeAad("answer", op, key.kid, key.deviceId, callId)
+                val sealed = com.google.crypto.tink.subtle.ChaCha20Poly1305(key.extras[PhoneCrypto.EXTRA_EXCHANGE_ANSWER]!!)
+                    .encrypt(replyPlain, ansAad)
+                buildJsonObject {
+                    put("nonce", app.conduit.android.push.NotificationE2E.base64Url(sealed.copyOfRange(0, 12)))
+                    put("ct", app.conduit.android.push.NotificationE2E.base64Url(sealed.copyOfRange(12, sealed.size)))
+                }
+            }
+            method == "POST" && path.endsWith("/wipe") -> buildJsonObject { put("ok", true) }
+            else -> error("Unexpected request: $method $path")
+        }
+    }
+
+    val engine = PhoneSyncEngine(
+        keys = InMemoryKeyStore(),
+        host = host,
+        statusSource = object : PhoneStatusSource {
+            override suspend fun snapshot(nowMs: Long): JsonObject = statusProvider(nowMs)
+        },
+        alarmSource = alarmSource,
+        contactsSource = contactsSource,
+        shortcutRunner = shortcutRunner,
+        focusProvider = focusProvider,
+        deviceName = "Pixel Test",
+        initialPreferences = preferences,
+        initialPeople = initialPeople,
+        now = { nowMs },
+        zoneId = { ZoneId.of("UTC") },
+    )
+}

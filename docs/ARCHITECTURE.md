@@ -21,6 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
+| `phone/` | Sealed phone services (alarms, status/Focus, contacts, shortcuts) | `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
 | `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tile, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
@@ -124,6 +125,15 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
   app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
+- **`phone/`**. Sealed phone-sync engine (`PhoneCrypto`, `PhoneSyncModels`, `PhoneSyncEngine`, `PhoneSyncController`) over
+  `/api/plugins/conduit_push/phone/*` (`conduit-phone-v1` X25519 + HKDF-SHA256 + ChaCha20-Poly1305 with separate `ingest`,
+  `exchangeRequest`, and `exchangeAnswer` keys) plus four modular Android providers:
+  `AndroidPhoneAlarmSource` + `ConduitAlarmReceiver` (`AlarmManager.setAlarmClock`, reboot restoration in `DirectBootReceiver`),
+  `AndroidPhoneStatusSource` + `PhoneFocusStore` + `FocusStateReceiver` (live DND, manual Focus, `IncomingCalls` call holding,
+  and token-gated `SET_FOCUS` broadcast), `PhonePeopleStore` + `AndroidContactsPhoneSource` (`PickContact` + `ContactsContract.applyBatch`),
+  and `AndroidShortcutRunner` (foreground-guarded allowlisted URI/intent runner with `conduit://shortcut-result/*` callback handling in
+  `MainActivity`). Confirmation cards and the auto-added Undo banner live in `ui/PhoneChangeOverlay.kt`, and settings in
+  `ui/PhoneSettingsScreen.kt`.
 - **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and the long-lived indexed chat shortcuts
   published through `ShortcutManagerCompat` with the `actions.intent.GET_THING` capability from `res/xml/shortcuts.xml`),
   `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`

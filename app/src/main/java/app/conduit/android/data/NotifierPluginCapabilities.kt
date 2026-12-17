@@ -115,6 +115,13 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_WORK_ADOPT = BotWorkApi.CAPABILITY_ADOPT
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
         const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
+        const val CAPABILITY_PHONE_SYNC = "phone-sync"
+        const val CAPABILITY_PHONE_ALARMS = "phone-alarms"
+        const val CAPABILITY_PHONE_CONTACTS = "phone-contacts"
+        const val CAPABILITY_PHONE_CONTACT_EDITS = "phone-contact-edits"
+        const val CAPABILITY_PHONE_SHORTCUTS = "phone-shortcuts"
+        const val CAPABILITY_PHONE_TURN_STATUS = "phone-turn-status"
+        const val CAPABILITY_PHONE_HEALTH_PROFILES = "phone-health-profiles"
 
         /** Convenience builder for tests and fakes. */
         fun reported(
