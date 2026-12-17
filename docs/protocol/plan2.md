@@ -37,7 +37,7 @@ Research source: `<hermes-conduit checkout>` (a local checkout of the upstream h
 - `image.detach` RPC (retracts a staged image before a prompt uses it).
   - iOS: `Conduit/Services/HermesClient.swift:5375` (`detachImage`).
   - Params: `{ session_id, path }` (fixture `image_detach.json`).
-- `prompt.submit` carries staged images as `attachments: [{ path, mime }]` only when the authority is spoken (line 3869-3871). Non-authority path stages via `image.attach_bytes` and the prompt names them.
+- `prompt.submit` carries staged images as `attachments: [{ path, mime }]` only when the authority is spoken (line 3869-3871). Non-authority path stages via `image.attach_bytes` and the prompt names them. Android: `Connection.promptSubmit` sends `attachments` (mime from the staged path's extension) and retries without it, with `submission_id`, on a 4000 refusal from an older gateway that holds the staged picture itself.
   - iOS: `Conduit/Services/HermesClient.swift:3793`+ (sendPrompt attachments block).
 - Non-image files: `file.attach` RPC `{ session_id, data_url, name, path }` returns a `@file:` ref (`fileAttachmentReference`, line 5387).
 - Live fixture: `image_attach_bytes.json`, `image_detach.json`. `prompt.submit` fixture: `turn_events.jsonl`.

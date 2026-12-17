@@ -31,6 +31,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -524,6 +525,68 @@ class ConnectionTest {
         assertNull(retried["submission_id"])
         assertEquals("e7d5f071", retried["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("hello", retried["text"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `send names its staged pictures in attachments`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "look", listOf("/cache/images/upload_a.jpg", "/cache/images/upload_b.PNG", "/x/other.bin"))
+
+        val params = listener.jsonFrames
+            .first { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }["params"]!!.jsonObject
+        val attachments = params["attachments"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(
+            listOf("/cache/images/upload_a.jpg" to "image/jpeg", "/cache/images/upload_b.PNG" to "image/png"),
+            attachments.map {
+                it["path"]!!.jsonPrimitive.content to it["mime"]!!.jsonPrimitive.content
+            },
+        )
+    }
+
+    @Test
+    fun `a send with no pictures carries no attachments field`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "hello")
+
+        val params = listener.jsonFrames
+            .first { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }["params"]!!.jsonObject
+        assertNull(params["attachments"])
+    }
+
+    @Test
+    fun `an old gateway's refusal retries without attachments as well`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            val refused = frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" &&
+                frame["params"]?.jsonObject?.get("attachments") != null
+            if (refused) {
+                """{"jsonrpc":"2.0","id":$id,"error":{"code":4000,"message":"invalid params for prompt.submit: attachments: Extra inputs are not permitted"}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "look", listOf("/cache/images/upload_a.png"))
+
+        val submits = listener.jsonFrames.filter {
+            it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit"
+        }
+        assertEquals(2, submits.size)
+        val retried = submits[1]["params"]!!.jsonObject
+        assertNull(retried["attachments"])
+        assertNull(retried["submission_id"])
+        assertEquals("look", retried["text"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test

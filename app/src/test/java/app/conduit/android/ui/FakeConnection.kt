@@ -59,6 +59,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     // send
     var sendError: Throwable? = null
     val sendCalls = mutableListOf<Pair<String, String>>()   // (id, text)
+    val sendImages = mutableListOf<List<String>>()   // the staged picture paths of each send
+    val queuedSendImages = mutableListOf<List<String>>()   // the same, for each queued send
 
     // queue
     var queuedSendError: Throwable? = null
@@ -233,13 +235,15 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return Resumed(ChatIds(live = "live-$stored", stored = stored), resumeMessages, resumeRunning)
     }
 
-    override suspend fun send(id: String, text: String) {
+    override suspend fun send(id: String, text: String, images: List<String>) {
         sendCalls += id to text
+        sendImages += images
         sendError?.let { throw it }
     }
 
-    override suspend fun sendQueued(id: String, text: String) {
+    override suspend fun sendQueued(id: String, text: String, images: List<String>) {
         queuedSendCalls += id to text
+        queuedSendImages += images
         if (queuedSendErrors.isNotEmpty()) queuedSendErrors.removeAt(0)?.let { throw it }
         queuedSendError?.let { throw it }
     }

@@ -81,6 +81,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
@@ -1222,9 +1223,12 @@ class Connection(
         )
     }
 
-    /** `prompt.submit {session_id (LIVE), text}`. */
-    suspend fun send(id: String, text: String) {
-        promptSubmit(id, text, queued = false)
+    /**
+     * `prompt.submit {session_id (LIVE), text[, attachments]}`. [images] are
+     * the paths `image.attach_bytes` returned for this send.
+     */
+    suspend fun send(id: String, text: String, images: List<String> = emptyList()) {
+        promptSubmit(id, text, queued = false, images = images)
     }
 
     /**
@@ -1238,21 +1242,27 @@ class Connection(
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
      * keeps the message as the next turn instead of steering the running one.
      */
-    suspend fun sendQueued(id: String, text: String) {
-        promptSubmit(id, text, queued = true)
+    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList()) {
+        promptSubmit(id, text, queued = true, images = images)
     }
 
     /**
-     * `prompt.submit {session_id, text[, queued][, profile], submission_id}`: Hermes
-     * 0.23+ refuses a send with no `submission_id` (hermes-agent#151715), so
+     * `prompt.submit {session_id, text[, queued][, profile], submission_id[, attachments]}`:
+     * Hermes 0.23+ refuses a send with no `submission_id` (hermes-agent#151715), so
      * each one mints a UUID. Gateways older than that reject the unknown
      * field as extra input, so they get the same send once more without it.
+     *
+     * A current gateway only stages `image.attach_bytes`; a picture reaches
+     * the turn when the submit names it in `attachments: [{path, mime}]`.
+     * An older gateway holds the staged picture for the next prompt itself
+     * and refuses `attachments`, so its retry drops that field too.
      */
     private suspend fun promptSubmit(
         id: String,
         text: String,
         queued: Boolean,
         profile: String? = null,
+        images: List<String> = emptyList(),
     ): JsonElement {
         val live = liveIdFor(id)
         val params = buildJsonObject {
@@ -1262,6 +1272,14 @@ class Connection(
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
             put("submission_id", UUID.randomUUID().toString())
+            val staged = images.mapNotNull { path -> imageMimeOf(path)?.let { path to it } }
+            if (staged.isNotEmpty()) {
+                putJsonArray(ATTACHMENTS) {
+                    staged.forEach { (path, mime) ->
+                        add(buildJsonObject { put("path", path); put("mime", mime) })
+                    }
+                }
+            }
         }
         try {
             val result = socket.call(METHOD_PROMPT_SUBMIT, params)
@@ -1285,7 +1303,8 @@ class Connection(
             // shape is what such a gateway expects; a second failure
             // propagates unchanged.
             if (error.code != 4000) throw error
-            val result = socket.call(METHOD_PROMPT_SUBMIT, JsonObject(params.filterKeys { it != SUBMISSION_ID }))
+            val legacy = JsonObject(params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS })
+            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
@@ -3182,6 +3201,16 @@ class Connection(
 
 /** The `prompt.submit` param Hermes 0.23 asks for (hermes-agent#151715). */
 private const val SUBMISSION_ID = "submission_id"
+private const val ATTACHMENTS = "attachments"
+
+/** The image type the gateway stages a picture as, from its path's extension (png, jpeg, gif, webp). */
+private fun imageMimeOf(path: String): String? = when (path.substringAfterLast('.', "").lowercase()) {
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    else -> null
+}
 
 /**
  * Whether [error] is an older gateway refusing [SUBMISSION_ID] as an unknown

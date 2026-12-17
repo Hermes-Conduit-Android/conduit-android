@@ -1423,7 +1423,7 @@ class ChatViewModel(
                 // the main thread's (iOS does the same detached).
                 val staged = withContext(ioDispatcher) { stageUploads(target, attachments) }
                 stagedImages = staged.imagePaths
-                deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences))
+                deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths)
             } catch (t: Throwable) {
                 stagedImages.forEach { path -> runCatching { connection.detachImage(target, path) } }
                 applyImmediate { s ->
@@ -1546,25 +1546,30 @@ class ChatViewModel(
     }
 
     /** One delivery of a message in [mode]: the RPC each composer action names. */
-    private suspend fun deliver(target: String, mode: HeldSendMode, text: String) {
+    private suspend fun deliver(
+        target: String,
+        mode: HeldSendMode,
+        text: String,
+        images: List<String> = emptyList(),
+    ) {
         when (mode) {
-            HeldSendMode.Send -> submitTurn(target, text)
-            HeldSendMode.Queue -> connection.sendQueued(target, text)
+            HeldSendMode.Send -> submitTurn(target, text, images)
+            HeldSendMode.Queue -> connection.sendQueued(target, text, images)
             HeldSendMode.Steer -> {
                 if (connection.redirect(target, text) == RedirectOutcome.Rejected) {
-                    submitTurn(target, text)
+                    submitTurn(target, text, images)
                 }
             }
             HeldSendMode.Interrupt -> {
                 connection.interrupt(target)
-                submitTurn(target, text)
+                submitTurn(target, text, images)
             }
         }
     }
 
-    private suspend fun submitTurn(target: String, text: String) {
+    private suspend fun submitTurn(target: String, text: String, images: List<String> = emptyList()) {
         onNotificationEvent(ChatNotificationEvent.TurnSubmitting(trackedSessionIds(target)))
-        connection.send(target, text)
+        connection.send(target, text, images)
         val linkId = ids.stored.trim().takeIf { it.isNotEmpty() } ?: target
         val chatTitle = _title.value?.trim()?.takeIf { it.isNotEmpty() } ?: tr("Chat")
         onNotificationEvent(
