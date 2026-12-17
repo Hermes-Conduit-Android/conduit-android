@@ -4,6 +4,7 @@ import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.DiagLog
 import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
 import app.conduit.android.data.ProfileModelDefaults
@@ -43,6 +44,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,8 +62,10 @@ class ChatViewModelTest {
         Dispatchers.setMain(dispatcher)
         HeldSends.clear()
         WaitingApprovalHandoff.clear()
+        DiagLog.clear()
     }
     @After fun tearDown() {
+        DiagLog.clear()
         WaitingApprovalHandoff.clear()
         Dispatchers.resetMain()
     }
@@ -2059,5 +2063,75 @@ class ChatViewModelTest {
         advanceUntilIdle()
         val removed = events.last() as ChatNotificationEvent.ChatRemoved
         assertTrue(stored in removed.sessionIds)
+    }
+
+    @Test
+    fun `diagnostics tracks live host running and host event age for the active chat`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeRunning = false
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // An event for another chat does not touch this chat's diagnostics read-outs.
+        conn.events.emit(StreamEvent.Running(sessionId = "other-chat", running = true))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Live turn events update hostRunning and lastHostEventAt without flooding the ring.
+        val liveId = vm.ids.live!!
+        conn.events.emit(StreamEvent.MessageStart(sessionId = liveId, turnId = "t1"))
+        conn.events.emit(StreamEvent.MessageDelta(sessionId = liveId, text = "hello", turnId = "t1"))
+        conn.events.emit(StreamEvent.MessageDelta(sessionId = liveId, text = " world", turnId = "t1"))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+        assertNotNull(DiagLog.chatStatus.value.lastHostEventAt)
+        assertEquals(2, DiagLog.entries.value.count { it.tag == "turn" })
+
+        conn.events.emit(StreamEvent.MessageComplete(sessionId = liveId, messageId = "m1", content = "hello world"))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Busy(sessionId = liveId, busy = true))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Busy(sessionId = liveId, busy = false))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Running(sessionId = liveId, running = true))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        conn.events.emit(StreamEvent.Interrupted(sessionId = liveId))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+
+        // Mid-reply ToolStart/MessageDelta without MessageStart also marks hostRunning = true.
+        conn.events.emit(StreamEvent.ToolStart(sessionId = liveId, name = "bash", input = null, toolId = "tool-1"))
+        advanceUntilIdle()
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+
+        // Opening a second chat claims ownership; background events on the first must not clobber it.
+        vm.setOnScreen(false)
+        val second = ChatViewModel.forNew(conn)
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        conn.events.emit(StreamEvent.MessageComplete(sessionId = liveId, messageId = "m2", content = "done"))
+        advanceUntilIdle()
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Returning to the first chat restores its own up-to-date read-outs.
+        second.setOnScreen(false)
+        vm.setOnScreen(true)
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertNotNull(DiagLog.chatStatus.value.lastHostEventAt)
     }
 }
