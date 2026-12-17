@@ -3,6 +3,7 @@ package app.conduit.android.launch
 import android.content.Intent
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.ConduitConnection
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,22 @@ import java.net.URLEncoder
 /** A request to call a bot by profile name (or spoken display name). */
 data class CallBotRequest(val profile: String)
 
-/** Outcome of [CallBotAction.start] before AppNav opens voice. */
+/** Validated call target shown on the confirmation prompt before switching profiles or opening voice. */
+data class CallBotPlan(
+    val profile: String,
+    val botName: String,
+    val currentProfile: String,
+    val switchedProfile: Boolean,
+)
+
+/** Outcome of read-only [CallBotAction.prepare] before asking the user to confirm. */
+sealed interface CallBotPrepareResult {
+    data class Ready(val plan: CallBotPlan) : CallBotPrepareResult
+    data object AlreadyInCall : CallBotPrepareResult
+    data object Failed : CallBotPrepareResult
+}
+
+/** Outcome of [CallBotAction.confirm] / [CallBotAction.start] before AppNav opens voice. */
 sealed interface CallBotLaunchResult {
     data class Started(val profile: String, val switchedProfile: Boolean) : CallBotLaunchResult
     data object AlreadyInCall : CallBotLaunchResult
@@ -25,7 +41,7 @@ sealed interface CallBotLaunchResult {
 /**
  * Call a Bot (iOS `CallBotIntent`): parses `conduit://widget/v1/call?profile=<name>`
  * links and `CALL_BOT`/`CREATE_CALL` intents, validates the bot on the active dashboard,
- * and switches profiles when needed.
+ * and switches profiles only after explicit confirmation.
  */
 object CallBotAction {
     const val ACTION_CALL_BOT = "app.conduit.android.action.CALL_BOT"
@@ -35,6 +51,9 @@ object CallBotAction {
     private const val MAX = 512
 
     fun title(): String = tr("Call a Bot")
+
+    fun profileSwitchNotice(plan: CallBotPlan): String? =
+        if (plan.switchedProfile) trf("This will switch your active profile from %s to %s.", plan.currentProfile, plan.profile) else null
 
     fun link(profile: String): String? =
         clean(profile)?.let { "conduit://widget/v1/call?profile=" + URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
@@ -53,7 +72,10 @@ object CallBotAction {
         return clean(intent.getStringExtra(EXTRA_PROFILE))?.let(::CallBotRequest)
     }
 
-    /** Matches [requested] against [profiles] (exact, then case-insensitive), then [labels]. */
+    /**
+     * Matches [requested] against [profiles] (exact, then unique case-insensitive),
+     * then uniquely against [labels] (case-insensitive). Ambiguous matches return null.
+     */
     fun resolveProfile(
         requested: String,
         profiles: List<String>,
@@ -61,10 +83,11 @@ object CallBotAction {
     ): String? {
         val wanted = requested.trim().ifEmpty { return null }
         val names = profiles.map(String::trim).filter(String::isNotEmpty).distinct()
-        return names.firstOrNull { it == wanted }
-            ?: names.firstOrNull { it.equals(wanted, ignoreCase = true) }
-            ?: names.firstOrNull { labels[it]?.trim() == wanted }
-            ?: names.firstOrNull { labels[it]?.trim().equals(wanted, ignoreCase = true) }
+        names.firstOrNull { it == wanted }?.let { return it }
+        names.filter { it.equals(wanted, ignoreCase = true) }.let { matches ->
+            if (matches.isNotEmpty()) return matches.singleOrNull()
+        }
+        return names.filter { labels[it]?.trim().equals(wanted, ignoreCase = true) }.singleOrNull()
     }
 
     /** Validates [requested] against the live bot roster, else live profiles, else [fallbackProfiles]. */
@@ -72,19 +95,56 @@ object CallBotAction {
         connection: ConduitConnection,
         requested: String,
         fallbackProfiles: List<String> = emptyList(),
-    ): String? {
-        val wanted = requested.trim().ifEmpty { return null }
-        if (connection.state.value == SocketState.Connecting) {
-            withTimeoutOrNull(3_000) { connection.state.first { it != SocketState.Connecting } }
+    ): String? = resolveBot(connection, requested, fallbackProfiles)?.first
+
+    /**
+     * Read-only validation before showing confirmation: guards against an active call and
+     * resolves the target bot without switching or saving the active profile.
+     */
+    suspend fun prepare(
+        connection: ConduitConnection,
+        credentialStore: CredentialStore,
+        request: CallBotRequest,
+        fallbackProfiles: List<String> = emptyList(),
+        activeCall: () -> Boolean = { false },
+    ): CallBotPrepareResult {
+        val current = connection.savedCredentials() ?: credentialStore.load() ?: return CallBotPrepareResult.Failed
+        val wanted = request.profile.trim().ifEmpty { return CallBotPrepareResult.Failed }
+        if (activeCall()) return CallBotPrepareResult.AlreadyInCall
+        val (canonical, botName) = resolveBot(connection, wanted, fallbackProfiles + current.profile)
+            ?: return CallBotPrepareResult.Failed
+        return CallBotPrepareResult.Ready(CallBotPlan(canonical, botName, current.profile, canonical != current.profile))
+    }
+
+    /** Takes [queued] once if fresh (before suspending), then prepares a confirmation plan. */
+    suspend fun prepareQueued(
+        queued: CallBotRequest,
+        connection: ConduitConnection,
+        credentialStore: CredentialStore,
+        fallbackProfiles: List<String> = emptyList(),
+        activeCall: () -> Boolean = { false },
+        nowMs: Long = System.currentTimeMillis(),
+    ): CallBotPrepareResult? {
+        val request = CallBotBus.take(queued, nowMs = nowMs) ?: return null
+        return prepare(connection, credentialStore, request, fallbackProfiles, activeCall)
+    }
+
+    /** Executes a user-confirmed [plan]: re-checks active call and switches/saves profile if needed. */
+    suspend fun confirm(
+        connection: ConduitConnection,
+        credentialStore: CredentialStore,
+        plan: CallBotPlan,
+        activeCall: () -> Boolean = { false },
+    ): CallBotLaunchResult {
+        val current = connection.savedCredentials() ?: credentialStore.load() ?: return CallBotLaunchResult.Failed
+        if (activeCall()) return CallBotLaunchResult.AlreadyInCall
+        val switched = plan.profile != current.profile
+        if (switched) {
+            val updated = current.copy(profile = plan.profile)
+            orNull { connection.switchProfile(updated) } ?: return CallBotLaunchResult.Failed
+            credentialStore.save(updated)
         }
-        val bots = catchNonCancel { connection.botRoster()?.bots }.orEmpty()
-        if (bots.isNotEmpty()) {
-            val names = bots.map { it.name.trim() }.filter(String::isNotEmpty)
-            return resolveProfile(wanted, names, bots.associate { it.name.trim() to it.displayLabel })
-                ?: resolveProfile(wanted, names, bots.associate { it.name.trim() to it.displayName })
-        }
-        val live = catchNonCancel { connection.profiles() }.orEmpty().map(String::trim).filter(String::isNotEmpty)
-        return resolveProfile(wanted, live.ifEmpty { fallbackProfiles })
+        return CallBotLaunchResult.Started(plan.profile, switched)
     }
 
     /** Guards against an active call, validates the bot, and switches the active profile if needed. */
@@ -94,24 +154,41 @@ object CallBotAction {
         request: CallBotRequest,
         fallbackProfiles: List<String> = emptyList(),
         activeCall: () -> Boolean = { false },
-    ): CallBotLaunchResult {
-        val current = connection.savedCredentials() ?: credentialStore.load() ?: return CallBotLaunchResult.Failed
-        val wanted = request.profile.trim().ifEmpty { return CallBotLaunchResult.Failed }
-        if (activeCall()) return CallBotLaunchResult.AlreadyInCall
-        val canonical = validateProfile(connection, wanted, fallbackProfiles + current.profile)
-            ?: return CallBotLaunchResult.Failed
-        val switched = canonical != current.profile
-        if (switched) {
-            val updated = current.copy(profile = canonical)
-            catchNonCancel { connection.switchProfile(updated) } ?: return CallBotLaunchResult.Failed
-            credentialStore.save(updated)
+    ): CallBotLaunchResult = when (val prepared = prepare(connection, credentialStore, request, fallbackProfiles, activeCall)) {
+        is CallBotPrepareResult.Ready -> confirm(connection, credentialStore, prepared.plan, activeCall)
+        CallBotPrepareResult.AlreadyInCall -> CallBotLaunchResult.AlreadyInCall
+        CallBotPrepareResult.Failed -> CallBotLaunchResult.Failed
+    }
+
+    private suspend fun resolveBot(
+        connection: ConduitConnection,
+        requested: String,
+        fallbackProfiles: List<String>,
+    ): Pair<String, String>? {
+        val wanted = requested.trim().ifEmpty { return null }
+        if (connection.state.value == SocketState.Connecting) {
+            withTimeoutOrNull(3_000) { connection.state.first { it != SocketState.Connecting } }
         }
-        return CallBotLaunchResult.Started(canonical, switched)
+        val bots = orNull { connection.botRoster()?.bots }.orEmpty()
+            .mapNotNull { bot -> bot.name.trim().takeIf(String::isNotEmpty)?.let { it to bot } }
+            .distinctBy { it.first }
+        if (bots.isNotEmpty()) {
+            bots.firstOrNull { (name, _) -> name == wanted }?.let { (name, bot) -> return name to bot.displayLabel }
+            bots.filter { (name, _) -> name.equals(wanted, ignoreCase = true) }.let { matches ->
+                if (matches.isNotEmpty()) return matches.singleOrNull()?.let { (name, bot) -> name to bot.displayLabel }
+            }
+            return bots.filter { (_, bot) ->
+                bot.displayLabel.trim().equals(wanted, ignoreCase = true) ||
+                    bot.displayName.trim().equals(wanted, ignoreCase = true)
+            }.singleOrNull()?.let { (name, bot) -> name to bot.displayLabel }
+        }
+        val live = orNull { connection.profiles() }.orEmpty().map(String::trim).filter(String::isNotEmpty)
+        return resolveProfile(wanted, live.ifEmpty { fallbackProfiles })?.let { it to it }
     }
 
     private fun clean(raw: String?): String? =
         raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX }
 
-    private inline fun <T> catchNonCancel(block: () -> T): T? =
+    private inline fun <T> orNull(block: () -> T): T? =
         try { block() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
 }

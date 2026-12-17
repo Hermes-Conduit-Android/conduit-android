@@ -16,6 +16,7 @@ import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.ui.FakeConnection
 import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -39,6 +40,13 @@ class CallBotActionAndroidTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val androidNs = "http://schemas.android.com/apk/res/android"
 
+    @After
+    fun tearDown() {
+        CallBotBus.consume()
+        VoiceLaunch.clear()
+        VoiceLaunch.active = false
+    }
+
     @Test
     fun `reads the profile from CALL_BOT CREATE_CALL and call links`() {
         assertEquals(CallBotRequest("furina"), CallBotAction.fromIntent(Intent(CallBotAction.ACTION_CALL_BOT).putExtra(CallBotAction.EXTRA_PROFILE, " furina ")))
@@ -60,6 +68,26 @@ class CallBotActionAndroidTest {
     @Test
     fun `uses the generic Call a Bot title`() {
         assertEquals("Call a Bot", CallBotAction.title())
+    }
+
+    @Test
+    fun `prepareQueued requires confirmation before voice launch or profile save`() = runTest {
+        val creds = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
+        val store = InMemoryCredentialStore().apply { save(creds) }
+        val conn = FakeConnection().apply { saved = creds; profilesResult = listOf("default", "furina") }
+        val request = CallBotRequest("furina")
+        CallBotBus.set(request, nowMs = 1_000L)
+
+        val prepared = CallBotAction.prepareQueued(request, conn, store, nowMs = 2_000L)
+        assertTrue(prepared is CallBotPrepareResult.Ready)
+        val plan = (prepared as CallBotPrepareResult.Ready).plan
+        assertEquals("furina", plan.profile)
+        assertTrue(plan.switchedProfile)
+        assertEquals("This will switch your active profile from default to furina.", CallBotAction.profileSwitchNotice(plan))
+        assertNull(CallBotBus.pending.value)
+        assertFalse(VoiceLaunch.take())
+        assertEquals("default", conn.savedCredentials()?.profile)
+        assertEquals("default", store.load()?.profile)
     }
 
     @Test

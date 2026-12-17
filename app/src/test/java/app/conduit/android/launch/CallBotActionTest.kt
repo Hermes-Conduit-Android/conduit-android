@@ -8,16 +8,28 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.FakeConnection
+import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Unit tests for Call a Bot parsing, profile validation and launch setup. */
 class CallBotActionTest {
+
+    @After
+    fun tearDown() {
+        CallBotBus.consume()
+        VoiceLaunch.clear()
+    }
 
     private fun creds(profile: String = "default") =
         Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = profile)
@@ -201,5 +213,150 @@ class CallBotActionTest {
         CallBotBus.set(request)
         CallBotBus.consume()
         assertNull(CallBotBus.pending.value)
+    }
+
+    @Test
+    fun `ambiguous display label or display name fails closed`() = runTest {
+        assertNull(
+            CallBotAction.resolveProfile(
+                "Helper",
+                listOf("bot_a", "bot_b"),
+                mapOf("bot_a" to "Helper", "bot_b" to "helper"),
+            ),
+        )
+        assertNull(CallBotAction.resolveProfile("FURINA", listOf("Furina", "furina")))
+
+        val sameLabel = BotRosterSnapshot(
+            bots = listOf(
+                BotProfile(name = "bot_a", botTitle = "Helper", displayName = "Bot A"),
+                BotProfile(name = "bot_b", botTitle = "Helper", displayName = "Helper"),
+            ),
+        )
+        val (sameLabelConn, sameLabelStore) = harness(roster = sameLabel)
+        assertNull(CallBotAction.validateProfile(sameLabelConn, "Helper"))
+        assertEquals(CallBotPrepareResult.Failed, CallBotAction.prepare(sameLabelConn, sameLabelStore, CallBotRequest("Helper")))
+        assertEquals(CallBotLaunchResult.Failed, CallBotAction.start(sameLabelConn, sameLabelStore, CallBotRequest("Helper")))
+        assertTrue(sameLabelConn.switched.isEmpty())
+        assertEquals("default", sameLabelStore.load()?.profile)
+
+        val crossField = BotRosterSnapshot(
+            bots = listOf(
+                BotProfile(name = "bot_a", botTitle = "Alpha", displayName = "Helper"),
+                BotProfile(name = "bot_b", botTitle = "Helper", displayName = "Beta"),
+            ),
+        )
+        val (crossConn, _) = harness(roster = crossField)
+        assertNull(CallBotAction.validateProfile(crossConn, "helper"))
+    }
+
+    @Test
+    fun `prepare validates and surfaces profile switch without switching or saving`() = runTest {
+        val roster = BotRosterSnapshot(
+            bots = listOf(
+                BotProfile(name = "default", displayName = "Hermes"),
+                BotProfile(name = "furina", displayName = "Furina Bot"),
+            ),
+        )
+        val (connection, store) = harness(profile = "default", roster = roster)
+        val result = CallBotAction.prepare(connection, store, CallBotRequest("furina bot"))
+        val expected = CallBotPlan(
+            profile = "furina",
+            botName = "Furina Bot",
+            currentProfile = "default",
+            switchedProfile = true,
+        )
+        assertEquals(CallBotPrepareResult.Ready(expected), result)
+        assertTrue(connection.switched.isEmpty())
+        assertEquals("default", connection.savedCredentials()?.profile)
+        assertEquals("default", store.load()?.profile)
+        assertFalse(VoiceLaunch.take())
+        val notice = CallBotAction.profileSwitchNotice(expected)
+        assertNotNull(notice)
+        assertTrue(notice!!.contains("default") && notice.contains("furina"))
+
+        val (sameProfileConn, sameProfileStore) = harness(profile = "furina", roster = roster)
+        val sameResult = CallBotAction.prepare(sameProfileConn, sameProfileStore, CallBotRequest("furina"))
+        val samePlan = (sameResult as CallBotPrepareResult.Ready).plan
+        assertFalse(samePlan.switchedProfile)
+        assertNull(CallBotAction.profileSwitchNotice(samePlan))
+    }
+
+    @Test
+    fun `confirm switches profile only when confirmed and re-checks active call`() = runTest {
+        val (connection, store) = harness(profile = "default")
+        val plan = (CallBotAction.prepare(connection, store, CallBotRequest("furina")) as CallBotPrepareResult.Ready).plan
+        // Leaving unconfirmed (cancel) keeps credentials and profile untouched.
+        assertTrue(connection.switched.isEmpty())
+        assertEquals("default", store.load()?.profile)
+
+        // If a call becomes active before confirm, confirm refuses without switching.
+        assertEquals(
+            CallBotLaunchResult.AlreadyInCall,
+            CallBotAction.confirm(connection, store, plan, activeCall = { true }),
+        )
+        assertTrue(connection.switched.isEmpty())
+        assertEquals("default", store.load()?.profile)
+
+        assertEquals(
+            CallBotLaunchResult.Started("furina", switchedProfile = true),
+            CallBotAction.confirm(connection, store, plan, activeCall = { false }),
+        )
+        assertEquals(listOf("furina"), connection.switched)
+        assertEquals("furina", store.load()?.profile)
+    }
+
+    @Test
+    fun `call bot bus expires requests after TTL and delivers fresh ones once`() {
+        val request = CallBotRequest("furina")
+        val newer = CallBotRequest("nahida")
+        val t0 = 10_000L
+
+        CallBotBus.set(request, nowMs = t0)
+        assertEquals(request, CallBotBus.take(request, nowMs = t0 + PendingVoiceLaunch.DEFAULT_TTL_MS - 1))
+        assertNull(CallBotBus.pending.value)
+        assertNull(CallBotBus.take(nowMs = t0 + PendingVoiceLaunch.DEFAULT_TTL_MS - 1))
+
+        // At and past the 30s deadline the request expires and is discarded.
+        CallBotBus.set(request, nowMs = t0)
+        assertNull(CallBotBus.take(request, nowMs = t0 + PendingVoiceLaunch.DEFAULT_TTL_MS))
+        assertNull(CallBotBus.pending.value)
+        assertNull(CallBotBus.take(nowMs = t0))
+
+        CallBotBus.set(request, nowMs = t0)
+        assertNull(CallBotBus.take(request, nowMs = t0 + PendingVoiceLaunch.DEFAULT_TTL_MS + 1))
+        assertNull(CallBotBus.pending.value)
+
+        // Taking an older request does not drop a newer pending one.
+        CallBotBus.set(request, nowMs = t0)
+        CallBotBus.set(newer, nowMs = t0 + 1_000L)
+        assertNull(CallBotBus.take(request, nowMs = t0 + 1_000L))
+        assertEquals(newer, CallBotBus.take(newer, nowMs = t0 + 1_000L))
+    }
+
+    @Test
+    fun `prepareQueued drops expired requests and consumes before suspending on cancellation`() = runTest {
+        val request = CallBotRequest("furina")
+        val (connection, store) = harness(profile = "default")
+        val t0 = 50_000L
+
+        // Expired request is dropped without touching connection or credentials.
+        CallBotBus.set(request, nowMs = t0)
+        assertNull(CallBotAction.prepareQueued(request, connection, store, nowMs = t0 + PendingVoiceLaunch.DEFAULT_TTL_MS))
+        assertNull(CallBotBus.pending.value)
+        assertEquals(0, connection.profilesCalls)
+
+        // Fresh request is consumed before prepare suspends; cancelling does not leave it pending.
+        connection.base.state.value = SocketState.Connecting
+        CallBotBus.set(request, nowMs = t0)
+        val job = launch {
+            CallBotAction.prepareQueued(request, connection, store, nowMs = t0 + 1_000L)
+        }
+        yield()
+        assertNull(CallBotBus.pending.value)
+        job.cancelAndJoin()
+        assertNull(CallBotBus.pending.value)
+        assertNull(CallBotAction.prepareQueued(request, connection, store, nowMs = t0 + 1_000L))
+        assertTrue(connection.switched.isEmpty())
+        assertEquals("default", store.load()?.profile)
     }
 }

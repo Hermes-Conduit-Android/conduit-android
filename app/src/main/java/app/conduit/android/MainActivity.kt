@@ -100,6 +100,7 @@ class MainActivity : FragmentActivity() {
         app.connection.signOut()
         app.chatShortcuts.clear()
         WidgetLaunchBus.consume()
+        CallBotBus.consume()
         app.appLock.released()
     }
 

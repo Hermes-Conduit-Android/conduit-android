@@ -122,11 +122,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   for the 2-second debounce and stale/sign-out/lock clearing), `ConduitActionActivity` +
   `SendToHermesAction` + `ShortcutSender`/`ShortcutSendRuntime` (the Send to Hermes App Action and external
   `SEND_TO_HERMES` action, confirmation-gated and App-Lock-aware; `ShortcutChatStore` persists up to 40 named-chat
-  pointers in `filesDir/shortcut-chats.json`), `CallBotAction` (Call a Bot parsing/validation/profile switch for
-  `conduit://widget/v1/call?profile=…`, `CALL_BOT`/`CREATE_CALL` intents and `res/xml/shortcuts.xml`), `LauncherWidget`
-  (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService` (one-shot Quick Settings tile opening New Chat),
-  `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with profile/dashboard ids, backing `VoiceLaunch`),
-  `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link parsers/buses
+  pointers in `filesDir/shortcut-chats.json`), `CallBotAction` (Call a Bot parsing, unique bot resolution, read-only `prepare`
+  before `ui/CallBotConfirmDialog`, and post-confirmation profile switch for `conduit://widget/v1/call?profile=…`,
+  `CALL_BOT`/`CREATE_CALL` intents and `res/xml/shortcuts.xml`; queued through `CallBotBus` with the same 30-second
+  `PendingVoiceLaunch` TTL), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
+  (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
+  profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
+  parsers/buses
   (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
   `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK

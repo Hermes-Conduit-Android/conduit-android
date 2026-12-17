@@ -143,11 +143,12 @@ half-applied. Scheme and host matching is case-insensitive for the
   `talk` forms; a profile-scoped `newChat` or `talk` link may name a saved
   `dashboard` UUID and `profile`.
 - **`conduit://widget/v1/call?profile=<name>`** — **Call a Bot**: validates
-  the URL-decoded `profile` (name or display label) on the active dashboard,
-  switches to it if needed, and opens a fresh chat's voice conversation.
-  Malformed links are ignored, active calls are blocked, pending requests
-  wait behind sign-in and App Lock, and unknown or failed requests show a
-  toast.
+  the URL-decoded `profile` (unique name or display label) on the active
+  dashboard, asks for confirmation (noting any active-profile switch) before
+  switching profiles or opening the microphone, and then starts a fresh
+  chat's voice conversation. Malformed links are ignored, active calls are
+  blocked, pending requests wait behind sign-in and App Lock with a
+  30-second expiry, and unknown, ambiguous, or failed requests show a toast.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 
@@ -205,11 +206,13 @@ dashboard and profile in use.
 Assistant's `actions.intent.CREATE_CALL` (`res/xml/shortcuts.xml`), the
 `app.conduit.android.action.CALL_BOT` intent (with `extra_profile`) for
 automation apps, and `conduit://widget/v1/call?profile=<name>` (above).
-It validates the bot by profile name or display label
-(case-insensitively), switches profiles if needed, blocks a second call
-while one is active, and starts voice in a new chat. Pending requests wait
-behind the lock screen and sign-in; intents carry only the bot's profile
-name, never message content.
+It validates the bot uniquely by profile name or display label
+(case-insensitively, failing closed on ambiguity), blocks a second call
+while one is active, and shows a confirmation dialog (surfacing any active
+profile switch) before switching profiles or starting voice in a new chat;
+cancelling leaves the active profile untouched. Pending requests wait behind
+the lock screen and sign-in and expire after 30 seconds; intents carry only
+the bot's profile name, never message content.
 
 The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
 and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick

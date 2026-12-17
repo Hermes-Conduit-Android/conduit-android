@@ -1,9 +1,12 @@
 package app.conduit.android.launch
 
 import android.content.Context
+import android.content.Intent
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.net.toUri
+import app.conduit.android.MainActivity
 import app.conduit.android.R
 import app.conduit.android.data.tr
 
