@@ -41,6 +41,9 @@ class DiagLogTest {
         assertFalse(out.contains("secret@"))
         assertTrue(out.contains("https://host/x"))
         assertTrue(out.contains("https://host/y"))
+
+        val slashless = DiagLog.redact("see https://host.example?email=user@example.com now")
+        assertEquals("see https://host.example now", slashless)
     }
 
     @Test fun `redact replaces long base64 runs data uris and jwts`() {
@@ -51,6 +54,8 @@ class DiagLogTest {
         assertEquals("[redacted ${stdB64.length} chars]", DiagLog.redact(stdB64))
         val dataUri = DiagLog.redact("img data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==")
         assertEquals("img data:image/png;base64,[redacted]", dataUri)
+        val paramDataUri = DiagLog.redact("txt data:text/plain;charset=utf-8;base64,SGVsbG8=")
+        assertEquals("txt data:text/plain;charset=utf-8;base64,[redacted]", paramDataUri)
         val jwt = DiagLog.redact("tok eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c")
         assertEquals("tok [redacted jwt]", jwt)
     }
@@ -58,6 +63,9 @@ class DiagLogTest {
     @Test fun `redact hides token and authorization values`() {
         assertEquals("token=[redacted]", DiagLog.redact("token=abc123"))
         assertEquals("access_token=[redacted]", DiagLog.redact("access_token=abc123"))
+        assertEquals("api_key=[redacted]", DiagLog.redact("api_key=sk_live_123"))
+        assertEquals("""{"apiKey": "[redacted]"}""", DiagLog.redact("""{"apiKey": "xyz987"}"""))
+        assertEquals("x-api-key: [redacted]", DiagLog.redact("x-api-key: secret456"))
         assertEquals("cfClientSecret=[redacted]", DiagLog.redact("cfClientSecret=supersecret"))
         assertEquals("CF-Access-Client-Secret: [redacted]", DiagLog.redact("CF-Access-Client-Secret: xyz"))
         assertEquals("""{"token": "[redacted]"}""", DiagLog.redact("""{"token": "abc123"}"""))
@@ -67,8 +75,23 @@ class DiagLogTest {
         val basic = DiagLog.redact("Authorization: Basic dXNlcjpwYXNz")
         assertFalse(basic.contains("dXNlcjpwYXNz"))
         assertEquals("Authorization: Basic [redacted]", basic)
+        val tokenAuth = DiagLog.redact("Authorization: Token tok_secret_123")
+        assertFalse(tokenAuth.contains("tok_secret_123"))
+        assertEquals("Authorization: Token [redacted]", tokenAuth)
         assertEquals("password=[redacted]", DiagLog.redact("password=hunter2"))
         assertEquals("my secret=[redacted] def", DiagLog.redact("my secret=abc def"))
+    }
+
+    @Test fun `redact stays linear on long adversarial non-matching inputs`() {
+        val longAlpha = "a".repeat(32_768)
+        val longTokens = "token".repeat(6_553) + "!"
+        val longSchemes = "a://".repeat(8_192)
+        val startNs = System.nanoTime()
+        assertEquals("[redacted 32768 chars]", DiagLog.redact(longAlpha))
+        assertEquals("[redacted ${longTokens.length - 1} chars]!", DiagLog.redact(longTokens))
+        assertEquals(longSchemes, DiagLog.redact(longSchemes))
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("DiagLog.redact took ${elapsedMs}ms on 32KB adversarial inputs", elapsedMs < 1_500L)
     }
 
     @Test fun `redact leaves ordinary text and stack frames alone`() {
@@ -104,6 +127,34 @@ class DiagLogTest {
         DiagLog.beginChat()
         assertNull(DiagLog.chatStatus.value.hostRunning)
         assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+    }
+
+    @Test fun `stale owner cannot update chat status after beginChat reset or clear`() {
+        val owner = Any()
+        DiagLog.beginChat(owner)
+        DiagLog.markRunning(true, owner = owner)
+        DiagLog.noteHostEvent(at = 1_000L, owner = owner)
+        assertEquals(true, DiagLog.chatStatus.value.hostRunning)
+        assertEquals(1_000L, DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Sign-out / dashboard switch resets owner to null; stale owner must be ignored.
+        DiagLog.beginChat()
+        DiagLog.markRunning(true, owner = owner)
+        DiagLog.noteHostEvent(at = 2_000L, owner = owner)
+        assertNull(DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+
+        // Returning chat re-claims ownership, then Clear resets owner to null again.
+        DiagLog.restoreChat(owner, hostRunning = false, lastHostEventAt = 3_000L)
+        assertEquals(false, DiagLog.chatStatus.value.hostRunning)
+        assertEquals(3_000L, DiagLog.chatStatus.value.lastHostEventAt)
+
+        DiagLog.clear()
+        DiagLog.markRunning(true, owner = owner)
+        DiagLog.noteHostEvent(at = 4_000L, owner = owner)
+        assertNull(DiagLog.chatStatus.value.hostRunning)
+        assertNull(DiagLog.chatStatus.value.lastHostEventAt)
+        assertTrue(DiagLog.entries.value.isEmpty())
     }
 
     @Test fun `formatSnapshot includes host running and last host event lines`() {

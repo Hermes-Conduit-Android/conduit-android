@@ -40,17 +40,18 @@ object DiagLog {
     @Volatile internal var crashFile: File? = null
 
     private val isoTime: DateTimeFormatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-    private val URL_CREDENTIALS = Regex("""([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@""")
-    private val URL_QUERY = Regex("""([A-Za-z][A-Za-z0-9+.-]*://[^\s?#]+)[?#][^\s]*""")
+    private val URL_CREDENTIALS = Regex("""(?<![A-Za-z0-9+./-])([A-Za-z][A-Za-z0-9+.-]{0,31}+://)[^/\s@?#]++@""")
+    private val URL_QUERY = Regex("""(?<![A-Za-z0-9+./-])([A-Za-z][A-Za-z0-9+.-]{0,31}+://[^\s?#]++)[?#][^\s]*+""")
     private val AUTH_HEADER = Regex("""(?i)\b(authorization\s*:\s*(?:(?:bearer|basic|token)\s+)?)\S+""")
     private val BEARER = Regex("""(?i)\b(bearer\s+)\S+""")
-    private val SECRET_VALUE = Regex("""(?i)([A-Za-z0-9_.-]*(?:token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,"'&;}\])]+""")
-    private val DATA_URI_BASE64 = Regex("""(?i)(data:[^;,\s]+;base64,)[A-Za-z0-9+/=_-]+""")
+    private val SECRET_VALUE = Regex("""(?i)(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{0,32}(?:token|password|secret|api[_-]?key)["']?\s*+[:=]\s*+["']?)[^\s,"'&;}\])]++""")
+    private val DATA_URI_BASE64 = Regex("""(?i)(data:[^;,\s]{0,64}+(?:;(?!base64,)[^;,\s]{1,64}+){0,4}+;base64,)[A-Za-z0-9+/=_-]++""")
     private val JWT = Regex("""eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}""")
     private val BASE64_RUN = Regex("""[A-Za-z0-9+/=_-]{100,}""")
 
-    fun record(tag: String, message: String) = synchronized(buffer) {
-        appendLocked(DiagEntry(System.currentTimeMillis(), tag, redact(message)))
+    fun record(tag: String, message: String) {
+        val entry = DiagEntry(System.currentTimeMillis(), tag, redact(message))
+        synchronized(buffer) { appendLocked(entry) }
     }
 
     fun record(tag: String, throwable: Throwable) = record(tag, throwable.stackTraceToString())
@@ -69,7 +70,7 @@ object DiagLog {
 
     /** Updates the host's reported running flag and logs state changes. */
     fun markRunning(running: Boolean, owner: Any? = null) = synchronized(buffer) {
-        if (owner != null && chatOwner != null && chatOwner !== owner) return@synchronized
+        if (owner != null && chatOwner !== owner) return@synchronized
         if (_chatStatus.value.hostRunning == running) return@synchronized
         _chatStatus.value = _chatStatus.value.copy(hostRunning = running)
         appendLocked(DiagEntry(System.currentTimeMillis(), "turn", "host running=$running"))
@@ -77,7 +78,7 @@ object DiagLog {
 
     /** Notes when the host last sent a stream event for the active chat, without filling the ring. */
     fun noteHostEvent(at: Long = System.currentTimeMillis(), owner: Any? = null) = synchronized(buffer) {
-        if (owner != null && chatOwner != null && chatOwner !== owner) return@synchronized
+        if (owner != null && chatOwner !== owner) return@synchronized
         _chatStatus.value = _chatStatus.value.copy(lastHostEventAt = at)
     }
 
