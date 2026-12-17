@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,6 +63,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -203,7 +207,10 @@ fun RoomInviteSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ConduitColors.Background,
+    ) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text(invite.name, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
             Text(RoomInviteText.line(invite), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
@@ -247,7 +254,7 @@ fun RoomInviteSheet(
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.clickable { editing = if (editing == bot.name) null else bot.name }.padding(end = 12.dp),
                                 )
-                                Text("✓", color = ConduitColors.Accent, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Rounded.Check, null, tint = ConduitColors.Accent, modifier = Modifier.size(18.dp))
                             }
                         }
                         val choices = edited[bot.name]
@@ -300,11 +307,15 @@ fun RoomInviteSheet(
 
 @Composable
 private fun InviteButton(text: String, enabled: Boolean, primary: Boolean, danger: Boolean = false, onClick: () -> Unit) {
-    val tint = if (danger) ConduitColors.Attention else ConduitColors.Accent
+    val tint = if (danger) ConduitColors.Destructive else ConduitColors.Accent
+    val shape = RoundedCornerShape(14.dp)
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (primary) tint.copy(alpha = if (enabled) 1f else 0.3f) else ConduitColors.Surface)
-            .clickable(enabled = enabled, onClick = onClick).padding(vertical = 14.dp),
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(if (primary) tint.copy(alpha = if (enabled) 1f else 0.3f) else ConduitColors.ComposerSurface)
+            .then(if (primary) Modifier else Modifier.border(1.dp, ConduitColors.ComposerStroke, shape))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = if (primary) Color.White else tint.copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.SemiBold)
@@ -314,7 +325,16 @@ private fun InviteButton(text: String, enabled: Boolean, primary: Boolean, dange
 /** One bot's choices for the room (iOS `RoomChoicesView`, the join card's set). */
 @Composable
 private fun RoomChoicesEditor(choices: RoomChoices, onChange: (RoomChoices) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ConduitColors.Surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val cardShape = RoundedCornerShape(12.dp)
+    val noteShape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(cardShape)
+            .background(ConduitColors.ComposerSurface)
+            .border(1.dp, ConduitColors.CardStroke, cardShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         ChoiceRow(
             tr("Takes part"), choices.takesPart,
             listOf("joins" to tr("Joins in"), "asked" to tr("When asked"), "listens" to tr("Listens only")),
@@ -349,7 +369,13 @@ private fun RoomChoicesEditor(choices: RoomChoices, onChange: (RoomChoices) -> U
                 modifier = Modifier.clickable { steps.firstOrNull { it > choices.dailyLimit }?.let { onChange(choices.copy(dailyLimit = it)) } }.padding(12.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ConduitColors.Background).padding(10.dp)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(noteShape)
+                .background(ConduitColors.Background)
+                .border(1.dp, ConduitColors.CardStroke, noteShape)
+                .padding(10.dp),
+        ) {
             if (choices.note.isEmpty()) Text(tr("A private note for this room"), color = ConduitColors.TextSecondary)
             BasicTextField(
                 value = choices.note, onValueChange = { onChange(choices.copy(note = RoomChoices.clippedNote(it))) },

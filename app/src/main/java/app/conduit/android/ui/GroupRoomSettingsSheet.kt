@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoomContext
 import app.conduit.android.proto.GroupRouting
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -66,7 +68,10 @@ fun GroupRoomSettingsSheet(
     val modes = GroupRoomSettings.modes(hostModes, original)
     val canSave = GroupRoomSettings.canSave(draft, original, members, saving)
 
-    ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
+    ModalBottomSheet(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = ConduitColors.Background,
+    ) {
         Column(
             Modifier.padding(horizontal = 16.dp).navigationBarsPadding().verticalScroll(rememberScrollState()),
         ) {
@@ -157,7 +162,14 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun TextBox(value: String, hint: String, singleLine: Boolean, onChange: (String) -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ConduitColors.Surface).padding(12.dp)) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(ConduitColors.ComposerSurface)
+            .border(1.dp, ConduitColors.ComposerStroke, shape)
+            .padding(12.dp),
+    ) {
         if (value.isEmpty()) Text(hint, color = ConduitColors.TextSecondary)
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = singleLine, minLines = if (singleLine) 1 else 3,

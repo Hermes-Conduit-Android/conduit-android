@@ -1031,6 +1031,7 @@ fun SessionsScreen(
             ModalBottomSheet(
                 onDismissRequest = { profileSheetOpen = false },
                 sheetState = profileSheetState,
+                containerColor = ConduitColors.Background,
                 shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1112,6 +1113,7 @@ fun SessionsScreen(
             ModalBottomSheet(
                 onDismissRequest = { needsYouSheetOpen = false },
                 sheetState = needsYouSheetState,
+                containerColor = ConduitColors.Background,
                 shape = RoundedCornerShape(topStart = ConduitRadius.Sheet, topEnd = ConduitRadius.Sheet),
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
