@@ -36,7 +36,7 @@ enum class SpeechRecognizerProfile(
         partialResults = true,
         completeSilenceMillis = 1_800L,
         possiblyCompleteSilenceMillis = 1_500L,
-        minimumLengthMillis = 2_000L,
+        minimumLengthMillis = 5_000L,
     ),
 
     /** Push-to-talk Classic live voice turn: stays open until the button is released. */
@@ -176,10 +176,13 @@ class SpeechCueSuppressor internal constructor(
     }
 
     companion object {
+        // Mute notification/system first: Android's AudioService updates STREAM_MUSIC across
+        // all output devices/aliases asynchronously (~100 ms), which can otherwise delay
+        // STREAM_NOTIFICATION muting past a recognizer's immediate start/stop earcon.
         val DEFAULT_STREAMS: List<Int> = listOf(
-            AudioManager.STREAM_MUSIC,
             AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_SYSTEM,
+            AudioManager.STREAM_MUSIC,
             AudioManager.STREAM_DTMF,
         )
 

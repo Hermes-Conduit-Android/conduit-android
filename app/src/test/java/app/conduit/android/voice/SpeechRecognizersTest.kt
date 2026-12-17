@@ -50,7 +50,7 @@ class SpeechRecognizersTest {
         assertTrue(voiceTurn.partialResults)
         assertTrue(voiceTurn.completeSilenceMillis >= 1_500L)
         assertTrue(voiceTurn.possiblyCompleteSilenceMillis >= 1_200L)
-        assertTrue(voiceTurn.minimumLengthMillis >= 2_000L)
+        assertTrue(voiceTurn.minimumLengthMillis >= 5_000L)
 
         val manual = SpeechRecognizerProfile.VoiceTurnManual
         assertTrue(manual.partialResults)
@@ -79,6 +79,11 @@ class SpeechRecognizersTest {
         suppressor.suppress()
         assertTrue(suppressor.isSuppressed)
         assertEquals(SpeechCueSuppressor.DEFAULT_STREAMS, fake.muteCalls)
+        // Notification earcon stream must be muted before STREAM_MUSIC's slower multi-device update.
+        assertTrue(
+            fake.muteCalls.indexOf(AudioManager.STREAM_NOTIFICATION) <
+                fake.muteCalls.indexOf(AudioManager.STREAM_MUSIC),
+        )
 
         // Second suppress while active is a no-op.
         suppressor.suppress()
