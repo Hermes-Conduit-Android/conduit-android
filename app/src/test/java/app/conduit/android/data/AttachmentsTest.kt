@@ -356,6 +356,37 @@ class AttachmentsTest {
         )
     }
 
+    // --- pictures fetched before a tap (own origin only) ---
+
+    @Test
+    fun aSameOriginPictureIsOurs() {
+        assertTrue(
+            ReplyPictures.isSameOrigin("https://dash.example.com/api/fs/x.png", "https://dash.example.com"),
+        )
+        assertTrue(
+            ReplyPictures.isSameOrigin("https://dash.example.com/api/fs/x.png", "https://dash.example.com/"),
+        )
+        assertTrue(
+            ReplyPictures.isSameOrigin("https://dash.example.com/x.png", "https://dash.example.com:443"),
+        )
+    }
+
+    @Test
+    fun aPictureFromAnotherOriginIsNotOurs() {
+        val base = "https://dash.example.com"
+        assertFalse(ReplyPictures.isSameOrigin("https://other.example.com/x.png", base))
+        assertFalse(ReplyPictures.isSameOrigin("https://api.dash.example.com/x.png", base))
+        assertFalse(ReplyPictures.isSameOrigin("http://dash.example.com/x.png", base))
+        assertFalse(ReplyPictures.isSameOrigin("https://dash.example.com:8443/x.png", base))
+    }
+
+    @Test
+    fun anUnknownOriginIsNeverOurs() {
+        assertFalse(ReplyPictures.isSameOrigin("https://dash.example.com/x.png", null))
+        assertFalse(ReplyPictures.isSameOrigin("https://dash.example.com/x.png", "  "))
+        assertFalse(ReplyPictures.isSameOrigin("/api/fs/x.png", "https://dash.example.com"))
+    }
+
     // --- pictures a stored prompt names (iOS splitUserImageReferences) ---
 
     @Test

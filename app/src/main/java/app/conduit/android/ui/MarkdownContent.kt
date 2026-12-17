@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -219,6 +221,8 @@ fun MarkdownContent(
     imageLoader: coil3.ImageLoader? = null,
     /** Resolves a picture a reply names against the dashboard. */
     resolvePicture: ((String) -> String?)? = null,
+    /** The signed-in dashboard's base URL; pictures from other origins wait for a tap. */
+    pictureBaseUrl: String? = null,
     /** A tap on a reply's picture opens the full-screen viewer. */
     onOpenPicture: ((String) -> Unit)? = null,
     /** Signs a reply video's own-origin stream; the plain client when null. */
@@ -252,6 +256,7 @@ fun MarkdownContent(
                 isComplete = isComplete,
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
+                pictureBaseUrl = pictureBaseUrl,
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
@@ -273,6 +278,7 @@ private fun RenderSegment(
     isComplete: Boolean,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
+    pictureBaseUrl: String? = null,
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
@@ -327,6 +333,7 @@ private fun RenderSegment(
                 usesAccentSurface = usesAccentSurface,
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
+                pictureBaseUrl = pictureBaseUrl,
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
@@ -485,6 +492,7 @@ private fun RenderMarkdownBlocks(
     usesAccentSurface: Boolean,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
+    pictureBaseUrl: String? = null,
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
@@ -559,6 +567,7 @@ private fun RenderMarkdownBlocks(
                         usesAccentSurface = usesAccentSurface,
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
+                        pictureBaseUrl = pictureBaseUrl,
                         onOpenPicture = onOpenPicture,
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
@@ -630,6 +639,7 @@ private fun RenderMarkdownBlocks(
                             alt = block.alt,
                             imageLoader = imageLoader,
                             resolvePicture = resolvePicture,
+                            pictureBaseUrl = pictureBaseUrl,
                             onOpenPicture = onOpenPicture,
                             usesAccentSurface = usesAccentSurface,
                         )
@@ -647,6 +657,7 @@ private fun RenderMarkdownBlocks(
                         usesAccentSurface = usesAccentSurface,
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
+                        pictureBaseUrl = pictureBaseUrl,
                         onOpenPicture = onOpenPicture,
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
@@ -795,6 +806,7 @@ private fun ConduitBlockQuoteCard(
     usesAccentSurface: Boolean,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
+    pictureBaseUrl: String? = null,
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
@@ -852,6 +864,7 @@ private fun ConduitBlockQuoteCard(
                 usesAccentSurface = usesAccentSurface,
                 imageLoader = imageLoader,
                 resolvePicture = resolvePicture,
+                pictureBaseUrl = pictureBaseUrl,
                 onOpenPicture = onOpenPicture,
                 videoClient = videoClient,
                 readVideoBytes = readVideoBytes,
@@ -1027,6 +1040,7 @@ private fun ConduitDetailsBlock(
     usesAccentSurface: Boolean,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
+    pictureBaseUrl: String? = null,
     onOpenPicture: ((String) -> Unit)?,
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
@@ -1087,6 +1101,7 @@ private fun ConduitDetailsBlock(
                     usesAccentSurface = usesAccentSurface,
                     imageLoader = imageLoader,
                     resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
                     onOpenPicture = onOpenPicture,
                     videoClient = videoClient,
                     readVideoBytes = readVideoBytes,
@@ -1243,6 +1258,7 @@ private fun ReplyPictureImage(
     alt: String,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
+    pictureBaseUrl: String? = null,
     onOpenPicture: ((String) -> Unit)?,
     usesAccentSurface: Boolean = false,
 ) {
@@ -1263,6 +1279,36 @@ private fun ReplyPictureImage(
                 color = if (usesAccentSurface) Color.White.copy(alpha = 0.80f)
                 else ConduitColors.TextSecondary,
             )
+        }
+        return
+    }
+    val absolute = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+    val foreign = absolute && !ReplyPictures.isSameOrigin(url, pictureBaseUrl)
+    var revealed by remember(url, pictureBaseUrl) { mutableStateOf(!foreign) }
+    if (foreign && !revealed) {
+        // Not the dashboard's own picture: never fetched until the reader asks.
+        Box(
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (usesAccentSurface) Color.White.copy(alpha = 0.12f) else ConduitColors.Surface)
+                .clickable { revealed = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .semantics { contentDescription = tr("Picture") },
+        ) {
+            Column {
+                Text(
+                    alt.ifBlank { url.substringAfterLast('/').substringBefore('?') },
+                    color = if (usesAccentSurface) Color.White else ConduitColors.TextPrimary,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    runCatching { java.net.URI(url).host }.getOrNull().orEmpty(),
+                    color = if (usesAccentSurface) Color.White.copy(alpha = 0.8f) else ConduitColors.TextSecondary,
+                    fontSize = 11.sp,
+                )
+            }
         }
         return
     }

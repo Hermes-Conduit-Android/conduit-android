@@ -769,6 +769,28 @@ object ReplyPictures {
             else -> null
         }
     }
+
+    /**
+     * Whether [url] points at [baseUrl]'s own origin: same scheme, host and port.
+     * False when either side cannot be parsed, so an unknown origin is never
+     * treated as ours. Only used to decide whether a picture may be fetched
+     * before the reader taps it.
+     */
+    fun isSameOrigin(url: String, baseUrl: String?): Boolean {
+        val target = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val base = runCatching { java.net.URI(baseUrl?.trim().orEmpty()) }.getOrNull() ?: return false
+        if (target.scheme.isNullOrBlank() || base.scheme.isNullOrBlank()) return false
+        if (!target.scheme.equals(base.scheme, ignoreCase = true)) return false
+        if (!target.host.orEmpty().equals(base.host.orEmpty(), ignoreCase = true)) return false
+        return effectivePort(target) == effectivePort(base)
+    }
+
+    private fun effectivePort(uri: java.net.URI): Int = when {
+        uri.port > 0 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        else -> -1
+    }
 }
 
 /** What staging a picked file or paste came to. */

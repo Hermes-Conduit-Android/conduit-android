@@ -2046,6 +2046,9 @@ class ChatViewModel(
         return ReplyPictures.resolve(raw, baseUrl)
     }
 
+    /** The dashboard's base URL, so a reply picture from another origin can wait for a tap. */
+    fun pictureOrigin(): String? = baseUrl
+
     /** An OkHttp client that signs this dashboard's pictures; null without one. */
     suspend fun pictureClient(): OkHttpClient? = connection.pictureClient()
 
