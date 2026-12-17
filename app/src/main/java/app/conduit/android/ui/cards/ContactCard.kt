@@ -25,6 +25,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.conduit.android.phone.PhonePerson
+import app.conduit.android.phone.PhoneSyncHooks
 import app.conduit.android.proto.CardPerson
 import app.conduit.android.proto.ContactCard
 import app.conduit.android.ui.ConduitIcons
@@ -44,26 +49,27 @@ import coil3.compose.AsyncImage
 /**
  * What Hermes has on someone (`RichContactCard`, `RichMediaCardViews.swift:447-635`).
  *
- * iOS checks each person against the contacts the user shared with Hermes
- * and says when one is there; Android has no contacts permission and only
- * offers "Add to Contacts", which opens the system's new-contact screen
- * through an intent, so it needs no permission either
- * (`RichNewContactSheet`, RichMediaCardViews.swift:704-744).
+ * Matches each person against the user's shared picked people (when Contacts sharing is on)
+ * to show "In your contacts", and offers "Add to Contacts" via the system's new-contact intent.
  */
 @Composable
 fun ContactCardView(card: ContactCard) {
+    val flow = remember { PhoneSyncHooks.pickedPeopleState?.invoke() }
+    val phoneState = flow?.collectAsState()?.value
+    val shared = if (phoneState?.preferences?.contacts == true) phoneState.people else emptyList()
     CardFrame(title = card.title, source = card.source) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             card.people.forEachIndexed { index, person ->
                 if (index > 0) HorizontalDivider(color = ConduitColors.SurfaceVariant)
-                PersonRow(person)
+                val known = PhonePerson.match(shared, person.name, person.dialable, person.email)
+                PersonRow(person, known)
             }
         }
     }
 }
 
 @Composable
-private fun PersonRow(person: CardPerson) {
+private fun PersonRow(person: CardPerson, known: PhonePerson? = null) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Avatar(person)
@@ -76,6 +82,16 @@ private fun PersonRow(person: CardPerson) {
                 )
                 person.detail?.let {
                     Text(text = it, color = ConduitColors.TextSecondary, fontSize = 12.sp)
+                }
+                if (known != null) {
+                    val relation = known.relation?.takeIf { it.isNotBlank() }
+                    val badge = if (relation != null) "${tr("In your contacts")} · $relation" else tr("In your contacts")
+                    Text(
+                        text = badge,
+                        color = ConduitColors.Accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

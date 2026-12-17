@@ -59,6 +59,13 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `net/NativeOAuth.kt`
 - browser sign-in stopped
 
+### `phone/PhonePeople.kt`
+- MMM d
+- %s=? AND %s=? AND %s=?
+
+### `phone/PhoneSyncController.kt`
+- UnspecifiedRegisterReceiverFlag
+
 ### `phone/PhoneSyncCrypto.kt`
 - missing %s key
 
@@ -102,6 +109,9 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `ui/Haptics.kt`
 - InlinedApi
+
+### `ui/PhoneSettingsScreen.kt`
+- Conduit Focus token
 
 ### `ui/PulseLookViews.kt`
 - EEEE, MMMM d, yyyy

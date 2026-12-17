@@ -1,6 +1,12 @@
 package app.conduit.android.phone
 
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.LocationBinding
 import app.conduit.android.location.SealedHostClient
@@ -23,7 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 enum class PhoneSyncReason {
-    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
+    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
 }
 
 data class PhoneCalendarRow(val id: String, val title: String, val nativeId: String?, val isReminder: Boolean)
@@ -36,17 +42,32 @@ data class PhoneSyncUiState(
     val lastError: String? = null,
     val deletePending: Boolean = false,
     val calendars: List<PhoneCalendarRow> = emptyList(),
+    val people: List<PhonePerson> = emptyList(),
+    val peopleProblems: Map<String, PhonePersonProblem> = emptyMap(),
+    val contactsAccess: PhoneContactsAccess = PhoneContactsAccess.DENIED,
+    val alarms: List<PhoneAlarmRecord> = emptyList(),
+    val focus: PhoneFocusSnapshot? = null,
+    val manualFocus: PhoneFocusSnapshot? = null,
+    val systemDndActive: Boolean = false,
+    val canScheduleExactAlarms: Boolean = true,
 )
 
-/** App-scoped coordinator for Calendar & Reminders sealed sync (`ConduitApp.phoneSyncController`). */
+/** Decoupled hooks for `IncomingCalls` and `ContactCard`. */
+object PhoneSyncHooks {
+    @Volatile var shouldHoldIncomingCalls: (() -> Boolean)? = null
+    @Volatile var pickedPeopleState: (() -> StateFlow<PhoneSyncUiState>)? = null
+}
+
+/** App-scoped coordinator for Calendar, Reminders, and phone-services sealed sync (`ConduitApp.phoneSyncController`). */
 class PhoneSyncController(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
     private val request: DashboardRequest,
     private val destination: () -> LocationBinding?,
     private val deviceName: String,
     private val now: () -> Long = System::currentTimeMillis,
     private val isLocked: () -> Boolean = { false },
+    private val isForeground: () -> Boolean = { false },
 ) {
     private val storage = SharingStorage(context)
 
@@ -58,6 +79,13 @@ class PhoneSyncController(
     )
 
     val calendarSource = CalendarContractPhoneSource(context, remindersSource)
+    val alarmSource = AndroidPhoneAlarmSource(context, storage)
+    val statusSource = AndroidPhoneStatusSource(context)
+    val focusStore = PhoneFocusStore(context, storage, now)
+    val contactsSource = AndroidContactsPhoneSource(context)
+    val shortcutRunner = AndroidShortcutRunner(context = context, isForeground = isForeground)
+
+    private var exactAlarmWasAuthorized = alarmSource.authorized
 
     private val deletionMutex = Mutex()
     private val pendingDeletionsLock = Any()
@@ -87,7 +115,26 @@ class PhoneSyncController(
         onPreferences = { prefs -> storage.putJson(KEY_PREFS, prefs.toJson()); syncUi(reloadCalendars = true) },
         onState = { st -> storage.putJson(KEY_STATE, st.toJson()); syncUi() },
         now = now,
+        statusSource = statusSource,
+        alarmSource = alarmSource,
+        contactsSource = contactsSource,
+        shortcutRunner = shortcutRunner,
+        focusProvider = { focusStore.currentSnapshot() },
+        initialPeople = PhonePeopleStore.load(storage),
+        onPeople = { PhonePeopleStore.save(storage, it); syncUi() },
+        asyncScope = scope,
     )
+
+    private val dndReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action == NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED) {
+                syncUi()
+                if (engine.preferences.value.isOn && engine.preferences.value.focus) {
+                    launchSync(PhoneSyncReason.FOCUS_CHANGED)
+                }
+            }
+        }
+    }
 
     val prompts: StateFlow<List<PhoneChangePrompt>> get() = engine.prompts
     val autoAdded: StateFlow<PhoneAutoAdded?> get() = engine.autoAdded
@@ -101,8 +148,16 @@ class PhoneSyncController(
     private var calendarReloadJob: Job? = null
 
     init {
+        engine.onRanWithoutAsking = { runSync(PhoneSyncReason.ANSWERED) }
+        val filter = IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) context.registerReceiver(dndReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(dndReceiver, filter)
+        }
         scope.launch { engine.isSyncing.collect { syncUi() } }
         scope.launch { engine.lastError.collect { syncUi() } }
+        scope.launch { engine.people.collect { syncUi() } }
+        scope.launch { engine.peopleProblems.collect { syncUi() } }
         if (engine.preferences.value.isOn && !isLocked()) {
             reloadCalendarsAsync()
             startObserving()
@@ -117,6 +172,14 @@ class PhoneSyncController(
         lastError = engine.lastError.value,
         deletePending = pendingDeletions.isNotEmpty(),
         calendars = if (engine.preferences.value.isOn) cachedCalendars else emptyList(),
+        people = engine.people.value,
+        peopleProblems = engine.peopleProblems.value,
+        contactsAccess = contactsSource.access,
+        alarms = alarmSource.activeRecords(now()),
+        focus = focusStore.currentSnapshot(),
+        manualFocus = focusStore.manualSnapshot(),
+        systemDndActive = focusStore.isSystemDndActive(),
+        canScheduleExactAlarms = alarmSource.authorized,
     )
 
     private fun syncUi(reloadCalendars: Boolean = false) {
@@ -125,7 +188,68 @@ class PhoneSyncController(
         if (reloadCalendars) reloadCalendarsAsync()
     }
 
-    fun refreshUiState() = syncUi(reloadCalendars = true)
+    fun refreshUiState() {
+        val nowAuthorized = alarmSource.authorized
+        if (nowAuthorized && !exactAlarmWasAuthorized) alarmSource.rescheduleAll(now())
+        exactAlarmWasAuthorized = nowAuthorized
+        syncUi(reloadCalendars = true)
+        if (!isLocked() && engine.preferences.value.contacts) {
+            scope.launch { engine.refreshPeople(); syncUi() }
+        }
+    }
+
+    fun shouldHoldIncomingCalls(): Boolean =
+        engine.preferences.value.isOn && engine.preferences.value.focus && focusStore.shouldHoldIncomingCalls()
+
+    fun onShortcutCallback(uriString: String): Boolean = shortcutRunner.handleCallback(uriString)
+
+    fun setManualFocus(active: Boolean, label: String?, holdCalls: Boolean) {
+        focusStore.saveManual(active, label, holdCalls)
+        syncUi()
+        if (engine.preferences.value.isOn && engine.preferences.value.focus) launchSync(PhoneSyncReason.FOCUS_CHANGED)
+    }
+
+    fun cancelAlarm(id: String) {
+        runCatching { alarmSource.cancel(id) }
+        syncUi()
+        if (engine.preferences.value.isOn && engine.preferences.value.alarms) launchSync(PhoneSyncReason.MANUAL)
+    }
+
+    fun onAlarmsChanged() {
+        syncUi()
+        if (engine.preferences.value.isOn && engine.preferences.value.alarms) launchSync(PhoneSyncReason.MANUAL)
+    }
+
+    fun pickContact(uri: Uri) {
+        scope.launch {
+            val person = contactsSource.readPickedContactUri(uri) ?: return@launch
+            engine.savePeople(PhonePeopleStore.merging(listOf(person), engine.people.value))
+            if (engine.preferences.value.isOn && engine.preferences.value.contacts) runSync(PhoneSyncReason.MANUAL)
+        }
+    }
+
+    fun updatePersonRelation(personId: String, relation: String) {
+        val clean = relation.trim().take(PhonePerson.RELATION_LENGTH).takeIf { it.isNotEmpty() }
+        engine.savePeople(engine.people.value.map { if (it.id == personId) it.copy(relation = clean) else it })
+        if (engine.preferences.value.isOn && engine.preferences.value.contacts) launchSync(PhoneSyncReason.MANUAL)
+    }
+
+    fun removePerson(personId: String) {
+        engine.savePeople(engine.people.value.filterNot { it.id == personId })
+        if (engine.preferences.value.isOn && engine.preferences.value.contacts) launchSync(PhoneSyncReason.MANUAL)
+    }
+
+    fun addOrUpdateShortcut(shortcut: PhoneShortcut) {
+        val cur = engine.preferences.value
+        val next = cur.copy(shortcutList = (cur.shortcutList.filterNot { it.id == shortcut.id } + shortcut).take(PhoneShortcut.MAXIMUM))
+        if (cur.isOn) updatePreferences(next) else engine.savePreferences(next)
+    }
+
+    fun removeShortcut(id: String) {
+        val cur = engine.preferences.value
+        val next = cur.copy(shortcutList = cur.shortcutList.filterNot { it.id == id })
+        if (cur.isOn) updatePreferences(next) else engine.savePreferences(next)
+    }
 
     private fun reloadCalendarsAsync() {
         if (isLocked() || !engine.preferences.value.isOn) {
@@ -190,8 +314,16 @@ class PhoneSyncController(
             val deviceId = engine.state.value.deviceId
             val canReach = deleteFromHost && dest != null && destination()?.dashboardId == dest.dashboardId
             stopObservingAndCancel()
+            focusStore.clear()
             engine.savePreferences(PhoneSyncPreferences())
-            val deleted = engine.turnOff(deleteFromHost = canReach)
+            val deleted = engine.turnOff(
+                deleteFromHost = canReach,
+                wipeCall = if (canReach && dest != null) {
+                    { devId ->
+                        request.request("POST", "${PhoneSyncEngine.BASE}/wipe", dest.profile, emptyList(), buildJsonObject { put("device_id", devId) })
+                    }
+                } else null,
+            )
             if (deleteFromHost && !deleted && dest != null) {
                 val item = PhoneSyncPendingDeletion(dest.dashboardId, dest.profile, deviceId)
                 synchronized(pendingDeletionsLock) {
@@ -216,6 +348,7 @@ class PhoneSyncController(
             engine.state.value.destination?.dashboardId == dashboardId
         if (boundMatch) {
             stopObservingAndCancel()
+            focusStore.clear()
             engine.forgetLocal()
             storage.remove(KEY_PREFS)
             storage.remove(KEY_STATE)
@@ -260,7 +393,7 @@ class PhoneSyncController(
     }
 
     fun onMessageSent() { if (!isLocked()) launchSync(PhoneSyncReason.MESSAGE_SENT) }
-    fun onPhoneChangesPush() { if (!isLocked()) launchSync(PhoneSyncReason.PUSH) }
+    fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }
     fun syncNow() { if (!isLocked()) launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true) }
 
     private fun launchSync(reason: PhoneSyncReason, requireOn: Boolean = true, reloadCalendars: Boolean = false) {
