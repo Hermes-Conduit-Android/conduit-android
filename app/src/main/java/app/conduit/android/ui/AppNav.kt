@@ -1082,6 +1082,7 @@ private fun ChatRoute(
         if (draft.text.isNotEmpty()) viewModel.onComposerChange(draft.text)
         draft.attachments.forEach { viewModel.addAttachment(it) }
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
+        ShareActionsBus.show()
     }
     // A call answered on the phone waits for THIS chat (one about another chat
     // never opens its voice here), taken once: a rotation or a recomposition
