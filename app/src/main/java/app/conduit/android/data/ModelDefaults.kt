@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.DashboardHttpException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +25,7 @@ data class ProviderInfo(
     val aliases: List<String> = emptyList(),
     /** Hermes marks the row backing the configured main model. */
     val isCurrent: Boolean = false,
+    val quota: ProviderQuota? = null,
 ) {
     /** True when [provider] names this row by slug, display name or alias. */
     fun matches(provider: String): Boolean {
@@ -39,6 +41,9 @@ data class ProviderInfo(
         fun normalized(value: String): String = value.trim().lowercase()
     }
 }
+
+/** The provider row named by slug, display name or alias; an exact slug match wins over an alias match. */
+fun List<ProviderInfo>.rowNamed(provider: String): ProviderInfo? = firstOrNull { ProviderInfo.normalized(it.name) == ProviderInfo.normalized(provider) && ProviderInfo.normalized(provider).isNotEmpty() } ?: firstOrNull { it.matches(provider) }
 
 /** The reasoning levels of iOS `ReasoningEffortLevel`. */
 enum class ReasoningLevel(val word: String, private val titleEn: String) {
@@ -114,9 +119,19 @@ class ModelConfirmRequired(message: String) : IOException(message)
  */
 class ModelApi(private val http: DashboardHttp, private val config: ProfileConfigApi) {
 
-    suspend fun load(profile: String): ProfileModelDefaults {
+    suspend fun load(profile: String, refresh: Boolean = false): ProfileModelDefaults {
         val query = profileQuery(profile)
-        val options = http.json("GET", "/api/model/options", listOf("explicit_only" to "true") + query)
+        val optionsQuery = listOf("explicit_only" to "true") + query
+        val options = if (!refresh) {
+            http.json("GET", "/api/model/options", optionsQuery)
+        } else {
+            try {
+                http.json("GET", "/api/model/options", optionsQuery + ("refresh" to "true"))
+            } catch (e: DashboardHttpException) {
+                if (e.status != 400 && e.status != 422) throw e
+                http.json("GET", "/api/model/options", optionsQuery)
+            }
+        }
         val info = http.json("GET", "/api/model/info", query)
         val cfg = http.json("GET", "/api/config", query)
         return parse(options, info, cfg)
@@ -173,6 +188,7 @@ class ModelApi(private val http: DashboardHttp, private val config: ProfileConfi
                 displayName = obj["name"].str(),
                 aliases = (obj["aliases"] as? JsonArray).orEmpty().mapNotNull { it.str() },
                 isCurrent = (obj["is_current"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                quota = ProviderQuota.fromRow(obj),
             )
         }
 

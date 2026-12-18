@@ -1,0 +1,188 @@
+package app.conduit.android.data
+
+import android.content.Context
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Device-local provider and model visibility for one dashboard. */
+@Serializable
+data class ModelVisibility(
+    val hiddenProviders: Set<String> = emptySet(),
+    val hiddenModels: Set<String> = emptySet(),
+) {
+    fun isProviderHidden(provider: String): Boolean =
+        ProviderInfo.normalized(provider) in hiddenProviders
+
+    fun isModelHidden(provider: String, model: String): Boolean =
+        modelKey(provider, model) in hiddenModels
+
+    fun isHidden(provider: String, model: String): Boolean =
+        isProviderHidden(provider) || isModelHidden(provider, model)
+
+    /** Hiding a provider keeps its model choices, so unhiding restores them. */
+    fun setProviderHidden(provider: String, hidden: Boolean): ModelVisibility {
+        val slug = ProviderInfo.normalized(provider)
+        return copy(hiddenProviders = if (hidden) hiddenProviders + slug else hiddenProviders - slug)
+    }
+
+    fun setModelHidden(provider: String, model: String, hidden: Boolean): ModelVisibility {
+        val key = modelKey(provider, model)
+        return copy(hiddenModels = if (hidden) hiddenModels + key else hiddenModels - key)
+    }
+
+    fun visible(providers: List<ProviderInfo>): List<ProviderInfo> =
+        providers
+            .filterNot { isProviderHidden(it.name) }
+            .map { provider ->
+                provider.copy(models = provider.models.filterNot { isModelHidden(provider.name, it.id) })
+            }
+            .filter { it.models.isNotEmpty() }
+
+    companion object {
+        const val SEPARATOR = "\u001F"
+
+        fun modelKey(provider: String, model: String): String =
+            ProviderInfo.normalized(provider) + SEPARATOR + model
+    }
+}
+
+@Serializable
+data class ModelQuickPick(val provider: String, val model: String) {
+    fun sameAs(other: ModelQuickPick): Boolean =
+        ProviderInfo.normalized(provider) == ProviderInfo.normalized(other.provider) && model == other.model
+}
+
+/** Pinned and recently switched models for one dashboard. */
+@Serializable
+data class ModelQuickPicks(
+    val pinned: List<ModelQuickPick> = emptyList(),
+    val recent: List<ModelQuickPick> = emptyList(),
+) {
+    fun isPinned(provider: String, model: String): Boolean =
+        isPinned(ModelQuickPick(provider, model))
+
+    private fun isPinned(pick: ModelQuickPick): Boolean = pinned.any { it.sameAs(pick) }
+
+    fun togglePin(provider: String, model: String): ModelQuickPicks {
+        val pick = ModelQuickPick(provider, model)
+        return if (isPinned(pick)) {
+            copy(pinned = pinned.filterNot { it.sameAs(pick) })
+        } else {
+            copy(pinned = pinned + pick)
+        }
+    }
+
+    fun recordSwitch(to: ModelQuickPick, from: ModelQuickPick?): ModelQuickPicks {
+        val head = if (from != null && !from.sameAs(to)) listOf(from, to) else listOf(to)
+        val kept = recent.filterNot { entry -> head.any { it.sameAs(entry) } }
+        return copy(recent = (head + kept).take(RECENT_LIMIT))
+    }
+
+    fun recentRows(current: ModelQuickPick?): List<ModelQuickPick> =
+        recent
+            .filterNot { entry -> pinned.any { it.sameAs(entry) } }
+            .filterNot { entry -> current != null && entry.sameAs(current) }
+            .take(RECENT_SHOWN)
+
+    companion object {
+        const val RECENT_LIMIT = 8
+        const val RECENT_SHOWN = 3
+    }
+}
+
+fun modelSearchQuery(raw: String): List<String> =
+    raw.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
+
+data class ModelSearchMatch(val provider: ProviderInfo, val model: ModelInfo)
+
+fun modelSearchMatches(
+    query: String,
+    providers: List<ProviderInfo>,
+    visibility: ModelVisibility? = null,
+    includeHidden: Boolean = true,
+): List<ModelSearchMatch> {
+    val words = modelSearchQuery(query)
+    if (words.isEmpty()) return emptyList()
+    val matches = ArrayList<ModelSearchMatch>()
+    for (provider in providers) {
+        if (!includeHidden && visibility?.isProviderHidden(provider.name) == true) continue
+        val providerFields = listOfNotNull(provider.name, provider.displayName) + provider.aliases
+        for (model in provider.models) {
+            if (!includeHidden && visibility?.isModelHidden(provider.name, model.id) == true) continue
+            val fields = listOfNotNull(model.id, model.label) + providerFields
+            if (words.all { word -> fields.any { it.lowercase().contains(word) } }) {
+                matches += ModelSearchMatch(provider, model)
+            }
+        }
+    }
+    return matches
+}
+
+fun modelSearchTypedID(query: String, providers: List<ProviderInfo>): String? {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty() || trimmed.any { it == '\n' || it == '\r' }) return null
+    val wanted = ProviderInfo.normalized(trimmed)
+    val listed = providers.any { provider ->
+        provider.models.any { ProviderInfo.normalized(it.id) == wanted }
+    }
+    return if (listed) null else trimmed
+}
+
+fun modelSearchTypedIDProviders(
+    query: String,
+    providers: List<ProviderInfo>,
+    preferred: String?,
+): List<ProviderInfo> {
+    if (query.isBlank()) return emptyList()
+    val withModels = providers.filter { it.models.isNotEmpty() }
+    if (withModels.isEmpty() || preferred == null) return withModels
+    val at = withModels.indexOfFirst { it.matches(preferred) }
+    if (at <= 0) return withModels
+    return listOf(withModels[at]) + withModels.filterIndexed { index, _ -> index != at }
+}
+
+/** Per-dashboard model chooser preferences stored on this device only. */
+object ModelPickerPrefs {
+    const val PREFS_NAME = "conduit_model_picker_prefs_v1"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun bucket(dashboardId: String?): String =
+        dashboardId?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
+
+    fun visibilityKey(bucket: String): String = "visibility_$bucket"
+
+    fun quickPicksKey(bucket: String): String = "quick_picks_$bucket"
+
+    fun encodeVisibility(v: ModelVisibility): String = json.encodeToString(v)
+
+    fun decodeVisibility(raw: String?): ModelVisibility =
+        raw?.let { runCatching { json.decodeFromString<ModelVisibility>(it) }.getOrNull() } ?: ModelVisibility()
+
+    fun encodeQuickPicks(p: ModelQuickPicks): String = json.encodeToString(p)
+
+    fun decodeQuickPicks(raw: String?): ModelQuickPicks =
+        raw?.let { runCatching { json.decodeFromString<ModelQuickPicks>(it) }.getOrNull() } ?: ModelQuickPicks()
+
+    fun loadVisibility(context: Context, dashboardId: String?): ModelVisibility =
+        decodeVisibility(prefs(context).getString(visibilityKey(bucket(dashboardId)), null))
+
+    fun saveVisibility(context: Context, dashboardId: String?, visibility: ModelVisibility) {
+        prefs(context).edit()
+            .putString(visibilityKey(bucket(dashboardId)), encodeVisibility(visibility))
+            .apply()
+    }
+
+    fun loadQuickPicks(context: Context, dashboardId: String?): ModelQuickPicks =
+        decodeQuickPicks(prefs(context).getString(quickPicksKey(bucket(dashboardId)), null))
+
+    fun saveQuickPicks(context: Context, dashboardId: String?, picks: ModelQuickPicks) {
+        prefs(context).edit()
+            .putString(quickPicksKey(bucket(dashboardId)), encodeQuickPicks(picks))
+            .apply()
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+}
