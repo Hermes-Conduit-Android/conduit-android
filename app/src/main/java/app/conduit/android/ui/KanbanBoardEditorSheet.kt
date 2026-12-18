@@ -2,7 +2,6 @@ package app.conduit.android.ui
 
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +70,8 @@ private enum class WorkspaceRow { ProjectDefault, None, Custom }
  * board the server sent, saving only what changed. The slug is derived from
  * the name like Desktop does, may be typed by hand on creation, and is
  * immutable afterwards. Board writes carry no `switch`, so the server's
- * current-board pointer never moves.
+ * current-board pointer never moves. Board-menu extras from iOS (archive,
+ * Orchestration Settings, Profiles, Nudge and bulk selection) are not ported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -448,52 +448,3 @@ fun KanbanBoardEditorSheet(
 
 /** A board write's failure, worded for people (iOS `UserFacingError.message`). */
 private fun boardAdminError(e: Throwable): String = dashboardErrorMessage(e)
-
-/**
- * The board actions menu (iOS `KanbanView.standardBoardHeader`'s ellipsis):
- * Board Settings… and New Board… only. Archive, Orchestration Settings,
- * Profiles, Nudge and bulk selection are separate jobs.
- */
-@Composable
-internal fun KanbanBoardActionsMenu(
-    board: KanbanBoardInfo?,
-    enabled: Boolean,
-    onBoardSettings: (KanbanBoardInfo) -> Unit,
-    onNewBoard: () -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clickable(enabled = enabled, onClick = { open = true }),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                ConduitIcons.Ellipsis,
-                contentDescription = tr("Kanban board actions"),
-                tint = if (enabled) ConduitColors.TextPrimary else ConduitColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(tr("Board Settings…")) },
-                enabled = board != null,
-                leadingIcon = { Icon(ConduitIcons.Sliders, contentDescription = null) },
-                onClick = {
-                    open = false
-                    board?.let(onBoardSettings)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(tr("New Board…")) },
-                leadingIcon = { Icon(ConduitIcons.PlusSquare, contentDescription = null) },
-                onClick = {
-                    open = false
-                    onNewBoard()
-                },
-            )
-        }
-    }
-}

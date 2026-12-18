@@ -400,7 +400,11 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   unassigned by omitting the field on create), a workspace kind (**Scratch**,
   **Worktree**, or **Directory**, with a path override where applicable),
   and a priority (Normal, High, Urgent, Critical). Board settings and
-  creating a new board live in the board editor sheet.
+  creating a new board live in the board editor sheet: the slug is derived
+  from the name like Desktop (or typed by hand on creation) and is immutable
+  afterwards, and the sheet edits the name, description, project and default
+  workspace (Project Default, None / Scratch, or a custom directory) with a
+  diff-only save.
 - **Scheduled Jobs (Cron).** Jobs can be created, edited, run on demand,
   paused, and deleted. **From a blueprint** starts from one of Hermes'
   ready-made automations (`GET /api/cron/blueprints`): each blueprint
