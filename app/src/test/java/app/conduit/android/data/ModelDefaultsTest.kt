@@ -15,6 +15,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -45,6 +46,43 @@ class ModelDefaultsTest {
         assertTrue(rows[1].models[0].reasoningCapable)
         assertTrue(rows[1].matches("  CLAUDE "))
         assertFalse(rows[1].matches(""))
+    }
+
+    @Test
+    fun `provider rows parse nested quota`() {
+        val rows = ModelApi.providers(
+            obj(
+                """{"providers":[
+                  {"slug":"anthropic","models":["claude"],"usage":{"windows":[{"label":"5h","used_percent":30,"resets_at":1800000000000}]},"limit":{"scope":"account","resets_at":1900000000000}},
+                  {"slug":"openai","models":["gpt"]}
+                ]}""",
+            ),
+        )
+        val quota = rows[0].quota
+        assertNotNull(quota)
+        assertEquals(1, quota!!.windows.size)
+        assertEquals(0.7, quota.windows[0].left, 1e-9)
+        val limit = quota.limit
+        assertTrue(limit is ProviderRateLimit.Account)
+        assertEquals(1900000000000L, (limit as ProviderRateLimit.Account).resetsAtEpochMs)
+        assertNull(rows[1].quota)
+    }
+
+    @Test
+    fun `rowNamed prefers an exact slug over an alias`() {
+        val rows = ModelApi.providers(
+            obj(
+                """{"providers":[
+                  {"slug":"first","aliases":["anthropic"],"models":["x"]},
+                  {"slug":"anthropic","name":"Anthropic","aliases":["claude"],"models":["y"]}
+                ]}""",
+            ),
+        )
+        assertEquals("anthropic", rows.rowNamed("anthropic")?.name)
+        assertEquals("anthropic", rows.rowNamed(" Anthropic ")?.name)
+        assertEquals("anthropic", rows.rowNamed("CLAUDE")?.name)
+        assertNull(rows.rowNamed(""))
+        assertNull(rows.rowNamed("   "))
     }
 
     @Test
@@ -160,6 +198,48 @@ class ModelDefaultsTest {
         )
         assertEquals("m", d.model)
         assertEquals("low", d.reasoning)
+    }
+
+    private fun enqueueOptionsFlow() {
+        server.enqueue(MockResponse().setBody("""{"providers":[{"slug":"p","models":["m"]}]}"""))
+        server.enqueue(MockResponse().setBody("""{"model":"m","provider":"p"}"""))
+        server.enqueue(MockResponse().setBody("""{"agent":{"reasoning_effort":"low"}}"""))
+    }
+
+    @Test
+    fun `load with refresh retries without the refresh parameter on 400 or 422`() = runBlocking {
+        for (status in listOf(400, 422)) {
+            server.enqueue(MockResponse().setResponseCode(status).setBody("bad request"))
+            enqueueOptionsFlow()
+            val d = api().load("default", refresh = true)
+            assertEquals("m", d.model)
+            val first = server.takeRequest()
+            val second = server.takeRequest()
+            assertEquals("/api/model/options?explicit_only=true&refresh=true", first.path)
+            assertEquals("/api/model/options?explicit_only=true", second.path)
+            server.takeRequest()
+            server.takeRequest()
+        }
+    }
+
+    @Test
+    fun `load with refresh uses one options request when accepted`() = runBlocking {
+        enqueueOptionsFlow()
+        val d = api().load("default", refresh = true)
+        assertEquals("m", d.model)
+        assertEquals("/api/model/options?explicit_only=true&refresh=true", server.takeRequest().path)
+        server.takeRequest()
+        server.takeRequest()
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `load without refresh sends only explicit_only`() = runBlocking<Unit> {
+        enqueueOptionsFlow()
+        api().load("default", refresh = false)
+        assertEquals("/api/model/options?explicit_only=true", server.takeRequest().path)
+        server.takeRequest()
+        server.takeRequest()
     }
 
     @Test
