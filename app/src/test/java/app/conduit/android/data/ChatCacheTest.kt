@@ -430,4 +430,15 @@ class ChatCacheTest {
         cache.wipeDashboard("https://one.example")
         assertNull(cache.loadBots("https://one.example"))
     }
+
+    @Test
+    fun `the bot roster normalizes dashboard casing and trailing slashes`() {
+        val cache = cache()
+        val roster = BotRosterParse.roster(Json.parseToJsonElement("""{"profiles":[{"name":"atlas"}]}"""))!!
+        cache.saveBots("https://ONE.Example/", roster)
+        assertEquals(listOf("atlas"), cache.loadBots("https://one.example")!!.bots.map { it.name })
+        assertEquals(listOf("atlas"), cache.loadBots("  HTTPS://one.example/// ")!!.bots.map { it.name })
+        cache.wipeDashboard("https://One.Example/")
+        assertNull(cache.loadBots("https://one.example"))
+    }
 }

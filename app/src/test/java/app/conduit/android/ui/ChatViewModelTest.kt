@@ -2237,4 +2237,79 @@ class ChatViewModelTest {
             storeScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }
     }
+
+    @Test
+    fun `forStored and forNew seed bot roster mentions and model from ChatCache before socket opens`() = runTest(dispatcher) {
+        val root = Files.createTempDirectory("chat-bot-seed-test").toFile()
+        try {
+            val cache = ChatCache(root)
+            val roster = app.conduit.android.proto.BotRosterParse.roster(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"profiles":[{"name":"mira","display_name":"Mira","ui_meta":{"hermes-bots":{"title":"Mira AI"}},"model":"claude-sonnet-4","provider":"anthropic"},{"name":"atlas","display_name":"Atlas"}]}""",
+                ),
+            )!!
+            cache.saveBots("https://dash.example", roster)
+            val conn = FakeConnection().apply {
+                saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
+                state.value = SocketState.Connecting
+                botRosterError = RpcSocketClosedException("closed")
+            }
+
+            val storedVm = ChatViewModel.forStored(conn, stored, cache = cache, profile = "mira")
+            // Immediately populated synchronously before any coroutine finishes.
+            assertEquals(listOf("mira", "atlas"), storedVm.botRoster.value.map { it.name })
+            assertEquals("Mira AI", storedVm.resolvedAgentName())
+            assertEquals("claude-sonnet-4", storedVm.modelState.value.model)
+            assertEquals("anthropic", storedVm.modelState.value.provider)
+            storedVm.onComposerChange("@at")
+            assertEquals(listOf("atlas"), storedVm.mentionSuggestions.value.map { it.tag })
+
+            val newVm = ChatViewModel.forNew(conn, profile = "mira", cache = cache)
+            assertEquals(listOf("mira", "atlas"), newVm.botRoster.value.map { it.name })
+            assertEquals("claude-sonnet-4", newVm.modelState.value.model)
+            assertEquals("anthropic", newVm.modelState.value.provider)
+
+            // Reconnecting refreshes the live roster even though cache already seeded _botRoster.
+            val liveRoster = app.conduit.android.proto.BotRosterParse.roster(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"profiles":[{"name":"mira","display_name":"Mira Live"}]}""",
+                ),
+            )!!
+            conn.botRosterError = null
+            conn.botRosterResult = liveRoster
+            conn.state.value = SocketState.Open
+            conn.emitReconnected()
+            advanceUntilIdle()
+            assertEquals("Mira Live", storedVm.botRoster.value.single().displayName)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `onReconnected launches loadBusyInputMode concurrently without blocking roster refresh`() = runTest(dispatcher) {
+        val busyGate = kotlinx.coroutines.CompletableDeferred<app.conduit.android.data.BusyInputMode>()
+        val rosterCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val base = FakeConnection().apply {
+            saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
+            state.value = SocketState.Open
+        }
+        val conn = object : ConduitConnection by base {
+            override suspend fun busyInputMode(): app.conduit.android.data.BusyInputMode = busyGate.await()
+            override suspend fun botRoster(): BotRosterSnapshot? {
+                rosterCalled.complete(Unit)
+                return null
+            }
+        }
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        base.emitReconnected()
+        advanceUntilIdle()
+        // Even while busyInputMode() is still suspended, roster refresh was already triggered.
+        assertTrue(rosterCalled.isCompleted)
+        busyGate.complete(app.conduit.android.data.BusyInputMode.Steer)
+        advanceUntilIdle()
+        assertEquals(app.conduit.android.data.BusyInputMode.Steer, vm.busyInputMode.value)
+    }
 }

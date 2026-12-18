@@ -24,7 +24,9 @@ There are seven outcomes:
 1. **Password.** A provider advertises `"supports_password": true` and no
    interactive provider is in play. You sign in with username and password;
    Conduit logs in for session cookies, then mints a single-use WebSocket
-   ticket (`POST /api/auth/ws-ticket`) for the chat socket. No password is
+   ticket (`POST /api/auth/ws-ticket`) for the chat socket. Reconnects reuse
+   the in-memory session cookies to mint fresh tickets in one round-trip,
+   falling back to password login if the server rejects them. No password is
    sent beyond login. The username and password fields carry Android autofill
    hints, while the address, Cloudflare Access, and session-token fields opt
    out so password managers fill the right inputs.
@@ -525,10 +527,13 @@ of each file) and **Live Pages** are **not ported**.
 ### Bots before the connection is up
 
 The bot roster is saved on the phone (`bots.json` in the offline chat copy,
-one per dashboard; Sign Out and Remove Dashboard delete it). A cold launch
-shows the saved bots at once, and the live roster replaces them once the
-socket opens. Tapping a bot before then opens the chat the roster names for
-it, so a message typed there waits ("Sends when connected") and goes out
+one per dashboard, normalized by URL; Sign Out and Remove Dashboard delete it)
+and updated whenever any screen fetches the live roster. A cold launch
+shows the saved bots at once in Bots, populates the Chats profile switcher,
+and seeds an opened chat's header name/avatar, `@mention` autocomplete, and
+model chip before the socket opens; the live roster replaces them once the
+connection is up. Tapping a bot before then opens the chat the roster names
+for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
 
 ### BotWork: workstreams beside the Bot Chat

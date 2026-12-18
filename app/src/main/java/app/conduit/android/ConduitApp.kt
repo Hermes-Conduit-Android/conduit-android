@@ -624,6 +624,12 @@ class ConduitApp : Application() {
             )
         }
         connection.onBotRosterLoaded = { snapshot ->
+            val dashboardUrl = currentDashboardScope()
+            if (dashboardUrl.isNotEmpty()) {
+                appScope.launch(Dispatchers.IO) {
+                    chatCache.saveBots(dashboardUrl, snapshot)
+                }
+            }
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) {
                 pushStore.directKnownProfiles = names

@@ -83,8 +83,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## Packages
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
-  profiles, sessions, prompts, approvals); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
-  (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
+  profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
+  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `DiagLog` (`data/DiagLog.kt`) keeps the
   in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
@@ -221,7 +222,9 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
   `AuthMode` (`net/DashboardAuth.kt`) carries it: `Token` (pre-issued, header `X-Hermes-Session-Token`, ws `?token=`; loopback uses
   `mode = null` and scrapes `__HERMES_SESSION_TOKEN__` from `GET /` fresh per connect), `Password` (`POST /auth/password-login`
-  cookies → `POST /api/auth/ws-ticket`), `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
+  cookies → `POST /api/auth/ws-ticket`; `Connection` caches the discovered provider and session cookies in memory for the active
+  dashboard credentials so reconnects and side sockets mint tickets in 1 RTT, falling back to login — and re-probing providers if
+  refused — on auth rejection while clearing the cache on sign-out, dashboard switch, or credential change), `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
   `POST /auth/native/token`, refreshed at `/auth/native/refresh`; the bearer then mints the ws-ticket), or `CookieSession`
   (sanitized dashboard-origin cookies harvested by `ui/LegacyBrowserSignInSheet.kt` from an embedded WebView sign-in sheet;
   sent as `Cookie` on REST and used to mint `/api/auth/ws-ticket`, with rotated `Set-Cookie` persisted per dashboard in

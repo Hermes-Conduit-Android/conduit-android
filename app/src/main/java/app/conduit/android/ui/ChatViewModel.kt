@@ -494,8 +494,15 @@ class ChatViewModel(
 
     /** The bot roster @mentions resolve against, read when the chat opens. */
     @Volatile private var mentionRoster: List<app.conduit.android.proto.BotProfile> = emptyList()
+    @Volatile private var liveRosterLoaded: Boolean = false
 
     init {
+        val cachedBots = cacheDashboard?.takeIf { it.isNotBlank() }?.let { cache?.loadBots(it)?.bots }.orEmpty()
+        if (cachedBots.isNotEmpty()) {
+            mentionRoster = cachedBots
+            _botRoster.value = cachedBots
+            seedModelFromRoster(cachedBots)
+        }
         loadMentionRoster()
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
@@ -932,8 +939,10 @@ class ChatViewModel(
     private fun loadMentionRoster() {
         viewModelScope.launch {
             try {
-                mentionRoster = connection.botRoster()?.bots.orEmpty()
+                val snapshot = connection.botRoster() ?: return@launch
+                mentionRoster = snapshot.bots
                 _botRoster.value = mentionRoster
+                liveRosterLoaded = true
                 seedModelFromRoster(mentionRoster)
                 // The roster arrives after the first keystrokes: offer again.
                 refreshSuggestions(_composer.value)
@@ -2883,8 +2892,8 @@ class ChatViewModel(
                     cacheTranscript()
                     if (_title.value == null) loadSessionRow()
                 }
-                loadBusyInputMode()
-                if (_botRoster.value.isEmpty()) loadMentionRoster()
+                viewModelScope.launch { loadBusyInputMode() }
+                if (!liveRosterLoaded || _botRoster.value.isEmpty()) loadMentionRoster()
                 if (_modelState.value.providers.isEmpty()) loadModelCatalog(force = false)
             } catch (t: Throwable) {
                 if (!isSocketDown(t)) {
