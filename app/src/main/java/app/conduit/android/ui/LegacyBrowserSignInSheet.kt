@@ -288,7 +288,8 @@ fun LegacyBrowserSignInSheet(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     progress = 100
-                                    loadFailed = false
+                                    // A failed load still calls onPageFinished right
+                                    // after onReceivedError; keep loadFailed as set.
                                     checkSignedInPage(url)
                                 }
 
