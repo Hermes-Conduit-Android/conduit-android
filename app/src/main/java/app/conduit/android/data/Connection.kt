@@ -2735,10 +2735,11 @@ class Connection(
     }
 
     /**
-     * Persist a rotated [AuthMode.CookieSession], but only while the same
-     * dashboard/profile is still on a cookie session. During `signIn`'s
-     * initial connect the rotation is held for `signIn` to save on success,
-     * so a failed attempt never replaces the saved dashboard.
+     * Persist a rotated [AuthMode.CookieSession] while the same dashboard is
+     * still on a cookie session (session cookies are dashboard-wide, so this
+     * also applies after `switchProfile()`). During `signIn`'s initial connect
+     * the rotation is held for `signIn` to save on success, so a failed attempt
+     * never replaces the saved dashboard.
      */
     private suspend fun onCookieSessionRotated(
         source: Credentials,

@@ -360,6 +360,10 @@ class ConnectionTest {
         val conn = connection()
         val cookieMode = AuthMode.CookieSession("session=old")
         conn.signIn(Credentials(baseUrl = baseUrl(), mode = cookieMode, profile = "default"))
+        // Warm `rest` before switching: without an existing DashboardHttp,
+        // the rotation callback would only be exercised by a fresh client
+        // rather than the kept one.
+        conn.sessionMessages("s0")
         conn.switchProfile(Credentials(baseUrl = baseUrl(), mode = cookieMode, profile = "work"))
 
         conn.sessionMessages("s1")
