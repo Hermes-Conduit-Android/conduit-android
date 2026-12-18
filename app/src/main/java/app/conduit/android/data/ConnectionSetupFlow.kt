@@ -7,7 +7,7 @@ enum class SetupAnswer { YES, NO, UNKNOWN }
 enum class AccessMethod { LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY }
 
 /** One screen of the guided Connection Setup (iOS `ConnectionSetupStep`, the first-run part). */
-enum class SetupStep { DASHBOARD, ACCESS_METHOD, LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY, DONE }
+enum class SetupStep { DASHBOARD, ACCESS_METHOD, LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY, CONNECTION_DETAILS, DONE }
 
 /**
  * The copyable "Ask Hermes" prompts (iOS `ConnectionSetupPrompt`, copied word
@@ -52,6 +52,8 @@ data class SetupFlow(
     val path: List<SetupStep> = listOf(SetupStep.DASHBOARD),
     val dashboardAnswer: SetupAnswer? = null,
     val method: AccessMethod? = null,
+    val draft: ConnectionSetupDraft = ConnectionSetupDraft(),
+    val validationError: ConnectionSetupValidationError? = null,
 ) {
     val step: SetupStep get() = path.last()
     val canGoBack: Boolean get() = path.size > 1
@@ -66,7 +68,8 @@ data class SetupFlow(
 
     private fun advance(to: SetupStep) = copy(path = path + to)
 
-    fun back(): SetupFlow = if (canGoBack) copy(path = path.dropLast(1)) else this
+    fun back(): SetupFlow =
+        if (canGoBack) copy(path = path.dropLast(1), validationError = null) else this
 
     fun answerDashboard(answer: SetupAnswer): SetupFlow {
         val next = copy(dashboardAnswer = answer)
@@ -85,12 +88,42 @@ data class SetupFlow(
             AccessMethod.CLOUDFLARE -> SetupStep.CLOUDFLARE
             AccessMethod.REVERSE_PROXY -> SetupStep.REVERSE_PROXY
         }
-        return copy(method = method).advance(to)
+        return copy(
+            method = method,
+            draft = draft.copy(accessMethod = method, usesExistingAddress = false),
+        ).advance(to)
     }
 
-    /** "I have the connection details" on a branch screen. */
+    /** "I have the connection details" on a branch screen: opens the address form. */
     fun confirmDetailsReady(): SetupFlow =
-        if (step in BRANCHES) advance(SetupStep.DONE) else this
+        if (step in BRANCHES) advance(SetupStep.CONNECTION_DETAILS) else this
+
+    /** Edits the address form; any change clears the previous validation error. */
+    fun updateDraft(draft: ConnectionSetupDraft): SetupFlow =
+        if (step == SetupStep.CONNECTION_DETAILS) copy(draft = draft, validationError = null) else this
+
+    /** The dashboard address the form currently builds, or null while it is incomplete. */
+    val builtAddress: String?
+        get() = try {
+            ConnectionSetupAddressBuilder.build(draft)
+        } catch (_: ConnectionSetupValidationError) {
+            null
+        }
+
+    /**
+     * "Continue" on the address form: validates and builds the address with
+     * [ConnectionSetupAddressBuilder], moving to the hand-off only when it is
+     * valid; a failure stays on the form with its message.
+     */
+    fun submitDetails(): SetupFlow {
+        if (step != SetupStep.CONNECTION_DETAILS) return this
+        return try {
+            ConnectionSetupAddressBuilder.build(draft)
+            copy(validationError = null).advance(SetupStep.DONE)
+        } catch (e: ConnectionSetupValidationError) {
+            copy(validationError = e)
+        }
+    }
 
     /** The Ask Hermes prompt shown on the current screen, if any. */
     val prompt: SetupPrompt?

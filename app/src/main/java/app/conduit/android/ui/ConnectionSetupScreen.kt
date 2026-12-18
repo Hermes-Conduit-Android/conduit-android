@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.ConnectionSetupHandoff
 import app.conduit.android.data.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -40,7 +41,15 @@ fun ConnectionSetupScreen(
 ) {
     var guided by remember { mutableStateOf(false) }
     if (guided) {
-        ConnectionSetupAssistant(onChangeConnection = onChangeConnection, onClose = { guided = false })
+        ConnectionSetupAssistant(
+            onUseAddress = { address ->
+                // Signing out lands on the sign-in screen, which takes this
+                // address once when it opens.
+                ConnectionSetupHandoff.pendingAddress = address
+                onChangeConnection()
+            },
+            onClose = { guided = false },
+        )
         return
     }
     val scope = rememberCoroutineScope()

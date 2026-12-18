@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,7 +22,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.conduit.android.data.AccessMethod
+import app.conduit.android.data.ConnectionSetupAddressBuilder
+import app.conduit.android.data.ConnectionSetupDraft
+import app.conduit.android.data.ConnectionSetupScheme
 import app.conduit.android.data.SetupAnswer
 import app.conduit.android.data.SetupFlow
 import app.conduit.android.data.SetupPrompt
@@ -35,14 +41,15 @@ import app.conduit.android.ui.theme.ConduitColors
  * (Views/ConnectionSetupView.swift, first-run flow; routing in
  * [SetupFlow]). Two questions (is the dashboard running, how will this phone
  * reach it), the checklist for the chosen way with a copyable "Ask Hermes"
- * prompt, then the hand-off to the sign-in screen where the address is typed.
- * Strictly opt-in and stores nothing. Not built: iOS's address form, staged
- * connection test, review, repair mode and TLS pages; a Cloudflare Access
- * service token is entered on the sign-in screen or under Settings >
+ * prompt, the address form ([ConnectionSetupDraft] /
+ * [ConnectionSetupAddressBuilder]), then the hand-off of the built address to
+ * the sign-in screen. Strictly opt-in and stores nothing. Not built yet:
+ * iOS's staged connection test, review, repair mode and TLS pages; a Cloudflare
+ * Access service token is entered on the sign-in screen or under Settings >
  * Connection.
  */
 @Composable
-fun ConnectionSetupAssistant(onChangeConnection: () -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
+fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
     var flow by remember { mutableStateOf(SetupFlow()) }
     var notSure by remember { mutableStateOf(false) }
     val onBack = { if (flow.canGoBack) flow = flow.back() else onClose() }
@@ -142,15 +149,105 @@ fun ConnectionSetupAssistant(onChangeConnection: () -> Unit, onClose: () -> Unit
                 note = tr("Conduit will not ask you to expose a raw public port, create firewall rules, or bypass certificate checks."),
                 onReady = { flow = flow.confirmDetailsReady() },
             )
+            SetupStep.CONNECTION_DETAILS -> {
+                val draft = flow.draft
+                val method = flow.method
+                InfoSection(tr(draft.methodTitle)) {
+                    val usesFullURL = draft.usesExistingAddress || method == AccessMethod.REVERSE_PROXY || method == AccessMethod.CLOUDFLARE
+                    when {
+                        draft.usesExistingAddress -> {
+                            Footnote(tr("Review or edit your current dashboard address, including its port and path."))
+                            SetupField(
+                                label = tr("Dashboard address"),
+                                value = draft.existingServerURL,
+                                enabled = true,
+                            ) { flow = flow.updateDraft(draft.copy(existingServerURL = it)) }
+                        }
+                        method == AccessMethod.LAN -> {
+                            Footnote(tr("Enter the local IP address and port Hermes gave you. You don’t need to type http://."))
+                            SetupField(
+                                label = tr("Private LAN IP address"),
+                                value = draft.lan.host,
+                                enabled = true,
+                            ) { flow = flow.updateDraft(draft.copy(lan = draft.lan.copy(host = it))) }
+                            SetupField(
+                                label = tr("Port"),
+                                value = draft.lan.port,
+                                enabled = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                            ) { flow = flow.updateDraft(draft.copy(lan = draft.lan.copy(port = it))) }
+                        }
+                        method == AccessMethod.TAILSCALE -> {
+                            Footnote(tr("Enter the Tailscale hostname or address Hermes gave you. Tailscale Serve hostnames use HTTPS; leave the port blank unless Hermes supplied one."))
+                            SetupField(
+                                label = tr("Tailscale hostname / address"),
+                                value = draft.tailscale.host,
+                                enabled = true,
+                                keyboardOptions = KeyboardOptions(
+                                    autoCorrectEnabled = false,
+                                    capitalization = KeyboardCapitalization.None,
+                                ),
+                            ) { flow = flow.updateDraft(draft.copy(tailscale = draft.tailscale.copy(host = it))) }
+                            SetupField(
+                                label = tr("Port (optional)"),
+                                value = draft.tailscale.port,
+                                enabled = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                            ) { flow = flow.updateDraft(draft.copy(tailscale = draft.tailscale.copy(port = it))) }
+                            if (!ConnectionSetupAddressBuilder.isServeHostname(draft.tailscale.host)) {
+                                Text(
+                                    tr("Scheme"),
+                                    color = ConduitColors.TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    ConnectionSetupScheme.entries.forEach { scheme ->
+                                        val label = scheme.rawValue.uppercase()
+                                        AnswerRow(label, draft.tailscaleScheme == scheme) {
+                                            flow = flow.updateDraft(draft.copy(tailscaleScheme = scheme))
+                                        }
+                                    }
+                                }
+                                Footnote(tr("For a direct address, choose the scheme Hermes supplied."))
+                            }
+                        }
+                        usesFullURL -> {
+                            Footnote(tr("Paste the full HTTPS dashboard address Hermes supplied, including any port or path."))
+                            SetupField(
+                                label = tr("Dashboard address"),
+                                value = draft.reverseProxyURL,
+                                enabled = true,
+                                keyboardOptions = KeyboardOptions(
+                                    autoCorrectEnabled = false,
+                                    capitalization = KeyboardCapitalization.None,
+                                ),
+                            ) { flow = flow.updateDraft(draft.copy(reverseProxyURL = it)) }
+                        }
+                        else -> Footnote(tr("Choose a connection method"))
+                    }
+                    flow.validationError?.let { error ->
+                        Text(error.message, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                    } ?: flow.builtAddress?.let { address ->
+                        MetricRow(tr("Dashboard address"), address)
+                    }
+                    ActionButton(tr("Continue"), ConduitColors.Accent) { flow = flow.submitDetails() }
+                }
+            }
             SetupStep.DONE -> InfoSection(tr("You have what you need")) {
+                val address = flow.builtAddress
                 if (fromSignIn) {
-                    // First run (iOS login screen entry): the hand-off is back
-                    // to the address field, not a Change Connection sign-out.
+                    // First run (iOS login screen entry): the hand-off fills the
+                    // address field, not a Change Connection sign-out.
                     Footnote(tr("Next, enter the address Hermes gave you on the sign-in screen."))
-                    ActionButton(tr("Enter the address"), ConduitColors.Accent, onClick = onClose)
+                    ActionButton(tr("Enter the address"), ConduitColors.Accent) {
+                        if (address != null) onUseAddress(address) else onClose()
+                    }
                 } else {
                     Footnote(tr("Next, enter the address Hermes gave you on the sign-in screen. Change Connection signs out of this dashboard so you can enter it."))
-                    ActionButton(tr("Change Connection"), ConduitColors.Accent, onClick = onChangeConnection)
+                    ActionButton(tr("Change Connection"), ConduitColors.Accent) {
+                        if (address != null) onUseAddress(address) else onClose()
+                    }
                     ActionButton(tr("Done"), ConduitColors.Aura, onClick = onClose)
                 }
             }
@@ -236,5 +333,27 @@ private fun AskHermesPrompt(prompt: SetupPrompt) {
             clipboard.setText(AnnotatedString(tr(prompt.text)))
             copied = true
         }
+    }
+}
+
+/** One labelled text input in the address form. */
+@Composable
+private fun SetupField(
+    label: String,
+    value: String,
+    enabled: Boolean,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+    onChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = ConduitColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = keyboardOptions,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

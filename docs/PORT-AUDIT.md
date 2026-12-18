@@ -64,7 +64,7 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 - **Health background sync and HealthKit-only groups.** Background delivery / periodic sync, HealthKit-only groups and metrics (Mobility, Symptoms, Hearing), detailed raw readings, logged records, cycle days, the read log, and `/voice-tools` reads.
 - **MCP flows.** Bot-editor MCP setup flows beyond the on/off switches: catalog, API keys, OAuth, and Add Server from the bot context. (The separate connector OAuth gap above is the verified Skills & tools entry.)
 - **Combined dashboards.** The merged multi-dashboard view, with the related dropped sign-in items Pair a Computer and the Last used marker. (Saved-dashboard badge colours exist in `ui/theme/ConduitBadges.kt`; that is not the merged view.)
-- **Setup-assistant gaps.** The iOS address form, staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages (`ui/ConnectionSetupAssistant.kt` KDoc lists these as not built; not re-verified end to end on 2026-12-13).
+- **Setup-assistant gaps.** The guided wizard's address form is built (`data/ConnectionSetupDraft.kt`: LAN host/port, Tailscale Serve/direct with scheme choice, reverse proxy/Cloudflare HTTPS URL, existing address, IPv6, validation messages; it hands the built address to the sign-in field or after Change Connection signs out). Still not built: staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages (`ui/ConnectionSetupAssistant.kt` KDoc).
 - **Light-mode risk.** Roughly 178 hardcoded colours at audit time; Light mode unverified screen by screen, especially `ReviewCard` and `InfoCardViews`.
 
 ## Suggested order

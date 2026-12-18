@@ -46,6 +46,7 @@ import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
+import app.conduit.android.data.ConnectionSetupHandoff
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.SharedPictureKind
@@ -741,6 +742,11 @@ fun AppNav(
                     vm.applyConnectLink(it)
                     ConnectLinkBus.consume()
                 }
+            }
+            // Guided Connection Setup hands its built address to the field
+            // once; the operator confirms with Continue as usual.
+            LaunchedEffect(Unit) {
+                ConnectionSetupHandoff.take()?.let { vm.onUrlChange(it) }
             }
             SignInScreen(
                 viewModel = vm,

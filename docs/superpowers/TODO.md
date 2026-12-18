@@ -55,7 +55,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 ### Appearance and connection setup
 
 - **App icon choice — deliberately skipped (rationale preserved).** iOS ships two icons (`Light.appiconset`, `AlternateIcons`) and both are the creator's Conduit-chan artwork, which must not be committed here. The Android launcher icon stays as is.
-- **Connection Setup assistant sub-gaps.** iOS' address form, staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages are not built (`ui/ConnectionSetupAssistant.kt` KDoc, checked 2026-12-13).
+- **Connection Setup assistant sub-gaps.** The address form is built (`data/ConnectionSetupDraft.kt`, `ui/ConnectionSetupAssistant.kt`); iOS' staged connection test, review step, Repair mode, and Cloudflare Access / TLS pages are not built yet.
 
 ### Risks and phone checks
 
