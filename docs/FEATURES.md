@@ -300,6 +300,19 @@ device cannot scan, the sheet says to type or paste the address instead.
 
 ## Chat, workstreams, and rich rendering
 
+### Messages sent while offline
+
+A message sent while the connection is down waits in the chat ("Sends when
+connected"). Waiting messages are saved on the phone (`held-sends.json`,
+deleted on Sign Out), so they survive the app being closed. When the
+connection comes up, an open chat sends its own. For a chat no screen has
+open, the app resumes it and sends its plain messages in the order they were
+typed, only to the dashboard they were written for; each stays saved until
+its send returns. Steer, queue and interrupt messages, and one that may
+already have reached Hermes (a timeout or a dropped answer), wait for their
+chat, which checks the transcript before sending again. A chat opened while
+the app is sending its messages waits for it, so order holds.
+
 ### Thinking orbs (activity-mapped working states)
 
 Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.

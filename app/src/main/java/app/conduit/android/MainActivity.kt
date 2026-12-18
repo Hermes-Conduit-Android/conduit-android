@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.conduit.android.ui.BiometricAuth
+import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -102,6 +103,7 @@ class MainActivity : FragmentActivity() {
     private fun signOutFromLock() {
         val app = application as ConduitApp
         LegacyWebViewCookies.clearAll()
+        HeldSends.clear()
         app.connection.signOut()
         app.chatShortcuts.clear()
         app.screenQuestions.discardAll()
