@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.BadParcelableException
 import android.os.Bundle
 import android.os.Looper
+import android.provider.Settings
 import app.conduit.android.MainActivity
 import app.conduit.android.R
 import kotlinx.coroutines.CompletableDeferred
@@ -331,6 +332,11 @@ class SendToHermesActionTest {
             signedIn = true
             locked = false
         }
+        // The Sending screen shows ConduitLiveDot, an infinite pulse animation. With animations on,
+        // ShadowLooper.idle() never drains the Choreographer frame queue and Robolectric's
+        // ShadowTrace queue grows until the test JVM runs out of heap. Reduce Motion (animator
+        // scale 0) renders the dot statically, exactly like a device with animations turned off.
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         val controller = Robolectric.buildActivity(ConduitActionActivity::class.java, intent).setup()
         shadowOf(Looper.getMainLooper()).idle()
         try {
@@ -386,6 +392,11 @@ class SendToHermesActionTest {
             signedIn = true
             locked = false
         }
+        // The Sending screen shows ConduitLiveDot, an infinite pulse animation. With animations on,
+        // ShadowLooper.idle() never drains the Choreographer frame queue and Robolectric's
+        // ShadowTrace queue grows until the test JVM runs out of heap. Reduce Motion (animator
+        // scale 0) renders the dot statically, exactly like a device with animations turned off.
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         val controller = Robolectric.buildActivity(ConduitActionActivity::class.java, intent).setup()
         shadowOf(Looper.getMainLooper()).idle()
         val saved = Bundle()
