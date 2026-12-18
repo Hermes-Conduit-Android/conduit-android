@@ -866,6 +866,7 @@ class Connection(
      */
     internal val dockGeneration = java.util.concurrent.atomic.AtomicLong()
     private val dockRosterRequest = java.util.concurrent.atomic.AtomicLong()
+    private val dockRosterApplied = java.util.concurrent.atomic.AtomicLong()
     var onDockAvatar: ((Long, String, ByteArray) -> Unit)? = null
     var onDockSessionChanged: ((Boolean) -> Unit)? = null
     var onDockRoster: ((Long, List<app.conduit.android.proto.BotProfile>?) -> Unit)? = null
@@ -879,14 +880,27 @@ class Connection(
         val generation = socket.openedGeneration
         val dockSession = dockGeneration.get()
         fun current() = owner != null && activeDockCredentials() == owner &&
-            socket.openedGeneration == generation && dockGeneration.get() == dockSession && dockRosterRequest.get() == request
+            socket.openedGeneration == generation && dockGeneration.get() == dockSession
+        // Apply the newest completed request even when a later one is still in
+        // flight: dropping a valid response for "a newer request exists" left
+        // the cold-start dock cache empty and resolveDockTap wrongly failed.
+        fun apply(roster: List<app.conduit.android.proto.BotProfile>?) {
+            if (!current()) return
+            val newest = synchronized(this@Connection) {
+                if (request < dockRosterApplied.get()) false else {
+                    dockRosterApplied.set(request)
+                    true
+                }
+            }
+            if (newest) onDockRoster?.invoke(dockSession, roster)
+        }
         val snapshot = try {
             BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))
         } catch (e: Exception) {
-            if (e !is CancellationException && current()) onDockRoster?.invoke(dockSession, null)
+            if (e !is CancellationException && current()) apply(null)
             throw e
         }
-        if (current()) onDockRoster?.invoke(dockSession, snapshot?.bots)
+        apply(snapshot?.bots)
         snapshot?.let { onBotRosterLoaded?.invoke(it) }
         return snapshot
     }

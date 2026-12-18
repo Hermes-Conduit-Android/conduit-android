@@ -326,7 +326,10 @@ internal suspend fun resolveDockTap(
     if (target() != selected) return null
     return try {
         val bot = connection.botRoster()?.bots?.singleOrNull(selected::matches) ?: return null
-        fun stillAuthorized() = target() == selected && cachedMatches(selected, bot, app.agentDock.bots())
+        // The server roster just verified this tap; only re-check the local
+        // cache when it actually has a roster (cold start may still be empty).
+        fun stillAuthorized() = target() == selected &&
+            (app.agentDock.bots()?.let { cachedMatches(selected, bot, it) } ?: true)
         if (!stillAuthorized()) return null
         val rows = connection.findBotChatSession(bot.name) ?: return null
         val id = dockChat(bot, rows) ?: return null
