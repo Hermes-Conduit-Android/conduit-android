@@ -58,29 +58,31 @@ class KanbanComposerTest {
     @Test
     fun `an edit keeps an unknown server priority untouched`() {
         val odd = KanbanTask(id = "t", title = "Old", status = "todo", priority = 7)
-        // The picker has no chip for 7, but the form must start from 7 so an
-        // untouched edit sends no priority (it must not reset the task to 0).
-        assertEquals(7, odd.initialComposerPriority())
-        assertTrue(KanbanRequests.taskPatch(odd, "Old", "", odd.initialComposerPriority(), "todo").isEmpty())
-        assertEquals(0, KanbanTask(id = "t", title = "Old", status = "todo").initialComposerPriority())
+        // The form seeds priority from the task's own value (7), unclamped:
+        // an untouched edit sends no priority, and a title-only edit sends
+        // just the title (it must not reset the task to 0).
+        assertTrue(KanbanRequests.taskPatch(odd, "Old", "", 7, "todo").isEmpty())
+        val retitled = KanbanRequests.taskPatch(odd, "New", "", 7, "todo")
+        assertEquals("New", retitled["title"]!!.jsonPrimitive.content)
+        assertFalse(retitled.containsKey("priority"))
     }
 
     @Test
     fun `switching the workspace kind to scratch clears the hidden path`() {
-        val base = KanbanTaskDraft("Ship", "", 0, "todo", KanbanAssigneeSelection.InheritDefault, KanbanWorkspaceKind.Worktree, "/repo")
-        val scratch = base.withWorkspaceKind(KanbanWorkspaceKind.Scratch)
-        assertEquals(KanbanWorkspaceKind.Scratch, scratch.workspaceKind)
-        assertEquals("", scratch.workspacePath)
+        assertEquals("", KanbanWorkspaceKind.Scratch.pathOverride("/repo"))
+        assertEquals("/repo", KanbanWorkspaceKind.Dir.pathOverride("/repo"))
+        assertEquals("/repo", KanbanWorkspaceKind.Worktree.pathOverride("/repo"))
         // Otherwise the hidden field would fail validation with no way to clear it.
-        assertNull(KanbanComposerValidator.validate(scratch.title, scratch.workspaceKind, scratch.workspacePath))
-        assertEquals("/repo", base.withWorkspaceKind(KanbanWorkspaceKind.Dir).workspacePath)
+        assertNull(KanbanComposerValidator.validate("Ship", KanbanWorkspaceKind.Scratch, KanbanWorkspaceKind.Scratch.pathOverride("/repo")))
     }
 
     @Test
     fun `edit reassignment never resolves the create-time default`() {
-        assertEquals("ana", KanbanAssigneeSelection.Profile("ana").reassignProfile())
-        assertNull(KanbanAssigneeSelection.Parked.reassignProfile())
-        assertNull(KanbanAssigneeSelection.InheritDefault.reassignProfile())
+        assertEquals("ana", KanbanAssigneeSelection.Profile("ana").reassignProfile)
+        assertEquals("ana", KanbanAssigneeSelection.Profile(" ana ").reassignProfile)
+        assertNull(KanbanAssigneeSelection.Profile("  ").reassignProfile)
+        assertNull(KanbanAssigneeSelection.Parked.reassignProfile)
+        assertNull(KanbanAssigneeSelection.InheritDefault.reassignProfile)
     }
 
     @Test

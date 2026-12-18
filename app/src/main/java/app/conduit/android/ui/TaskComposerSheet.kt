@@ -7,12 +7,10 @@ import app.conduit.android.data.KanbanStatusPresentation
 import app.conduit.android.data.KanbanTask
 import app.conduit.android.data.KanbanTaskDraft
 import app.conduit.android.data.KanbanWorkspaceKind
-import app.conduit.android.data.initialComposerPriority
 import app.conduit.android.data.kanbanPriorityOptions
 import app.conduit.android.data.resolvedAssignee
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
-import app.conduit.android.data.withWorkspaceKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -89,7 +87,8 @@ fun TaskComposerSheet(
     var title by rememberSaveable(taskKey) { mutableStateOf(editingTask?.title ?: "") }
     var body by rememberSaveable(taskKey) { mutableStateOf(editingTask?.body ?: "") }
     var priority by rememberSaveable(taskKey) {
-        mutableStateOf(editingTask?.initialComposerPriority() ?: 0)
+        // The task's own value, unclamped: an unknown server priority survives an untouched edit.
+        mutableStateOf(editingTask?.priority ?: 0)
     }
     var lane by rememberSaveable(taskKey) { mutableStateOf(editingTask?.status ?: initialLane) }
     var assignee by rememberSaveable(taskKey, stateSaver = jsonSaver()) {
@@ -202,14 +201,17 @@ fun TaskComposerSheet(
             SheetSection(tr("Lands in")) {
                 ComposerChipRow {
                     lanes.forEach { presentation ->
+                        // A lane Hermes sets itself (Running, Review) is listed
+                        // for a task already in it: it can be returned to (so a
+                        // stray tap is undoable) but no other locked lane can be
+                        // picked, and taskPatch never sends an unchanged status.
+                        val current = presentation.rawValue == editingTask?.status
                         ComposerChip(
                             label = tr(presentation.displayName),
                             selected = lane == presentation.rawValue,
-                            // A lane Hermes sets itself (Running, Review) is
-                            // listed for a task already in it, but can't be picked.
-                            enabled = !isSaving && presentation.isManuallySelectable,
+                            enabled = !isSaving && (presentation.isManuallySelectable || current),
                         ) {
-                            if (presentation.isManuallySelectable) lane = presentation.rawValue
+                            lane = presentation.rawValue
                         }
                     }
                 }
@@ -282,10 +284,8 @@ fun TaskComposerSheet(
                                 selected = workspaceKind == kind,
                                 enabled = !isSaving,
                             ) {
-                                val next = KanbanTaskDraft(title, body, priority, lane, assignee, workspaceKind, workspacePath)
-                                    .withWorkspaceKind(kind)
-                                workspaceKind = next.workspaceKind
-                                workspacePath = next.workspacePath
+                                workspaceKind = kind
+                                workspacePath = kind.pathOverride(workspacePath)
                             }
                         }
                     }
@@ -363,9 +363,11 @@ private fun ComposerChipRow(content: @Composable () -> Unit) {
 /** One choice's chip, drawn like the board's segment chip: filled when selected. */
 @Composable
 private fun ComposerChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    // Disabled is 45% opacity (STYLE.md) — but a selected chip keeps its contrast.
+    val alpha = if (!enabled && !selected) 0.45f else 1f
     Text(
         text = label,
-        color = if (selected) ConduitColors.TextPrimary else ConduitColors.TextSecondary,
+        color = (if (selected) ConduitColors.TextPrimary else ConduitColors.TextSecondary).copy(alpha = alpha),
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
             .background(
