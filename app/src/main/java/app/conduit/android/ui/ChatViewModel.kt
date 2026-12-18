@@ -3018,15 +3018,25 @@ class ChatViewModel(
             }
             // The app's send may have reached Hermes: the next resume checks the transcript first.
             if (current.possiblySent && !held.possiblySent) return
+            if (!HeldSends.markSending(key, held.id)) continue
             try {
                 deliver(target, held.mode, held.text, submissionId = current.submissionId.ifBlank { held.id })
                 HeldSends.remove(key, held.id)
                 markHeldDelivered(held.id)
             } catch (t: Throwable) {
+                if (t is CancellationException && t !is TimeoutCancellationException) {
+                    HeldSends.markPending(key, held.id, possiblySent = true, clearError = false)
+                    throw t
+                }
                 if (t is RpcSocketClosedException) {
                     // Keep it (and everything after it) held and in order; note
                     // whether it may already have reached Hermes.
-                    if (!certainlyNotSent(t)) HeldSends.markPossiblySent(key, held.id)
+                    HeldSends.markPending(
+                        key,
+                        held.id,
+                        possiblySent = if (!certainlyNotSent(t)) true else current.possiblySent,
+                        clearError = false,
+                    )
                     return
                 }
                 // As iOS: a send that fails is not left looking sent; its words
@@ -3558,14 +3568,18 @@ object HeldSends {
         list.firstOrNull()?.let { it.mode == HeldSendMode.Send && it.status == OutboxStatus.Pending } == true
     }
 
-    /** True when an off-screen chat of [dashboardScope] has a runnable plain-Send pending head entry. */
+    /**
+     * True when [dashboardScope] has a runnable plain-Send pending head entry.
+     * By default only off-screen chats count (for background drain eligibility);
+     * pass [includeOpen] = true when deciding whether JobScheduler should stay armed.
+     */
     @Synchronized
-    fun hasPendingForDashboard(dashboardScope: String): Boolean {
+    fun hasPendingForDashboard(dashboardScope: String, includeOpen: Boolean = false): Boolean {
         val scope = normalizeDashboardScope(dashboardScope)
         if (scope.isEmpty()) return false
         return bySession.entries.any { (key, list) ->
             val first = list.firstOrNull() ?: return@any false
-            key !in screens.values &&
+            (includeOpen || key !in screens.values) &&
                 normalizeDashboardScope(first.dashboard) == scope &&
                 first.mode == HeldSendMode.Send &&
                 first.status == OutboxStatus.Pending

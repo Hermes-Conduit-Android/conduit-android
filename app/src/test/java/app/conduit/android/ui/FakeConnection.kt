@@ -60,6 +60,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     // send
     var sendError: Throwable? = null
+    var sendHandler: (suspend (id: String, text: String, images: List<String>, submissionId: String?) -> Unit)? = null
     val sendCalls = mutableListOf<Pair<String, String>>()   // (id, text)
     val sendImages = mutableListOf<List<String>>()   // the staged picture paths of each send
     val queuedSendImages = mutableListOf<List<String>>()   // the same, for each queued send
@@ -251,6 +252,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         sendCalls += id to text
         sendImages += images
         sendSubmissionIds += submissionId
+        sendHandler?.invoke(id, text, images, submissionId)
         sendError?.let { throw it }
     }
 

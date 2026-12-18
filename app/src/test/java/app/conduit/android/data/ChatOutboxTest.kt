@@ -5,11 +5,13 @@ import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.push.NotificationDetail
+import app.conduit.android.push.OutboxDrainJobService
 import app.conduit.android.push.OutboxRetryReceiver
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.ui.HeldSendMode
 import app.conduit.android.ui.HeldSends
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -424,5 +426,136 @@ class ChatOutboxTest {
         val previews = PushNotifier.formatOutboxFailure(item, "quota exceeded", NotificationDetail.Previews)
         assertEquals("Secret Project", previews.title)
         assertEquals("quota exceeded", previews.body)
+    }
+
+    @Test
+    fun `OutboxDrainJobService reschedules only on Retry and when unlocked with active pending`() {
+        assertTrue(OutboxDrainJobService.shouldReschedule(DrainResult.Retry))
+        assertFalse(OutboxDrainJobService.shouldReschedule(DrainResult.Deferred))
+        assertFalse(OutboxDrainJobService.shouldReschedule(DrainResult.Delivered))
+        assertFalse(OutboxDrainJobService.shouldReschedule(DrainResult.Idle))
+
+        assertTrue(OutboxDrainJobService.shouldReschedule(hasPendingForActiveDashboard = true, isLocked = false))
+        assertFalse(OutboxDrainJobService.shouldReschedule(hasPendingForActiveDashboard = true, isLocked = true))
+        assertFalse(OutboxDrainJobService.shouldReschedule(hasPendingForActiveDashboard = false, isLocked = false))
+        assertFalse(OutboxDrainJobService.shouldReschedule(hasPendingForActiveDashboard = false, isLocked = true))
+    }
+
+    @Test
+    fun `permanent resumeSession RpcError marks head Failed, notifies off-screen, and drains other chats`() = runTest {
+        HeldSends.add("s1", entry("deleted-chat", draftText = "draft-del", replyQuote = "quote-del"))
+        HeldSends.add("s2", entry("visible-deleted"))
+        HeldSends.add("s3", entry("ok"))
+        val notified = mutableListOf<String>()
+        val sent = mutableListOf<String>()
+        val scheduleUpdates = mutableListOf<Boolean>()
+        val controller = OutboxDrainController(
+            activeDashboardScope = { dashA },
+            isLocked = { false },
+            isSocketOpen = { true },
+            ensureConnecting = {},
+            awaitSocketOpen = { true },
+            resumeSession = { stored, _ ->
+                if (stored == "s1" || stored == "s2") throw RpcError(404, "not_found", null)
+                Resumed(ChatIds("live-$stored", stored), emptyList(), running = false)
+            },
+            sendMessage = { _, text, _ -> sent += text },
+            isChatVisible = { key, _, _ -> key == "s2" },
+            onEntryFailed = { key, failed, _ -> notified += "$key:${failed.id}" },
+            onScheduleChanged = { scheduleUpdates += it },
+        )
+
+        assertEquals(DrainResult.Delivered, controller.drainOnce())
+        val failed = HeldSends.all("s1").single()
+        assertEquals(OutboxStatus.Failed, failed.status)
+        assertEquals("draft-del", failed.draftText)
+        assertEquals("quote-del", failed.replyQuote)
+        assertEquals(listOf("s1:deleted-chat"), notified)
+        assertEquals(listOf("msg-ok"), sent)
+        assertEquals(listOf(false), scheduleUpdates)
+    }
+
+    @Test
+    fun `permanent resumeSession RpcError after dashboard switch returns Idle without failing entry`() = runTest {
+        HeldSends.add("s1", entry("a", dashboard = dashA))
+        var active = dashA
+        var notified = false
+        val controller = OutboxDrainController(
+            activeDashboardScope = { active },
+            isLocked = { false },
+            isSocketOpen = { true },
+            ensureConnecting = {},
+            awaitSocketOpen = { true },
+            resumeSession = { _, _ ->
+                active = dashB
+                throw RpcError(404, "not_found", null)
+            },
+            sendMessage = { _, _, _ -> error("should not send") },
+            onEntryFailed = { _, _, _ -> notified = true },
+        )
+
+        assertEquals(DrainResult.Idle, controller.drainOnce())
+        assertEquals(OutboxStatus.Pending, HeldSends.all("s1").single().status)
+        assertFalse(notified)
+    }
+
+    @Test
+    fun `retryable resumeSession failures keep entries Pending and return Retry`() = runTest {
+        HeldSends.add("s1", entry("io"))
+        HeldSends.add("s2", entry("sock"))
+        HeldSends.add("s3", entry("timeout"))
+        val controller = OutboxDrainController(
+            activeDashboardScope = { dashA },
+            isLocked = { false },
+            isSocketOpen = { true },
+            ensureConnecting = {},
+            awaitSocketOpen = { true },
+            resumeSession = { stored, _ ->
+                when (stored) {
+                    "s1" -> throw IOException("network reset")
+                    "s2" -> throw RpcSocketClosedException("socket closed")
+                    else -> {
+                        withTimeout(1) { delay(50) }
+                        error("should have timed out")
+                    }
+                }
+            },
+            sendMessage = { _, _, _ -> error("should not send") },
+        )
+
+        assertEquals(DrainResult.Retry, controller.drainOnce())
+        assertEquals(OutboxStatus.Pending, HeldSends.all("s1").single().status)
+        assertEquals(OutboxStatus.Pending, HeldSends.all("s2").single().status)
+        assertEquals(OutboxStatus.Pending, HeldSends.all("s3").single().status)
+    }
+
+    @Test
+    fun `hasPendingForDashboard respects includeOpen and scopes onScheduleChanged to active dashboard`() = runTest {
+        HeldSends.add("s-other", entry("b", dashboard = dashB))
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true))
+        assertTrue(HeldSends.hasPendingForDashboard(dashB, includeOpen = false))
+
+        val scheduleUpdates = mutableListOf<Boolean>()
+        val controller = OutboxDrainController(
+            activeDashboardScope = { dashA },
+            isLocked = { false },
+            isSocketOpen = { false },
+            ensureConnecting = {},
+            awaitSocketOpen = { false },
+            resumeSession = { _, _ -> error("should not resume") },
+            sendMessage = { _, _, _ -> error("should not send") },
+            onScheduleChanged = { scheduleUpdates += it },
+        )
+
+        assertEquals(DrainResult.Idle, controller.drainOnce())
+        assertEquals(listOf(false), scheduleUpdates)
+
+        HeldSends.add("s-open", entry("open", dashboard = dashA))
+        HeldSends.showing(Any(), "s-open")
+        assertFalse(HeldSends.hasPendingForDashboard(dashA))
+        assertTrue(HeldSends.hasPendingForDashboard(dashA, includeOpen = true))
+
+        assertEquals(DrainResult.Idle, controller.drainOnce())
+        assertEquals(listOf(false, true), scheduleUpdates)
     }
 }

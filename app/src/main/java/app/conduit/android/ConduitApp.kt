@@ -174,6 +174,22 @@ class ConduitApp : Application() {
                 ?.lowercase())
             ?.takeIf { it.isNotBlank() }
 
+    private fun currentDashboardScope(): String =
+        normalizeDashboardScope(connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
+
+    /** True when the active signed-in dashboard has any runnable plain-Send pending outbox entry. */
+    fun hasPendingOutboxForActiveDashboard(): Boolean =
+        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = true)
+
+    /** Keeps [OutboxDrainJobService] armed only while the active dashboard has pending entries and the app is unlocked. */
+    fun syncOutboxSchedule() {
+        if (hasPendingOutboxForActiveDashboard() && !appLock.locked.value) {
+            OutboxDrainJobService.schedule(this)
+        } else {
+            OutboxDrainJobService.cancel(this)
+        }
+    }
+
     /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
     val needsYouStore: NeedsYouStore = NeedsYouStore()
 
@@ -554,9 +570,7 @@ class ConduitApp : Application() {
         }
         pushSeen = FileSeenStore(File(filesDir, "e2e-seen.json"))
         notificationAvatarCache = NotificationAvatarCache(this)
-        val currentDashboardScope = {
-            normalizeDashboardScope((connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl))
-        }
+        val currentDashboardScope: () -> String = ::currentDashboardScope
         val scopedProfileKey = { profile: String ->
             val p = profile.trim().lowercase()
             val scope = currentDashboardScope()
@@ -620,23 +634,15 @@ class ConduitApp : Application() {
                 )
             },
             onScheduleChanged = { hasPending ->
-                if (hasPending) OutboxDrainJobService.schedule(this) else OutboxDrainJobService.cancel(this)
+                if (hasPending && !appLock.locked.value) {
+                    OutboxDrainJobService.schedule(this)
+                } else {
+                    OutboxDrainJobService.cancel(this)
+                }
             },
             sanitizeMessages = ChatViewModel::sanitizeSilenceMarkers,
             drainScope = appScope,
         )
-        if (HeldSends.hasPending()) {
-            OutboxDrainJobService.schedule(this)
-        }
-        appScope.launch {
-            HeldSends.revision.drop(1).collect {
-                if (HeldSends.hasPending()) {
-                    OutboxDrainJobService.schedule(this@ConduitApp)
-                } else {
-                    OutboxDrainJobService.cancel(this@ConduitApp)
-                }
-            }
-        }
         // Every notification category exists from the first launch, not only
         // once its first notification posts: Android Settings lists a channel
         // only after creation, and a channel's settings lock at creation, so
@@ -852,7 +858,11 @@ class ConduitApp : Application() {
             screenQuestions.discardAll()
             ThingLookupBus.consume()
             phoneSyncController.onSignedOut()
+            syncOutboxSchedule()
             syncDirectNotificationRuntime()
+        }
+        connection.onSignedIn = {
+            syncOutboxSchedule()
         }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
@@ -868,6 +878,7 @@ class ConduitApp : Application() {
             chatShortcuts.clear()
             screenQuestions.discardAll()
             ThingLookupBus.consume()
+            syncOutboxSchedule()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
             phoneSyncController.onDashboardChanged()
@@ -909,6 +920,12 @@ class ConduitApp : Application() {
                 } else {
                     connection.resumeSaved(restored)
                 }
+            }
+        }
+        syncOutboxSchedule()
+        appScope.launch {
+            HeldSends.revision.drop(1).collect {
+                syncOutboxSchedule()
             }
         }
 

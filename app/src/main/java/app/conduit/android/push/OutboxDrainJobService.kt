@@ -9,7 +9,6 @@ import android.content.Context
 import android.util.Log
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.DrainResult
-import app.conduit.android.ui.HeldSends
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -25,8 +24,11 @@ class OutboxDrainJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as? ConduitApp ?: return false
-        if (!HeldSends.hasPending()) {
+        if (!app.hasPendingOutboxForActiveDashboard()) {
             cancel(this)
+            return false
+        }
+        if (app.appLock.locked.value) {
             return false
         }
         activeJob?.cancel()
@@ -34,12 +36,15 @@ class OutboxDrainJobService : JobService() {
             var reschedule = false
             try {
                 val result = app.outboxDrainController.drainOnce()
-                reschedule = result == DrainResult.Retry || result == DrainResult.Deferred
+                reschedule = shouldReschedule(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "Outbox drain failed: ${t.javaClass.simpleName}")
-                reschedule = HeldSends.hasPending()
+                reschedule = shouldReschedule(
+                    hasPendingForActiveDashboard = app.hasPendingOutboxForActiveDashboard(),
+                    isLocked = app.appLock.locked.value,
+                )
             } finally {
                 jobFinished(params, reschedule)
             }
@@ -50,13 +55,22 @@ class OutboxDrainJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         activeJob?.cancel()
         activeJob = null
-        return HeldSends.hasPending()
+        val app = application as? ConduitApp ?: return false
+        return shouldReschedule(
+            hasPendingForActiveDashboard = app.hasPendingOutboxForActiveDashboard(),
+            isLocked = app.appLock.locked.value,
+        )
     }
 
     companion object {
         const val JOB_ID = 42108
         const val BACKOFF_MS = 15_000L
         private const val TAG = "ConduitOutbox"
+
+        internal fun shouldReschedule(result: DrainResult): Boolean = result == DrainResult.Retry
+
+        internal fun shouldReschedule(hasPendingForActiveDashboard: Boolean, isLocked: Boolean): Boolean =
+            hasPendingForActiveDashboard && !isLocked
 
         /** Schedules the persisted outbox drain job whenever network connectivity is available. */
         fun schedule(context: Context) {

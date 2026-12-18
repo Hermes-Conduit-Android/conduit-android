@@ -439,6 +439,7 @@ class Connection(
         } else if (previousProfile != c.profile) {
             onProfileChanged?.invoke(c.profile)
         }
+        onSignedIn?.invoke(nextDashboard)
         // What this app can draw goes out before the user's first prompt
         // (iOS `syncPresentedScreens` on connect,
         // AppState+NotifierPlugin.swift:149).
@@ -513,6 +514,7 @@ class Connection(
         if (previousDashboard != null && previousDashboard != nextDashboard) {
             onDashboardChanged?.invoke(nextDashboard)
         }
+        onSignedIn?.invoke(nextDashboard)
     }
 
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
@@ -805,6 +807,9 @@ class Connection(
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
     var onSignedOut: (() -> Unit)? = null
+
+    /** Optional observer notified when [signIn] or [resumeSaved] completes. */
+    var onSignedIn: ((String) -> Unit)? = null
 
     /** Optional observer notified when [signIn] or [resumeSaved] switches to a different dashboard URL. */
     @Volatile

@@ -262,10 +262,12 @@ The transport in between sees routing fields only.
   legacy plaintext `held-sends.json` on startup) with stable `submission_id` values, `OutboxStatus` (`Pending`, `Sending`, `Failed`),
   crash recovery (`Sending` → `Pending` with `possiblySent = true`), a 7-day TTL, and a 200-entry cap. `OutboxDrainController`
   serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`, biometric unlock, `OutboxDrainJobService`
-  (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`), and `OutboxRetryReceiver`, failing closed when
+  (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed only while the active dashboard has pending
+  entries and App Lock is unlocked so locked or inactive dashboards do not wake), and `OutboxRetryReceiver`, failing closed when
   signed out, deferring under App Lock, waking reconnects non-destructively via `Connection.ensureConnecting`, reconciling
-  `possiblySent` entries against the resumed transcript, skipping open chats, and posting lock-screen-privacy-aware failure
-  notifications via `PushNotifier.postOutboxFailure` on permanent refusals. `connection.onSignedOut` intentionally leaves held
+  `possiblySent` entries against the resumed transcript, skipping open chats, marking `Sending` before foreground or background
+  send RPCs for crash recovery, and posting lock-screen-privacy-aware failure notifications via `PushNotifier.postOutboxFailure`
+  on permanent `resume` or `send` refusals. `connection.onSignedOut` intentionally leaves held
   entries intact so `switchDashboard()` preserves other dashboards' queues; explicit Sign Out calls `HeldSends.clear()`, and
   removing a dashboard calls `HeldSends.clearDashboard(url)`.
 

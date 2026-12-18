@@ -54,7 +54,7 @@ class OutboxDrainController(
         if (originScope.isEmpty()) return@withLock DrainResult.Idle
         if (isLocked()) return@withLock DrainResult.Deferred
         if (!HeldSends.hasPendingForDashboard(originScope)) {
-            onScheduleChanged(HeldSends.hasPending())
+            onScheduleChanged(HeldSends.hasPendingForDashboard(originScope, includeOpen = true))
             return@withLock DrainResult.Idle
         }
 
@@ -85,7 +85,14 @@ class OutboxDrainController(
                     resumeSession(key, first.profile)
                 } catch (t: Throwable) {
                     if (t is CancellationException && t !is TimeoutCancellationException) throw t
-                    retryNeeded = true
+                    if (isRetryableSendFailure(t)) {
+                        retryNeeded = true
+                        continue
+                    }
+                    if (normalizeDashboardScope(activeDashboardScope()) != originScope) {
+                        return@withLock DrainResult.Idle
+                    }
+                    markFailedAndNotify(key, first, t)
                     continue
                 }
 
@@ -134,15 +141,7 @@ class OutboxDrainController(
                             )
                             retryNeeded = true
                         } else {
-                            val errorMessage = dashboardErrorMessage(t)
-                            val marked = HeldSends.markFailed(key, next.id, errorMessage)
-                            if (marked && !isChatVisible(key, next.profile, next.dashboardId)) {
-                                onEntryFailed(
-                                    key,
-                                    next.copy(status = OutboxStatus.Failed, errorMessage = errorMessage),
-                                    errorMessage,
-                                )
-                            }
+                            markFailedAndNotify(key, next, t)
                         }
                         break
                     }
@@ -152,11 +151,27 @@ class OutboxDrainController(
             }
         }
 
-        onScheduleChanged(HeldSends.hasPending())
+        onScheduleChanged(HeldSends.hasPendingForDashboard(activeDashboardScope(), includeOpen = true))
         when {
             retryNeeded -> DrainResult.Retry
             deliveredAny -> DrainResult.Delivered
             else -> DrainResult.Idle
+        }
+    }
+
+    private fun markFailedAndNotify(
+        key: String,
+        entry: HeldSends.Held,
+        error: Throwable,
+    ) {
+        val errorMessage = dashboardErrorMessage(error)
+        val marked = HeldSends.markFailed(key, entry.id, errorMessage)
+        if (marked && !isChatVisible(key, entry.profile, entry.dashboardId)) {
+            onEntryFailed(
+                key,
+                entry.copy(status = OutboxStatus.Failed, errorMessage = errorMessage),
+                errorMessage,
+            )
         }
     }
 
