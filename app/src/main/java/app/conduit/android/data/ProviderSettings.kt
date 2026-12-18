@@ -325,23 +325,41 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         )
     }
 
-    suspend fun deletePoolRow(profile: String, provider: String, index: Int) {
+    /**
+     * Deletes one row from the provider's key pool. Pass [shared] = true when
+     * acting on the shared (main-profile) key pool, so the request always
+     * targets the same pool as `addPoolKey(..., shared)`.
+     */
+    suspend fun deletePoolRow(
+        profile: String,
+        provider: String,
+        index: Int,
+        shared: Boolean = profile == DEFAULT_PROFILE,
+    ) {
+        val query = if (shared) profileQuery(DEFAULT_PROFILE, explicitDefault = true) else profileQuery(profile)
         http.json(
             "DELETE",
             "/api/credentials/pool/${pathId(provider)}/$index",
-            profileQuery(profile, explicitDefault = true),
+            query,
         )
     }
 
     /**
      * Re-reads the pool once and deletes the matching rows from highest index
      * down (1-based indices shift after each delete). Returns the ids whose
-     * delete failed; rows already gone are not failures.
+     * delete failed; rows already gone are not failures. Pass [shared] = true
+     * when acting on the shared (main-profile) key pool, so both the re-read
+     * and each delete target the same pool as `addPoolKey(..., shared)`.
      */
-    suspend fun deletePoolRows(profile: String, provider: String, ids: Collection<String>): List<String> {
+    suspend fun deletePoolRows(
+        profile: String,
+        provider: String,
+        ids: Collection<String>,
+        shared: Boolean = profile == DEFAULT_PROFILE,
+    ): List<String> {
         if (ids.isEmpty()) return emptyList()
         val wanted = ids.toSet()
-        val pools = pool(profile, shared = profile == DEFAULT_PROFILE)
+        val pools = pool(profile, shared = shared)
         val rows = pools.filter { it.provider == provider }
             .flatMap { it.rows }
             .filter { it.id in wanted }
@@ -349,7 +367,7 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         val failed = mutableListOf<String>()
         for (row in rows) {
             try {
-                deletePoolRow(profile, provider, row.index)
+                deletePoolRow(profile, provider, row.index, shared = shared)
             } catch (e: IOException) {
                 failed += row.id
             }
