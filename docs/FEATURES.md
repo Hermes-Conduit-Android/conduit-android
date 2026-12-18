@@ -666,9 +666,11 @@ press, Home long press, corner swipe, hardware `KEYCODE_ASSIST`, Bluetooth
 headset `ACTION_VOICE_COMMAND`, or `ACTION_ASSIST`.
 
 The overlay is an unbounded fade-to-black bottom gradient over the current app,
-excluded from recents, that opens with a fast non-blocking trigger animation
-(upward gradient sweep, bottom-edge gold/blue horizon flare, and luminous orb
-ignition rings that collapse to a gentle fade under Reduce Motion). It starts a
+excluded from recents, that opens with a fast non-blocking full-screen prismatic
+wave transition (an undulating gold/blue liquid-light wave with chromatic
+dispersion, trailing aurora wake, and bezel catchlights sweeping across the
+display while the bottom canvas and orb settle into place, collapsing to a
+gentle opacity fade under Reduce Motion). It starts a
 conversation in a new chat by default (or a
 bot's Bot Chat, configurable with the bot/profile picker) and reuses Conduit's
 shared connection, `ChatViewModel`, dictation/TTS stack, markdown rendering,

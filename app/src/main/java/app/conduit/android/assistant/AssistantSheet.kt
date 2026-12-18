@@ -809,7 +809,7 @@ internal fun AssistantScaffold(
                 .graphicsLayer {
                     alpha = motion.fadeAlpha.coerceIn(0f, 1f)
                     if (!reduceMotion) {
-                        translationY = (1f - motion.riseProgress) * 32.dp.toPx() + dragLiftPx
+                        translationY = (1f - motion.riseProgress) * 28.dp.toPx() + dragLiftPx
                     }
                 }
                 .drawBehind {
@@ -817,7 +817,6 @@ internal fun AssistantScaffold(
                         gradientStops = gradientStops,
                         aura = aura,
                         accent = accent,
-                        accentSoft = accentSoft,
                         isDark = isDark,
                         frame = AssistantTriggerFrame.evaluate(motion.triggerProgress, reduceMotion),
                     )
@@ -838,6 +837,16 @@ internal fun AssistantScaffold(
                 content = content,
             )
         }
+        // Full-screen non-blocking prismatic wave washing across the screen transition.
+        AssistantFullScreenWaveOverlay(
+            motion = motion,
+            reduceMotion = reduceMotion,
+            aura = aura,
+            accent = accent,
+            accentSoft = accentSoft,
+            isDark = isDark,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 
@@ -1159,8 +1168,8 @@ private fun DictationOrbDock(
                         alpha = frame.sideAlpha
                         scaleX = frame.sideScale
                         scaleY = frame.sideScale
-                        translationX = frame.sideOffsetXFraction * 10.dp.toPx() * rtlSign
-                        translationY = frame.sideLiftFraction * 12.dp.toPx()
+                        translationX = frame.sideOffsetXFraction * 8.dp.toPx() * rtlSign
+                        translationY = frame.sideLiftFraction * 10.dp.toPx()
                     },
                     onClick = {
                         Haptics.selection(view)
@@ -1172,7 +1181,7 @@ private fun DictationOrbDock(
                     Modifier
                         .size(96.dp)
                         .drawBehind {
-                            drawAssistantOrbIgnition(
+                            drawAssistantOrbWake(
                                 aura = aura,
                                 accent = accent,
                                 accentSoft = accentSoft,
@@ -1191,7 +1200,7 @@ private fun DictationOrbDock(
                                 scaleX = scale
                                 scaleY = scale
                                 alpha = frame.orbRevealAlpha
-                                translationY = frame.orbLiftFraction * 16.dp.toPx()
+                                translationY = frame.orbLiftFraction * 14.dp.toPx()
                             }
                             .then(
                                 if (canInterrupt) {
@@ -1231,8 +1240,8 @@ private fun DictationOrbDock(
                         alpha = frame.sideAlpha
                         scaleX = frame.sideScale
                         scaleY = frame.sideScale
-                        translationX = -frame.sideOffsetXFraction * 10.dp.toPx() * rtlSign
-                        translationY = frame.sideLiftFraction * 12.dp.toPx()
+                        translationX = -frame.sideOffsetXFraction * 8.dp.toPx() * rtlSign
+                        translationY = frame.sideLiftFraction * 10.dp.toPx()
                     },
                     onClick = {
                         Haptics.tap(view)

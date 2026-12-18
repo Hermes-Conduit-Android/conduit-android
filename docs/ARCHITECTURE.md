@@ -352,9 +352,11 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   signed-out shows an Open Conduit gate; biometric-app-locked shows an Unlock gate; Keyguard is dismissed unless *Allow on lock
   screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
   chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `AssistantTriggerAnimation.kt`)
-  renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 420 ms
-  non-blocking invocation animation (upward gradient sweep, bottom gold/blue horizon flare, and orb ignition rings replaying
-  per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in **Screenshot** and **Screen text**
+  renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 540 ms
+  non-blocking full-screen prismatic caustic wave transition (analytical AGSL `RuntimeShader` on API 33+ with a matched
+  multi-harmonic Canvas fallback on API 26–32, sweeping upward with chromatic dispersion, trailing aurora wake, bezel
+  meniscus catchlights, synchronized bottom backdrop reveal, and orb wake bloom; replaying per `launchGeneration` and
+  collapsing to a gentle fade under Reduce Motion), opt-in **Screenshot** and **Screen text**
   buttons above a soft-edge-fading Conduit text conversation (user bubbles, full-width `MarkdownContent`, inline `ConduitOrb`)
   and a centered `LiquidOrb` flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop
   (`AssistantDictationController`) over `VoiceListener` (including Android STT formatting/segmented partials/ready cues and

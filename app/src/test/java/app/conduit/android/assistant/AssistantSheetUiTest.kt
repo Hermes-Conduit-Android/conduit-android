@@ -6,11 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -283,27 +285,55 @@ class AssistantSheetUiTest {
     }
 
     @Test
-    fun `trigger frame evaluates smooth pulse envelope and collapses under Reduce Motion`() {
+    fun `trigger frame sweeps full screen with RTL symmetry and collapses under Reduce Motion`() {
         val start = AssistantTriggerFrame.evaluate(0f, reduceMotion = false)
+        assertEquals(AssistantTriggerFrame.WAVE_START_Y, start.waveFrontY, 0.001f)
+        assertEquals(0f, start.waveAlpha, 0.001f)
+        assertEquals(0f, start.dispersion, 0.001f)
+        assertEquals(0f, start.edgeGlowAlpha, 0.001f)
         assertEquals(0f, start.veilSweep, 0.001f)
         assertEquals(0f, start.backdropBloom, 0.001f)
-        assertEquals(0f, start.horizonAlpha, 0.001f)
-        assertEquals(0f, start.primaryRingAlpha, 0.001f)
-        assertEquals(0f, start.echoRingAlpha, 0.001f)
+        assertEquals(0f, start.orbWakeAlpha, 0.001f)
 
-        val early = AssistantTriggerFrame.evaluate(0.24f, reduceMotion = false)
-        assertTrue(early.veilSweep in 0.4f..1f)
-        assertTrue(early.backdropBloom > 0.7f)
-        assertTrue(early.horizonAlpha > 0.7f)
-        assertTrue(early.coreBloomAlpha > 0.7f)
-        assertTrue(early.primaryRingAlpha > 0.7f)
-        assertTrue(early.echoRingAlpha > 0f)
+        val lower = AssistantTriggerFrame.evaluate(0.14f, reduceMotion = false)
+        val mid = AssistantTriggerFrame.evaluate(0.32f, reduceMotion = false)
+        val upper = AssistantTriggerFrame.evaluate(0.62f, reduceMotion = false)
 
-        val mid = AssistantTriggerFrame.evaluate(0.55f, reduceMotion = false)
-        assertTrue(mid.primaryRingScale > early.primaryRingScale)
-        assertTrue(mid.echoRingScale > early.echoRingScale)
-        assertTrue(mid.horizonSpread > early.horizonSpread)
+        // Wave crest sweeps continuously from bottom (>1) through mid-screen to past top (<0).
+        assertTrue(lower.waveFrontY in 0.45f..0.85f)
+        assertTrue(mid.waveFrontY in 0.10f..0.45f)
+        assertTrue(upper.waveFrontY < 0f)
+        assertTrue(lower.waveFrontY > mid.waveFrontY && mid.waveFrontY > upper.waveFrontY)
 
+        // Active visual channels peak cleanly during the sweep.
+        assertTrue(lower.waveAlpha > 0.9f)
+        assertTrue(mid.waveAlpha > 0.9f)
+        assertTrue(mid.dispersion > 0.7f)
+        assertTrue(mid.edgeGlowAlpha > 0.9f)
+        assertTrue(lower.backdropBloom > 0.6f)
+        assertTrue(lower.orbWakeAlpha > 0.7f)
+        assertTrue(upper.waveAlpha < mid.waveAlpha)
+
+        // Sculpted wave geometry: center bow leads the edges, ripple trails behind crest, RTL mirrors cleanly.
+        val leftY = AssistantTriggerFrame.crestYAt(0f, mid, rtlSign = 1f)
+        val centerY = AssistantTriggerFrame.crestYAt(0.5f, mid, rtlSign = 1f)
+        val rightY = AssistantTriggerFrame.crestYAt(1f, mid, rtlSign = 1f)
+        assertTrue(centerY < (leftY + rightY) * 0.5f)
+        assertTrue(AssistantTriggerFrame.trailingRippleYAt(0.5f, mid, rtlSign = 1f) > centerY + 0.08f)
+        for (nx in listOf(0f, 0.2f, 0.35f, 0.5f, 0.8f, 1f)) {
+            assertEquals(
+                AssistantTriggerFrame.crestYAt(nx, mid, rtlSign = 1f),
+                AssistantTriggerFrame.crestYAt(1f - nx, mid, rtlSign = -1f),
+                0.0001f,
+            )
+            assertEquals(
+                AssistantTriggerFrame.trailingRippleYAt(nx, mid, rtlSign = 1f),
+                AssistantTriggerFrame.trailingRippleYAt(1f - nx, mid, rtlSign = -1f),
+                0.0001f,
+            )
+        }
+
+        // Clean zero-artifact settle at rest and under Reduce Motion.
         assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(1f, reduceMotion = false))
         for (sample in listOf(0f, 0.15f, 0.4f, 0.8f, 1f)) {
             assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(sample, reduceMotion = true))
@@ -311,15 +341,21 @@ class AssistantSheetUiTest {
     }
 
     @Test
-    fun `trigger animation replays on fresh generation and settles cleanly`() {
+    fun `trigger animation replays on fresh generation cancels on dismiss and ignores mode or phase changes`() {
         composeRule.mainClock.autoAdvance = false
         var generation by mutableIntStateOf(0)
+        var visible by mutableStateOf(true)
+        var mode by mutableStateOf(AssistantMode.Voice)
+        var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Listening)
         var scaffoldState: AssistantScaffoldMotionState? = null
         var ignitionState: AssistantOrbIgnitionState? = null
 
         composeRule.setContent {
+            // Read mode & phase in the same scope to ensure recompositions never replay the trigger.
+            val currentMode = mode
+            val currentPhase = phase
             scaffoldState = rememberAssistantScaffoldMotion(
-                visible = true,
+                visible = visible,
                 triggerGeneration = generation,
                 reduceMotion = false,
                 emphasizeTrigger = true,
@@ -328,56 +364,86 @@ class AssistantSheetUiTest {
                 triggerGeneration = generation,
                 reduceMotion = false,
             )
+            // Keep references live so Compose tracks both states.
+            assertTrue(currentMode == AssistantMode.Voice || currentMode == AssistantMode.Keyboard)
+            assertTrue(currentPhase.toString().isNotEmpty())
         }
 
-        // Mid-animation (~110 ms): glow, horizon, and rings are actively pulsing.
-        composeRule.mainClock.advanceTimeBy(110L)
+        // Mid-animation (~140 ms): full-screen wave and orb wake are actively sweeping.
+        composeRule.mainClock.advanceTimeBy(140L)
         composeRule.waitForIdle()
         val activeScaffold = scaffoldState!!
         val activeIgnition = ignitionState!!
-        assertTrue(activeScaffold.triggerProgress in 0.05f..0.60f)
-        assertTrue(activeIgnition.progress in 0.05f..0.60f)
-        val activeFrame = AssistantTriggerFrame.evaluate(activeIgnition.progress, reduceMotion = false)
-        assertTrue(activeFrame.backdropBloom > 0.3f)
-        assertTrue(activeFrame.primaryRingAlpha > 0.3f)
+        assertTrue(activeScaffold.triggerProgress in 0.08f..0.60f)
+        assertTrue(activeIgnition.progress in 0.08f..0.60f)
+        val activeFrame = AssistantTriggerFrame.evaluate(activeScaffold.triggerProgress, reduceMotion = false)
+        assertTrue(activeFrame.waveAlpha > 0.7f)
+        assertTrue(activeFrame.waveFrontY in 0.15f..0.85f)
         assertTrue(activeIgnition.orbScale > ORB_IGNITION_START_SCALE)
 
-        // Settled (~600 ms): pulses return to zero and orb rests at 1.0 scale.
-        composeRule.mainClock.advanceTimeBy(600L)
+        // Settled (~650 ms): wave dissipates completely and orb rests at 1.0 scale.
+        composeRule.mainClock.advanceTimeBy(650L)
         composeRule.waitForIdle()
         assertEquals(1f, activeScaffold.triggerProgress, 0.01f)
         assertEquals(1f, activeScaffold.fadeAlpha, 0.01f)
         assertEquals(1f, activeIgnition.progress, 0.01f)
         assertEquals(1f, activeIgnition.orbScale, 0.02f)
 
-        // Fresh trigger generation (e.g. onNewIntent) replays from the start.
+        // Dictation phase changes and Voice <-> Keyboard toggles must NOT replay the trigger.
+        composeRule.runOnIdle {
+            phase = AssistantDictationPhase.Speaking
+            mode = AssistantMode.Keyboard
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.waitForIdle()
+        assertEquals(1f, activeScaffold.triggerProgress, 0.001f)
+        assertEquals(1f, activeIgnition.progress, 0.001f)
+
+        composeRule.runOnIdle {
+            mode = AssistantMode.Voice
+            phase = AssistantDictationPhase.Thinking
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.waitForIdle()
+        assertEquals(1f, activeScaffold.triggerProgress, 0.001f)
+        assertEquals(1f, activeIgnition.progress, 0.001f)
+
+        // Fresh trigger generation (e.g. onNewIntent) replays cleanly from the start.
         composeRule.runOnIdle { generation = 1 }
         composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.waitForIdle()
         assertEquals(0f, activeScaffold.triggerProgress, 0.01f)
         assertEquals(0f, activeIgnition.progress, 0.01f)
-        composeRule.mainClock.advanceTimeBy(110L)
+        composeRule.mainClock.advanceTimeBy(140L)
         composeRule.waitForIdle()
         assertTrue(
             "expected active replay scaffold progress, got ${activeScaffold.triggerProgress}",
-            activeScaffold.triggerProgress in 0.05f..0.60f,
+            activeScaffold.triggerProgress in 0.08f..0.60f,
         )
         assertTrue(
             "expected active replay ignition progress, got ${activeIgnition.progress}",
-            activeIgnition.progress in 0.05f..0.60f,
+            activeIgnition.progress in 0.08f..0.60f,
         )
 
-        composeRule.mainClock.advanceTimeBy(600L)
+        // Dismissing mid-flight immediately cancels the wave cleanly.
+        composeRule.runOnIdle { visible = false }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.waitForIdle()
         assertEquals(1f, activeScaffold.triggerProgress, 0.01f)
-        assertEquals(1f, activeIgnition.progress, 0.01f)
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
+        assertEquals(0f, activeScaffold.fadeAlpha, 0.01f)
     }
 
     @Test
-    fun `trigger animation honors Reduce Motion and skips pulse on non-ready gate`() {
+    fun `trigger animation honors Reduce Motion and skips wave on non-ready gate`() {
         composeRule.mainClock.autoAdvance = false
         var generation by mutableIntStateOf(0)
+        var emphasizeGate by mutableStateOf(false)
         var reducedScaffoldRef: AssistantScaffoldMotionState? = null
         var reducedIgnitionRef: AssistantOrbIgnitionState? = null
         var gateScaffoldRef: AssistantScaffoldMotionState? = null
@@ -397,7 +463,7 @@ class AssistantSheetUiTest {
                 visible = true,
                 triggerGeneration = generation,
                 reduceMotion = false,
-                emphasizeTrigger = false,
+                emphasizeTrigger = emphasizeGate,
             )
         }
 
@@ -406,20 +472,28 @@ class AssistantSheetUiTest {
         val reducedScaffold = reducedScaffoldRef!!
         val reducedIgnition = reducedIgnitionRef!!
         val gateScaffold = gateScaffoldRef!!
-        // Reduce Motion: no sweep, no slide, no orb scale; only calm opacity fade.
+        // Reduce Motion: no wave, no slide, no orb scale; only calm opacity fade.
         assertEquals(1f, reducedScaffold.triggerProgress, 0.001f)
         assertEquals(1f, reducedScaffold.riseProgress, 0.001f)
         assertEquals(1f, reducedIgnition.progress, 0.001f)
         assertEquals(1f, reducedIgnition.orbScale, 0.001f)
         assertTrue(reducedScaffold.fadeAlpha in 0.05f..0.95f)
-        // Gate state (emphasizeTrigger = false): no trigger bloom flare.
+        // Gate state (emphasizeTrigger = false): no full-screen wave.
         assertEquals(1f, gateScaffold.triggerProgress, 0.001f)
 
         composeRule.mainClock.advanceTimeBy(300L)
         composeRule.waitForIdle()
         assertEquals(1f, reducedScaffold.fadeAlpha, 0.01f)
+        assertEquals(1f, gateScaffold.fadeAlpha, 0.01f)
 
-        // Generation replay under Reduce Motion still avoids pulse/scale/slide.
+        // Unlocking a gate in the same generation does not spuriously trigger a mid-session wave.
+        composeRule.runOnIdle { emphasizeGate = true }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.waitForIdle()
+        assertEquals(1f, gateScaffold.triggerProgress, 0.001f)
+
+        // Generation replay under Reduce Motion still avoids wave/scale/slide.
         composeRule.runOnIdle { generation = 1 }
         composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeByFrame()
@@ -433,7 +507,7 @@ class AssistantSheetUiTest {
     }
 
     @Test
-    fun `trigger animation never blocks controls mid-flight`() {
+    fun `full-screen wave never blocks controls or upper scrim mid-flight`() {
         composeRule.mainClock.autoAdvance = false
         var micClicks = 0
         var liveClicks = 0
@@ -485,17 +559,21 @@ class AssistantSheetUiTest {
             }
         }
 
-        // Only 80 ms into the 420 ms animation: every control must respond immediately.
+        // Only 80 ms into the 540 ms full-screen wave: every control and the scrim respond immediately.
         composeRule.mainClock.advanceTimeBy(80L)
         composeRule.onNodeWithText("Screenshot").performClick()
         composeRule.onNodeWithContentDescription("Mute microphone").performClick()
         composeRule.onNodeWithContentDescription("Open live call in Conduit").performClick()
         composeRule.onNodeWithContentDescription("Close").performClick()
+        val scrimMatcher = SemanticsMatcher("has Close assistant click label") { node ->
+            node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Close assistant"
+        }
+        composeRule.onNode(scrimMatcher).performTouchInput { click(Offset(centerX, top + 24f)) }
         composeRule.mainClock.advanceTimeByFrame()
 
         assertTrue(attachShot)
         assertEquals(1, micClicks)
         assertEquals(1, liveClicks)
-        assertEquals(1, closeClicks)
+        assertEquals(2, closeClicks)
     }
 }
