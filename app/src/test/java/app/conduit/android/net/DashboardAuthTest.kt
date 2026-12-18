@@ -518,6 +518,48 @@ class DashboardAuthTest {
     }
 
     @Test
+    fun `socketUrlFor refuses cleartext ws to non-loopback host before attaching credentials`() = runTest {
+        val remote = DashboardAuth("http://hermes.example.com:9119", OkHttpClient())
+        try {
+            remote.socketUrlFor(
+                AuthMode.Token("secret-token"),
+                "/api/audio/speak-stream",
+                listOf("profile" to "work"),
+            )
+            fail("expected cleartext ws refusal")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message!!.contains("cleartext ws://"))
+        }
+        try {
+            remote.socketUrlFor(
+                AuthMode.CookieSession("session=abc"),
+                "/api/audio/transcribe-stream",
+                emptyList(),
+            )
+            fail("expected cleartext ws refusal")
+        } catch (_: java.io.IOException) {
+        }
+        assertEquals(0, server.requestCount)
+        assertTrue(DashboardUrl.isLoopbackHost("localhost"))
+        assertTrue(DashboardUrl.isLoopbackHost("127.0.0.1"))
+        assertTrue(DashboardUrl.isLoopbackHost("127.0.1.1"))
+        assertTrue(DashboardUrl.isLoopbackHost("::1"))
+        assertFalse(DashboardUrl.isLoopbackHost("127.example.com"))
+        assertFalse(DashboardUrl.isLoopbackHost("192.168.1.10"))
+    }
+
+    @Test
+    fun `socketUrlFor uses wss for remote https host`() = runTest {
+        val remote = DashboardAuth("https://hermes.example.com", OkHttpClient())
+        val url = remote.socketUrlFor(
+            AuthMode.Token("t1"),
+            "/api/audio/speak-stream",
+            listOf("profile" to "default"),
+        )
+        assertEquals("wss://hermes.example.com/api/audio/speak-stream?token=t1&profile=default", url)
+    }
+
+    @Test
     fun `cookie session 401 is SessionExpired without retrying password login`() = runTest {
         server.enqueue(MockResponse().setResponseCode(401))
 

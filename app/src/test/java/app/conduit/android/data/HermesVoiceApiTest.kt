@@ -182,4 +182,91 @@ class HermesVoiceApiTest {
         second.cancel()
     }
 
+    @Test fun socketSetupFailureStillTriesOneShotSpeakBeforeOnDevice() = runBlocking {
+        val audio = byteArrayOf(5, 6, 7)
+        val url = "data:audio/mpeg;base64," + Base64.getEncoder().encodeToString(audio)
+        val fake = Fake(buildJsonObject { put("data_url", url) })
+        var onDeviceOpened = 0
+        var encoded: ByteArray? = null
+        val api = HermesVoiceApi(
+            request = fake,
+            profile = { "work" },
+            openSocket = { _, _, _, _, _ -> null },
+        )
+        val stream = api.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { encoded = it },
+            openOnDevice = { onDeviceOpened++; RecordingStream() },
+        )
+        stream.append("Hello ")
+        stream.append("world.")
+        assertFalse(stream.finish())
+        assertEquals(0, onDeviceOpened)
+        assertEquals("/api/audio/speak", fake.path)
+        assertEquals("Hello world.", (fake.body!!["text"] as JsonPrimitive).content)
+        assertTrue(encoded!!.contentEquals(audio))
+    }
+
+    @Test fun socketSetupCancellationPropagatesWithoutFallback() = runBlocking {
+        var onDeviceOpened = 0
+        val api = HermesVoiceApi(
+            request = Fake(buildJsonObject { }),
+            profile = { "work" },
+            openSocket = { _, _, _, _, _ -> throw kotlinx.coroutines.CancellationException("cancelled") },
+        )
+        try {
+            api.openSpeechStream(
+                output = VoiceSpeechOutput.Hermes,
+                fallsBackToOnDevice = true,
+                onStart = {},
+                onPcm16 = { _, _ -> },
+                onEncodedAudio = {},
+                openOnDevice = { onDeviceOpened++; RecordingStream() },
+            )
+            fail("cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        assertEquals(0, onDeviceOpened)
+    }
+
+    @Test fun peerOnClosingBeforeAudioAcknowledgesCloseAndFallsBack() = runBlocking {
+        val audio = byteArrayOf(9, 8)
+        val url = "data:audio/mpeg;base64," + Base64.getEncoder().encodeToString(audio)
+        var capturedListener: okhttp3.WebSocketListener? = null
+        var closeCalls = 0
+        val fakeSocket = object : okhttp3.WebSocket {
+            override fun request() = okhttp3.Request.Builder().url("https://example.com").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?): Boolean { closeCalls++; return true }
+            override fun cancel() {}
+        }
+        var encoded: ByteArray? = null
+        val api = HermesVoiceApi(
+            request = Fake(buildJsonObject { put("data_url", url) }),
+            profile = { "work" },
+            openSocket = { _, _, _, _, listener ->
+                capturedListener = listener
+                fakeSocket
+            },
+        )
+        val stream = api.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { encoded = it },
+            openOnDevice = { RecordingStream() },
+        )
+        stream.append("Hi.")
+        capturedListener!!.onClosing(fakeSocket, 1001, "bye")
+        assertTrue(closeCalls > 0)
+        assertFalse(stream.finish())
+        assertTrue(encoded!!.contentEquals(audio))
+    }
+
 }

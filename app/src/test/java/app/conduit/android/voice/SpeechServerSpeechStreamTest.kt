@@ -209,4 +209,75 @@ class SpeechServerSpeechStreamTest {
         } catch (_: IOException) {
         }
     }
+
+    @Test fun audioBeforeMismatchedTranscriptIsNotPlayed() = runBlocking {
+        val socket = FakeSocket()
+        val started = mutableListOf<Int>()
+        val audio = mutableListOf<Byte>()
+        val out = SpeechServerSpeechStream(socket, { started += it }, { pcm, _ -> audio += pcm.toList() })
+        out.append("The lights are on.")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { out.finish() }
+        val pcm = pcmBase64(1, 0, 2, 0)
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm"}""")
+        out.onText("""{"type":"response.output_audio_transcript.delta","delta":"Sure, I can help"}""")
+        try {
+            finishing.await()
+            fail("mismatched transcript must fail")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("model address"))
+        }
+        assertTrue(started.isEmpty())
+        assertTrue(audio.isEmpty())
+    }
+
+    @Test fun audioBeforeValidTranscriptPlaysAfterResponseDone() = runBlocking {
+        val socket = FakeSocket()
+        val started = mutableListOf<Int>()
+        val audio = mutableListOf<Byte>()
+        val out = SpeechServerSpeechStream(socket, { started += it }, { pcm, _ -> audio += pcm.toList() })
+        out.append("Good morning.")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { out.finish() }
+        val pcm = pcmBase64(3, 0, 4, 0)
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm"}""")
+        assertTrue(started.isEmpty())
+        assertTrue(audio.isEmpty())
+        out.onText("""{"type":"response.output_audio_transcript.delta","delta":"Good morning."}""")
+        assertTrue(audio.isEmpty())
+        out.onText("""{"type":"response.done"}""")
+        assertTrue(finishing.await())
+        assertEquals(listOf(24_000), started)
+        assertEquals(listOf<Byte>(3, 0, 4, 0), audio)
+    }
+
+    @Test fun finishQueuesFinalFragmentBeforeEarlierResponseDoneClosesStream() = runBlocking {
+        val socket = FakeSocket()
+        val out = SpeechServerSpeechStream(socket, { }, { _, _ -> })
+        out.append("First. Second")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { out.finish() }
+        val pcm = pcmBase64(1, 0)
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm"}""")
+        out.onText("""{"type":"response.output_audio_transcript.delta","delta":"First."}""")
+        out.onText("""{"type":"response.done"}""")
+        assertEquals("Second", socket.objects()[3]["item"]!!.jsonObject["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm"}""")
+        out.onText("""{"type":"response.output_audio_transcript.delta","delta":"Second"}""")
+        out.onText("""{"type":"response.done"}""")
+        assertTrue(finishing.await())
+    }
+
+    @Test fun splitSentencesEnforcesLimitBeforeLatePunctuation() {
+        val text = "字".repeat(300) + "。"
+        val split = SpeechServerSpeechStream.splitSentences(text)
+        assertEquals(280, split.ready.length)
+        assertEquals(21, split.rest.length)
+    }
+
+    @Test fun splitSentencesKeepsSurrogatePairIntactAtHardBoundary() {
+        val emoji = "\uD83D\uDE00"
+        val text = "a".repeat(279) + emoji + "b".repeat(10)
+        val split = SpeechServerSpeechStream.splitSentences(text)
+        assertEquals(279, split.ready.length)
+        assertFalse(Character.isHighSurrogate(split.ready.last()))
+        assertTrue(split.rest.startsWith(emoji))
+    }
 }

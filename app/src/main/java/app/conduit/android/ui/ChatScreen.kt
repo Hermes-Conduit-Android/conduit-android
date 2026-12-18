@@ -554,17 +554,40 @@ fun ChatScreen(
     }
     val turnStreaming = state.busy || state.streaming
     var autoReadId by remember(chatKey) { mutableStateOf<String?>(null) }
-    LaunchedEffect(replyAfterLastUser?.first, replyAfterLastUser?.second, turnStreaming) {
+    var observedTurn by remember(chatKey) { mutableStateOf(false) }
+    DisposableEffect(chatKey) {
+        onDispose {
+            val id = autoReadId
+            autoReadId = null
+            observedTurn = false
+            if (id != null) conduitApp?.readAloud?.cancelAutoRead(id)
+        }
+    }
+    LaunchedEffect(replyAfterLastUser?.first, replyAfterLastUser?.second, turnStreaming, voiceOpen) {
         val controller = conduitApp?.readAloud ?: return@LaunchedEffect
+        if (voiceOpen) {
+            autoReadId = null
+            observedTurn = false
+            return@LaunchedEffect
+        }
         val reply = replyAfterLastUser
         if (turnStreaming) {
+            observedTurn = true
             if (reply == null) return@LaunchedEffect
             if (autoReadId == null) autoReadId = reply.first
             controller.readReplyUpdate(autoReadId!!, reply.second, complete = false)
         } else {
-            val id = autoReadId ?: return@LaunchedEffect
-            controller.readReplyUpdate(id, reply?.second.orEmpty(), complete = true)
-            autoReadId = null
+            val id = autoReadId
+            if (id != null) {
+                val resolvedId = reply?.first ?: id
+                if (resolvedId != id) controller.rebindMessageId(id, resolvedId)
+                controller.readReplyUpdate(resolvedId, reply?.second.orEmpty(), complete = true)
+                autoReadId = null
+                observedTurn = false
+            } else if (observedTurn) {
+                observedTurn = false
+                if (reply != null) controller.readReplyUpdate(reply.first, reply.second, complete = true)
+            }
         }
     }
     var focusComposerNonce by remember { mutableIntStateOf(0) }

@@ -4,12 +4,16 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.PlaybackParams
+import android.os.Build
 import android.os.SystemClock
+import app.conduit.android.data.tr
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Plays streamed 16-bit mono PCM on an [AudioTrack], with live speed,
@@ -19,6 +23,7 @@ import kotlin.coroutines.resume
  */
 class PcmStreamPlayer(
     private val usage: Int = AudioAttributes.USAGE_MEDIA,
+    private val onPlaybackStarted: () -> Unit = {},
 ) {
     private val lock = Any()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "conduit-pcm-player") }
@@ -27,6 +32,8 @@ class PcmStreamPlayer(
     @Volatile private var released = false
     @Volatile private var paused = false
     @Volatile private var drainCancelled = false
+    @Volatile private var failure: Throwable? = null
+    private var playbackStarted = false
     private var rate = 1f
     private var sampleRate = 0
     private var framesWritten = 0L
@@ -51,16 +58,22 @@ class PcmStreamPlayer(
             gen = generation
             this.sampleRate = sampleRate
             this.rate = rate
+            failure = null
+            playbackStarted = false
             framesWritten = 0L
             drainCancelled = false
         }
         submit {
             if (gen != generation || released) return@submit
-            track?.let { runCatching { it.stop() }; runCatching { it.release() } }
+            val previous = synchronized(lock) { track.also { track = null } }
+            previous?.let { runCatching { it.stop() }; runCatching { it.release() } }
             val minimum = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
-            if (minimum <= 0) return@submit
+            if (minimum <= 0) {
+                recordFailure(gen, IOException(tr("Could not start audio playback.")))
+                return@submit
+            }
             val created = try {
                 AudioTrack.Builder()
                     .setAudioAttributes(
@@ -79,59 +92,105 @@ class PcmStreamPlayer(
                     .setBufferSizeInBytes(minimum * 2)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-            } catch (_: Exception) {
-                null
-            }
-            if (created == null || created.state != AudioTrack.STATE_INITIALIZED) {
-                created?.release()
+            } catch (e: Exception) {
+                recordFailure(gen, IOException(tr("Could not start audio playback."), e))
                 return@submit
             }
+            if (created.state != AudioTrack.STATE_INITIALIZED) {
+                created.release()
+                recordFailure(gen, IOException(tr("Could not start audio playback.")))
+                return@submit
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val capacity = created.bufferCapacityInFrames
+                if (capacity > 0) {
+                    val threshold = minOf(capacity, maxOf(1, sampleRate / 20))
+                    runCatching { created.setStartThresholdInFrames(threshold) }
+                }
+            }
             var discard = false
-            var playNow = false
-            var speed = 1f
+            var playError: Throwable? = null
             synchronized(lock) {
                 if (gen != generation || released) {
                     discard = true
                 } else {
-                    speed = rate
-                    playNow = !paused
                     track = created
+                    val currentRate = this.rate
+                    runCatching { created.setPlaybackParams(PlaybackParams().setSpeed(currentRate)) }
+                    if (paused) {
+                        // A paused track starts on some Android releases when given a speed.
+                        runCatching { created.pause() }
+                    } else {
+                        runCatching { created.play() }.onFailure { playError = it }
+                    }
                 }
             }
             if (discard) {
                 created.release()
                 return@submit
             }
-            runCatching { created.setPlaybackParams(PlaybackParams().setSpeed(speed)) }
-            if (playNow) {
-                synchronized(lock) {
-                    if (gen == generation && !released) runCatching { created.play() }
-                }
+            playError?.let {
+                recordFailure(gen, IOException(tr("Could not start audio playback."), it))
             }
         }
     }
 
     fun enqueue(pcm16: ByteArray) {
         if (pcm16.isEmpty()) return
+        synchronized(lock) { failure }?.let { throw it }
         outputPeak = peak(pcm16)
         outputPeakAtMillis = SystemClock.elapsedRealtime()
         val gen = generation
         val acceptedBytes = pcm16.size
         submit {
-            if (gen != generation || released) return@submit
-            val t = track ?: return@submit
+            if (gen != generation || released || synchronized(lock) { failure != null }) return@submit
+            val t = synchronized(lock) { track } ?: run {
+                recordFailure(gen, IOException(tr("Could not start audio playback.")))
+                return@submit
+            }
             var offset = 0
+            var zeroWriteSince = 0L
             while (offset < acceptedBytes && gen == generation && !released) {
-                val written = runCatching {
+                val written = try {
                     t.write(pcm16, offset, acceptedBytes - offset, AudioTrack.WRITE_NON_BLOCKING)
-                }.getOrDefault(0)
+                } catch (e: Exception) {
+                    recordFailure(gen, IOException(tr("Could not play streamed audio."), e))
+                    break
+                }
                 when {
-                    written > 0 -> offset += written
-                    written < 0 -> break
-                    else -> try {
-                        Thread.sleep(5)
-                    } catch (_: InterruptedException) {
+                    written > 0 -> {
+                        offset += written
+                        zeroWriteSince = 0L
+                        val notify = synchronized(lock) {
+                            if (gen == generation && !released && !paused && !playbackStarted &&
+                                runCatching { t.playState }.getOrDefault(0) == AudioTrack.PLAYSTATE_PLAYING
+                            ) {
+                                playbackStarted = true
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        if (notify) onPlaybackStarted()
+                    }
+                    written < 0 -> {
+                        recordFailure(gen, IOException(tr("Could not play streamed audio.")))
                         break
+                    }
+                    else -> {
+                        if (paused) {
+                            zeroWriteSince = 0L
+                            if (!sleepQuietly(10)) break
+                        } else {
+                            val now = SystemClock.elapsedRealtime()
+                            if (zeroWriteSince == 0L) {
+                                zeroWriteSince = now
+                            } else if (now - zeroWriteSince >= MAX_ZERO_WRITE_WAIT_MS) {
+                                recordFailure(gen, IOException(tr("Could not play streamed audio.")))
+                                break
+                            }
+                            if (!sleepQuietly(5)) break
+                        }
                     }
                 }
             }
@@ -140,11 +199,13 @@ class PcmStreamPlayer(
     }
 
     fun setRate(rate: Float) {
-        synchronized(lock) { this.rate = rate }
-        track?.let { t ->
-            runCatching { t.setPlaybackParams(PlaybackParams().setSpeed(rate)) }
-            // A paused track starts on some Android releases when given a speed.
-            if (paused) runCatching { t.pause() }
+        synchronized(lock) {
+            this.rate = rate
+            track?.let { t ->
+                runCatching { t.setPlaybackParams(PlaybackParams().setSpeed(rate)) }
+                // A paused track starts on some Android releases when given a speed.
+                if (paused) runCatching { t.pause() }
+            }
         }
     }
 
@@ -152,20 +213,35 @@ class PcmStreamPlayer(
         synchronized(lock) {
             if (paused) return
             paused = true
+            track?.let { runCatching { it.pause() } }
         }
-        track?.let { runCatching { it.pause() } }
     }
 
     fun resume() {
-        synchronized(lock) {
+        val notify = synchronized(lock) {
             if (!paused) return
             paused = false
+            val t = track ?: return
+            runCatching { t.play() }
+            if (!playbackStarted && framesWritten > 0 &&
+                runCatching { t.playState }.getOrDefault(0) == AudioTrack.PLAYSTATE_PLAYING
+            ) {
+                playbackStarted = true
+                true
+            } else {
+                false
+            }
         }
-        track?.let { runCatching { it.play() } }
+        if (notify) onPlaybackStarted()
     }
 
     /** Waits for every queued chunk to play, then stops the track cleanly without clipping. */
     suspend fun drainAndFinish() = suspendCancellableCoroutine<Unit> { continuation ->
+        val existingFailure = synchronized(lock) { failure }
+        if (existingFailure != null) {
+            if (continuation.isActive) continuation.resumeWithException(existingFailure)
+            return@suspendCancellableCoroutine
+        }
         val gen = generation
         drainCancelled = false
         continuation.invokeOnCancellation { drainCancelled = true }
@@ -174,11 +250,19 @@ class PcmStreamPlayer(
                 try {
                     drainLoop(gen)
                 } finally {
-                    if (continuation.isActive) continuation.resume(Unit)
+                    val err = synchronized(lock) { if (gen == generation) failure else null }
+                    if (continuation.isActive) {
+                        if (err != null) continuation.resumeWithException(err)
+                        else continuation.resume(Unit)
+                    }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            if (continuation.isActive) continuation.resume(Unit)
+            val err = synchronized(lock) { if (gen == generation) failure else null }
+            if (continuation.isActive) {
+                if (err != null) continuation.resumeWithException(err)
+                else continuation.resume(Unit)
+            }
         }
     }
 
@@ -221,13 +305,23 @@ class PcmStreamPlayer(
         val t = synchronized(lock) { track } ?: return
         var playingMs = 0L
         var lastTick = SystemClock.elapsedRealtime()
+        var loweredThreshold = false
         while (gen == generation && !released && !drainCancelled) {
+            if (synchronized(lock) { failure != null }) return
             val target = synchronized(lock) { framesWritten }
             val head = runCatching { t.playbackHeadPosition.toLong() and 0xFFFF_FFFFL }.getOrDefault(0L)
             if (paused) {
                 lastTick = SystemClock.elapsedRealtime()
-                Thread.sleep(10)
+                if (!sleepQuietly(10)) break
                 continue
+            }
+            if (!loweredThreshold && target > 0L && head == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                loweredThreshold = true
+                val capacity = runCatching { t.bufferCapacityInFrames }.getOrDefault(0)
+                if (capacity > 0) {
+                    val threshold = target.coerceIn(1L, capacity.toLong()).toInt()
+                    runCatching { t.setStartThresholdInFrames(threshold) }
+                }
             }
             if (head >= target) break
             val now = SystemClock.elapsedRealtime()
@@ -237,13 +331,26 @@ class PcmStreamPlayer(
             val speed = synchronized(lock) { rate }.coerceAtLeast(0.5f)
             val expectedMs = if (sample > 0) ((target - head).toDouble() / sample / speed * 1000.0).toLong() else 0L
             if (playingMs > expectedMs + 3000L) break
-            try {
-                Thread.sleep(10)
-            } catch (_: InterruptedException) {
-                break
+            if (!sleepQuietly(10)) break
+        }
+        if (gen == generation && !released && !drainCancelled && synchronized(lock) { failure == null }) {
+            runCatching { t.stop() }
+        }
+    }
+
+    private fun recordFailure(gen: Long, error: Throwable) {
+        synchronized(lock) {
+            if (gen == generation && !released && failure == null) {
+                failure = error
             }
         }
-        if (gen == generation && !released && !drainCancelled) runCatching { t.stop() }
+    }
+
+    private fun sleepQuietly(ms: Long): Boolean = try {
+        Thread.sleep(ms)
+        true
+    } catch (_: InterruptedException) {
+        false
     }
 
     private fun submit(block: () -> Unit) {
@@ -268,5 +375,6 @@ class PcmStreamPlayer(
 
     private companion object {
         const val OUTPUT_DECAY_MILLIS = 400f
+        const val MAX_ZERO_WRITE_WAIT_MS = 2_000L
     }
 }

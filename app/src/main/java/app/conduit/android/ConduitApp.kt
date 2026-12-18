@@ -436,6 +436,7 @@ class ConduitApp : Application() {
         CronPins.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
+        readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
         appUpdater = app.conduit.android.update.AppUpdateController(
             context = this,
@@ -785,6 +786,7 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            voiceBackend.resetSpeechFallback()
             DiagLog.beginChat()
             chatShortcuts.clear()
             screenQuestions.discardAll()
@@ -801,6 +803,7 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            voiceBackend.resetSpeechFallback()
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()
@@ -812,7 +815,10 @@ class ConduitApp : Application() {
             appScope.launch { shortcutInbox.drainShortcutInbox() }
             phoneSyncController.onDashboardChanged()
         }
-        connection.onProfileChanged = hermesInboxStore::onProfileChanged
+        connection.onProfileChanged = { profile ->
+            hermesInboxStore.onProfileChanged(profile)
+            voiceBackend.resetSpeechFallback()
+        }
         syncDirectNotificationRuntime()
 
         // Staged files outlive their drafts (a sent bubble previews from

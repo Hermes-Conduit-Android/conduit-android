@@ -14,6 +14,8 @@ class FallbackSpeechStream private constructor(
     private val onFallback: (Throwable) -> Unit,
     private val onStart: (Int) -> Unit,
     private val onPcm16: (ByteArray, Int) -> Unit,
+    private val hasStartedPlayback: (() -> Boolean)?,
+    private val onDiscardPendingAudio: () -> Unit,
 ) : VoiceSpeechStream {
     private val lock = Any()
     private val buffered = StringBuilder()
@@ -75,10 +77,14 @@ class FallbackSpeechStream private constructor(
         stream?.cancel()
     }
 
+    private fun hasAudioStarted(): Boolean =
+        synchronized(lock) { audioStarted } || (hasStartedPlayback?.invoke() == true)
+
     private fun primaryFailed(error: Throwable) {
         if (error is CancellationException) throw error
+        val played = hasAudioStarted()
         synchronized(lock) {
-            if (cancelled || usingFallback || audioStarted) throw error
+            if (cancelled || usingFallback || played) throw error
             primaryError = error
         }
     }
@@ -90,6 +96,7 @@ class FallbackSpeechStream private constructor(
             failed
         }
         synchronized(lock) { current }?.cancel()
+        onDiscardPendingAudio()
         val saved = synchronized(lock) {
             usingFallback = true
             buffered.toString()
@@ -107,10 +114,10 @@ class FallbackSpeechStream private constructor(
 
     companion object {
         /**
-         * Opens [primary] with callbacks wrapped to notice the first audio,
-         * returning a stream that falls back to [onDevice] before any audio.
-         * A primary that fails to open is not an error here: its buffered text
-         * is spoken on the phone when [finish] is called.
+         * Opens [primary] with callbacks wrapped to notice playback start,
+         * returning a stream that falls back to [onDevice] before any audio
+         * actually played. A primary that fails to open is not an error here:
+         * its buffered text is spoken on the phone when [finish] is called.
          */
         suspend fun open(
             primary: suspend (
@@ -123,17 +130,30 @@ class FallbackSpeechStream private constructor(
             onPcm16: (ByteArray, Int) -> Unit,
             onEncodedAudio: suspend (ByteArray) -> Unit,
             onFallback: (Throwable) -> Unit = {},
+            hasStartedPlayback: (() -> Boolean)? = null,
+            onDiscardPendingAudio: () -> Unit = {},
         ): VoiceSpeechStream {
-            val stream = FallbackSpeechStream(onDevice, onFallback, onStart, onPcm16)
+            val stream = FallbackSpeechStream(
+                openOnDevice = onDevice,
+                onFallback = onFallback,
+                onStart = onStart,
+                onPcm16 = onPcm16,
+                hasStartedPlayback = hasStartedPlayback,
+                onDiscardPendingAudio = onDiscardPendingAudio,
+            )
             try {
                 stream.current = primary(
                     { rate -> onStart(rate) },
                     { pcm, rate ->
-                        if (pcm.isNotEmpty()) synchronized(stream.lock) { stream.audioStarted = true }
+                        if (hasStartedPlayback == null && pcm.isNotEmpty()) {
+                            synchronized(stream.lock) { stream.audioStarted = true }
+                        }
                         onPcm16(pcm, rate)
                     },
                     { data ->
-                        if (data.isNotEmpty()) synchronized(stream.lock) { stream.audioStarted = true }
+                        if (hasStartedPlayback == null && data.isNotEmpty()) {
+                            synchronized(stream.lock) { stream.audioStarted = true }
+                        }
                         onEncodedAudio(data)
                     },
                 )

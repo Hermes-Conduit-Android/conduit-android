@@ -204,7 +204,12 @@ class DashboardAuth(
      * `HermesVoiceGateway.liveTranscriptionRequest`.
      */
     suspend fun socketUrlFor(mode: AuthMode, path: String, query: List<Pair<String, String>>): String {
-        val builder = DashboardUrl.endpoint(baseUrl, path).newBuilder()
+        val endpoint = DashboardUrl.endpoint(baseUrl, path)
+        val wsScheme = webSocketScheme(baseUrl)
+        if (wsScheme != "wss" && !DashboardUrl.isLoopbackHost(endpoint.host)) {
+            throw IOException("Refusing to send socket credentials over cleartext ws:// to ${endpoint.host}. Use https://.")
+        }
+        val builder = endpoint.newBuilder()
         when (mode) {
             is AuthMode.Token -> builder.addQueryParameter("token", mode.token)
             is AuthMode.Password -> {
@@ -219,7 +224,7 @@ class DashboardAuth(
             is AuthMode.CookieSession -> builder.addQueryParameter("ticket", mintCookieSessionTicket(mode))
         }
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
-        return WS_SCHEME_PREFIX.replace(builder.build().toString(), "${webSocketScheme(baseUrl)}://")
+        return WS_SCHEME_PREFIX.replace(builder.build().toString(), "$wsScheme://")
     }
 
     /**

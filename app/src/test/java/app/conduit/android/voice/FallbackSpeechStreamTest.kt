@@ -120,9 +120,10 @@ class FallbackSpeechStreamTest {
         assertTrue(collected.isEmpty())
     }
 
-    @Test fun failureInsideEncodedPlaybackDoesNotReplayOnDevice() = runBlocking {
+    @Test fun failureBeforeEncodedPlaybackStartsFallsBackOnDevice() = runBlocking {
         val collected = mutableListOf<String>()
         var fallbackCount = 0
+        var discarded = 0
         val stream = FallbackSpeechStream.open(
             primary = { _, _, encoded ->
                 object : VoiceSpeechStream {
@@ -137,17 +138,81 @@ class FallbackSpeechStreamTest {
             onDevice = collector(collected),
             onStart = { },
             onPcm16 = { _, _ -> },
-            onEncodedAudio = { throw IOException("play failed") },
+            onEncodedAudio = { throw IOException("setup failed before start") },
             onFallback = { fallbackCount++ },
+            hasStartedPlayback = { false },
+            onDiscardPendingAudio = { discarded++ },
+        )
+        stream.append("Hello.")
+        assertTrue(stream.finish())
+        assertEquals(1, fallbackCount)
+        assertEquals(1, discarded)
+        assertEquals(listOf("Hello."), collected)
+    }
+
+    @Test fun failureAfterEncodedPlaybackStartsDoesNotReplayOnDevice() = runBlocking {
+        val collected = mutableListOf<String>()
+        var fallbackCount = 0
+        var started = false
+        val stream = FallbackSpeechStream.open(
+            primary = { _, _, encoded ->
+                object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {}
+                    override suspend fun finish(): Boolean {
+                        encoded(byteArrayOf(1, 2))
+                        return true
+                    }
+                    override fun cancel() {}
+                }
+            },
+            onDevice = collector(collected),
+            onStart = { },
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {
+                started = true
+                throw IOException("play failed after start")
+            },
+            onFallback = { fallbackCount++ },
+            hasStartedPlayback = { started },
         )
         stream.append("Hello.")
         try {
             stream.finish()
-            fail("playback failure must propagate")
+            fail("playback failure after start must propagate")
         } catch (_: IOException) {
         }
         assertEquals(0, fallbackCount)
         assertTrue(collected.isEmpty())
+    }
+
+    @Test fun failureAfterPcmQueuedBeforePlaybackStartsFallsBackAndDiscards() = runBlocking {
+        val collected = mutableListOf<String>()
+        var fallbackCount = 0
+        var discarded = 0
+        val stream = FallbackSpeechStream.open(
+            primary = { _, pcm, _ ->
+                object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {}
+                    override suspend fun finish(): Boolean {
+                        pcm(byteArrayOf(1, 0), 24_000)
+                        throw IOException("dropped while paused")
+                    }
+                    override fun cancel() {}
+                }
+            },
+            onDevice = collector(collected),
+            onStart = { },
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { },
+            onFallback = { fallbackCount++ },
+            hasStartedPlayback = { false },
+            onDiscardPendingAudio = { discarded++ },
+        )
+        stream.append("Paused reply.")
+        assertTrue(stream.finish())
+        assertEquals(1, fallbackCount)
+        assertEquals(1, discarded)
+        assertEquals(listOf("Paused reply."), collected)
     }
 
     @Test fun cancellationIsNotAFailureToFallBackFrom() = runBlocking {

@@ -111,6 +111,8 @@ class VoiceConversationController(
         isPushToTalkHeld = true
         pressedAt = System.currentTimeMillis()
         isMicrophonePaused = false
+        watcherJob?.cancel()
+        watcherJob = null
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
@@ -200,7 +202,7 @@ class VoiceConversationController(
             }
             fun appendReply(reply: String) {
                 if (reply.isEmpty() || reply == forwarded) return
-                if (!isActive || isOutputMuted) return
+                if (!isActive || isOutputMuted || isPushToTalkHeld) return
                 val delta = if (reply.startsWith(forwarded)) reply.substring(forwarded.length) else if (forwarded.isEmpty()) reply else ""
                 if (delta.isEmpty()) return
                 forwarded = reply

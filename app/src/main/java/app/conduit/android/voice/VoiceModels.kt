@@ -85,6 +85,65 @@ object SpokenText {
 
     fun filter(text: String): String = speakable(dropActions(dropMediaTags(text)))
 
+    /** Stateful streaming form of [filter] that holds incomplete action markers across chunks. */
+    class StreamFilter {
+        private val pending = StringBuilder()
+        private var previous: Char? = null
+
+        fun append(chunk: String): String {
+            if (chunk.isEmpty()) return ""
+            pending.append(dropMediaTags(chunk))
+            return drain(flush = false)
+        }
+
+        fun finish(): String = drain(flush = true)
+
+        private fun drain(flush: Boolean): String {
+            val text = pending.toString()
+            pending.setLength(0)
+            if (text.isEmpty()) return ""
+            val out = StringBuilder()
+            var i = 0
+            while (i < text.length) {
+                val before = if (out.isEmpty()) previous else out.last()
+                val open = firstActionMarker(text, i, before)
+                if (open < 0) {
+                    out.append(text, i, text.length)
+                    break
+                }
+                val marker = text[open]
+                out.append(text, i, open)
+                when (val closing = closingMarker(marker, text, open + 1)) {
+                    is Closing.Close -> {
+                        val inner = text.substring(open + 1, closing.index)
+                        if (isAction(inner)) out.append(' ') else out.append(text, open, closing.index + 1)
+                        i = closing.index + 1
+                    }
+                    is Closing.Reopen -> {
+                        out.append(text, open, closing.index)
+                        i = closing.index
+                    }
+                    Closing.None -> {
+                        val bodyLength = text.length - (open + 1)
+                        val hasBreak = text.indexOf('\n', open + 1) >= 0 || text.indexOf('\r', open + 1) >= 0
+                        if (!flush && !hasBreak && bodyLength < MAXIMUM_HELD_CHARACTERS - 1) {
+                            pending.append(text, open, text.length)
+                            break
+                        }
+                        out.append(marker)
+                        i = open + 1
+                    }
+                }
+            }
+            var emitted = speakable(out.toString())
+            if (previous == ' ' && emitted.startsWith(' ')) {
+                emitted = emitted.trimStart(' ')
+            }
+            if (emitted.isNotEmpty()) previous = emitted.last()
+            return emitted
+        }
+    }
+
     /** What this phone's own voice is given: [filter], then Markdown marks removed. */
     fun forDevice(text: String): String = plainMarkdown(filter(text))
 

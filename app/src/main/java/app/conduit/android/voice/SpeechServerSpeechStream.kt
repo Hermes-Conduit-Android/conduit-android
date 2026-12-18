@@ -40,6 +40,7 @@ class SpeechServerSpeechStream(
     private val result = CompletableDeferred<Boolean>()
     private val pending = StringBuilder()
     private val queued = ArrayDeque<String>()
+    private val pendingAudio = ArrayList<ByteArray>()
     private var speaking: String? = null
     private var spokenTranscript = ""
     private var responseHadAudio = false
@@ -74,30 +75,33 @@ class SpeechServerSpeechStream(
     }
 
     override suspend fun finish(): Boolean {
-        val rest: String
+        val frames: List<JsonObject>
+        val doneNow: Boolean
         synchronized(lock) {
             if (terminal) {
                 terminalError?.let { throw it }
                 return receivedPCM
             }
             finishRequested = true
-            rest = pending.toString()
+            val rest = pending.toString()
             pending.setLength(0)
-        }
-        if (rest.isNotBlank()) enqueue(rest)
-        val doneNow = synchronized(lock) {
-            if (terminal) {
-                terminalError?.let { throw it }
-                return receivedPCM
+            if (rest.isNotBlank()) {
+                val words = SpokenText.plainMarkdown(rest).trim()
+                if (comparable(words).isNotEmpty()) queued.addLast(words)
             }
-            if (speaking == null && queued.isEmpty()) true else {
+            frames = nextFramesLocked()
+            if (speaking == null && queued.isEmpty()) {
+                doneNow = true
+            } else {
                 lastActivityMs = nowMs()
-                false
+                doneNow = false
             }
         }
+        for (frame in frames) send(frame)
         if (doneNow) {
-            completeSuccess(receivedPCM)
-            return receivedPCM
+            val streamed = synchronized(lock) { receivedPCM }
+            completeSuccess(streamed)
+            return streamed
         }
         return try {
             coroutineScope {
@@ -175,6 +179,15 @@ class SpeechServerSpeechStream(
 
     private fun handleSpeech(pcm: ByteArray) {
         if (pcm.isEmpty()) return
+        synchronized(lock) {
+            if (terminal || speaking == null) return
+            pendingAudio += pcm
+            responseHadAudio = true
+        }
+    }
+
+    private fun emitVerifiedSpeech(chunks: List<ByteArray>) {
+        if (chunks.isEmpty()) return
         val shouldStart = synchronized(lock) {
             if (terminal) return
             if (!started) { started = true; true } else false
@@ -190,19 +203,20 @@ class SpeechServerSpeechStream(
                 return
             }
         }
-        synchronized(lock) {
-            if (terminal) return
-            receivedPCM = true
-            responseHadAudio = true
-        }
-        try {
-            onPcm16(pcm, SAMPLE_RATE)
-        } catch (e: CancellationException) {
-            fail(e)
-            return
-        } catch (e: Exception) {
-            fail(e)
-            return
+        for (pcm in chunks) {
+            synchronized(lock) {
+                if (terminal) return
+                receivedPCM = true
+            }
+            try {
+                onPcm16(pcm, SAMPLE_RATE)
+            } catch (e: CancellationException) {
+                fail(e)
+                return
+            } catch (e: Exception) {
+                fail(e)
+                return
+            }
         }
     }
 
@@ -229,6 +243,7 @@ class SpeechServerSpeechStream(
     private fun responseFinished() {
         var markedFailure: Throwable? = null
         var cancelFirst = false
+        var verifiedAudio: List<ByteArray> = emptyList()
         var frames: List<JsonObject> = emptyList()
         var completeNow = false
         synchronized(lock) {
@@ -246,9 +261,12 @@ class SpeechServerSpeechStream(
                     }
                 }
                 if (markedFailure != null) {
+                    pendingAudio.clear()
                     terminal = true
                     terminalError = markedFailure
                 } else {
+                    verifiedAudio = pendingAudio.toList()
+                    pendingAudio.clear()
                     speaking = null
                     spokenTranscript = ""
                     responseHadAudio = false
@@ -267,6 +285,8 @@ class SpeechServerSpeechStream(
             result.completeExceptionally(error)
             return
         }
+        emitVerifiedSpeech(verifiedAudio)
+        if (synchronized(lock) { terminal }) return
         for (frame in frames) send(frame)
         if (completeNow) completeSuccess(synchronized(lock) { receivedPCM })
     }
@@ -295,6 +315,7 @@ class SpeechServerSpeechStream(
     private fun completeSuccess(value: Boolean) {
         synchronized(lock) {
             if (terminal) return
+            pendingAudio.clear()
             terminal = true
             terminalError = null
         }
@@ -306,6 +327,7 @@ class SpeechServerSpeechStream(
         var sendCancel = false
         synchronized(lock) {
             if (terminal) return
+            pendingAudio.clear()
             terminal = true
             terminalError = error
             sendCancel = cancelResponse && speaking != null
@@ -382,8 +404,9 @@ class SpeechServerSpeechStream(
          * at its last space, or anywhere when it has none.
          */
         fun splitSentences(text: String): SentenceSplit {
+            val searchLimit = minOf(text.length, MAXIMUM_CHUNK_CHARACTERS)
             var index = 0
-            while (index < text.length) {
+            while (index < searchLimit) {
                 val c = text[index]
                 val next = index + 1
                 if (c == '\n' || c == '\r' || c in "。！？") {
@@ -397,7 +420,14 @@ class SpeechServerSpeechStream(
             if (text.length > MAXIMUM_CHUNK_CHARACTERS) {
                 val limit = MAXIMUM_CHUNK_CHARACTERS
                 val space = text.lastIndexOf(' ', limit - 1)
-                val split = if (space > 0) space else limit
+                var split = if (space > 0) space else limit
+                if (space <= 0 &&
+                    split in 1 until text.length &&
+                    Character.isHighSurrogate(text[split - 1]) &&
+                    Character.isLowSurrogate(text[split])
+                ) {
+                    split--
+                }
                 return SentenceSplit(text.substring(0, split), text.substring(split))
             }
             return SentenceSplit("", text)

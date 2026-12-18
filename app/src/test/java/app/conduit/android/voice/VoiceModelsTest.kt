@@ -62,6 +62,23 @@ class VoiceModelsTest {
         assertEquals("Done", SpokenText.filter("Done ✅").trim())
     }
 
+    @Test fun streamFilterMatchesWholeTextAcrossSplitActionMarkers() {
+        val filter = SpokenText.StreamFilter()
+        val out = buildString {
+            append(filter.append("Hello. *sets down"))
+            append(filter.append(" the gavel* Goodbye."))
+            append(filter.finish())
+        }
+        assertEquals(SpokenText.filter("Hello. *sets down the gavel* Goodbye."), out)
+
+        val unclosed = SpokenText.StreamFilter()
+        val flushed = buildString {
+            append(unclosed.append("Keep *this open"))
+            append(unclosed.finish())
+        }
+        assertEquals("Keep *this open", flushed)
+    }
+
     @Test fun mediaTagsAreNotSpoken() {
         assertEquals("Here you go.\nEnjoy", SpokenText.dropMediaTags("Here you go.\nMEDIA:/tmp/a.png\nEnjoy"))
         assertEquals("text  more", SpokenText.dropMediaTags("text MEDIA:/x.png more"))

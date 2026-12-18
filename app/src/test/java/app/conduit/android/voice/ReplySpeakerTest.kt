@@ -40,6 +40,8 @@ class ReplySpeakerTest {
                     onPcm16: (ByteArray, Int) -> Unit,
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Unit,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { appended += text }
                     override suspend fun finish(): Boolean {
@@ -88,6 +90,8 @@ class ReplySpeakerTest {
                     onPcm16: (ByteArray, Int) -> Unit,
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Unit,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { appended += text }
                     override suspend fun finish(): Boolean {
@@ -163,7 +167,7 @@ class ReplySpeakerTest {
         }
     }
 
-    @Test fun `a stream that ends while appending still reports an outcome`() {
+    @Test fun `a stream that ends while appending still reports a non-success outcome`() {
         val app = RuntimeEnvironment.getApplication()
         var outcome: Outcome? = null
         val speaker = ReplySpeaker(app) {
@@ -177,6 +181,8 @@ class ReplySpeakerTest {
                     onPcm16: (ByteArray, Int) -> Unit,
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Unit,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { throw CancellationException("ended") }
                     override suspend fun finish(): Boolean = true
@@ -192,8 +198,91 @@ class ReplySpeakerTest {
             )
             stream.append("Hello.")
             ShadowLooper.idleMainLooper()
-            assertEquals(Outcome.Finished, outcome)
+            assertTrue(outcome is Outcome.Failed)
             assertFalse(speaker.isSpeaking)
+        } finally {
+            speaker.shutdown()
+        }
+    }
+
+    @Test fun `streaming holds split action markers across chunks`() {
+        val app = RuntimeEnvironment.getApplication()
+        lateinit var shadow: ShadowMediaPlayer
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, 100) }
+        ShadowMediaPlayer.setCreateListener { _, s -> shadow = s }
+        val appended = mutableListOf<String>()
+        val speaker = ReplySpeaker(app) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Unit,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) { appended += text }
+                    override suspend fun finish(): Boolean {
+                        onEncodedAudio(byteArrayOf(1, 2, 3, 4))
+                        return false
+                    }
+                    override fun cancel() {}
+                }
+            }
+        }
+        try {
+            val stream = speaker.beginStream(VoiceSpeechOutput.Hermes, rate = 1f, onEnd = {})
+            stream.append("Hello. *sets down")
+            stream.append(" the gavel* Goodbye.")
+            stream.finish()
+            val combined = appended.joinToString("")
+            assertEquals("Hello. Goodbye.", combined)
+            shadow.invokeCompletionListener()
+        } finally {
+            speaker.shutdown()
+            ShadowMediaPlayer.resetStaticState()
+        }
+    }
+
+    @Test fun `start frame does not mark playback started before audio plays`() {
+        val app = RuntimeEnvironment.getApplication()
+        var startedCount = 0
+        val speaker = ReplySpeaker(app) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Unit,
+                ): VoiceSpeechStream = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {
+                        onStart(24_000)
+                    }
+                    override suspend fun finish(): Boolean = true
+                    override fun cancel() {}
+                }
+            }
+        }
+        try {
+            val stream = speaker.beginStream(
+                VoiceSpeechOutput.Hermes,
+                rate = 1f,
+                onStart = { startedCount++ },
+                onEnd = {},
+            )
+            stream.append("Hello.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(0, startedCount)
         } finally {
             speaker.shutdown()
         }

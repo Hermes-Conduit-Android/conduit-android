@@ -12,6 +12,7 @@ import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +63,8 @@ interface VoiceBackend {
         onPcm16: (ByteArray, Int) -> Unit,
         onEncodedAudio: suspend (ByteArray) -> Unit,
         openOnDevice: () -> VoiceSpeechStream,
+        hasStartedPlayback: (() -> Boolean)? = null,
+        onDiscardPendingAudio: () -> Unit = {},
     ): VoiceSpeechStream =
         if (output == VoiceSpeechOutput.OnDevice) openOnDevice()
         else OneShotSpeechStream({ speak(it) }, onEncodedAudio)
@@ -166,6 +169,8 @@ class HermesVoiceApi(
         onPcm16: (ByteArray, Int) -> Unit,
         onEncodedAudio: suspend (ByteArray) -> Unit,
         openOnDevice: () -> VoiceSpeechStream,
+        hasStartedPlayback: (() -> Boolean)?,
+        onDiscardPendingAudio: () -> Unit,
     ): VoiceSpeechStream {
         val name = profile()
         val epoch = synchronized(speechLock) {
@@ -190,6 +195,8 @@ class HermesVoiceApi(
                 onStart = onStart,
                 onPcm16 = onPcm16,
                 onEncodedAudio = onEncodedAudio,
+                hasStartedPlayback = hasStartedPlayback,
+                onDiscardPendingAudio = onDiscardPendingAudio,
             )
         }
         if (output == VoiceSpeechOutput.OnDevice ||
@@ -197,9 +204,13 @@ class HermesVoiceApi(
         ) {
             return openOnDevice()
         }
-        if (!fallsBackToOnDevice) return openHermesSpeechStream(onStart, onPcm16, onEncodedAudio)
+        if (!fallsBackToOnDevice) {
+            return openHermesSpeechStream(onStart, onPcm16, onEncodedAudio, hasStartedPlayback, onDiscardPendingAudio)
+        }
         return FallbackSpeechStream.open(
-            primary = { start, pcm, encoded -> openHermesSpeechStream(start, pcm, encoded) },
+            primary = { start, pcm, encoded ->
+                openHermesSpeechStream(start, pcm, encoded, hasStartedPlayback, onDiscardPendingAudio)
+            },
             onDevice = { _, _ -> openOnDevice() },
             onStart = onStart,
             onPcm16 = onPcm16,
@@ -209,6 +220,8 @@ class HermesVoiceApi(
                     if (speechEpoch == epoch && hermesSpeechFailedProfile == null) hermesSpeechFailedProfile = name
                 }
             },
+            hasStartedPlayback = hasStartedPlayback,
+            onDiscardPendingAudio = onDiscardPendingAudio,
         )
     }
 
@@ -229,12 +242,12 @@ class HermesVoiceApi(
     }
 
     override suspend fun speak(text: String): ByteArray {
-        val response = withTimeout(HermesSpeech.SPEAK_TIMEOUT_MS) {
+        val response = withTimeoutOrNull(HermesSpeech.SPEAK_TIMEOUT_MS) {
             request.request(
                 "POST", HermesSpeech.SPEAK_PATH, profile(), emptyList(),
                 buildJsonObject { put("text", text) },
             )
-        }
+        } ?: throw IOException(tr("Hermes speech timed out."))
         response.errorText()?.let { throw IOException(HermesSpeech.failureMessage(it)) }
         val dataUrl = response.string("data_url") ?: response.string("dataUrl")
         return dataUrl?.let { HermesSpeech.decodeDataUrl(it) }
@@ -251,18 +264,29 @@ class HermesVoiceApi(
         onStart: (Int) -> Unit,
         onPcm16: (ByteArray, Int) -> Unit,
         onEncodedAudio: suspend (ByteArray) -> Unit,
+        hasStartedPlayback: (() -> Boolean)? = null,
+        onDiscardPendingAudio: () -> Unit = {},
     ): VoiceSpeechStream {
-        val open = openSocket ?: throw IOException(tr("Could not open the speech stream."))
+        val open = openSocket ?: return OneShotSpeechStream({ speak(it) }, onEncodedAudio)
         val name = profile()
         val gate = FrameGate<HermesSpeechStream>()
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { gate.deliver { it.onText(text) } }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { gate.deliver { it.onBinary(bytes.toByteArray()) } }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                gate.deliver { it.onTransportFailure() }
+            }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { gate.deliver { it.onTransportFailure() } }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { gate.deliver { it.onTransportFailure() } }
         }
-        val socket = open(HermesSpeechStream.PATH, name, emptyList(), AUDIO_SOCKET_PING_MS, listener)
-            ?: throw IOException(tr("Could not open the speech stream."))
+        val socket = try {
+            open(HermesSpeechStream.PATH, name, emptyList(), AUDIO_SOCKET_PING_MS, listener)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        } ?: return OneShotSpeechStream({ speak(it) }, onEncodedAudio)
         val adapter = speechAdapter(socket)
         val created = HermesSpeechStream(
             socket = adapter,
@@ -270,6 +294,8 @@ class HermesVoiceApi(
             onStart = onStart,
             onPcm16 = onPcm16,
             onEncodedAudio = onEncodedAudio,
+            hasStartedPlayback = hasStartedPlayback,
+            onDiscardPendingAudio = onDiscardPendingAudio,
         )
         gate.attach(created)
         return created
@@ -285,6 +311,10 @@ class HermesVoiceApi(
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { gate.deliver { it.onText(text) } }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { gate.deliver { it.onBinary(bytes.toByteArray()) } }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                gate.deliver { it.onTransportFailure() }
+            }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { gate.deliver { it.onTransportFailure() } }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { gate.deliver { it.onTransportFailure() } }
         }
