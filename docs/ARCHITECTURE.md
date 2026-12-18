@@ -357,7 +357,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   unified `AssistantTriggerMotion` replaying per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in
   **Screenshot** and **Screen text** buttons above a soft-edge-fading Conduit conversation stream and a centered `LiquidOrb`
   flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
-  `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion). Swiping up
+  `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
+  capture while the activity is stopped). Swiping up
   deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new`); tapping **Live** adds a `VoiceLaunch.request`
   handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
   wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,

@@ -95,6 +95,7 @@ internal class AssistantDictationController(
     }
 
     fun close() {
+        if (!isActive) return
         isActive = false; cancelWatcher(); listener.cancel(); speaker.stop()
         resetCapture(); pendingUserText = ""; phase = AssistantDictationPhase.Idle
     }

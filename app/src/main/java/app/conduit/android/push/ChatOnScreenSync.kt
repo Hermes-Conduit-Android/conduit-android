@@ -111,6 +111,10 @@ class ChatOnScreenSync(
         generation += 1L
         val gen = generation
         holdJob = scope.launch {
+            // Release the shadowed/replaced claim before renewing the new one.
+            if (previous != null && previous != next) {
+                sendHold(previous.profile, previous.sessionIds, 0, expectedGeneration = gen)
+            }
             while (isActive) {
                 sendHold(next.profile, next.sessionIds, HOLD_SECONDS, expectedGeneration = gen)
                 delay(RENEW_INTERVAL_MS)

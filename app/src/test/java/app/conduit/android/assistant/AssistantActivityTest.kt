@@ -6,10 +6,13 @@ import android.os.Looper
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
 import app.conduit.android.net.AuthMode
+import app.conduit.android.proto.ChatMessage
 import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
+import app.conduit.android.voice.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -201,6 +204,54 @@ class AssistantActivityTest {
             assertTrue(VisibleChat.matches("stored-10", null, "default"))
             controller.newIntent(assistIntent("token-new-intent-2")); idle()
             assertFalse(VisibleChat.matches("stored-10", null, "default"))
+        }
+    }
+
+    @Test fun onStopClosesActiveDictationAndStopsHoldingMicrophone() {
+        allowReady()
+        var cancelled = 0
+        val listener = object : AssistantDictationListener {
+            override var onLevel: ((Float) -> Unit)? = null
+            override var onPartial: ((String) -> Unit)? = null
+            override var onTranscribing: (() -> Unit)? = null
+            override var onReady: (() -> Unit)? = null
+            override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit
+            override fun restoreAudioNow() = Unit
+            override fun cancel() { cancelled++ }
+            override fun destroy() = Unit
+        }
+        val speaker = object : AssistantReplySpeaker {
+            override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) = Unit
+            override fun stop() = Unit
+            override fun shutdown() = Unit
+        }
+        val chat = object : VoiceChatPort {
+            override val updates = MutableStateFlow<Pair<List<ChatMessage>, Boolean>>(emptyList<ChatMessage>() to false)
+            override fun send(text: String) = Unit
+            override fun stop() = Unit
+        }
+        val dictation = AssistantDictationController(
+            chat, listener, speaker, { DictationEngine.Android }, { false }, { 1f }, dispatcher = Dispatchers.Unconfined,
+        )
+        dictation.start()
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("token-stop-mic")).setup()
+        idle()
+        try {
+            val activity = controller.get()
+            activity.activeDictation = dictation
+            activity.setVoiceActive(true)
+            assertTrue(dictation.isActive)
+
+            controller.pause().stop()
+            idle()
+
+            assertFalse(dictation.isActive)
+            assertEquals(AssistantDictationPhase.Idle, dictation.phase)
+            assertEquals(1, cancelled)
+            activity.activeDictation = null
+        } finally {
+            controller.destroy()
+            dictation.release()
         }
     }
 }

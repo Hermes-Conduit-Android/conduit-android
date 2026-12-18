@@ -107,7 +107,7 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
         onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
         triggerGeneration = gen, emphasizeTrigger = gate == AssistantGate.Ready,
     ) {
-        Crossfade(targetState = gate to (gate == AssistantGate.Ready && activity.session != null), animationSpec = ConduitMotion.settleSpec(reduceMotion), label = "assistantStage") { (g, _) ->
+        Crossfade(targetState = gate, animationSpec = ConduitMotion.settleSpec(reduceMotion), label = "assistantStage") { g ->
             when (g) {
                 AssistantGate.SignedOut -> AssistantGateBody(tr("Conduit isn't signed in"), tr("Sign in to Conduit to use the assistant."), tr("Open Conduit"), activity::openInConduit, ::requestDismiss)
                 AssistantGate.Locked -> AssistantGateBody(tr("Unlock Conduit"), tr("Unlock with biometrics to use the assistant."), tr("Unlock Conduit"), activity::unlock, ::requestDismiss, enabled = !activity.unlocking)
@@ -116,6 +116,27 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
             }
         }
     }
+}
+
+@Composable
+internal fun rememberAssistantContextSnapshot(store: AssistantContextStore?, token: String?): AssistantContextSnapshot? {
+    var snapshot by remember { mutableStateOf<AssistantContextSnapshot?>(null) }
+    LaunchedEffect(store, token) {
+        snapshot = store?.forToken(token)
+        store?.state?.collect { snapshot = store.forToken(token) }
+    }
+    // Extend once per token. A separate effect waits for expiry; keying extension on expiresAt
+    // would loop because extendSession publishes a fresh expiry.
+    LaunchedEffect(store, snapshot?.token) {
+        snapshot?.let { store?.extendSession(it.token) }
+    }
+    LaunchedEffect(snapshot?.token, snapshot?.expiresAtMs) {
+        val snap = snapshot ?: return@LaunchedEffect
+        val wait = snap.expiresAtMs - System.currentTimeMillis()
+        if (wait > 0) delay(wait)
+        snapshot = null
+    }
+    return snapshot
 }
 
 @Composable
@@ -143,30 +164,41 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val state by chat.state.collectAsStateWithLifecycle()
     val roster by chat.botRoster.collectAsStateWithLifecycle()
     val rosterByName = remember(roster) { roster.associateBy { it.name } }
-    val prefs = app.assistantPrefs; val lock = activity.lockScreenMode
+    val prefs = app.assistantPrefs
+    val lock = activity.lockScreenMode
     var mode by remember(chat, lock) { mutableStateOf(if (!lock && prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice) }
     val store = activity.contextStore
-    var snapshot by remember { mutableStateOf<AssistantContextSnapshot?>(null) }
-    LaunchedEffect(store, activity.token) { snapshot = store?.forToken(activity.token); store?.state?.collect { snapshot = store.forToken(activity.token) } }
-    LaunchedEffect(store, snapshot?.token, snapshot?.expiresAtMs) {
-        val snap = snapshot ?: return@LaunchedEffect
-        store?.extendSession(snap.token)
-        val wait = (store?.forToken(snap.token) ?: snap).expiresAtMs - System.currentTimeMillis()
-        if (wait > 0) delay(wait)
-        snapshot = null
-    }
+    val snapshot = rememberAssistantContextSnapshot(store, activity.token)
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
-    LifecycleResumeEffect(Unit) { systemAccess = AssistantRole.systemScreenAccess(context); onPauseOrDispose {} }
+    var hasMicPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    var permissionDenied by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        systemAccess = AssistantRole.systemScreenAccess(context)
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasMicPermission = granted
+        if (granted) permissionDenied = false
+        onPauseOrDispose {}
+    }
 
     var attachShot by remember(chat) { mutableStateOf(false) }
     var attachText by remember(chat) { mutableStateOf(false) }
     val offer = prefs.offerScreenContext && !lock
     val canShot = offer && snapshot?.screenshot != null
     val canText = offer && snapshot?.screen?.hasContent == true
-    LaunchedEffect(canShot, canText) { if (!canShot) attachShot = false; if (!canText) attachText = false }
-    val useShot = attachShot && canShot; val useText = attachText && canText
-    val clearContext = { attachShot = false; attachText = false }
-    val latestUseText = rememberUpdatedState(useText); val latestUseShot = rememberUpdatedState(useShot)
+    LaunchedEffect(canShot, canText) {
+        if (!canShot) attachShot = false
+        if (!canText) attachText = false
+    }
+    val useShot = attachShot && canShot
+    val useText = attachText && canText
+    val clearContext = {
+        attachShot = false
+        attachText = false
+    }
+    val latestUseText = rememberUpdatedState(useText)
+    val latestUseShot = rememberUpdatedState(useShot)
 
     var dictationRef by remember(chat) { mutableStateOf<AssistantDictationController?>(null) }
     val voicePort = remember(activity, chat) {
@@ -182,41 +214,68 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     }
     dictationRef = controller
 
-    var permissionDenied by remember { mutableStateOf(false) }
-    var permissionTick by remember { mutableIntStateOf(0) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionDenied = !granted; if (granted) permissionTick++ else if (!lock) mode = AssistantMode.Keyboard
+        hasMicPermission = granted
+        permissionDenied = !granted
+        if (!granted && !lock) mode = AssistantMode.Keyboard
     }
-    LaunchedEffect(controller, permissionTick) {
-        if (controller == null) return@LaunchedEffect
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            activity.activeDictation = controller; activity.setVoiceActive(true); controller.start()
-        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    val requestMicPermission = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(controller) { if (controller != null && !hasMicPermission) requestMicPermission() }
+    LifecycleStartEffect(controller, hasMicPermission) {
+        val ctrl = controller
+        if (ctrl != null && hasMicPermission) {
+            activity.activeDictation = ctrl
+            activity.setVoiceActive(true)
+            ctrl.start()
+        }
+        onStopOrDispose {
+            if (ctrl != null && activity.activeDictation === ctrl) {
+                activity.activeDictation = null
+                activity.setVoiceActive(false)
+            }
+            ctrl?.close()
+        }
     }
     DisposableEffect(controller) {
-        onDispose { if (activity.activeDictation === controller) activity.activeDictation = null; activity.setVoiceActive(false); controller?.release() }
+        onDispose {
+            if (activity.activeDictation === controller) {
+                activity.activeDictation = null
+                activity.setVoiceActive(false)
+            }
+            controller?.release()
+        }
     }
 
     var draft by rememberSaveable(chat) { mutableStateOf("") }
     var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
     val typedSpeaker = remember(chat, app, mode) { if (mode == AssistantMode.Keyboard) ReplySpeaker(context) { app.voiceBackend } else null }
-    DisposableEffect(typedSpeaker) { onDispose { typedSpeaker?.shutdown() } }
+    DisposableEffect(typedSpeaker) {
+        onDispose { typedSpeaker?.shutdown() }
+    }
     val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
     var priorReplyId by remember(chat, mode) { mutableStateOf<String?>(null) }
     LaunchedEffect(typedSpeaker, lastAssistant?.id, state.busy, state.streaming, speakTyped) {
         val speaker = typedSpeaker ?: return@LaunchedEffect
-        if (!speakTyped) { priorReplyId = null; return@LaunchedEffect }
+        if (!speakTyped) {
+            priorReplyId = null
+            return@LaunchedEffect
+        }
         val marker = priorReplyId ?: return@LaunchedEffect
         val message = lastAssistant ?: return@LaunchedEffect
         if (state.busy || state.streaming || message.id == marker) return@LaunchedEffect
-        priorReplyId = null; app.readAloud.stop()
+        priorReplyId = null
+        app.readAloud.stop()
         speaker.speak(text = message.text, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {})
     }
 
     val headerTitle = profileDisplayName(session.profile, rosterByName)
     val pictures = rememberBotPictures(read = { chat.botPicture(it) }, store = app.botPictureStore)
     val canSwitchProfile = !lock && state.messages.isEmpty() && !state.busy && activity.profiles.size > 1
-    val blocked = offer && !canShot && !canText && (systemAccess.allDisabled || (snapshot != null && snapshot!!.complete && !snapshot!!.expectAssist && !snapshot!!.expectScreenshot))
+    val blocked = offer && !canShot && !canText && (
+        systemAccess.allDisabled ||
+            snapshot?.let { it.complete && !it.expectAssist && !it.expectScreenshot } == true
+        )
+    val waitingForContext = offer && !canShot && !canText && snapshot != null && !snapshot.complete
 
     AssistantReadyStage(
         AssistantStageState(
@@ -225,23 +284,45 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             controller?.phase ?: AssistantDictationPhase.Idle, controller?.isListeningReady == true, controller?.isManuallyMuted == true,
             controller?.level ?: 0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
-            offer && !canShot && !canText && snapshot != null && !snapshot!!.complete, draft, activity.sendingPrompt, speakTyped,
+            waitingForContext, draft, activity.sendingPrompt, speakTyped,
         ),
         AssistantStageActions(
-            onToggleScreenshot = { attachShot = !attachShot; if (attachShot) activity.token?.let { store?.extendSession(it) } },
-            onToggleText = { attachText = !attachText; if (attachText) activity.token?.let { store?.extendSession(it) } },
-            onToggleMic = { controller?.toggleMic() }, onInterruptSpeech = { controller?.interruptSpeech() },
-            onOpenLiveCall = activity::openLiveCallInConduit, onOpenInConduit = activity::openInConduit,
-            onModeChange = { mode = it }, onClose = onClose, onDraftChange = { draft = it },
-            onToggleSpeakTyped = { speakTyped = !speakTyped; prefs.speakTypedReplies = speakTyped; if (!speakTyped) typedSpeaker?.stop() },
+            onToggleScreenshot = {
+                attachShot = !attachShot
+                if (attachShot) activity.token?.let { store?.extendSession(it) }
+            },
+            onToggleText = {
+                attachText = !attachText
+                if (attachText) activity.token?.let { store?.extendSession(it) }
+            },
+            onToggleMic = { if (!hasMicPermission) requestMicPermission() else controller?.toggleMic() },
+            onInterruptSpeech = { controller?.interruptSpeech() },
+            onOpenLiveCall = activity::openLiveCallInConduit,
+            onOpenInConduit = activity::openInConduit,
+            onModeChange = { mode = it },
+            onClose = onClose,
+            onDraftChange = { draft = it },
+            onToggleSpeakTyped = {
+                speakTyped = !speakTyped
+                prefs.speakTypedReplies = speakTyped
+                if (!speakTyped) typedSpeaker?.stop()
+            },
             onSubmitTyped = {
                 val q = draft.trim()
-                if (q.isNotEmpty() || useText || useShot) { priorReplyId = lastAssistant?.id ?: ""; activity.sendPrompt(q, useText, useShot, { draft = ""; clearContext() }) }
+                if (q.isNotEmpty() || useText || useShot) {
+                    priorReplyId = lastAssistant?.id ?: ""
+                    activity.sendPrompt(q, useText, useShot, onSent = {
+                        draft = ""
+                        clearContext()
+                    })
+                }
             },
             onStopChat = chat::stop,
         ),
         headerLeading = { BotPictureFace(rosterByName[session.profile] ?: BotProfile(name = session.profile), 28.dp, pictures) },
-        profileSwitcher = if (canSwitchProfile) { { ProfileSwitcher(session.profile, headerTitle, activity.profiles, rosterByName, activity::selectProfile, Modifier.weight(1f)) } } else null,
+        profileSwitcher = if (canSwitchProfile) {
+            { ProfileSwitcher(session.profile, headerTitle, activity.profiles, rosterByName, activity::selectProfile, Modifier.weight(1f)) }
+        } else null,
     )
 }
 
@@ -447,6 +528,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
     LaunchedEffect(listeningLive && state.isListeningReady) { if (listeningLive && state.isListeningReady) Haptics.selection(view) }
 
     val (orbState, orbOpacity, statusText) = when {
+        state.permissionDenied -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Allow Microphone for Conduit to use voice."))
         phase is AssistantDictationPhase.Failed -> Triple(LiquidOrbState.IDLE, 0.90f, tr(phase.detail))
         phase == AssistantDictationPhase.Speaking -> Triple(LiquidOrbState.SPEAKING, 1.0f, tr("Hermes is speaking · Mic muted"))
         phase == AssistantDictationPhase.Thinking && state.isManuallyMuted -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Thinking · Mic muted"))
@@ -458,6 +540,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
         else -> Triple(LiquidOrbState.IDLE, 0.78f, tr("Tap mic to speak"))
     }
     val (micIcon, micLabel, micDesc) = when {
+        state.permissionDenied -> Triple(ConduitIcons.Refresh, tr("Try again"), tr("Try again"))
         phase is AssistantDictationPhase.Failed -> Triple(ConduitIcons.Refresh, tr("Try again"), tr("Try again"))
         phase == AssistantDictationPhase.Transcribing -> Triple(ConduitIcons.Waveform, tr("Unmute"), tr("Unmute microphone"))
         state.isAutoMuted -> Triple(Icons.Outlined.MicOff, tr("Muted"), tr("Unmute microphone"))
@@ -503,11 +586,14 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
 
 @Composable
 private fun OrbSideButton(icon: ImageVector, label: String, desc: String, fill: Color, border: Color, tint: Color, reduce: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val fillColor by animateColorAsState(fill, ConduitMotion.settleSpec(reduce), label = "orbSideFill")
+    val borderColor by animateColorAsState(border, ConduitMotion.settleSpec(reduce), label = "orbSideBorder")
+    val tintColor by animateColorAsState(tint, ConduitMotion.settleSpec(reduce), label = "orbSideTint")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
         modifier = modifier.widthIn(min = 64.dp).clip(RoundedCornerShape(ConduitRadius.GlassSurface)).pressableButton(reduce, onClick = onClick).semantics { contentDescription = desc }.padding(ConduitSpacing.XS),
     ) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(fill, CircleShape).border(1.dp, border, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }
+        Box(Modifier.size(52.dp).clip(CircleShape).background(fillColor, CircleShape).border(1.dp, borderColor, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tintColor, modifier = Modifier.size(22.dp)) }
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -611,12 +697,14 @@ private fun ProfileSwitcher(current: String, title: String, profiles: List<Strin
 @Composable
 private fun AssistantChip(label: String, icon: ImageVector, selected: Boolean, reduceMotion: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
-    val fill = if (selected) ConduitColors.Accent.copy(0.16f) else ConduitColors.CardFill
-    val border = if (selected) ConduitColors.Accent.copy(0.42f) else ConduitColors.CardStroke
+    val fill by animateColorAsState(if (selected) ConduitColors.Accent.copy(0.16f) else ConduitColors.CardFill, ConduitMotion.settleSpec(reduceMotion), label = "chipFill")
+    val border by animateColorAsState(if (selected) ConduitColors.Accent.copy(0.42f) else ConduitColors.CardStroke, ConduitMotion.settleSpec(reduceMotion), label = "chipBorder")
+    val iconTint by animateColorAsState(if (selected) ConduitColors.Accent else ConduitColors.TextSecondary, ConduitMotion.settleSpec(reduceMotion), label = "chipIcon")
+    val labelColor by animateColorAsState(if (selected) ConduitColors.Accent else ConduitColors.TextPrimary, ConduitMotion.settleSpec(reduceMotion), label = "chipLabel")
     Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).pressableButton(reduceMotion) { Haptics.selection(view); onClick() }.semantics { this.selected = selected }, contentAlignment = Alignment.Center) {
         Row(Modifier.heightIn(min = 34.dp).clip(CircleShape).background(fill, CircleShape).border(0.5.dp, border, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, null, tint = if (selected) ConduitColors.Accent else ConduitColors.TextSecondary, modifier = Modifier.size(15.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) ConduitColors.Accent else ConduitColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

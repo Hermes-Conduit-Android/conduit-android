@@ -688,7 +688,8 @@ chat in Conduit lifts that hold for future turns.
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
   finishes (tapping the mic button toggles manual mute or interrupts speech).
-  Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
+  Dictation releases the microphone when the overlay leaves the foreground and
+  resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
   open the conversation in Conduit, or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all five voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
@@ -712,7 +713,8 @@ chat in Conduit lifts that hold for future turns.
   history, profile switcher, or screen context; otherwise Keyguard is dismissed
   before UI appears. Swiping up to Conduit and tapping **Live** dismiss Keyguard
   first, and screen-off / lockscreen events stop voice capture and dismiss the
-  overlay.
+  overlay. If microphone permission is denied, the mic button retries the
+  permission request instead of leaving an inactive control.
 - **Platform limits.** There is no screen-off hardware hotword (privileged
   `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and
   `RoleManager` role prompts vary by OEM.

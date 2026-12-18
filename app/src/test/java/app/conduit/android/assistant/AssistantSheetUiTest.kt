@@ -167,16 +167,23 @@ class AssistantSheetUiTest {
     @Test fun `trigger frame sweeps full screen with RTL symmetry and collapses under Reduce Motion`() {
         val start = AssistantTriggerFrame.evaluate(0f, reduceMotion = false)
         assertEquals(AssistantTriggerFrame.WAVE_START_Y, start.waveFrontY, 0.001f)
-        assertEquals(0f, start.waveAlpha, 0.001f); assertEquals(0f, start.dispersion, 0.001f)
-        assertEquals(0f, start.veilSweep, 0.001f); assertEquals(0f, start.bloom, 0.001f)
+        assertEquals(0f, start.waveAlpha, 0.001f)
+        assertEquals(0f, start.dispersion, 0.001f)
+        assertEquals(0f, start.edgeGlowAlpha, 0.001f)
+        assertEquals(0f, start.veilSweep, 0.001f)
+        assertEquals(0f, start.backdropBloom, 0.001f)
+        assertEquals(0f, start.orbWakeAlpha, 0.001f)
 
         val lower = AssistantTriggerFrame.evaluate(0.14f, reduceMotion = false)
         val mid = AssistantTriggerFrame.evaluate(0.32f, reduceMotion = false)
         val upper = AssistantTriggerFrame.evaluate(0.62f, reduceMotion = false)
-        assertTrue(lower.waveFrontY in 0.45f..0.85f); assertTrue(mid.waveFrontY in 0.10f..0.45f); assertTrue(upper.waveFrontY < 0f)
+        assertTrue(lower.waveFrontY in 0.45f..0.85f)
+        assertTrue(mid.waveFrontY in 0.10f..0.45f)
+        assertTrue(upper.waveFrontY < 0f)
         assertTrue(lower.waveFrontY > mid.waveFrontY && mid.waveFrontY > upper.waveFrontY)
         assertTrue(lower.waveAlpha > 0.9f && mid.waveAlpha > 0.9f && upper.waveAlpha < mid.waveAlpha)
-        assertTrue(mid.dispersion > 0.7f && lower.bloom > 0.6f)
+        assertTrue(mid.dispersion > 0.7f && mid.edgeGlowAlpha > 0.7f)
+        assertTrue(lower.orbWakeAlpha > 0.6f && mid.backdropBloom > 0.6f)
 
         val leftY = AssistantTriggerFrame.crestYAt(0f, mid, 1f)
         val centerY = AssistantTriggerFrame.crestYAt(0.5f, mid, 1f)
@@ -215,11 +222,11 @@ class AssistantSheetUiTest {
 
         composeRule.runOnIdle { phase = AssistantDictationPhase.Speaking; mode = AssistantMode.Keyboard }
         composeRule.waitForIdle(); advance(80L)
-        assertEquals(1f, motion.triggerProgress, 0.001f)
+        assertEquals(1f, motion.triggerProgress, 0.001f); assertEquals(1f, motion.orbScale, 0.001f)
 
         composeRule.runOnIdle { mode = AssistantMode.Voice; phase = AssistantDictationPhase.Thinking }
         composeRule.waitForIdle(); advance(80L)
-        assertEquals(1f, motion.triggerProgress, 0.001f)
+        assertEquals(1f, motion.triggerProgress, 0.001f); assertEquals(1f, motion.orbScale, 0.001f)
 
         composeRule.runOnIdle { generation = 1 }; composeRule.waitForIdle(); composeRule.mainClock.advanceTimeByFrame(); composeRule.waitForIdle()
         assertEquals(0f, motion.triggerProgress, 0.01f)
@@ -251,12 +258,29 @@ class AssistantSheetUiTest {
         assertEquals(1f, reduced.fadeAlpha, 0.01f); assertEquals(1f, gate.fadeAlpha, 0.01f)
 
         composeRule.runOnIdle { emphasizeGate = true }; composeRule.waitForIdle(); advance(80L)
-        assertEquals(1f, gate.triggerProgress, 0.001f)
+        assertEquals(1f, gate.triggerProgress, 0.001f); assertEquals(1f, gate.orbScale, 0.001f)
 
         composeRule.runOnIdle { generation = 1 }; composeRule.waitForIdle(); composeRule.mainClock.advanceTimeByFrame(); composeRule.waitForIdle()
         advance(80L)
         assertEquals(1f, reduced.triggerProgress, 0.001f); assertEquals(1f, reduced.riseProgress, 0.001f); assertEquals(1f, reduced.orbScale, 0.001f)
         assertTrue(reduced.fadeAlpha in 0.05f..0.95f)
+    }
+
+    @Test fun `context snapshot extension runs once per token while open`() {
+        val base = System.currentTimeMillis()
+        var nowCalls = 0
+        val store = AssistantContextStore(nowMs = { nowCalls++; base + nowCalls }, ttlMs = 60_000)
+        var snapshot: AssistantContextSnapshot? = null
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { snapshot = rememberAssistantContextSnapshot(store, "token-loop") }
+        composeRule.runOnIdle { store.beginSession("token-loop", expectAssist = false, expectScreenshot = false) }
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.waitForIdle()
+        assertNotNull(snapshot)
+        val callsAfterOpen = nowCalls
+        repeat(6) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.waitForIdle()
+        assertEquals(callsAfterOpen, nowCalls)
     }
 
     @Test fun `full-screen wave never blocks controls or upper scrim mid-flight`() {

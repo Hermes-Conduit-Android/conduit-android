@@ -22,8 +22,20 @@ data class AssistNode(
 object AssistContextExtractor {
     const val MAX_TEXT_CHARS = 8_000
     const val MAX_URL_CHARS = 512
-    // InputType constants inlined so the extractor unit-tests on the plain JVM.
-    private val PASSWORD_VARIATIONS = setOf(0x80, 0x90, 0xe0)
+    // InputType values inlined so the extractor unit-tests on the plain JVM.
+    private const val TYPE_CLASS_TEXT = 0x00000001
+    private const val TYPE_CLASS_NUMBER = 0x00000002
+    private const val TYPE_MASK_CLASS = 0x0000000f
+    private const val TYPE_MASK_VARIATION = 0x00000ff0
+    private const val TYPE_NUMBER_VARIATION_PASSWORD = 0x00000010
+    private const val TYPE_TEXT_VARIATION_PASSWORD = 0x00000080
+    private const val TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x00000090
+    private const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x000000e0
+    private val PASSWORD_VARIATIONS = setOf(
+        TYPE_TEXT_VARIATION_PASSWORD,
+        TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+    )
     private val SENSITIVE_HINTS = setOf(
         "password", "newpassword", "creditcardnumber", "creditcardsecuritycode",
         "creditcardexpirationdate", "creditcardexpirationday", "creditcardexpirationmonth",
@@ -31,9 +43,10 @@ object AssistContextExtractor {
     )
 
     fun isSensitiveInputType(inputType: Int): Boolean {
-        val cls = inputType and 0x0000000f
-        val variation = inputType and 0x00000ff0
-        return (cls == 0x2 && variation == 0x10) || (cls == 0x1 && variation in PASSWORD_VARIATIONS)
+        val cls = inputType and TYPE_MASK_CLASS
+        val variation = inputType and TYPE_MASK_VARIATION
+        return (cls == TYPE_CLASS_NUMBER && variation == TYPE_NUMBER_VARIATION_PASSWORD) ||
+            (cls == TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS)
     }
 
     fun isSensitiveAutofillHints(hints: Array<out String>?): Boolean = hints?.any { raw ->

@@ -29,8 +29,10 @@ internal data class AssistantTriggerFrame(
     val waveAlpha: Float = 0f,
     val wavePhase: Float = 0f,
     val dispersion: Float = 0f,
+    val edgeGlowAlpha: Float = 0f,
     val veilSweep: Float = 1f,
-    val bloom: Float = 0f,
+    val backdropBloom: Float = 0f,
+    val orbWakeAlpha: Float = 0f,
     val reveal: Float = 1f,
 ) {
     val sideScale: Float get() = 0.93f + 0.07f * reveal
@@ -52,8 +54,10 @@ internal data class AssistantTriggerFrame(
                 waveAlpha = (easeOut(band(p, 0f, 0.14f)) * (1f - smooth(band(p, 0.46f, 1f)))).coerceIn(0f, 1f),
                 wavePhase = p * 6.2f,
                 dispersion = pulse(band(p, 0f, 0.94f), peak = 0.30f),
+                edgeGlowAlpha = (easeOut(band(p, 0f, 0.16f)) * (1f - smooth(band(p, 0.50f, 0.96f)))).coerceIn(0f, 1f),
                 veilSweep = easeOut(band(p, 0f, 0.46f)),
-                bloom = pulse(band(p, 0f, 0.72f), peak = 0.22f),
+                backdropBloom = pulse(band(p, 0f, 0.88f), peak = 0.22f),
+                orbWakeAlpha = pulse(band(p, 0f, 0.56f), peak = 0.22f),
                 reveal = easeOut(band(p, 0.04f, 0.50f)),
             )
         }
@@ -153,6 +157,7 @@ internal fun AssistantFullScreenWaveOverlay(
     val rtlSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val crestPath = remember { Path() }
     val wakePath = remember { Path() }
+    val ripplePath = remember { Path() }
     val agsl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         remember { runCatching { RuntimeShader(ASSISTANT_WAVE_AGSL).let { it to ShaderBrush(it) } }.getOrNull() }
     } else null
@@ -165,14 +170,15 @@ internal fun AssistantFullScreenWaveOverlay(
                 val (s, brush) = agsl
                 s.setFloatUniform("uSize", size.width, size.height); s.setFloatUniform("uFrontY", frame.waveFrontY)
                 s.setFloatUniform("uAlpha", frame.waveAlpha); s.setFloatUniform("uPhase", frame.wavePhase)
-                s.setFloatUniform("uDispersion", frame.dispersion); s.setFloatUniform("uRtlSign", rtlSign)
+                s.setFloatUniform("uDispersion", frame.dispersion); s.setFloatUniform("uEdgeGlow", frame.edgeGlowAlpha)
+                s.setFloatUniform("uRtlSign", rtlSign)
                 s.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
                 s.setFloatUniform("uAura", aura.red, aura.green, aura.blue)
                 s.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
                 s.setFloatUniform("uAccentSoft", accentSoft.red, accentSoft.green, accentSoft.blue)
                 drawRect(brush)
             } else {
-                drawWaveCanvasFallback(crestPath, wakePath, frame, rtlSign, isDark, aura, accent, accentSoft)
+                drawWaveCanvasFallback(crestPath, wakePath, ripplePath, frame, rtlSign, isDark, aura, accent, accentSoft)
             }
         },
     )
@@ -185,7 +191,7 @@ internal fun DrawScope.drawAssistantTriggerBackdrop(
     if (size.width <= 1f || size.height <= 1f) return
     val startY = (size.height * (1f - frame.veilSweep) * 0.52f).coerceIn(0f, size.height - 1f)
     drawRect(Brush.verticalGradient(colorStops = gradientStops, startY = startY, endY = size.height))
-    val b = frame.bloom
+    val b = frame.backdropBloom
     val center = Offset(size.width * 0.5f, size.height * 0.84f)
     drawGlow(center, (size.width * (0.68f + 0.16f * b)).coerceAtLeast(1f), aura.copy((if (isDark) 0.16f else 0.10f) + (if (isDark) 0.22f else 0.12f) * b))
     drawGlow(center, (size.width * (0.48f + 0.14f * b)).coerceAtLeast(1f), accent.copy((if (isDark) 0.11f else 0.06f) + (if (isDark) 0.20f else 0.11f) * b))
@@ -193,8 +199,8 @@ internal fun DrawScope.drawAssistantTriggerBackdrop(
 
 /** Draws the brief luminous wake bloom behind the LiquidOrb (outside any circular clip). */
 internal fun DrawScope.drawAssistantOrbWake(aura: Color, accent: Color, accentSoft: Color, isDark: Boolean, frame: AssistantTriggerFrame) {
-    if (frame.bloom <= 0.004f || size.width <= 1f || size.height <= 1f) return
-    val a = frame.bloom
+    if (frame.orbWakeAlpha <= 0.004f || size.width <= 1f || size.height <= 1f) return
+    val a = frame.orbWakeAlpha
     val r = (min(size.width, size.height) * (0.52f + 0.36f * frame.reveal)).coerceAtLeast(1f)
     val hi = if (isDark) Color.White else accent
     drawCircle(
@@ -210,35 +216,65 @@ private fun DrawScope.drawGlow(center: Offset, radius: Float, color: Color) =
     drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center, radius), radius, center)
 
 private fun DrawScope.drawWaveCanvasFallback(
-    crest: Path, wake: Path, frame: AssistantTriggerFrame, rtlSign: Float, isDark: Boolean, aura: Color, accent: Color, accentSoft: Color,
+    crest: Path, wake: Path, ripple: Path, frame: AssistantTriggerFrame, rtlSign: Float,
+    isDark: Boolean, aura: Color, accent: Color, accentSoft: Color,
 ) {
-    val w = size.width; val h = size.height
+    val w = size.width
+    val h = size.height
     val k = frame.waveAlpha * if (isDark) 1f else 0.78f
     val hi = if (isDark) Color.White else accentSoft
-    crest.rewind(); wake.rewind()
-    var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var leftY = 0f; var rightY = 0f
+    crest.rewind()
+    wake.rewind()
+    ripple.rewind()
+    var minY = Float.POSITIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    var leftY = 0f
+    var rightY = 0f
     for (i in 0..20) {
-        val nx = i / 20f; val cy = AssistantTriggerFrame.crestYAt(nx, frame, rtlSign) * h
-        minY = min(minY, cy); maxY = max(maxY, cy)
-        if (i == 0) { leftY = cy; crest.moveTo(0f, cy); wake.moveTo(0f, cy) } else { crest.lineTo(nx * w, cy); wake.lineTo(nx * w, cy) }
+        val nx = i / 20f
+        val px = nx * w
+        val cy = AssistantTriggerFrame.crestYAt(nx, frame, rtlSign) * h
+        val ry = AssistantTriggerFrame.trailingRippleYAt(nx, frame, rtlSign) * h
+        minY = min(minY, cy)
+        maxY = max(maxY, cy)
+        if (i == 0) {
+            leftY = cy
+            crest.moveTo(0f, cy)
+            wake.moveTo(0f, cy)
+            ripple.moveTo(0f, ry)
+        } else {
+            crest.lineTo(px, cy)
+            wake.lineTo(px, cy)
+            ripple.lineTo(px, ry)
+        }
         if (i == 20) rightY = cy
     }
     val wakeBottom = maxY + h * 0.36f
-    wake.lineTo(w, wakeBottom); wake.lineTo(0f, wakeBottom); wake.close()
+    wake.lineTo(w, wakeBottom)
+    wake.lineTo(0f, wakeBottom)
+    wake.close()
     fun stroke(px: Float) = Stroke(px, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val splitPx = h * (0.015f + 0.016f * frame.dispersion)
 
     drawPath(wake, Brush.verticalGradient(0f to accentSoft.copy(0.28f * k), 0.22f to accent.copy(0.22f * k), 0.56f to aura.copy(0.16f * k), 1f to Color.Transparent, startY = minY.coerceAtMost(wakeBottom - 1f), endY = wakeBottom))
-    translate(top = -splitPx) { drawPath(crest, Brush.horizontalGradient(0f to aura.copy(0.42f * k), 0.5f to aura.copy(0.62f * k), 1f to aura.copy(0.42f * k)), style = stroke((h * 0.056f).coerceAtLeast(18.dp.toPx()))) }
+    translate(top = -splitPx) {
+        drawPath(crest, Brush.horizontalGradient(0f to aura.copy(0.42f * k), 0.5f to aura.copy(0.62f * k), 1f to aura.copy(0.42f * k)), style = stroke((h * 0.056f).coerceAtLeast(18.dp.toPx())))
+    }
+    val bodyBrush = Brush.horizontalGradient(0f to accent.copy(0.50f * k), 0.5f to accentSoft.copy(0.68f * k), 1f to accent.copy(0.50f * k))
+    translate(top = splitPx * 0.65f) {
+        drawPath(crest, bodyBrush, style = stroke((h * 0.032f).coerceAtLeast(10.dp.toPx())))
+    }
     val crestBrush = Brush.horizontalGradient(0f to aura.copy(0.72f * k), 0.26f to accentSoft.copy(0.86f * k), 0.50f to hi.copy(0.94f * k), 0.74f to accent.copy(0.86f * k), 1f to aura.copy(0.72f * k))
-    drawPath(crest, crestBrush, style = stroke((h * 0.022f).coerceAtLeast(8.dp.toPx())), alpha = 0.65f)
+    drawPath(crest, crestBrush, style = stroke((h * 0.016f).coerceAtLeast(5.dp.toPx())), alpha = 0.62f)
     drawPath(crest, crestBrush, style = stroke(2.4.dp.toPx()))
-    translate(top = h * 0.115f) { drawPath(crest, Brush.horizontalGradient(0f to aura.copy(0.24f * k), 0.5f to accentSoft.copy(0.42f * k), 1f to aura.copy(0.24f * k)), style = stroke((splitPx * 0.55f).coerceAtLeast(3.dp.toPx()))) }
-    val edgeA = frame.waveAlpha * if (isDark) 0.58f else 0.40f
+    val rippleBrush = Brush.horizontalGradient(0f to aura.copy(0.24f * k), 0.35f to accentSoft.copy(0.40f * k), 0.65f to aura.copy(0.44f * k), 1f to aura.copy(0.24f * k))
+    drawPath(ripple, rippleBrush, style = stroke((splitPx * 0.55f).coerceAtLeast(3.dp.toPx())))
+    val edgeA = frame.edgeGlowAlpha * if (isDark) 0.58f else 0.40f
     if (edgeA > 0.005f) {
         val r = (min(w, h) * 0.28f).coerceAtLeast(1f)
         val (lc, rc) = if (rtlSign > 0f) aura to accentSoft else accentSoft to aura
-        drawGlow(Offset(0f, leftY), r, lc.copy(edgeA)); drawGlow(Offset(w, rightY), r, rc.copy(edgeA))
+        drawGlow(Offset(0f, leftY), r, lc.copy(edgeA))
+        drawGlow(Offset(w, rightY), r, rc.copy(edgeA))
     }
 }
 
@@ -249,6 +285,7 @@ uniform float uFrontY;
 uniform float uAlpha;
 uniform float uPhase;
 uniform float uDispersion;
+uniform float uEdgeGlow;
 uniform float uRtlSign;
 uniform float uIsDark;
 uniform float3 uAura;
@@ -270,7 +307,7 @@ half4 main(float2 fragCoord) {
     float d2 = d - (0.115 + 0.018 * sin(x * 9.2 - uPhase * 1.85 + 0.9) + 0.009 * cos(x * 15.0 + uPhase * 1.2));
     float wake = smoothstep(-0.025, 0.045, d) * exp(-max(d, 0.0) / 0.195) * (1.0 - smoothstep(0.36, 0.50, d)) * (0.80 + 0.20 * sin(x * 5.2 + d * 11.0 - uPhase * 1.3));
     float3 wakeColor = mix(uAura, uAccent, clamp(0.50 + 0.38 * sin(x * 3.8 - uPhase * 0.8) - d * 1.15, 0.0, 1.0));
-    float edgeH = exp(-min(uv.x, 1.0 - uv.x) / 0.042), edgeMeniscus = edgeH * exp(-(d * d) / 0.016) * leadFade;
+    float edgeH = exp(-min(uv.x, 1.0 - uv.x) / 0.042), edgeMeniscus = edgeH * exp(-(d * d) / 0.016) * leadFade * uEdgeGlow;
     float3 edgeColor = mix(uAura, uAccentSoft, smoothstep(-0.45, 0.45, x));
     float3 highlight = uIsDark > 0.5 ? float3(1.0, 0.985, 0.94) : mix(uAccentSoft, float3(1.0), 0.72);
     float wWake = wake * 0.36, wLead = leadAura * 0.40, wBlue = exp(-(dBlue * dBlue) / 0.00058) * 0.68, wGold = exp(-(dGold * dGold) / 0.00072) * 0.72;

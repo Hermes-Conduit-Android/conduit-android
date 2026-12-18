@@ -327,7 +327,10 @@ class NotificationParityTest {
         val owner = Any()
         sync.showOverlay(owner, "work", listOf("b-1"))
         delay(30)
-        assertEquals(Sent("work", listOf("b-1"), 90), sent.last())
+        assertEquals(
+            listOf(Sent("main", listOf("a-1"), 0), Sent("work", listOf("b-1"), 90)),
+            sent.takeLast(2),
+        )
 
         sync.clearOverlay(Any())
         delay(30)
@@ -335,7 +338,10 @@ class NotificationParityTest {
 
         sync.clearOverlay(owner)
         delay(30)
-        assertEquals(Sent("main", listOf("a-1"), 90), sent.last())
+        assertEquals(
+            listOf(Sent("work", listOf("b-1"), 0), Sent("main", listOf("a-1"), 90)),
+            sent.takeLast(2),
+        )
 
         sync.clear()
         delay(30)

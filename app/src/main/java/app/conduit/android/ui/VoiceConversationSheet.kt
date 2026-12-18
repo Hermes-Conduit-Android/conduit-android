@@ -898,7 +898,7 @@ private fun CallTranscriptPane(
     }
 }
 
-internal enum class CallControlStyle {
+private enum class CallControlStyle {
     Normal,
     Selected,
     Destructive,
@@ -910,13 +910,12 @@ internal enum class CallControlStyle {
  * and destructive red for End.
  */
 @Composable
-internal fun CallControlButton(
+private fun CallControlButton(
     label: String,
     icon: ImageVector,
     style: CallControlStyle,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    destructiveColor: Color = ConduitColors.Destructive,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -932,7 +931,7 @@ internal fun CallControlButton(
                 Icon(icon, contentDescription = null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(24.dp))
             }
         } else {
-            val fill = if (style == CallControlStyle.Destructive) destructiveColor else ConduitColors.TextPrimary
+            val fill = if (style == CallControlStyle.Destructive) ConduitColors.Destructive else ConduitColors.TextPrimary
             val tint = if (style == CallControlStyle.Destructive) Color.White else ConduitColors.Background
             Box(
                 modifier = Modifier
@@ -965,7 +964,7 @@ internal fun CallControlButton(
  * press and hold to listen, release to send, slide more than 72 dp away to cancel.
  */
 @Composable
-internal fun CallPushToTalkControl(
+private fun CallPushToTalkControl(
     held: Boolean,
     enabled: Boolean,
     onPress: () -> Unit,

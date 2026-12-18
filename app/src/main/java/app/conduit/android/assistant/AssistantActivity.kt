@@ -88,23 +88,30 @@ class AssistantActivity : FragmentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguageController.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         token = savedInstanceState?.getString(EXTRA_TOKEN) ?: intent?.getStringExtra(EXTRA_TOKEN)
         launchId = savedInstanceState?.getString(EXTRA_LAUNCH_ID) ?: launchId
         setContent { ConduitTheme { AssistantOverlay(this) } }
         lifecycleScope.launch { contextStore?.lockShown?.collect { closeOverlay() } }
         receiverRegistered = runCatching {
-            ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED); true
+            ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+            true
         }.getOrDefault(false)
         beginLaunch()
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent); setIntent(intent)
+        super.onNewIntent(intent)
+        setIntent(intent)
         token = intent.getStringExtra(EXTRA_TOKEN)
         if (token == null) contextStore?.clear()
-        launchId = UUID.randomUUID().toString(); launchGeneration++
-        stopVoiceForDismiss(); clearVisibleChat(); session = null; errorMessage = null
+        launchId = UUID.randomUUID().toString()
+        launchGeneration++
+        stopVoiceForDismiss()
+        clearVisibleChat()
+        session = null
+        errorMessage = null
         beginLaunch()
     }
 
@@ -114,18 +121,34 @@ class AssistantActivity : FragmentActivity() {
         outState.putString(EXTRA_LAUNCH_ID, launchId)
     }
 
-    override fun onStart() { super.onStart(); visibleChatStarted = true; syncVisibleChat() }
-    override fun onResume() { super.onResume(); app?.connection?.foregrounded() }
+    override fun onStart() {
+        super.onStart()
+        visibleChatStarted = true
+        syncVisibleChat()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app?.connection?.foregrounded()
+    }
+
     override fun onStop() {
-        visibleChatStarted = false; clearVisibleChat(); super.onStop()
+        stopVoiceForDismiss()
+        visibleChatStarted = false
+        clearVisibleChat()
+        super.onStop()
         app?.takeIf { !it.hasForegroundActivity() }?.connection?.enteredBackground()
     }
 
     override fun onDestroy() {
-        clearVisibleChat(); prepareJob?.cancel()
-        if (receiverRegistered) { runCatching { unregisterReceiver(screenOffReceiver) }; receiverRegistered = false }
+        stopVoiceForDismiss()
+        clearVisibleChat()
+        prepareJob?.cancel()
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            receiverRegistered = false
+        }
         activeDictation = null
-        if (voiceHeld) { voiceHeld = false; app?.wake?.microphoneHeld = false }
         if (isFinishing) contextStore?.clear()
         super.onDestroy()
     }
@@ -186,30 +209,37 @@ class AssistantActivity : FragmentActivity() {
     private fun prepareSession() {
         if (gate != AssistantGate.Ready) return
         val app = app ?: return
-        prepareJob?.cancel(); loadingConversation = true; errorMessage = null
+        prepareJob?.cancel()
+        loadingConversation = true
+        errorMessage = null
         prepareJob = lifecycleScope.launch {
             try {
                 val current = activeProfile()
                 val requested = if (lockScreenMode) current else assistantPrefs.conversationProfile ?: current
-                val profile = if (requested.isNotBlank() && switchProfile(app, requested)) requested else current
+                val profile = if (requested.isNotBlank()) switchProfile(app, requested) ?: current else current
                 val built = buildSession(app, profile)
                 if (isFinishing || isDestroyed) return@launch
                 session = built
-                profiles = SessionsViewModel.orderProfiles(runCatchingDashboard { app.conduitConnection.profiles() }.getOrDefault(emptyList()) + built.profile, listOf(built.profile))
+                profiles = SessionsViewModel.orderProfiles(
+                    runCatchingDashboard { app.conduitConnection.profiles() }.getOrDefault(emptyList()) + built.profile,
+                    listOf(built.profile),
+                )
                 loadingConversation = false
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                loadingConversation = false; errorMessage = t.message ?: tr("Conduit couldn't open the assistant chat.")
+                loadingConversation = false
+                errorMessage = t.message ?: tr("Conduit couldn't open the assistant chat.")
             }
         }
     }
 
-    private suspend fun switchProfile(app: ConduitApp, target: String): Boolean {
-        val creds = app.connection.savedCredentials() ?: app.credentialStore.load() ?: return false
-        if (creds.profile.equals(target, ignoreCase = true)) return true
+    /** Switches to [target] and returns the profile name actually active in the credentials. */
+    private suspend fun switchProfile(app: ConduitApp, target: String): String? {
+        val creds = app.connection.savedCredentials() ?: app.credentialStore.load() ?: return null
+        if (creds.profile.equals(target, ignoreCase = true)) return creds.profile
         val switched = creds.copy(profile = target)
-        return runCatchingDashboard { app.connection.switchProfile(switched); app.credentialStore.save(switched) }.isSuccess
+        return if (runCatchingDashboard { app.connection.switchProfile(switched); app.credentialStore.save(switched) }.isSuccess) target else null
     }
 
     private suspend fun buildSession(app: ConduitApp, profile: String): AssistantSession {
@@ -226,13 +256,25 @@ class AssistantActivity : FragmentActivity() {
     }
 
     internal fun selectProfile(picked: String) {
-        val current = session ?: return; val state = current.chat.state.value
-        if (lockScreenMode || gate != AssistantGate.Ready || loadingConversation || picked.equals(current.profile, ignoreCase = true) || state.messages.isNotEmpty() || state.busy) return
+        val current = session ?: return
+        val state = current.chat.state.value
+        if (lockScreenMode || gate != AssistantGate.Ready || loadingConversation ||
+            picked.equals(current.profile, ignoreCase = true) || state.messages.isNotEmpty() || state.busy
+        ) return
         val app = app ?: return
-        loadingConversation = true; errorMessage = null; prepareJob?.cancel()
+        loadingConversation = true
+        errorMessage = null
+        prepareJob?.cancel()
         prepareJob = lifecycleScope.launch {
-            if (!switchProfile(app, picked)) { loadingConversation = false; errorMessage = tr("Conduit couldn't switch profiles.") }
-            else { assistantPrefs.conversationProfile = picked; session = null; prepareJob = null; prepareSession() }
+            if (switchProfile(app, picked) == null) {
+                loadingConversation = false
+                errorMessage = tr("Conduit couldn't switch profiles.")
+            } else {
+                assistantPrefs.conversationProfile = picked
+                session = null
+                prepareJob = null
+                prepareSession()
+            }
         }
     }
 

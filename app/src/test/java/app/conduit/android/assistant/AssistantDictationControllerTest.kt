@@ -48,9 +48,17 @@ class AssistantDictationControllerTest {
     }
 
     private fun buildController(
-        chat: FakeChatPort = FakeChatPort(), listener: FakeListener = FakeListener(), speaker: FakeSpeaker = FakeSpeaker(),
-        speaksWithHermes: Boolean = true, speechRate: Float = 1.25f, onBeforeSpeak: () -> Unit = {},
-    ) = AssistantDictationController(chat, listener, speaker, { DictationEngine.Android }, { speaksWithHermes }, { speechRate }, onBeforeSpeak = onBeforeSpeak, dispatcher = Dispatchers.Unconfined)
+        chat: FakeChatPort = FakeChatPort(),
+        listener: FakeListener = FakeListener(),
+        speaker: FakeSpeaker = FakeSpeaker(),
+        speaksWithHermes: Boolean = true,
+        speechRate: Float = 1.25f,
+        onBeforeSpeak: () -> Unit = {},
+    ) = AssistantDictationController(
+        chat, listener, speaker, { DictationEngine.Android }, { speaksWithHermes }, { speechRate },
+        onBeforeSpeak = onBeforeSpeak,
+        dispatcher = Dispatchers.Unconfined,
+    )
 
     private fun driveToSpeaking(chat: FakeChatPort, listener: FakeListener, controller: AssistantDictationController, prompt: String = "Tell me a story", reply: String = "Once upon a time...") {
         controller.start()
