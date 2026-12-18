@@ -302,8 +302,9 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
             }
             DashboardSignInDecision.LegacyBrowser -> {
                 // Android Sign-In rejects LegacyBrowser (no embedded-browser port merged): say so
-                // honestly instead of promising a browser sheet that cannot open.
-                onEvent(ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.LEGACY_BROWSER_SIGN_IN))
+                // honestly instead of promising a browser sheet that cannot open. Fail the
+                // DASHBOARD stage that is running, so isRunning clears and Edit goes to details.
+                onEvent(ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.DASHBOARD, ConnectionSetupTestFailure.LEGACY_BROWSER_SIGN_IN))
                 return
             }
             DashboardSignInDecision.SessionTokenOnly -> {

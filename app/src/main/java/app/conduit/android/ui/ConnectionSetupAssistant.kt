@@ -142,7 +142,7 @@ fun ConnectionSetupAssistant(onUseAddress: (ConnectionSetupResult) -> Unit, onCl
 
     LaunchedEffect(flow.step, insecureConfirmed) {
         if (flow.step == SetupStep.CONNECTION_TEST && flow.testState == ConnectionSetupTestState() &&
-            !SignInViewModel.insecureWarning(testingAddress)
+            !needsInsecureConfirm
         ) {
             startTest()
         }
