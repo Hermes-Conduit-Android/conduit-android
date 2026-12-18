@@ -253,7 +253,7 @@ object ConnectionSetupAddressBuilder {
  * the sign-in screen that follows, consumed once when that screen opens.
  */
 object ConnectionSetupHandoff {
-    @Volatile var pendingAddress: String? = null
+    @Volatile var pending: ConnectionSetupResult? = null
 
-    fun take(): String? = pendingAddress.also { pendingAddress = null }
+    fun take(): ConnectionSetupResult? = pending.also { pending = null }
 }

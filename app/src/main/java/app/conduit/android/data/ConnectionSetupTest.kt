@@ -42,6 +42,7 @@ enum class ConnectionSetupTestFailure {
     SERVER,
     SESSION_EXPIRED,
     NO_SIGN_IN_METHOD,
+    LEGACY_BROWSER_SIGN_IN,
     UNEXPECTED;
 
     val message: String
@@ -53,6 +54,7 @@ enum class ConnectionSetupTestFailure {
             SERVER -> tr("The dashboard returned an error.")
             SESSION_EXPIRED -> tr("Your sign-in expired. Sign in again.")
             NO_SIGN_IN_METHOD -> tr("This dashboard offers no sign-in Conduit can use.")
+            LEGACY_BROWSER_SIGN_IN -> tr("This dashboard uses an older browser sign-in that Conduit for Android doesn't support yet.")
             UNEXPECTED -> tr("The dashboard answered unexpectedly. Try again.")
         }
 
@@ -261,11 +263,9 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
         // performs first. Transport errors fail the server stage; a server
         // that answered with anything else fails the dashboard stage.
         onEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER))
-        var trial = false
         val decision: DashboardSignInDecision
         try {
             decision = auth.discovery()
-            trial = decision is DashboardSignInDecision.Password || decision is DashboardSignInDecision.PasswordOrBrowser
         } catch (e: AuthError) {
             if (e is AuthError.Network) {
                 onEvent(ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.SERVER, ConnectionSetupTestFailure.of(e)))
@@ -290,7 +290,7 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
                 )
                 return
             }
-            DashboardSignInDecision.LegacyBrowser, DashboardSignInDecision.InteractiveRequired -> {
+            DashboardSignInDecision.InteractiveRequired -> {
                 onEvent(ConnectionSetupTestEvent.Succeeded(ConnectionSetupTestStage.DASHBOARD))
                 onEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.AUTHENTICATION))
                 onEvent(
@@ -298,6 +298,12 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
                         ConnectionSetupTestStage.AUTHENTICATION, null, legacy = true,
                     ),
                 )
+                return
+            }
+            DashboardSignInDecision.LegacyBrowser -> {
+                // Android Sign-In rejects LegacyBrowser (no embedded-browser port merged): say so
+                // honestly instead of promising a browser sheet that cannot open.
+                onEvent(ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.LEGACY_BROWSER_SIGN_IN))
                 return
             }
             DashboardSignInDecision.SessionTokenOnly -> {
@@ -338,8 +344,9 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
             return
         }
         try {
-            // Log in with the dashboard's own password provider, not an assumed "basic".
-            val provider = if (trial) runCatching { auth.passwordProvider() }.getOrNull() ?: "basic" else "basic"
+            // Log in with the password provider discovery already found: no
+            // second providers request, no swallowed AuthError/Cancellation.
+            val provider = auth.discoveredPasswordProvider ?: "basic"
             val cookies = auth.login(result.username, result.password, provider)
             auth.mintTicket(cookies)
             onEvent(ConnectionSetupTestEvent.Succeeded(ConnectionSetupTestStage.AUTHENTICATION))

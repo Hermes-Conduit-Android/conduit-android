@@ -812,10 +812,12 @@ class SignInViewModel(
      * step, clears a stale confirmation banner, and fills the field (no
      * automatic check — the operator taps Continue).
      */
-    fun applySetupAddress(url: String) {
+    fun applySetupAddress(url: String, username: String = "", password: String = "") {
         backToUrl()
         _state.update { it.copy(confirmHost = null) }
         onUrlChange(url)
+        if (username.isNotBlank()) onUsernameChange(username)
+        if (password.isNotEmpty()) onPasswordChange(password)
     }
 
     /**

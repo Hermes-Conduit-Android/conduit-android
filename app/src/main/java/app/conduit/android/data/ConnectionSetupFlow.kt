@@ -76,11 +76,26 @@ data class SetupFlow(
 
     fun back(): SetupFlow =
         if (!canGoBack) this
-        else if (step == SetupStep.CONNECTION_TEST || step == SetupStep.REVIEW) {
+        else if (step == SetupStep.REVIEW) {
+            // Skip the auto-running test screen: arriving there with a reset
+            // state would immediately re-run and bounce straight back to Review.
+            copy(path = path.dropLast(2), validationError = null).resetTest()
+        } else if (step == SetupStep.CONNECTION_TEST) {
             copy(path = path.dropLast(1), validationError = null).resetTest()
         } else {
             copy(path = path.dropLast(1), validationError = null)
         }
+
+    /** Leaves Review for the step owning the inputs (truncates the path there). */
+    fun editAfterReview(target: SetupStep): SetupFlow {
+        if (step != SetupStep.REVIEW) return this
+        if (target != SetupStep.CONNECTION_DETAILS && target != SetupStep.LOGIN_CREDENTIALS) return this
+        return if (target in path) {
+            copy(path = path.subList(0, path.indexOf(target) + 1).toList(), validationError = null).resetTest()
+        } else {
+            copy(path = path.dropLast(2) + target, validationError = null).resetTest()
+        }
+    }
 
     private fun resetTest(): SetupFlow = copy(
         testState = ConnectionSetupTestState(),

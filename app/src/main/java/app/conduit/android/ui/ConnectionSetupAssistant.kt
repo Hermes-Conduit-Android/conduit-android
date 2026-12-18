@@ -34,6 +34,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AccessMethod
 import app.conduit.android.data.ConnectionSetupAddressBuilder
 import app.conduit.android.data.ConnectionSetupDraft
+import app.conduit.android.data.ConnectionSetupResult
 import app.conduit.android.data.ConnectionSetupScheme
 import app.conduit.android.data.ConnectionSetupStageState
 import app.conduit.android.data.ConnectionSetupTestEvent
@@ -68,7 +69,7 @@ import app.conduit.android.ui.theme.ConduitColors
  * is entered on the sign-in screen or under Settings > Connection.
  */
 @Composable
-fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
+fun ConnectionSetupAssistant(onUseAddress: (ConnectionSetupResult) -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
     var flow by remember { mutableStateOf(SetupFlow()) }
     var notSure by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -86,6 +87,18 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
         }
     }
     var probeJob by remember { mutableStateOf<Job?>(null) }
+    var insecureConfirmed by remember { mutableStateOf(false) }
+
+    // Fail whichever stage is actually running (never a later stage, which
+    // would leave the running row spinning and block Try Again).
+    fun failRunning(generation: Int) {
+        val stage = ConnectionSetupTestStage.entries.firstOrNull { stage ->
+            flow.testState[stage] == ConnectionSetupStageState.Running
+        } ?: ConnectionSetupTestStage.SERVER
+        flow = flow.applyTestEvent(
+            ConnectionSetupTestEvent.Failed(stage, ConnectionSetupTestFailure.UNEXPECTED), generation,
+        )
+    }
 
     // One staged test run: snapshot the current draft's address/credentials and
     // tag every event with this run's generation so a late result from an
@@ -96,23 +109,18 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
         probeJob?.cancel()
         probeJob = null
         val generation = started.testGeneration
-        // Mark the server stage running synchronously: no Pending flash, no
-        // overlapping retry before the probe's first event arrives.
-        flow = started.applyTestEvent(
-            ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER), generation,
-        )
+        // Build the configuration BEFORE marking a stage running: a validation
+        // failure must not leave the server row spinning forever.
         val configuration = try {
             started.draft.testConfiguration()
         } catch (e: ConnectionSetupValidationError) {
-            flow = flow.copy(validationError = e)
+            flow = started.copy(validationError = e)
             return
         }
+        flow = started.applyTestEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER), generation)
         val current = probe
         if (current == null) {
-            flow = flow.applyTestEvent(
-                ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.UNEXPECTED),
-                generation,
-            )
+            failRunning(generation)
             return
         }
         probeJob = scope.launch {
@@ -122,21 +130,29 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                 throw e
             } catch (_: Throwable) {
                 // Anything the probe did not classify still has to end the run.
-                flow = flow.applyTestEvent(
-                    ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.UNEXPECTED),
-                    generation,
-                )
+                failRunning(generation)
             }
         }
     }
 
-    LaunchedEffect(flow.step) {
-        if (flow.step == SetupStep.CONNECTION_TEST && flow.testState == ConnectionSetupTestState()) startTest()
+    // Public http:// is withheld behind the #104 unencrypted-connection confirmation.
+    val testingAddress = flow.builtAddress ?: flow.draft.existingServerURL
+    val needsInsecureConfirm = flow.step == SetupStep.CONNECTION_TEST &&
+        !insecureConfirmed && SignInViewModel.insecureWarning(testingAddress)
+
+    LaunchedEffect(flow.step, insecureConfirmed) {
+        if (flow.step == SetupStep.CONNECTION_TEST && flow.testState == ConnectionSetupTestState() &&
+            !SignInViewModel.insecureWarning(testingAddress)
+        ) {
+            startTest()
+        }
         if (flow.step != SetupStep.CONNECTION_TEST) {
             probeJob?.cancel()
             probeJob = null
+            insecureConfirmed = false
         }
     }
+    LaunchedEffect(flow.draft) { insecureConfirmed = false }
     DisposableEffect(Unit) { onDispose { probeJob?.cancel() } }
 
     val onBack = { if (flow.canGoBack) flow = flow.back() else onClose() }
@@ -323,7 +339,7 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
             }
             SetupStep.LOGIN_CREDENTIALS -> {
                 InfoSection(tr("Dashboard credentials")) {
-                    Footnote(tr("Use your Hermes dashboard username and password. These are not your Tailscale, Cloudflare, or Apple credentials."))
+                    Footnote(tr("Use your Hermes dashboard username and password. These are not your Tailscale, Cloudflare, or device credentials."))
                     SetupField(
                         label = tr("Dashboard username"),
                         value = flow.draft.username,
@@ -348,7 +364,12 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                 }
             }
             SetupStep.CONNECTION_TEST -> {
-                InfoSection(tr("Test connection")) {
+                if (needsInsecureConfirm) {
+                    InfoSection(tr("Unencrypted connection")) {
+                        Footnote(tr("This http:// address isn't on a private or Tailscale network. Testing will send your dashboard credentials unencrypted."))
+                        ActionButton(tr("Continue"), ConduitColors.Accent) { insecureConfirmed = true }
+                    }
+                } else InfoSection(tr("Test connection")) {
                     Footnote(tr("Conduit will check the dashboard address and how it signs in, and try a username and password only if you entered them. Nothing is saved, and Conduit won’t connect yet — you’ll confirm everything on the Review screen."))
                     MetricRow(tr("Dashboard address"), flow.draft.let { d -> flow.builtAddress ?: d.existingServerURL })
                     ConnectionSetupTestStage.entries.forEach { stage ->
@@ -405,7 +426,7 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                 }
             }
             SetupStep.REVIEW -> {
-                val accepted = flow.acceptedResult().getOrNull()
+                val accepted = flow.complete()
                 InfoSection(tr("Review")) {
                     flow.testState.terminalMessage?.let { Footnote(it) }
                     if (accepted != null) {
@@ -419,12 +440,12 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                         }
                         if (fromSignIn) {
                             ActionButton(tr("Use these settings"), ConduitColors.Accent) {
-                                onUseAddress(accepted.serverURL)
+                                onUseAddress(accepted)
                             }
                         } else {
                             Footnote(tr("Change Connection signs out of this dashboard so you can enter the new address."))
                             ActionButton(tr("Change Connection"), ConduitColors.Accent) {
-                                onUseAddress(accepted.serverURL)
+                                onUseAddress(accepted)
                             }
                             ActionButton(tr("Done"), ConduitColors.Aura, onClick = onClose)
                         }
@@ -433,8 +454,7 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                         Text(error?.message ?: tr("Enter a valid dashboard URL."), color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
                     }
                     ActionButton(tr("Edit connection details"), ConduitColors.Aura) {
-                        flow = flow.back() // Review → Test
-                        flow = flow.editAfterFailedTest(SetupStep.CONNECTION_DETAILS)
+                        flow = flow.editAfterReview(SetupStep.CONNECTION_DETAILS)
                     }
                 }
             }

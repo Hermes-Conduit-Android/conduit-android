@@ -42,10 +42,10 @@ fun ConnectionSetupScreen(
     var guided by remember { mutableStateOf(false) }
     if (guided) {
         ConnectionSetupAssistant(
-            onUseAddress = { address ->
+            onUseAddress = { result ->
                 // Signing out lands on the sign-in screen, which takes this
-                // address once when it opens.
-                ConnectionSetupHandoff.pendingAddress = address
+                // address and credentials once when it opens.
+                ConnectionSetupHandoff.pending = result
                 onChangeConnection()
             },
             onClose = { guided = false },
