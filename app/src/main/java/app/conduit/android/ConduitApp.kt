@@ -127,6 +127,7 @@ class ConduitApp : Application() {
 
     /** The biometric unlock a saved sign-in can ask for at launch. */
     val appLock = AppLock()
+    internal val agentDock by lazy { app.conduit.android.launch.AgentDockState(this) }
 
     /** Offline copy of the Chats list and opened chats, kept in `filesDir` so the OS cannot evict it. */
     lateinit var chatCache: ChatCache
@@ -406,6 +407,18 @@ class ConduitApp : Application() {
         }
     }
 
+    /** Font size, density and light/dark are what the widgets draw from; other changes leave them alone. */
+    private var widgetLook = ""
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val look = "${newConfig.fontScale}/${newConfig.densityDpi}/${newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}"
+        if (look == widgetLook) return
+        widgetLook = look
+        agentDock.changed()
+        app.conduit.android.launch.LauncherWidget.refreshAll(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         DiagLog.installCrashHandler(this)
@@ -621,6 +634,13 @@ class ConduitApp : Application() {
                 useConduitProfileParam = connection.usesConduitProfileParam,
             )
         }
+        connection.onDockSessionChanged = { reset ->
+            // Pictures are stored by bot name only, so another account must not inherit them.
+            if (reset) botPictureStore.clear()
+            agentDock.sessionChanged(reset)
+        }
+        connection.onDockRoster = agentDock::roster
+        connection.onDockAvatar = agentDock::avatar
         connection.onBotRosterLoaded = { snapshot ->
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) {
@@ -846,6 +866,8 @@ class ConduitApp : Application() {
             }
         }
 
+        agentDock.changed()
+
         // Network change detection: drop the socket so the reconnect loop runs.
         // Skip the initial registration callback when a path was already active (iOS `sawFirstPath`).
         val skipInitialAvailable = AtomicBoolean(connectivityManager?.activeNetwork != null)
@@ -874,11 +896,15 @@ class ConduitApp : Application() {
         }
         connectivityManager?.registerDefaultNetworkCallback(callback)
 
+        appScope.launch { appLock.locked.collect { agentDock.lockChanged(it) } }
+
         // Issue #208: wake running loop on recoverable socket drop to return to 20 s pace.
         appScope.launch {
             var wasConnected = false
             connection.status.collect { status ->
                 if (wasConnected && !status.connected && status.recovering && directPushWatcher.isRunning) directPushWatcher.wake()
+                // Redraw either way: a dropped connection that ended the sign-in has no roster to send.
+                if (wasConnected != status.connected) agentDock.changed()
                 wasConnected = status.connected
             }
         }

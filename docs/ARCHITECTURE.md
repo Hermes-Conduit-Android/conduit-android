@@ -22,7 +22,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
 | `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, and shortcuts | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
-| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
+| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Agent Dock, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `LauncherWidgetConfigActivity.kt`, `AgentDock.kt`, `WidgetStyle.kt`, `WidgetArt.kt`, `WidgetSettings.kt`, `WidgetPreview.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -150,7 +150,16 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   pointers in `filesDir/shortcut-chats.json`), `CallBotAction` (Call a Bot parsing, unique bot resolution, read-only `prepare`
   before `ui/CallBotConfirmDialog`, and post-confirmation profile switch for `conduit://widget/v1/call?profile=…`,
   `CALL_BOT`/`CREATE_CALL` intents and `res/xml/shortcuts.xml`; queued through `CallBotBus` with the same 30-second
-  `PendingVoiceLaunch` TTL), `LauncherWidget` (`AppWidgetProvider` over `RemoteViews`), `ConduitTileService`
+  `PendingVoiceLaunch` TTL), `LauncherWidget` and `AgentDock` (`AppWidgetProvider`s over `RemoteViews`),
+  `LauncherWidgetConfigActivity`/`AgentDockConfigActivity` (per-widget settings and live preview), `WidgetStyle.kt`
+  (`WidgetSettings`/`WidgetSettingsStore` versioned per-widget JSON, `WidgetPalette`, `planDock`/`planLauncher` sizing
+  from the widget's real dp size with 48 dp touch targets and the 130% name-scale cap, `ensureContrast` for custom
+  accents, and `widgetPalette` built only from `ConduitColors` light/dark tokens plus the app or custom accent),
+  `WidgetArt.kt` (panel and avatar bitmaps: 28 dp rounded panel, tonal 22 dp cell tiles, pill buttons, outlined 2.5 dp
+  avatar ring, bounded at 512 px and 200 px per bitmap and sized in dp through bitmap density), and `WidgetPreview.kt`
+  (inflates the same RemoteViews on a stand-in wallpaper for the configuration preview). Widgets are not themed
+  independently and never use system dynamic colours; text and taps stay real views, redraws are debounced and disk or
+  picture work runs off the main thread. `ConduitTileService`
   (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
   profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
   parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
@@ -364,8 +373,9 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   Requests go through `Connection.dashboardPluginRequest` with `profile`/`conduit_profile` selected by
   `usesConduitProfileParam`.
 - **`launch/` and `update/`**: `launch/` handles shortcuts, the Send to Hermes App Action (`res/xml/shortcuts.xml`,
-  `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), Call a Bot (`res/xml/shortcuts.xml` and `CallBotAction`), widget,
-  Quick Settings tile, share sheet, deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,
+  `SEND_TO_HERMES`, confirmation UI, `ShortcutSender`), Call a Bot (`res/xml/shortcuts.xml` and `CallBotAction`), the
+  launcher widget and Agent Dock (`WidgetStyle`, `WidgetArt`, `WidgetSettings`, `WidgetPreview`), Quick Settings tile,
+  share sheet, deep links (`conduit://connect…`, `conduit://widget/v1/…` including `call`,
   `conduit://new`, `conduit://session/…`, `conduit://bot/…`), and the Log to Hermes sealed inbox above; `update/` handles GitHub
   Releases self-update with an HTTPS-host allowlist, ETag caching, Stable/Pre-release channels, Wi-Fi-only and Data Saver policy,
   and SHA-256 verification before install.

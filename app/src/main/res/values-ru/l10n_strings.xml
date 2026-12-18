@@ -2117,6 +2117,7 @@
     <string name="l_e49578edcffe" formatted="false">"Цвет акцента"</string>
     <string name="l_e49812477192" formatted="false">"Эта комната отвечает так, как задано в более новом приложении. Так и останется, пока вы не выберете другой вариант."</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Не удалось сохранить. Попробуйте ещё раз."</string>
+    <string name="l_e4fb25be04fe" formatted="false">"Добавить «%s»"</string>
     <string name="l_e53c1be43323" formatted="false">"Режим выполнения кода"</string>
     <string name="l_e55df441e895" formatted="false">"Назначение"</string>
     <string name="l_e56b7ba7357f" formatted="false">"Плагин не подтвердил сопряжение."</string>
