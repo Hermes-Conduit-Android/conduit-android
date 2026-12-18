@@ -73,6 +73,7 @@ import app.conduit.android.launch.ShortcutInboxUnavailable
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
+import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -495,6 +496,7 @@ class ConduitApp : Application() {
             root = File(filesDir, "chat-cache"),
             legacyRoot = File(cacheDir, "chat-cache"),
         )
+        HeldSends.persistTo(File(filesDir, "held-sends.json"))
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
         workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
 
@@ -888,6 +890,15 @@ class ConduitApp : Application() {
                 if (state != lastState) {
                     lastState = state
                     DiagLog.record("conn", "state=${state.name}")
+                    // Messages held for a chat no screen has open go out now.
+                    if (state == SocketState.Open) {
+                        appScope.launch {
+                            HeldSends.sendWaiting(
+                                resume = { stored, profile -> connection.resume(stored, profile).ids.live },
+                                send = { live, text -> connection.send(live, text) },
+                            )
+                        }
+                    }
                 }
             }
         }

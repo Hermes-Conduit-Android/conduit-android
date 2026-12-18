@@ -88,9 +88,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
 import java.util.Base64
 import java.util.UUID
 import okhttp3.OkHttpClient
@@ -314,6 +319,7 @@ class ChatViewModel(
      * still be waiting out [CACHE_WRITE_DELAY_MS] when the screen goes.
      */
     override fun onCleared() {
+        HeldSends.showing(this, null)
         cacheWrite?.cancel()
         val snapshot = _state.value
         val cache = cache
@@ -493,6 +499,7 @@ class ChatViewModel(
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
         DiagLog.beginChat(owner = this)
+        HeldSends.showing(this, heldKey)
         if (source == null) {
             markDiagRunning(initialBusy)
             openedChat.complete(true)
@@ -621,7 +628,7 @@ class ChatViewModel(
                         } else {
                             connection.createSessionIn(src.cwd, src.profile)
                         }
-                        ids = newIds
+                        applyResolvedIds(newIds)
                         hasResumed = true
                         _folder.value = src.cwd?.trim()?.takeIf { it.isNotEmpty() }
                         _contextMeter.value = ContextMeter()
@@ -1703,6 +1710,7 @@ class ChatViewModel(
             possiblySent = possiblySent,
             draftText = draftText,
             replyQuote = reference?.text,
+            profile = activeProfile,
         )
         HeldSends.add(heldKey, held)
         // A message that waits says why: a reconnect kept quiet after coming
@@ -2565,6 +2573,7 @@ class ChatViewModel(
         val previousKey = heldKey
         ids = newIds
         val nextKey = heldKey
+        HeldSends.showing(this, nextKey)
         if (previousKey.isNotBlank() && nextKey.isNotBlank() && previousKey != nextKey) {
             HeldSends.rekey(previousKey, nextKey)
         }
@@ -3232,11 +3241,14 @@ sealed interface ChatNotificationEvent {
 /**
  * Messages held for a chat while the connection is down ("Sends when
  * connected"). iOS keeps them for the chat, not the screen
- * (`AppState+PendingSend.swift`): this in-memory copy is app-wide, keyed by
- * the chat's STORED session id, so leaving the chat and coming back (or a
- * ViewModel being cleared) does not lose them. No new dependency.
+ * (`AppState+PendingSend.swift`): this copy is app-wide, keyed by the chat's
+ * STORED session id, so leaving the chat and coming back (or a ViewModel
+ * being cleared) does not lose them. It is also saved on the phone, so a
+ * held message survives the app being closed, and [sendWaiting] sends the
+ * ones whose chat no screen has open once the connection is up.
  */
 object HeldSends {
+    @Serializable
     data class Held(
         val id: String,
         val text: String,
@@ -3247,15 +3259,36 @@ object HeldSends {
         val draftText: String? = null,
         /** The whole reply the message quotes, for putting the chip back too. */
         val replyQuote: String? = null,
+        /** The profile the chat is resumed in (a bot's chat lives in its own). */
+        val profile: String? = null,
     )
 
     private val bySession = mutableMapOf<String, MutableList<Held>>()
+
+    /** The chat each open chat screen shows; that screen sends its own held messages. */
+    private val screens = mutableMapOf<Any, String>()
+
+    /** Where the held messages are saved; null keeps them in memory only. */
+    private var file: File? = null
+
+    /** Saves to [to] from now on, after reading what an earlier run left there. */
+    @Synchronized
+    fun persistTo(to: File?) {
+        file = to
+        val saved = runCatching { Json.decodeFromString<Map<String, List<Held>>>(to!!.readText()) }.getOrNull() ?: return
+        saved.forEach { (key, list) -> list.forEach { held -> add(key, held) } }
+    }
+
+    private fun save() {
+        file?.let { ChatCache.writeAtomically(it, Json.encodeToString(bySession)) }
+    }
 
     @Synchronized
     fun add(sessionKey: String, held: Held) {
         if (sessionKey.isBlank()) return
         val list = bySession.getOrPut(sessionKey) { mutableListOf() }
         if (list.none { it.id == held.id }) list += held
+        save()
     }
 
     /** Held sends in the order they were typed. */
@@ -3267,6 +3300,7 @@ object HeldSends {
         val list = bySession[sessionKey] ?: return
         list.removeAll { it.id == id }
         if (list.isEmpty()) bySession.remove(sessionKey)
+        save()
     }
 
     @Synchronized
@@ -3274,6 +3308,7 @@ object HeldSends {
         val list = bySession[sessionKey] ?: return
         val index = list.indexOfFirst { it.id == id }
         if (index >= 0) list[index] = list[index].copy(possiblySent = true)
+        save()
     }
 
     /** Moves held sends from [from] to [to] when fallback resolution discovers the real stored id. */
@@ -3283,11 +3318,68 @@ object HeldSends {
         val moved = bySession.remove(from) ?: return
         val dest = bySession.getOrPut(to) { mutableListOf() }
         moved.forEach { held -> if (dest.none { it.id == held.id }) dest += held }
+        save()
     }
 
-    /** Wildcard for tests (sign-out wipes them as iOS does on an account change). */
+    /** [screen] now shows [sessionKey] (null: it closed). */
     @Synchronized
-    fun clear() = bySession.clear()
+    fun showing(screen: Any, sessionKey: String?) {
+        if (sessionKey.isNullOrBlank()) screens.remove(screen) else screens[screen] = sessionKey
+    }
+
+    /**
+     * Sends the held messages of every chat no screen has open, in the order
+     * they were typed. A message that may already have reached Hermes is left
+     * for its chat, which checks the transcript before sending it again.
+     */
+    suspend fun sendWaiting(
+        resume: suspend (stored: String, profile: String?) -> String?,
+        send: suspend (live: String, text: String) -> Unit,
+    ) {
+        for ((key, batch) in take()) {
+            var left = batch
+            try {
+                val live = resume(key, batch.first().profile) ?: throw IllegalStateException("The gateway named no session")
+                while (left.isNotEmpty()) {
+                    send(live, left.first().text)
+                    left = left.drop(1)
+                }
+            } catch (e: CancellationException) {
+                putBack(key, left)
+                throw e
+            } catch (t: Throwable) {
+                // A failed resume sent nothing; a failed send may have reached Hermes.
+                val unsure = left !== batch || !certainlyNotSent(t)
+                putBack(key, left.mapIndexed { i, held -> if (i == 0 && unsure) held.copy(possiblySent = true) else held })
+            }
+        }
+    }
+
+    /** Removes and returns the held sends [sendWaiting] may send now. */
+    @Synchronized
+    private fun take(): Map<String, List<Held>> {
+        val ready = bySession.filter { (key, list) -> key !in screens.values && list.none { it.possiblySent } }
+            .mapValues { it.value.toList() }
+        ready.keys.forEach { bySession.remove(it) }
+        if (ready.isNotEmpty()) save()
+        return ready
+    }
+
+    /** Puts [held] back in front of anything typed for [sessionKey] since it was taken. */
+    @Synchronized
+    private fun putBack(sessionKey: String, held: List<Held>) {
+        if (held.isEmpty()) return
+        bySession[sessionKey] = (held + bySession[sessionKey].orEmpty()).toMutableList()
+        save()
+    }
+
+    /** Sign Out wipes them as iOS does on an account change (and tests start clean). */
+    @Synchronized
+    fun clear() {
+        bySession.clear()
+        screens.clear()
+        save()
+    }
 }
 
 /** A file past the attachment limit, refused with the ceiling's own words. */
