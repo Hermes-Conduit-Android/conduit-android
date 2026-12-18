@@ -673,15 +673,23 @@ in a different workspace is discarded instead of opening Voice later.
 ### Dictation and live transcription
 
 The composer's dictate button fills the draft without sending anything.
-Two engines: the phone's speech recognizer (partial results stream into
-the draft; one utterance auto-stops cleanly when you pause) or Hermes
-speech-to-text (16 kHz WAV uploaded to `/api/audio/transcribe`, with
-silence-based auto-stop; on failure the phone recognizer takes over). In
-voice turns, Hermes **live transcription** (`/api/audio/transcribe-stream`)
-is built: partial text streams while you speak and a final lands at the
-end of the utterance. If the host answers that it has no live STT, that
-profile stops trying until the app restarts and uploads are used instead;
-a mere transport blip only sends that one utterance to the upload.
+Two engines: the phone's speech recognizer (live partials merge
+`RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
+quality formatting/punctuation and segmented sessions so multi-sentence
+dictation stays open across pauses, an on-device `DictationFormatter`
+pass restores capitalization, punctuation, and custom-word casing when
+Android returns raw text, and the button waits for `onReadyForSpeech`
+with a haptic cue before switching to Stop, falling back to Hermes on
+failure when connected) or Hermes speech-to-text (streams live partials
+over `/api/audio/transcribe-stream` when the host supports it, falls back
+to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
+speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+In Classic voice turns, both Android (`VoiceTurn`)
+and Hermes use a shorter 2.2 s trailing-silence cutoff so turns submit
+promptly after a pause, keep a 300 ms release tail on push-to-talk, and
+signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
+trying until the app restarts and uploads are used instead; a mere
+transport blip only sends that one utterance to the upload.
 
 ### Calls from Hermes (incoming only)
 

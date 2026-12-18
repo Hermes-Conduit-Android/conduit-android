@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -22,38 +23,20 @@ enum class SpeechRecognizerProfile(
     val completeSilenceMillis: Long,
     val possiblyCompleteSilenceMillis: Long,
     val minimumLengthMillis: Long,
+    val enableFormatting: Boolean = true,
+    val segmentedSessionExtra: String? = RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
 ) {
-    /** Continuous composer dictation: generous silence windows so mid-sentence pauses don't clip words. */
-    Dictation(
-        partialResults = true,
-        completeSilenceMillis = 3_500L,
-        possiblyCompleteSilenceMillis = 2_500L,
-        minimumLengthMillis = 5_000L,
-    ),
+    /** Continuous composer dictation: generous silence windows and segmented results so pauses don't clip speech. */
+    Dictation(true, 10_000L, 6_000L, 10_000L),
 
-    /** Hands-free Classic live voice turn: responsive end-of-turn without clipping natural phrases. */
-    VoiceTurn(
-        partialResults = true,
-        completeSilenceMillis = 1_800L,
-        possiblyCompleteSilenceMillis = 1_500L,
-        minimumLengthMillis = 5_000L,
-    ),
+    /** Hands-free Classic voice turn: stays open across brief pauses and finishes cleanly after 2.2 s. */
+    VoiceTurn(true, 2_200L, 1_800L, 6_000L),
 
-    /** Push-to-talk Classic live voice turn: stays open until the button is released. */
-    VoiceTurnManual(
-        partialResults = true,
-        completeSilenceMillis = 60_000L,
-        possiblyCompleteSilenceMillis = 60_000L,
-        minimumLengthMillis = 60_000L,
-    ),
+    /** Push-to-talk Classic live voice turn: stays open across pauses until the button is released. */
+    VoiceTurnManual(true, 60_000L, 60_000L, 60_000L, segmentedSessionExtra = RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS),
 
     /** Foreground wake listener: 25 s segmented window recycled by WakeController before expiry. */
-    Wake(
-        partialResults = true,
-        completeSilenceMillis = 25_000L,
-        possiblyCompleteSilenceMillis = 25_000L,
-        minimumLengthMillis = 25_000L,
-    ),
+    Wake(true, 25_000L, 25_000L, 25_000L, enableFormatting = false, segmentedSessionExtra = RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS),
 }
 
 /** Minimal seam over [AudioManager] stream mute controls so [SpeechCueSuppressor] unit-tests on the JVM. */
@@ -276,12 +259,63 @@ object SpeechRecognizers {
             profile.possiblyCompleteSilenceMillis.toInt(),
         )
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis.toInt())
-        // The person's own words, as iOS' contextual strings (API 33+).
-        if (Build.VERSION.SDK_INT >= 33 && words.isNotEmpty()) {
-            putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))
+        // API 33+: custom words, quality formatting/punctuation, and segmented sessions.
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (words.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))
+            if (profile.enableFormatting) putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+            profile.segmentedSessionExtra?.let { putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, it) }
         }
     }
 
+    const val EXTRA_UNSTABLE_TEXT = "android.speech.extra.UNSTABLE_TEXT"
+
+    private val wordSplitRegex = Regex("[^\\p{L}\\p{N}']+")
+    private val unspacedScripts = setOf(
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.THAI,
+    )
+
+    internal fun normalizedWords(text: String): List<String> =
+        text.lowercase(Locale.ROOT).split(wordSplitRegex).filter(String::isNotEmpty)
+
+    /** Top finalized hypothesis from `onResults` or `onSegmentResults`, preferring a punctuated twin when present. */
+    fun extractFinalText(results: Bundle?): String =
+        pickFormattedHypothesis(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty())
+
+    /** Picks the top hypothesis, or a same-word candidate in [candidates] with richer punctuation. */
+    fun pickFormattedHypothesis(candidates: List<String>): String {
+        val trimmed = candidates.map(String::trim).filter(String::isNotEmpty)
+        val top = trimmed.firstOrNull() ?: return ""
+        val topWords = normalizedWords(top)
+        return trimmed.filter { normalizedWords(it) == topWords }
+            .maxByOrNull(DictationFormatter::punctuationScore) ?: top
+    }
+
+    /** Live partial hypothesis combining stabilized `RESULTS_RECOGNITION` with Google's `UNSTABLE_TEXT` tail. */
+    fun extractPartialText(partialResults: Bundle?): String = mergePartialText(
+        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty(),
+        partialResults?.getStringArrayList(EXTRA_UNSTABLE_TEXT)?.firstOrNull().orEmpty(),
+    )
+
+    /** Joins stabilized partial text with its unstable tail without duplicating overlapping prefixes. */
+    fun mergePartialText(stable: String, unstable: String): String {
+        val left = stable.trim()
+        val right = unstable.trim()
+        return when {
+            left.isEmpty() -> right
+            right.isEmpty() -> left
+            right.startsWith(left, ignoreCase = true) && (right.length == left.length || !right[left.length].isLetterOrDigit()) -> right
+            left.endsWith(right, ignoreCase = true) && (left.length == right.length || left[left.length - right.length - 1].isWhitespace()) -> left
+            needsSpaceBetween(left.last(), right.first()) -> "$left $right"
+            else -> "$left$right"
+        }
+    }
+
+    private fun needsSpaceBetween(before: Char, after: Char): Boolean =
+        after !in ",.!?;:)]}…'’" && before !in "([{'’" &&
+            !(Character.UnicodeScript.of(before.code) in unspacedScripts && Character.UnicodeScript.of(after.code) in unspacedScripts)
     fun makers(context: Context): List<RecognizerMaker> {
         val app = context.applicationContext
         val list = mutableListOf<RecognizerMaker>()

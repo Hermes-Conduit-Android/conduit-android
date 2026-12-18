@@ -270,18 +270,52 @@ class DictationTranscript {
         if (current.isNotEmpty()) atBoundary = true
     }
 
+    /** Commits one finalized segment from an API 33+ segmented recognition session, replacing in-progress partials. */
+    fun receiveSegment(result: String) {
+        val trimmed = result.trim().ifEmpty { return }
+        val segWords = words(trimmed)
+        val committedWords = words(committed)
+        val chosen = if (current.isNotEmpty() && segWords == words(current) &&
+            DictationFormatter.punctuationScore(current) > DictationFormatter.punctuationScore(trimmed)
+        ) current else trimmed
+        committed = if (committedWords.size >= 2 && segWords.size > committedWords.size && segWords.startsWith(committedWords)) {
+            chosen
+        } else {
+            join(committed, chosen)
+        }
+        current = ""
+        atBoundary = true
+    }
+
+    /** Formats any unfinalized trailing partial text in place; returns true if [text] changed. */
+    fun formatCurrent(formatter: (String) -> String): Boolean {
+        val formatted = current.takeIf(String::isNotEmpty)?.let(formatter)?.trim().orEmpty()
+        if (formatted.isEmpty() || formatted == current) return false
+        current = formatted
+        return true
+    }
+
     fun receive(result: String, endsUtterance: Boolean) {
         try {
             // A result that repeats the kept utterances, rather than growing the
             // current one, is the whole text again (some final results are).
             val words = words(result)
-            if (committed.isNotEmpty() && !words.startsWith(words(current)) && words.startsWith(words(committed))) {
+            val committedWords = words(committed)
+            if (committedWords.isNotEmpty() && current.isNotEmpty() && words.size > committedWords.size &&
+                !words.startsWith(words(current)) && words.startsWith(committedWords)
+            ) {
                 committed = ""
                 current = result
                 return
             }
-            if (startsOver(current, result, atBoundary)) committed = join(committed, current)
-            current = result
+            if (startsOver(current, result, atBoundary)) {
+                committed = join(committed, current)
+                current = result
+            } else if (words != words(current) ||
+                DictationFormatter.punctuationScore(result) >= DictationFormatter.punctuationScore(current)
+            ) {
+                current = result
+            }
         } finally {
             atBoundary = endsUtterance
         }
@@ -303,8 +337,7 @@ class DictationTranscript {
             return shared == 0
         }
 
-        private fun words(text: String): List<String> =
-            text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+        private fun words(text: String): List<String> = SpeechRecognizers.normalizedWords(text)
 
         private fun List<String>.startsWith(prefix: List<String>): Boolean =
             size >= prefix.size && take(prefix.size) == prefix

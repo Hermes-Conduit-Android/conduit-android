@@ -13,6 +13,8 @@ interface DictationRecognizerCallbacks {
     fun onBeginningOfSpeech()
     fun onEndOfSpeech()
     fun onPartialResult(text: String)
+    fun onSegmentResult(text: String)
+    fun onEndOfSegmentedSession()
     fun onFinalResult(text: String)
     fun onError(error: Int)
 }
@@ -49,6 +51,7 @@ internal class AndroidDictationDriver(
     private val onLogWarning: (String) -> Unit = {},
     private val onTranscriptChanged: (String) -> Unit,
     private val onStateChanged: (isDictating: Boolean, isCapturing: Boolean, settleCanEnd: Boolean) -> Unit,
+    private val formatSegment: (String) -> String = { it },
     private val onFinished: (producedText: Boolean) -> Unit,
     private val onFailure: (String) -> Unit,
     private val onFallbackToHermes: (permissionFailed: Boolean) -> Boolean,
@@ -65,6 +68,10 @@ internal class AndroidDictationDriver(
     var settleCanEnd: Boolean = false
         private set
 
+    /** True once the bound recognizer has reported ready-for-speech (or already delivered speech). */
+    var isReadyForSpeech: Boolean = false
+        private set
+
     private var makers: List<DictationRecognizerMaker> = emptyList()
     private var makerIndex = 0
     private var recognizer: DictationRecognizer? = null
@@ -77,11 +84,22 @@ internal class AndroidDictationDriver(
     private var graceRetries = 0
     private var transientRetries = 0
     private var startedAtMillis = 0L
-    private var endOfSpeechAtMillis = 0L
-    private var stopCalledAtMillis = 0L
+    private var readyForSpeechAtMillis = 0L
 
     private val sessionTimers = mutableListOf<() -> Unit>()
-    private var restoreAudioCancel: (() -> Unit)? = null
+    private val readyTimer = OneShotTimer()
+    private val settleTimer = OneShotTimer()
+    private val restoreAudioTimer = OneShotTimer()
+
+    private inner class OneShotTimer {
+        private var cancelHandle: (() -> Unit)? = null
+        val isPending: Boolean get() = cancelHandle != null
+        fun cancel() { cancelHandle?.invoke(); cancelHandle = null }
+        fun schedule(delayMillis: Long, action: () -> Unit) {
+            cancel()
+            cancelHandle = scheduler.postDelayed(delayMillis) { cancelHandle = null; action() }
+        }
+    }
 
     /**
      * Starts listening with the first available recognizer in [candidateMakers].
@@ -95,7 +113,7 @@ internal class AndroidDictationDriver(
             return false
         }
         cancelSessionTimers()
-        cancelPendingAudioRestore()
+        restoreAudioTimer.cancel()
         makers = candidateMakers
         makerIndex = 0
         val gen = ++generation
@@ -107,8 +125,8 @@ internal class AndroidDictationDriver(
         graceRetries = 0
         transientRetries = 0
         startedAtMillis = clockMillis()
-        endOfSpeechAtMillis = 0L
-        stopCalledAtMillis = 0L
+        readyForSpeechAtMillis = 0L
+        isReadyForSpeech = false
 
         // Suppress start/stop earcons BEFORE creating and binding the SpeechRecognizer.
         cueSuppressor.suppress()
@@ -120,17 +138,13 @@ internal class AndroidDictationDriver(
             settleCanEnd = false
             onStateChanged(true, true, false)
             made.startListening()
+            scheduleReadyWatchdog(gen)
             scheduleSessionTimer(MAXIMUM_MILLIS) {
                 if (generation == gen && isDictating && !stopped) stop()
             }
             return true
         } catch (e: Exception) {
-            generation++
-            cancelSessionTimers()
-            teardownRecognizer()
-            isCapturing = false
-            isDictating = false
-            settleCanEnd = false
+            clearSession()
             onStateChanged(false, false, false)
             restoreAudioNow()
             throw e
@@ -143,23 +157,21 @@ internal class AndroidDictationDriver(
         stopped = true
         isCapturing = false
         settleCanEnd = false
-        stopCalledAtMillis = clockMillis()
+        readyTimer.cancel()
         onStateChanged(true, false, false)
         val gen = generation
         runCatching { recognizer?.stopListening() }
-        scheduleSessionTimer(SETTLE_MILLIS) {
-            if (generation == gen && isDictating) finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
-        }
+        scheduleSettleFinish(gen, SETTLE_MILLIS)
     }
 
     /** Ends immediately while keeping cue suppression through the remote cancel/stop chime tail. */
     fun cancel() {
         if (isDictating) {
-            finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
+            finish(restoreDelayMillis = CHIME_TAIL_MILLIS, formatTrailing = false)
         } else {
             cancelSessionTimers()
             teardownRecognizer()
-            if (restoreAudioCancel == null && cueSuppressor.isSuppressed) {
+            if (!restoreAudioTimer.isPending && cueSuppressor.isSuppressed) {
                 scheduleAudioRestore(CHIME_TAIL_MILLIS)
             }
         }
@@ -168,7 +180,7 @@ internal class AndroidDictationDriver(
     /** Tears down all resources and synchronously restores any suppressed audio streams. */
     fun destroy() {
         if (isDictating) {
-            finish(restoreDelayMillis = 0L)
+            finish(restoreDelayMillis = 0L, formatTrailing = false)
         } else {
             cancelSessionTimers()
             teardownRecognizer()
@@ -178,18 +190,30 @@ internal class AndroidDictationDriver(
 
     /** Immediately restores any suppressed audio streams, cancelling any pending tail timer. */
     fun restoreAudioNow() {
-        cancelPendingAudioRestore()
+        restoreAudioTimer.cancel()
         cueSuppressor.restore()
     }
 
-    private fun finish(restoreDelayMillis: Long) {
+    private fun clearSession() {
         generation++
         cancelSessionTimers()
         teardownRecognizer()
         isCapturing = false
         settleCanEnd = false
         isDictating = false
+        isReadyForSpeech = false
+    }
+
+    private fun finish(restoreDelayMillis: Long, formatTrailing: Boolean = true) {
+        if (!isDictating) return
+        val formattedText = if (formatTrailing && producedText && transcript.formatCurrent(formatSegment)) {
+            transcript.text
+        } else {
+            null
+        }
         val produced = producedText
+        clearSession()
+        formattedText?.let(onTranscriptChanged)
         onStateChanged(false, false, false)
         scheduleAudioRestore(restoreDelayMillis)
         onFinished(produced)
@@ -198,7 +222,7 @@ internal class AndroidDictationDriver(
     private fun fail(gen: Long, message: String) {
         if (gen != generation || !isDictating) return
         onFailure(message)
-        finish(restoreDelayMillis = remainingChimeTailMillis())
+        finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
     }
 
     private fun teardownRecognizer() {
@@ -216,50 +240,54 @@ internal class AndroidDictationDriver(
     }
 
     private fun cancelSessionTimers() {
+        readyTimer.cancel()
+        settleTimer.cancel()
         val pending = sessionTimers.toList()
         sessionTimers.clear()
         pending.forEach { it() }
     }
 
-    private fun cancelPendingAudioRestore() {
-        restoreAudioCancel?.invoke()
-        restoreAudioCancel = null
+    private fun scheduleReadyWatchdog(gen: Long) = readyTimer.schedule(READY_TIMEOUT_MILLIS) {
+        if (generation != gen || !isDictating || stopped || isReadyForSpeech || producedText) return@schedule
+        onLogWarning("${makers.getOrNull(makerIndex)?.name} timed out before onReadyForSpeech")
+        if (!tryNextRecognizer(gen, 0)) noRecognizerLeft(gen)
+    }
+
+    private fun scheduleSettleFinish(gen: Long, delayMillis: Long) = settleTimer.schedule(delayMillis) {
+        if (generation == gen && isDictating) finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
+    }
+
+    private fun markReady() {
+        if (isReadyForSpeech) return
+        readyTimer.cancel()
+        isReadyForSpeech = true
+        readyForSpeechAtMillis = clockMillis()
+        onStateChanged(isDictating, isCapturing, settleCanEnd)
     }
 
     private fun scheduleAudioRestore(delayMillis: Long) {
-        cancelPendingAudioRestore()
+        restoreAudioTimer.cancel()
         if (!cueSuppressor.isSuppressed) return
-        if (delayMillis <= 0L) {
-            cueSuppressor.restore()
-            return
-        }
-        restoreAudioCancel = scheduler.postDelayed(delayMillis) {
-            restoreAudioCancel = null
-            cueSuppressor.restore()
-        }
+        if (delayMillis <= 0L) cueSuppressor.restore() else restoreAudioTimer.schedule(delayMillis) { cueSuppressor.restore() }
     }
-
-    /**
-     * Always hold cue suppression for a full [CHIME_TAIL_MILLIS] AFTER [teardownRecognizer]
-     * so neither the end-of-speech earcon nor the remote `cancel()`/`destroy()` chime can leak.
-     */
-    private fun remainingChimeTailMillis(): Long = CHIME_TAIL_MILLIS
 
     private fun withinInitialGraceWindow(): Boolean =
         (clockMillis() - startedAtMillis).coerceAtLeast(0L) < DictationErrorPolicy.INITIAL_GRACE_WINDOW_MILLIS
 
     private fun retrySameRecognizer(gen: Long, delayMillis: Long) {
         val active = recognizer ?: run {
-            finish(restoreDelayMillis = remainingChimeTailMillis())
+            finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
             return
         }
         // Keep cue suppression continuously engaged across the single retry.
-        cancelPendingAudioRestore()
+        restoreAudioTimer.cancel()
         cueSuppressor.suppress()
-        endOfSpeechAtMillis = 0L
+        isReadyForSpeech = false
+        readyForSpeechAtMillis = 0L
         transcript.markUtteranceBoundary()
         scheduleSessionTimer(delayMillis) {
             if (generation == gen && isDictating && !stopped) {
+                scheduleReadyWatchdog(gen)
                 runCatching { active.startListening() }
                     .onFailure { if (!tryNextRecognizer(gen, -1)) noRecognizerLeft(gen) }
             }
@@ -268,86 +296,99 @@ internal class AndroidDictationDriver(
 
     private fun tryNextRecognizer(gen: Long, error: Int): Boolean {
         onLogWarning("${makers.getOrNull(makerIndex)?.name} failed with error $error")
-        if (!SpeechRecognizers.canTryNext(makerIndex, makers.size, producedText)) return false
-        makerIndex++
-        teardownRecognizer()
-        cancelPendingAudioRestore()
-        cueSuppressor.suppress()
-        return try {
-            val next = makers[makerIndex].create(Listener(gen))
+        while (SpeechRecognizers.canTryNext(makerIndex, makers.size, producedText)) {
+            makerIndex++
+            teardownRecognizer()
+            readyTimer.cancel()
+            isReadyForSpeech = false
+            readyForSpeechAtMillis = 0L
+            onStateChanged(isDictating, isCapturing, settleCanEnd)
+            restoreAudioTimer.cancel()
+            cueSuppressor.suppress()
+            val next = runCatching { makers[makerIndex].create(Listener(gen)) }.getOrNull() ?: continue
             recognizer = next
-            endOfSpeechAtMillis = 0L
             scheduleSessionTimer(0L) {
                 if (generation == gen && isDictating && !stopped) {
+                    scheduleReadyWatchdog(gen)
                     runCatching { next.startListening() }
                         .onFailure { if (!tryNextRecognizer(gen, -1)) noRecognizerLeft(gen) }
                 }
             }
-            true
-        } catch (_: Exception) {
-            false
+            return true
         }
+        return false
     }
 
     private fun noRecognizerLeft(gen: Long) {
         if (gen != generation || !isDictating) return
         if (producedText) {
-            finish(restoreDelayMillis = remainingChimeTailMillis())
+            finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
             return
         }
         onLogWarning("no recognizer worked: Hermes takes the dictation")
-        generation++
-        cancelSessionTimers()
-        teardownRecognizer()
-        isCapturing = false
-        settleCanEnd = false
-        isDictating = false
-        scheduleAudioRestore(remainingChimeTailMillis())
+        clearSession()
+        scheduleAudioRestore(CHIME_TAIL_MILLIS)
         if (onFallbackToHermes(permissionFailed)) return
         onStateChanged(false, false, false)
         onFailure(if (permissionFailed) permissionRequiredMessage() else unavailableMessage())
         onFinished(false)
     }
 
+    private fun acceptText(text: String, apply: (String) -> Unit) {
+        if (text.isEmpty()) return
+        markReady()
+        beganSpeech = true
+        transientRetries = 0
+        apply(text)
+        producedText = true
+        onTranscriptChanged(transcript.text)
+    }
+
     private inner class Listener(private val gen: Long) : DictationRecognizerCallbacks {
         override fun onReadyForSpeech() {
-            if (gen == generation) transientRetries = 0
+            if (gen != generation || !isDictating) return
+            transientRetries = 0
+            markReady()
         }
 
         override fun onBeginningOfSpeech() {
-            if (gen == generation) beganSpeech = true
+            if (gen != generation || !isDictating) return
+            markReady()
+            beganSpeech = true
         }
 
-        override fun onEndOfSpeech() {
-            if (gen != generation || !isDictating) return
-            if (endOfSpeechAtMillis == 0L) {
-                endOfSpeechAtMillis = clockMillis()
-            }
-            // Keep cue suppression continuously engaged until the recognizer is torn down
-            // in finish() — unmuting on onEndOfSpeech would leak the stop/cancel chime if
-            // finalization takes longer than the tail window.
-        }
+        override fun onEndOfSpeech() = Unit
 
         override fun onPartialResult(text: String) {
+            if (gen == generation && isDictating) acceptText(text) { transcript.receive(it, endsUtterance = false) }
+        }
+
+        override fun onSegmentResult(text: String) {
+            if (gen != generation || !isDictating || text.isEmpty()) return
+            acceptText(text) { transcript.receiveSegment(formatSegment(it)) }
+            if (gen == generation && isDictating && stopped) scheduleSettleFinish(gen, POST_SEGMENT_SETTLE_MILLIS)
+        }
+
+        override fun onEndOfSegmentedSession() {
             if (gen != generation || !isDictating) return
-            if (text.isNotEmpty()) {
-                beganSpeech = true
-                transientRetries = 0
-                transcript.receive(text, endsUtterance = false)
-                producedText = true
-                onTranscriptChanged(transcript.text)
+            val sinceReadyMs = readyForSpeechAtMillis.takeIf { it > 0L }?.let { (clockMillis() - it).coerceAtLeast(0L) }
+            val action = RecognizerFallback.action(
+                RecognizerFallback.Kind.NoMatchOrTimeout,
+                sinceReadyMs,
+                heardWords = producedText || beganSpeech,
+                turnReleased = stopped,
+            )
+            if (action == RecognizerFallback.Action.TryNextMaker) {
+                if (!tryNextRecognizer(gen, 0)) noRecognizerLeft(gen)
+            } else {
+                finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
             }
         }
 
         override fun onFinalResult(text: String) {
             if (gen != generation || !isDictating) return
-            if (text.isNotEmpty()) {
-                beganSpeech = true
-                transientRetries = 0
-                transcript.receive(text, endsUtterance = true)
-                producedText = true
-                onTranscriptChanged(transcript.text)
-            }
+            acceptText(text) { transcript.receive(formatSegment(it), endsUtterance = true) }
+            if (gen != generation || !isDictating) return
             when (
                 DictationErrorPolicy.decideOnFinalResult(
                     stopped = stopped,
@@ -359,12 +400,12 @@ internal class AndroidDictationDriver(
                 )
             ) {
                 DictationErrorPolicy.Action.FinishCleanly ->
-                    finish(restoreDelayMillis = remainingChimeTailMillis())
+                    finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
                 DictationErrorPolicy.Action.GraceRetry -> {
                     graceRetries++
                     retrySameRecognizer(gen, RESTART_DELAY_MILLIS)
                 }
-                else -> finish(restoreDelayMillis = remainingChimeTailMillis())
+                else -> finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
             }
         }
 
@@ -383,7 +424,7 @@ internal class AndroidDictationDriver(
                 )
             ) {
                 DictationErrorPolicy.Action.FinishCleanly ->
-                    finish(restoreDelayMillis = remainingChimeTailMillis())
+                    finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
                 DictationErrorPolicy.Action.GraceRetry -> {
                     graceRetries++
                     retrySameRecognizer(gen, RESTART_DELAY_MILLIS)
@@ -405,8 +446,12 @@ internal class AndroidDictationDriver(
     companion object {
         /** As iOS' `VoiceMessageRecorder.maximumDuration`: 15 minutes. */
         const val MAXIMUM_MILLIS = 15 * 60 * 1000L
-        /** Apple's settle after a manual stop (`settleTimeout`). */
-        const val SETTLE_MILLIS = 1_500L
+        /** Generous settle after manual stop so formatted final segments can land. */
+        const val SETTLE_MILLIS = 3_000L
+        /** Brief trailing settle once a post-stop segment has already arrived. */
+        const val POST_SEGMENT_SETTLE_MILLIS = 400L
+        /** Switch to the next recognizer if one never reaches onReadyForSpeech. */
+        const val READY_TIMEOUT_MILLIS = 6_000L
         /** Keeps suppression through Android's remote recognition service stop/cancel earcon tail. */
         const val CHIME_TAIL_MILLIS = 600L
         /** Brief pause before the single opening grace retry. */

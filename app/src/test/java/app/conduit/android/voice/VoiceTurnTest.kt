@@ -40,6 +40,22 @@ class VoiceTurnTest {
         assertEquals(SpeechDetector.Event.NoSpeech, last)
     }
 
+    @Test fun rmsLevelRejectsSingleSampleClickAndDetectsSteadySpeech() {
+        // 100 ms at 16 kHz = 1600 samples = 3200 bytes.
+        val click = ByteArray(3_200)
+        click[0] = 0xFF.toByte()
+        click[1] = 0x7F.toByte() // 32767 single-sample spike
+        assertTrue(PcmRecorder.rmsLevel(click, click.size) < SpeechDetector.MINIMUM_START)
+
+        val speech = ByteArray(3_200)
+        val amp = 3_000
+        for (i in 0 until speech.size step 2) {
+            speech[i] = (amp and 0xFF).toByte()
+            speech[i + 1] = ((amp shr 8) and 0xFF).toByte()
+        }
+        assertTrue(PcmRecorder.rmsLevel(speech, speech.size) > SpeechDetector.MINIMUM_START)
+    }
+
     @Test fun replyIsTheAssistantWordsAfterTheSend() {
         val before = listOf(row("1", Role.User, "hi"), row("2", Role.Assistant, "hello"))
         val w = VoiceTurnWatcher(before.size)

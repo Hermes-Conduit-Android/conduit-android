@@ -29,6 +29,9 @@ interface VoiceCall {
     /** A live call is still opening (or reopening) its connection. */
     val isConnecting: Boolean get() = false
 
+    /** True once the microphone / speech recognizer is open and ready to capture speech. */
+    val isListeningReady: Boolean get() = true
+
     /** Push to talk applies to this call (Settings > Voice > Push to talk): the screen shows a hold button. */
     val isPushToTalk: Boolean get() = false
     val isPushToTalkHeld: Boolean get() = false

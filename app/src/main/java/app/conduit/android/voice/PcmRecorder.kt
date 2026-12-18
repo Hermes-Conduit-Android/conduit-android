@@ -113,9 +113,10 @@ class PcmRecorder(
             }
             if (!capture.isRunning) return
             if (n > 0) {
-                if (hasAudio(buffer, n)) sawAudio = true
+                val level = rmsLevel(buffer, n)
+                if (level > 0f) sawAudio = true
                 synchronized(out) { out.write(buffer, 0, n) }
-                onLevel(level(buffer, n))
+                onLevel(level)
                 onChunk(buffer.copyOf(n))
                 if (synchronized(out) { out.size() } >= limit) {
                     capture.markStopped()
@@ -171,31 +172,23 @@ class PcmRecorder(
         onDeadInput()
     }
 
-    /** Whether any sample in [n] bytes is non-zero (silence from a dead source is all zeros). */
-    private fun hasAudio(buffer: ByteArray, n: Int): Boolean {
-        var i = 0
-        while (i + 1 < n) {
-            if (buffer[i].toInt() != 0 || buffer[i + 1].toInt() != 0) return true
-            i += 2
-        }
-        return false
-    }
-
-    private fun level(buffer: ByteArray, n: Int): Float {
-        var peak = 0
-        var i = 0
-        while (i + 1 < n) {
-            val s = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
-            peak = maxOf(peak, Math.abs(s.toShort().toInt()))
-            i += 2
-        }
-        return peak / 32768f
-    }
-
     companion object {
         const val SAMPLE_RATE = 16_000
         /** As iOS' `VoiceMessageRecorder.maximumDuration`: 15 minutes. */
         const val MAXIMUM_SECONDS = 15 * 60
+        private const val RMS_GAIN = 1.4f
+
+        /** Normalized 0..1 RMS level for a PCM16 little-endian audio slice (rejects single-sample clicks). */
+        internal fun rmsLevel(buffer: ByteArray, n: Int): Float {
+            val samples = n / 2
+            if (samples <= 0) return 0f
+            var sumSq = 0.0
+            for (i in 0 until n - 1 step 2) {
+                val s = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort().toDouble()
+                sumSq += s * s
+            }
+            return ((kotlin.math.sqrt(sumSq / samples) / 32768.0).toFloat() * RMS_GAIN).coerceIn(0f, 1f)
+        }
     }
 }
 
