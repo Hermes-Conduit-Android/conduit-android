@@ -68,6 +68,29 @@ val kanbanPriorityOptions: List<KanbanPriorityOption> = listOf(
     KanbanPriorityOption(3, "Critical"),
 )
 
+/** The edit form's starting priority: the task's own value, with a missing one reading as Normal (0). Never clamped to the picker's ladder — an unknown server value must survive an untouched edit instead of being PATCHed back as 0. */
+fun KanbanTask.initialComposerPriority(): Int = priority ?: 0
+
+/**
+ * Switches the composer's workspace kind. Moving to Scratch drops any path
+ * override typed for Worktree/Directory: the field is hidden for Scratch, so
+ * keeping its text would fail validation on a value the operator can no
+ * longer see or clear.
+ */
+fun KanbanTaskDraft.withWorkspaceKind(kind: KanbanWorkspaceKind): KanbanTaskDraft =
+    copy(workspaceKind = kind, workspacePath = if (kind.allowsPathOverride) workspacePath else "")
+
+/**
+ * The profile `/reassign` receives for an edit-form selection: a pinned
+ * profile's name, or null to unassign (Parked). The edit form never offers
+ * [KanbanAssigneeSelection.InheritDefault] — create-time Default resolution
+ * must not leak into the reassign endpoint, where no profile means unassign.
+ */
+fun KanbanAssigneeSelection.reassignProfile(): String? = when (this) {
+    is KanbanAssigneeSelection.Profile -> name
+    KanbanAssigneeSelection.Parked, KanbanAssigneeSelection.InheritDefault -> null
+}
+
 /** The form's detached state until Create/Save: nothing touches Hermes before then. */
 data class KanbanTaskDraft(
     val title: String,

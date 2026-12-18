@@ -119,6 +119,7 @@ import app.conduit.android.data.KanbanRequests
 import app.conduit.android.data.KanbanStatusPresentation
 import app.conduit.android.data.KanbanTask
 import app.conduit.android.data.KanbanTaskDetail
+import app.conduit.android.data.reassignProfile
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
@@ -1650,7 +1651,7 @@ private fun TaskDetailSheet(
                     ok = controller.mutate { a, slug -> a.updateTask(task.id, slug, patch) }
                 }
                 if (ok) {
-                    val newAssignee = draft.assignee.requestValue("")
+                    val newAssignee = draft.assignee.reassignProfile()
                     val oldAssignee = shown.assignee?.trim()?.takeIf { it.isNotEmpty() }
                     if (newAssignee != oldAssignee) {
                         ok = controller.mutate { a, slug -> a.reassignTask(task.id, slug, newAssignee) }

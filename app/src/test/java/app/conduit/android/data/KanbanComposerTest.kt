@@ -56,6 +56,34 @@ class KanbanComposerTest {
     }
 
     @Test
+    fun `an edit keeps an unknown server priority untouched`() {
+        val odd = KanbanTask(id = "t", title = "Old", status = "todo", priority = 7)
+        // The picker has no chip for 7, but the form must start from 7 so an
+        // untouched edit sends no priority (it must not reset the task to 0).
+        assertEquals(7, odd.initialComposerPriority())
+        assertTrue(KanbanRequests.taskPatch(odd, "Old", "", odd.initialComposerPriority(), "todo").isEmpty())
+        assertEquals(0, KanbanTask(id = "t", title = "Old", status = "todo").initialComposerPriority())
+    }
+
+    @Test
+    fun `switching the workspace kind to scratch clears the hidden path`() {
+        val base = KanbanTaskDraft("Ship", "", 0, "todo", KanbanAssigneeSelection.InheritDefault, KanbanWorkspaceKind.Worktree, "/repo")
+        val scratch = base.withWorkspaceKind(KanbanWorkspaceKind.Scratch)
+        assertEquals(KanbanWorkspaceKind.Scratch, scratch.workspaceKind)
+        assertEquals("", scratch.workspacePath)
+        // Otherwise the hidden field would fail validation with no way to clear it.
+        assertNull(KanbanComposerValidator.validate(scratch.title, scratch.workspaceKind, scratch.workspacePath))
+        assertEquals("/repo", base.withWorkspaceKind(KanbanWorkspaceKind.Dir).workspacePath)
+    }
+
+    @Test
+    fun `edit reassignment never resolves the create-time default`() {
+        assertEquals("ana", KanbanAssigneeSelection.Profile("ana").reassignProfile())
+        assertNull(KanbanAssigneeSelection.Parked.reassignProfile())
+        assertNull(KanbanAssigneeSelection.InheritDefault.reassignProfile())
+    }
+
+    @Test
     fun `a workspace path rides only worktree and dir creates`() {
         val worktree = KanbanRequests.createTask(
             "t", null, 0, false, null,
