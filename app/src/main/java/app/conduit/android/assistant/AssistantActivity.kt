@@ -89,6 +89,7 @@ class AssistantActivity : FragmentActivity() {
     internal var profiles: List<String> by mutableStateOf(emptyList())
     internal var lockScreenMode: Boolean by mutableStateOf(false)
     internal var unlocking: Boolean by mutableStateOf(false)
+    internal var sendingPrompt: Boolean by mutableStateOf(false)
     internal var token: String? by mutableStateOf(null)
 
     private var prepareJob: Job? = null
@@ -185,7 +186,9 @@ class AssistantActivity : FragmentActivity() {
             ?: (app?.appLock?.locked?.value == true || app?.appLock?.needsUnlock(savedCredentials()) == true)
         if (!isSignedInLive()) { session = null; gate = AssistantGate.SignedOut; return }
         if (locked) { session = null; gate = AssistantGate.Locked; return }
-        gate = AssistantGate.Ready; prepareSession()
+        gate = AssistantGate.Ready
+        token?.let { contextStore?.extendSession(it) }
+        prepareSession()
     }
 
     internal fun unlock() {
@@ -307,38 +310,65 @@ class AssistantActivity : FragmentActivity() {
         }
     }
 
-    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit) {
+    internal fun sendPrompt(
+        question: String,
+        attachScreenText: Boolean,
+        attachScreenshot: Boolean,
+        onSent: () -> Unit,
+        onError: () -> Unit = {},
+    ) {
         val current = session ?: return
-        if (loadingConversation) return
+        if (loadingConversation || sendingPrompt) return
         val snapshot = contextStore?.forToken(token)
         val screen = snapshot?.screen
         val text = question.trim()
-        val useScreenText = attachScreenText && screen != null && !lockScreenMode
+        val useScreenText = attachScreenText && screen != null && screen.hasContent && !lockScreenMode
         val useScreenshot = attachScreenshot && snapshot?.screenshot != null && !lockScreenMode
         val outbound = if (useScreenText) ScreenContextPromptBuilder.build(screen, text) else text
         if (outbound.isBlank() && !useScreenshot) return
         errorMessage = null
         if (!useScreenshot) { current.chat.send(outbound); onSent(); return }
+        sendingPrompt = true
         lifecycleScope.launch {
-            val shot = contextStore?.copyScreenshot(token.orEmpty())
-            if (shot == null) {
-                errorMessage = tr("Conduit couldn't prepare that screenshot.")
-                return@launch
-            }
-            val staged = try {
-                withContext(Dispatchers.IO) { stageScreenshot(shot) }
+            try {
+                val shot = contextStore?.copyScreenshot(token.orEmpty())
+                if (shot == null) {
+                    errorMessage = tr("Conduit couldn't prepare that screenshot.")
+                    onError()
+                    return@launch
+                }
+                val staged = try {
+                    withContext(Dispatchers.IO) { stageScreenshot(shot) }
+                } finally {
+                    if (!shot.isRecycled) shot.recycle()
+                }
+                when (staged) {
+                    is StageResult.Staged -> {
+                        val opened = current.chat.awaitOpen()
+                        if (session !== current || isFinishing || isDestroyed) {
+                            AttachmentStaging.delete(staged.attachment)
+                            return@launch
+                        }
+                        if (!opened || !current.chat.canSendAttachmentsNow()) {
+                            AttachmentStaging.delete(staged.attachment)
+                            errorMessage = tr("Gateway connection is unavailable.")
+                            onError()
+                            return@launch
+                        }
+                        current.chat.addAttachment(staged.attachment)
+                        current.chat.send(outbound)
+                        onSent()
+                    }
+                    is StageResult.TooLarge -> { errorMessage = staged.message; onError() }
+                    is StageResult.Failed -> { errorMessage = staged.message; onError() }
+                }
             } finally {
-                if (!shot.isRecycled) shot.recycle()
-            }
-            when (staged) {
-                is StageResult.Staged -> { current.chat.addAttachment(staged.attachment); current.chat.send(outbound); onSent() }
-                is StageResult.TooLarge -> errorMessage = staged.message
-                is StageResult.Failed -> errorMessage = staged.message
+                sendingPrompt = false
             }
         }
     }
 
-    private fun stageScreenshot(bitmap: Bitmap): StageResult {
+    internal fun stageScreenshot(bitmap: Bitmap): StageResult {
         return try {
             val longest = maxOf(bitmap.width, bitmap.height)
             val scaled = if (longest > MAX_SCREENSHOT_EDGE) {

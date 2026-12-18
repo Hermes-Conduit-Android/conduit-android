@@ -397,6 +397,13 @@ class ChatViewModel(
     private val mustHold: Boolean
         get() = opening || connection.state.value != SocketState.Open
 
+    /** Waits for initial session creation or resume to finish. */
+    internal suspend fun awaitOpen(): Boolean = openedChat.await()
+
+    /** True when the socket is open and this chat has a target session id ready for attachment uploads. */
+    internal fun canSendAttachmentsNow(): Boolean =
+        !mustHold && (ids.live != null || ids.stored.isNotBlank())
+
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
     val profile: String get() = connection.savedCredentials()?.profile ?: "default"
 
@@ -1498,17 +1505,26 @@ class ChatViewModel(
         _replyReference.value = null
         _attachments.value = emptyList()
         refreshSuggestions("")
-        val target = ids.live ?: ids.stored
         viewModelScope.launch {
             var stagedImages: List<String> = emptyList()
+            var target = ids.live ?: ids.stored
             try {
+                if (target.isBlank()) {
+                    openedChat.await()
+                    target = ids.live ?: ids.stored
+                }
+                if (target.isBlank()) {
+                    throw IllegalStateException(tr("Gateway connection is unavailable."))
+                }
                 // Reading and re-encoding a file is disk and bitmap work, not
                 // the main thread's (iOS does the same detached).
                 val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
                 deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths)
             } catch (t: Throwable) {
-                stagedImages.forEach { path -> runCatching { connection.detachImage(target, path) } }
+                if (target.isNotBlank()) {
+                    stagedImages.forEach { path -> runCatching { connection.detachImage(target, path) } }
+                }
                 applyImmediate { s ->
                     s.copy(
                         messages = s.messages.filterNot { it.id == localId },

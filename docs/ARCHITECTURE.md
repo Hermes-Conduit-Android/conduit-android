@@ -335,12 +335,14 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
 `Connection`, `AppLock`, `CredentialStore`, `VoicePrefs`, and `ChatViewModel` stack.
 
 - **Hybrid session → activity.** `ConduitVoiceInteractionSession` calls `setUiEnabled(false)` in `onPrepareShow`, starts a
-  one-slot token in `AssistantContextStore` (30 s TTL, no Intent extras), and launches `AssistantActivity` immediately via
-  `startAssistantActivity`. It stays alive briefly (1.5 s ceiling) to receive `onHandleAssist(AssistState)` /
-  `onHandleScreenshot(Bitmap?)`, extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password,
-  PIN, OTP/card autofill fields; `http`/`https` URLs only; 8,000-char cap), then finishes. `AssistantContextStore` recycles held
-  Bitmaps on replacement/expiry/dismiss and is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and
-  `ACTION_SCREEN_OFF` stop voice capture immediately and dismiss the overlay.
+  one-slot token in `AssistantContextStore` (30 s unconsumed TTL, extended to 5 min while the overlay stays open, no Intent
+  extras), and launches `AssistantActivity` immediately via `startAssistantActivity`. It stays alive briefly (4 s ceiling,
+  finishing early once expected callbacks arrive) to receive `onHandleAssist(AssistState)` / `onHandleScreenshot(Bitmap?)`,
+  skipping Conduit's own overlay and preserving focused-window preference without dropping multi-window fallbacks, then
+  extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password, PIN, OTP/card autofill fields;
+  `http`/`https` URLs only; 8,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
+  is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and `ACTION_SCREEN_OFF` stop voice
+  capture immediately and dismiss the overlay.
 - **Delegate recognition service.** AOSP requires a `recognitionService` in the voice-interaction metadata. `ConduitRecognitionService`
   forwards one listening session to the highest-priority *other* installed `RecognitionService` (same ordering and self-exclusion
   as `SpeechRecognizers.makers()`, which also skips `"system default"` when `Settings.Secure.voice_recognition_service` names
@@ -349,10 +351,13 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   signed-out shows an Open Conduit card; biometric-app-locked shows an Unlock card; Keyguard is dismissed unless *Allow on lock
   screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
   chat with no history, profile switcher, or screen context. The Compose sheet (`AssistantSheet.kt`) shares `createVoiceCall`
-  (all five voice modes over `ChatVoicePort`), `MarkdownContent`, `ConduitOrb`/`LiquidOrb`, and `AssistantPrefs` (`ui/AssistantSettingsScreen.kt`
-  under Settings > Voice > Digital assistant). Opt-in screen text wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots
-  are JPEG-compressed (quality 85, 1920 px long edge) into `AttachmentStaging` only on submit. **Open in Conduit** deep-links
-  `conduit://session/<id>?profile=<profile>` (or `conduit://new`) and dismisses Keyguard first on the lock screen.
+  (all five voice modes over `VoiceChatPort`), `MarkdownContent`, `ConduitOrb`/`LiquidOrb`, and `AssistantPrefs` (`ui/AssistantSettingsScreen.kt`
+  under Settings > Voice > Digital assistant, which also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled`
+  toggles via `AssistantRole.systemScreenAccess`). Both voice and keyboard views offer opt-in per-turn **Screenshot** and
+  **Screen text** chips: opt-in screen text wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely
+  from RAM, JPEG-compressed (quality 85, 1920 px long edge) into `AttachmentStaging` only on submit, and await initial session
+  creation (`ChatViewModel.awaitOpen`) before upload. **Open in Conduit** deep-links `conduit://session/<id>?profile=<profile>`
+  (or `conduit://new`) and dismisses Keyguard first on the lock screen.
 
 ## Rendering, BotWork, and sealed phone data
 

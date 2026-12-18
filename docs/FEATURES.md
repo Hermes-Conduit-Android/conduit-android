@@ -670,13 +670,15 @@ connection, `ChatViewModel`, five voice modes (`Classic`, `GeminiLive`,
   orb, a **Speak replies** toggle, and **Open in Conduit** handoff to the live
   chat (or **Conduit new chat**).
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
-  on, the keyboard view offers **Screenshot** and **Screen text** chips for
-  content delivered by the system assist framework. Nothing is captured to
-  disk or sent until you enable a chip for that turn and submit. Passwords,
-  PINs, OTP/card autofill fields, and hidden views are skipped; only
-  `http`/`https` URLs are kept; text is capped at 8,000 characters. Screen text
-  is sent only to your Hermes server with your prompt, and `FLAG_SECURE`
-  windows return no screenshot.
+  on, both the voice and keyboard views offer **Screenshot** and **Screen text**
+  chips for content delivered by the system assist framework (and show a direct
+  link to Android's Digital assistant settings if Android's own screen text or
+  screenshot toggles are turned off). Nothing is captured to disk or sent until
+  you enable a chip for that turn and submit. Passwords, PINs, OTP/card
+  autofill fields, and hidden views are skipped; only `http`/`https` URLs are
+  kept; text is capped at 8,000 characters. Screen text is sent only to your
+  Hermes server with your prompt, and `FLAG_SECURE` windows return no
+  screenshot.
 - **App Lock and lock screen.** Biometric App Lock blocks the overlay behind a
   compact **Unlock Conduit** card with no chat history, connection, or screen
   context until unlocked. Signed-out installs show **Conduit isn't signed in**

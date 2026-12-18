@@ -51,6 +51,7 @@ import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.SettingsBadgeRow
+import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSegmentedBar
 import app.conduit.android.ui.theme.SettingsStatusPill
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
@@ -68,9 +69,11 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
         held = AssistantRole.isHeld(context)
     }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
+    var systemScreenAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
     LifecycleResumeEffect(Unit) {
         held = AssistantRole.isHeld(context)
         appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true
+        systemScreenAccess = AssistantRole.systemScreenAccess(context)
         onPauseOrDispose {}
     }
     val activeProfile = remember(app) { app?.connection?.savedCredentials()?.profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default" }
@@ -164,10 +167,24 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth()) {
                     SettingsToggleRow(
                         title = tr("Offer screen context"),
-                        subtitle = tr("Offer the current screen's text or a screenshot in the keyboard view. Nothing is sent unless you turn it on for that turn; passwords, OTP fields and hidden views are skipped."),
+                        subtitle = tr("Offer the current screen's text or a screenshot in the assistant overlay. Nothing is sent unless you turn it on for that turn; passwords, OTP fields and hidden views are skipped."),
                         icon = Icons.Rounded.PhotoCamera, iconTint = ConduitColors.Accent,
                         checked = offerScreenContext, onCheckedChange = { offerScreenContext = it; prefs.offerScreenContext = it },
                     )
+                    if (offerScreenContext && systemScreenAccess.anyDisabled) {
+                        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val notice = when {
+                                systemScreenAccess.allDisabled -> tr("Android's screen text and screenshot access are off for Conduit. Turn them on in Digital assistant settings.")
+                                systemScreenAccess.textEnabled == false -> tr("Android's on-screen text access is off for Conduit. Turn it on in Digital assistant settings.")
+                                else -> tr("Android's screenshot access is off for Conduit. Turn it on in Digital assistant settings.")
+                            }
+                            SettingsNoticeBanner(message = notice)
+                            ConduitAccentButton(
+                                tr("Open assistant settings"), { AssistantRole.openSettings(context) },
+                                Modifier.fillMaxWidth().heightIn(min = 44.dp), style = AccentButtonStyle.TONAL,
+                            )
+                        }
+                    }
                     ConduitHairlineDivider(insetStart = 14.dp)
                     SettingsToggleRow(
                         title = tr("Allow on lock screen"),

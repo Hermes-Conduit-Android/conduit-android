@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,10 +77,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.tr
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.Role as MessageRole
@@ -117,10 +120,14 @@ import app.conduit.android.ui.toLiquidOrbState
 import app.conduit.android.ui.voiceStatusCopy
 import app.conduit.android.voice.ReplySpeaker
 import app.conduit.android.voice.VoiceCall
+import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
+import app.conduit.android.voice.live.GeminiLiveConversationController
+import app.conduit.android.voice.live.GeminiLiveInstructions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun AssistantOverlay(activity: AssistantActivity) {
@@ -179,14 +186,88 @@ private fun AssistantReadyOverlay(activity: AssistantActivity) {
         snapshot = store?.forToken(activity.token)
         store?.state?.collect { snapshot = store.forToken(activity.token) }
     }
+    LaunchedEffect(store, snapshot?.token) {
+        val id = snapshot?.token ?: return@LaunchedEffect
+        store?.extendSession(id)
+    }
     LaunchedEffect(snapshot?.token, snapshot?.expiresAtMs) {
         val expiresAt = snapshot?.expiresAtMs ?: return@LaunchedEffect
         val wait = expiresAt - System.currentTimeMillis()
         if (wait > 0) delay(wait)
         snapshot = null
     }
+    var systemScreenAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
+    LifecycleResumeEffect(Unit) {
+        systemScreenAccess = AssistantRole.systemScreenAccess(context)
+        onPauseOrDispose {}
+    }
+    var attachScreenshot by remember(session.chat) { mutableStateOf(false) }
+    var attachText by remember(session.chat) { mutableStateOf(false) }
+    val currentSnapshot = snapshot
+    val screen = currentSnapshot?.screen
+    val hasScreenshot = currentSnapshot?.screenshot != null
+    val offer = prefs.offerScreenContext && !lock
+    LaunchedEffect(hasScreenshot) { if (!hasScreenshot) attachScreenshot = false }
+    LaunchedEffect(screen) { if (screen == null || !screen.hasContent) attachText = false }
+    val canAttachScreenshot = offer && hasScreenshot
+    val canAttachText = offer && screen != null && screen.hasContent
+    val useText = attachText && canAttachText
+    val useShot = attachScreenshot && canAttachScreenshot
+    val systemContextBlocked = offer && !canAttachScreenshot && !canAttachText && (
+        systemScreenAccess.allDisabled ||
+            (currentSnapshot != null && currentSnapshot.complete && !currentSnapshot.expectAssist && !currentSnapshot.expectScreenshot)
+        )
+    val waitingForContext = offer && !canAttachScreenshot && !canAttachText && currentSnapshot != null && !currentSnapshot.complete
+    val toggleScreenshot: () -> Unit = {
+        attachScreenshot = !attachScreenshot
+        if (attachScreenshot) activity.token?.let { store?.extendSession(it) }
+    }
+    val toggleText: () -> Unit = {
+        attachText = !attachText
+        if (attachText) activity.token?.let { store?.extendSession(it) }
+    }
+    val latestUseText = rememberUpdatedState(useText)
+    val latestUseShot = rememberUpdatedState(useShot)
+    val latestClearContext = rememberUpdatedState { attachScreenshot = false; attachText = false }
+    val voiceChatPort = remember(activity, chat) {
+        object : VoiceChatPort {
+            override val updates = chat.state.map { it.messages to it.busy }
+            override fun send(text: String) {
+                activity.sendPrompt(
+                    question = text,
+                    attachScreenText = latestUseText.value,
+                    attachScreenshot = latestUseShot.value,
+                    onSent = { latestClearContext.value.invoke() },
+                    onError = { activity.activeVoice?.interrupt() },
+                )
+            }
+            override fun stop() = chat.stop()
+        }
+    }
     val controller: VoiceCall? = remember(session.chat, mode) {
-        if (mode == AssistantMode.Voice) createVoiceCall(context, app, chat) else null
+        if (mode == AssistantMode.Voice) {
+            createVoiceCall(
+                context = context,
+                app = app,
+                viewModel = chat,
+                chatPort = voiceChatPort,
+                pendingPictureKind = { if (latestUseShot.value) SharedPictureKind.SCREENSHOT else null },
+            )
+        } else {
+            null
+        }
+    }
+    val liveController = controller as? GeminiLiveConversationController
+    var notifiedLiveShot by remember(controller) { mutableStateOf(false) }
+    LaunchedEffect(controller, useShot) {
+        if (liveController == null) return@LaunchedEffect
+        if (useShot && !notifiedLiveShot) {
+            notifiedLiveShot = true
+            liveController.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(SharedPictureKind.SCREENSHOT))
+        } else if (!useShot && notifiedLiveShot) {
+            notifiedLiveShot = false
+            liveController.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(SharedPictureKind.SCREENSHOT))
+        }
     }
     var permissionDenied by remember { mutableStateOf(false) }
     var permissionTick by remember { mutableIntStateOf(0) }
@@ -230,8 +311,41 @@ private fun AssistantReadyOverlay(activity: AssistantActivity) {
         activity.errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
         if (permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
         if (mode == AssistantMode.Voice && controller != null) {
-            VoiceAssistantBody(activity, controller, controller.state, app.voicePrefs.voiceMode, app.voicePrefs.animateCallOrb, lock) { mode = AssistantMode.Keyboard }
-        } else KeyboardAssistantBody(activity, app, chat, state, snapshot) { mode = AssistantMode.Voice }
+            VoiceAssistantBody(
+                activity = activity,
+                controller = controller,
+                state = controller.state,
+                voiceMode = app.voicePrefs.voiceMode,
+                animateOrb = app.voicePrefs.animateCallOrb,
+                lockScreenMode = lock,
+                canAttachScreenshot = canAttachScreenshot,
+                canAttachText = canAttachText,
+                attachScreenshot = attachScreenshot,
+                attachText = attachText,
+                onToggleScreenshot = toggleScreenshot,
+                onToggleText = toggleText,
+                systemContextBlocked = systemContextBlocked,
+                waitingForContext = waitingForContext,
+                onOpenAssistantSettings = { AssistantRole.openSettings(context) },
+                onKeyboard = { mode = AssistantMode.Keyboard },
+            )
+        } else KeyboardAssistantBody(
+            activity = activity,
+            app = app,
+            chat = chat,
+            state = state,
+            canAttachScreenshot = canAttachScreenshot,
+            canAttachText = canAttachText,
+            attachScreenshot = attachScreenshot,
+            attachText = attachText,
+            onToggleScreenshot = toggleScreenshot,
+            onToggleText = toggleText,
+            onClearAttachments = { attachScreenshot = false; attachText = false },
+            systemContextBlocked = systemContextBlocked,
+            waitingForContext = waitingForContext,
+            onOpenAssistantSettings = { AssistantRole.openSettings(context) },
+            onVoice = { mode = AssistantMode.Voice },
+        )
     }
 }
 
@@ -310,10 +424,17 @@ private fun ProfileSwitcher(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VoiceAssistantBody(
     activity: AssistantActivity, controller: VoiceCall, state: VoiceState, voiceMode: VoiceMode,
-    animateOrb: Boolean, lockScreenMode: Boolean, onKeyboard: () -> Unit,
+    animateOrb: Boolean, lockScreenMode: Boolean,
+    canAttachScreenshot: Boolean, canAttachText: Boolean,
+    attachScreenshot: Boolean, attachText: Boolean,
+    onToggleScreenshot: () -> Unit, onToggleText: () -> Unit,
+    systemContextBlocked: Boolean, waitingForContext: Boolean,
+    onOpenAssistantSettings: () -> Unit,
+    onKeyboard: () -> Unit,
 ) {
     val paused = controller.isMicrophonePaused
     val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode)
@@ -363,6 +484,17 @@ private fun VoiceAssistantBody(
                 )
             }
         }
+        ScreenContextStatusNotice(systemContextBlocked, waitingForContext, onOpenAssistantSettings)
+        if (canAttachScreenshot || canAttachText) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (canAttachScreenshot) AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot, onToggleScreenshot)
+                if (canAttachText) AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText, onToggleText)
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
             if (controller.isPushToTalk && state !is VoiceState.Failed) {
                 CallPushToTalkControl(
@@ -385,21 +517,19 @@ private fun VoiceAssistantBody(
 @Composable
 private fun KeyboardAssistantBody(
     activity: AssistantActivity, app: ConduitApp, chat: ChatViewModel,
-    state: ChatState, snapshot: AssistantContextSnapshot?, onVoice: () -> Unit,
+    state: ChatState,
+    canAttachScreenshot: Boolean, canAttachText: Boolean,
+    attachScreenshot: Boolean, attachText: Boolean,
+    onToggleScreenshot: () -> Unit, onToggleText: () -> Unit,
+    onClearAttachments: () -> Unit,
+    systemContextBlocked: Boolean, waitingForContext: Boolean,
+    onOpenAssistantSettings: () -> Unit,
+    onVoice: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = app.assistantPrefs
     var draft by rememberSaveable(chat) { mutableStateOf("") }
-    var attachScreenshot by remember(chat) { mutableStateOf(false) }
-    var attachText by remember(chat) { mutableStateOf(false) }
     var speak by remember { mutableStateOf(prefs.speakTypedReplies) }
-    val screen = snapshot?.screen
-    val hasScreenshot = snapshot?.screenshot != null
-    val offer = prefs.offerScreenContext && !activity.lockScreenMode
-    LaunchedEffect(hasScreenshot) { if (!hasScreenshot) attachScreenshot = false }
-    LaunchedEffect(screen) { if (screen == null) attachText = false }
-    val canAttachScreenshot = offer && hasScreenshot
-    val canAttachText = offer && screen != null && screen.text.isNotBlank()
     val useText = attachText && canAttachText
     val useShot = attachScreenshot && canAttachScreenshot
     val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
@@ -436,7 +566,7 @@ private fun KeyboardAssistantBody(
         if (question.isEmpty() && !useText && !useShot) return
         submittedTurn = true
         sawBusySinceSubmit = false
-        activity.sendPrompt(question, useText, useShot) { draft = ""; attachScreenshot = false; attachText = false }
+        activity.sendPrompt(question, useText, useShot, onSent = { draft = ""; onClearAttachments() })
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (needsAttention) {
@@ -454,9 +584,10 @@ private fun KeyboardAssistantBody(
                 if (state.busy || state.streaming) WorkingRow(tr("Thinking"))
             }
         }
+        ScreenContextStatusNotice(systemContextBlocked, waitingForContext, onOpenAssistantSettings)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canAttachScreenshot) AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot) { attachScreenshot = !attachScreenshot }
-            if (canAttachText) AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText) { attachText = !attachText }
+            if (canAttachScreenshot) AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot, onToggleScreenshot)
+            if (canAttachText) AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText, onToggleText)
             AssistantChip(tr("Speak replies"), if (speak) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, speak) {
                 speak = !speak
                 prefs.speakTypedReplies = speak
@@ -495,7 +626,7 @@ private fun KeyboardAssistantBody(
                 )
             }
             val busy = state.busy
-            val sendEnabled = busy || draft.isNotBlank() || useText || useShot
+            val sendEnabled = busy || (!activity.sendingPrompt && (draft.isNotBlank() || useText || useShot))
             Box(
                 Modifier.size(44.dp).clip(CircleShape).alpha(if (sendEnabled) 1f else 0.45f)
                     .background(if (busy) ConduitColors.CardFill else ConduitColors.Accent, CircleShape)
@@ -507,6 +638,21 @@ private fun KeyboardAssistantBody(
                 Icon(if (busy) ConduitIcons.Stop else ConduitIcons.Send, null, tint = if (busy) ConduitColors.TextPrimary else ConduitColors.OnAccent, modifier = Modifier.size(18.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ScreenContextStatusNotice(
+    systemContextBlocked: Boolean,
+    waitingForContext: Boolean,
+    onOpenSettings: () -> Unit,
+) {
+    when {
+        systemContextBlocked -> SettingsNoticeBanner(
+            message = tr("Android's screen context is off for Conduit. Turn on screen text or screenshot access in Digital assistant settings."),
+            trailing = { ConduitAccentButton(tr("Settings"), onOpenSettings, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) },
+        )
+        waitingForContext -> WorkingRow(tr("Checking screen…"))
     }
 }
 

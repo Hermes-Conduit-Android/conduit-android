@@ -152,6 +152,7 @@ internal fun createVoiceCall(
     context: android.content.Context,
     app: ConduitApp,
     viewModel: ChatViewModel,
+    chatPort: VoiceChatPort = ChatVoicePort(viewModel),
     pendingPictureKind: () -> SharedPictureKind? = { null },
 ): VoiceCall {
     val mode = app.voicePrefs.voiceMode
@@ -160,7 +161,7 @@ internal fun createVoiceCall(
         // Before the provider check: Local Live has no live provider (it runs its own session).
         LocalLiveConversationController(
             client = app.localLiveClient,
-            chat = ChatVoicePort(viewModel),
+            chat = chatPort,
             openRelay = { listener -> app.openLocalLiveRelay(listener) },
             runtimeId = { viewModel.ids.live ?: viewModel.ids.stored },
             redirectTurn = { text ->
@@ -176,7 +177,7 @@ internal fun createVoiceCall(
         GeminiLiveConversationController(
             prefs = app.voicePrefs,
             tokens = app.liveTokens(liveProvider),
-            chat = ChatVoicePort(viewModel),
+            chat = chatPort,
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
             pendingPictureKind = pendingPictureKind,
@@ -186,7 +187,7 @@ internal fun createVoiceCall(
             context = context,
             prefs = app.voicePrefs,
             backend = { app.voiceBackend },
-            chat = ChatVoicePort(viewModel),
+            chat = chatPort,
             words = { DictationCustomWords.load(context) },
         )
     }

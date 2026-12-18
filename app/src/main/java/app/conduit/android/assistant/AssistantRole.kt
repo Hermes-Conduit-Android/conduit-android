@@ -9,8 +9,36 @@ import android.os.Build
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 
+/** Android's system-level screen text and screenshot toggles under Digital assistant settings. */
+data class AssistantSystemScreenAccess(
+    val textEnabled: Boolean? = null,
+    val screenshotEnabled: Boolean? = null,
+) {
+    val anyDisabled: Boolean get() = textEnabled == false || screenshotEnabled == false
+    val allDisabled: Boolean get() = textEnabled == false && screenshotEnabled == false
+}
+
 /** Checks and opens Android's default digital-assistant selection. */
 object AssistantRole {
+    /**
+     * Reads Android's system assistant screen-context toggles (`assist_structure_enabled` and
+     * `assist_screenshot_enabled`). Null fields mean unset or unreadable on this build.
+     */
+    fun systemScreenAccess(context: Context): AssistantSystemScreenAccess {
+        val resolver = context.contentResolver
+        fun readFlag(key: String): Boolean? = runCatching {
+            when (Settings.Secure.getInt(resolver, key, -1)) {
+                0 -> false
+                1 -> true
+                else -> null
+            }
+        }.getOrNull()
+        return AssistantSystemScreenAccess(
+            textEnabled = readFlag("assist_structure_enabled"),
+            screenshotEnabled = readFlag("assist_screenshot_enabled"),
+        )
+    }
+
     fun isHeld(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val manager = context.getSystemService(RoleManager::class.java)

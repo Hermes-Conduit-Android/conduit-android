@@ -93,5 +93,13 @@ class AssistContextExtractorTest {
             "[Screen context — App: Browser]\nHello\n\nWhat is this?",
             ScreenContextPromptBuilder.build(screen.copy(url = null, text = "Hello"), "What is this?"),
         )
+        assertEquals(
+            "[Screen context — App: Browser | URL: https://example.com]\n\nSummarize this",
+            ScreenContextPromptBuilder.build(screen.copy(text = ""), "Summarize this"),
+        )
+        assertEquals(
+            "[Screen context — App: Browser]\nHello",
+            ScreenContextPromptBuilder.build(screen.copy(url = null, text = "Hello"), ""),
+        )
     }
 }

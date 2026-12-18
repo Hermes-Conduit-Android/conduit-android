@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class AssistantScreenContext(val appLabel: String, val url: String?, val text: String, val truncated: Boolean)
+data class AssistantScreenContext(val appLabel: String, val url: String?, val text: String, val truncated: Boolean) {
+    val hasContent: Boolean get() = text.isNotBlank() || !url.isNullOrBlank()
+}
 
 /** Pure, testable node tree mirroring the fields [AssistContextExtractor] needs. */
 data class AssistNode(
@@ -101,14 +103,18 @@ object ScreenContextPromptBuilder {
     fun build(screen: AssistantScreenContext, question: String): String = buildString {
         append("[Screen context — App: ").append(screen.appLabel)
         screen.url?.let { append(" | URL: ").append(it) }
-        append("]\n").append(screen.text).append("\n\n").append(question)
+        append("]")
+        if (screen.text.isNotBlank()) append('\n').append(screen.text)
+        if (question.isNotBlank()) append("\n\n").append(question)
     }
 }
 
 /** Extracts the visible assist tree into a pure [AssistantScreenContext]. */
 fun extractScreenContext(context: Context, structure: AssistStructure?, extraUrl: String? = null): AssistantScreenContext? {
     val app = context.applicationContext
-    val label = structure?.activityComponent?.packageName?.let { pkg ->
+    val component = structure?.activityComponent
+    if (component?.packageName == app.packageName && component.className == AssistantActivity::class.java.name) return null
+    val label = component?.packageName?.let { pkg ->
         runCatching {
             val pm = app.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
@@ -117,7 +123,9 @@ fun extractScreenContext(context: Context, structure: AssistStructure?, extraUrl
     val roots = structure?.let { s ->
         (0 until s.windowNodeCount).mapNotNull { index -> runCatching { s.getWindowNodeAt(index)?.rootViewNode?.toAssistNode() }.getOrNull() }
     }.orEmpty()
-    return roots.takeIf { it.isNotEmpty() }?.let { AssistContextExtractor.extract(AssistNode(children = it), label, extraUrl) }
+    val safeExtraUrl = AssistContextExtractor.sanitizeUrl(extraUrl)
+    if (roots.isEmpty() && safeExtraUrl == null) return null
+    return AssistContextExtractor.extract(roots.takeIf { it.isNotEmpty() }?.let { AssistNode(children = it) }, label, safeExtraUrl)
 }
 
 private fun AssistStructure.ViewNode.toAssistNode(): AssistNode {
@@ -172,9 +180,14 @@ class AssistantContextStore(
         current.takeIf { token == null || it.token == token }
     }
 
-    fun deliverAssist(token: String, screen: AssistantScreenContext?): Boolean = synchronized(lock) {
+    fun deliverAssist(token: String, screen: AssistantScreenContext?, markDone: Boolean = true): Boolean = synchronized(lock) {
         val current = validLocked()?.takeIf { it.token == token } ?: return false
-        snapshot = current.copy(screen = screen, assistDone = true)
+        val nextScreen = when {
+            screen != null && screen.hasContent -> screen
+            current.screen?.hasContent == true -> current.screen
+            else -> screen ?: current.screen
+        }
+        snapshot = current.copy(screen = nextScreen, assistDone = current.assistDone || markDone)
         publishLocked()
         true
     }
@@ -188,12 +201,24 @@ class AssistantContextStore(
         true
     }
 
+    /** Extends the TTL while the overlay for [token] is actively open on screen. */
+    fun extendSession(token: String, ttlMs: Long = ACTIVE_OVERLAY_TTL_MS): Boolean = synchronized(lock) {
+        val current = validLocked()?.takeIf { it.token == token } ?: return false
+        val extended = maxOf(current.expiresAtMs, nowMs() + ttlMs)
+        if (extended == current.expiresAtMs) return true
+        snapshot = current.copy(expiresAtMs = extended)
+        publishLocked()
+        true
+    }
+
     /** Copies a held screenshot into software ARGB_8888 RAM under the lock so I/O never races recycle. */
     fun copyScreenshot(token: String): Bitmap? = synchronized(lock) {
         val current = validLocked()?.takeIf { it.token == token } ?: return null
         val source = current.screenshot ?: return null
-        if (source.isRecycled) return null
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
+        runCatching { source.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()?.let { return it }
         runCatching { source.copy(Bitmap.Config.ARGB_8888, true) }.getOrNull()?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE) return null
         runCatching {
             val copy = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
             Canvas(copy).drawBitmap(source, 0f, 0f, null)
@@ -220,5 +245,8 @@ class AssistantContextStore(
 
     private fun publishLocked() { _state.value = snapshot }
 
-    companion object { const val DEFAULT_TTL_MS = 30_000L }
+    companion object {
+        const val DEFAULT_TTL_MS = 30_000L
+        const val ACTIVE_OVERLAY_TTL_MS = 5 * 60_000L
+    }
 }

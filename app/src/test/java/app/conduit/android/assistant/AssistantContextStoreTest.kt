@@ -87,4 +87,45 @@ class AssistantContextStoreTest {
         assertNull(store.current())
         assertNull(store.state.value)
     }
+
+    @Test
+    fun `extendSession keeps an active overlay snapshot alive past 30 seconds until cleared`() {
+        var now = 1_000L
+        val store = AssistantContextStore(nowMs = { now })
+        store.beginSession("live", expectAssist = true, expectScreenshot = true)
+        val shot = bitmap()
+        assertTrue(store.deliverAssist("live", screen))
+        assertTrue(store.deliverScreenshot("live", shot))
+        now += 10_000L
+        assertTrue(store.extendSession("live"))
+        now += 45_000L
+        assertEquals("Text", store.forToken("live")?.screen?.text)
+        assertSame(shot, store.forToken("live")?.screenshot)
+        store.clear()
+        assertTrue(shot.isRecycled)
+        assertNull(store.forToken("live"))
+    }
+
+    @Test
+    fun `deliverAssist preserves earlier real content and lets focused content upgrade it`() {
+        val store = AssistantContextStore(nowMs = { 0L })
+        store.beginSession("multi", expectAssist = true, expectScreenshot = false)
+        assertTrue(store.deliverAssist("multi", screen, markDone = false))
+        assertFalse(store.isComplete("multi"))
+        assertTrue(store.deliverAssist("multi", null, markDone = true))
+        assertEquals("Text", store.forToken("multi")?.screen?.text)
+        assertTrue(store.isComplete("multi"))
+        val focused = AssistantScreenContext("Docs", "https://docs.example", "Focused text", false)
+        assertTrue(store.deliverAssist("multi", focused, markDone = true))
+        assertEquals("Focused text", store.forToken("multi")?.screen?.text)
+    }
+
+    @Test
+    fun `extractScreenContext keeps valid browser webUri even without an AssistStructure`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val extracted = extractScreenContext(context, structure = null, extraUrl = "https://example.com/article")
+        assertEquals("https://example.com/article", extracted?.url)
+        assertTrue(extracted?.hasContent == true)
+        assertNull(extractScreenContext(context, structure = null, extraUrl = "javascript:alert(1)"))
+    }
 }
