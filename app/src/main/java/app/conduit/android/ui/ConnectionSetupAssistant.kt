@@ -152,7 +152,7 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
             SetupStep.CONNECTION_DETAILS -> {
                 val draft = flow.draft
                 val method = flow.method
-                InfoSection(tr(draft.methodTitle)) {
+                InfoSection(draft.methodTitle) {
                     val usesFullURL = draft.usesExistingAddress || method == AccessMethod.REVERSE_PROXY || method == AccessMethod.CLOUDFLARE
                     when {
                         draft.usesExistingAddress -> {
@@ -201,7 +201,7 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     ConnectionSetupScheme.entries.forEach { scheme ->
                                         val label = scheme.rawValue.uppercase()
                                         AnswerRow(label, draft.tailscaleScheme == scheme) {

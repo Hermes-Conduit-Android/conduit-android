@@ -746,7 +746,7 @@ fun AppNav(
             // Guided Connection Setup hands its built address to the field
             // once; the operator confirms with Continue as usual.
             LaunchedEffect(Unit) {
-                ConnectionSetupHandoff.take()?.let { vm.onUrlChange(it) }
+                ConnectionSetupHandoff.take()?.let { vm.applySetupAddress(it) }
             }
             SignInScreen(
                 viewModel = vm,

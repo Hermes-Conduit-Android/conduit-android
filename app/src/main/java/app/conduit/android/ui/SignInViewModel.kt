@@ -808,6 +808,17 @@ class SignInViewModel(
     }
 
     /**
+     * Applies an address from guided Connection Setup: returns to the address
+     * step, clears a stale confirmation banner, and fills the field (no
+     * automatic check — the operator taps Continue).
+     */
+    fun applySetupAddress(url: String) {
+        backToUrl()
+        _state.update { it.copy(confirmHost = null) }
+        onUrlChange(url)
+    }
+
+    /**
      * iOS Remove Dashboard: forget the remembered address and username too,
      * so the fields start empty (only after the caller confirms).
      */

@@ -185,7 +185,7 @@ fun SignInScreen(
     if (showSetup) {
         ConnectionSetupAssistant(
             onUseAddress = { address ->
-                viewModel.onUrlChange(address)
+                viewModel.applySetupAddress(address)
                 showSetup = false
             },
             onClose = { showSetup = false },
