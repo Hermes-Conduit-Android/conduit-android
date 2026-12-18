@@ -287,6 +287,7 @@ class DashboardAuth(
         private set
 
     suspend fun discovery(): DashboardSignInDecision = withContext(Dispatchers.IO) {
+        discoveredPasswordProvider = null
         when (val answer = fetchProvidersAnswer()) {
             is ProvidersAnswer.InteractiveRequired -> DashboardSignInDecision.InteractiveRequired
             is ProvidersAnswer.Unavailable -> sessionTokenDecision()
@@ -297,7 +298,7 @@ class DashboardAuth(
                 discoveredPasswordProvider = if (supportsPassword) {
                     providers.firstOrNull { p ->
                         (p["supports_password"] as? JsonPrimitive)?.booleanOrNull == true
-                    }?.let { p -> (p["name"] as? JsonPrimitive)?.contentOrNull }
+                    }?.let { p -> (p["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } }
                 } else {
                     null
                 }

@@ -941,10 +941,10 @@ class SignInViewModel(
      */
     fun applySetupAddress(url: String, username: String = "", password: String = "") {
         backToUrl()
-        _state.update { it.copy(confirmHost = null) }
+        // Replace the previous dashboard's credentials wholesale: a
+        // browser/token hand-off must not leave a stale username/password/token.
+        _state.update { it.copy(confirmHost = null, username = username, password = password, token = "") }
         onUrlChange(url)
-        if (username.isNotBlank()) onUsernameChange(username)
-        if (password.isNotEmpty()) onPasswordChange(password)
     }
 
     /**

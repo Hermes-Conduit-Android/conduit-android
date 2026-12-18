@@ -211,6 +211,17 @@ class ConnectionSetupTestTest {
     }
 
     @Test
+    fun `a legacy browser dashboard fails at the dashboard stage and clears running`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"google","supports_password":false}]}"""))
+        server.enqueue(MockResponse().setBody("""{"auth_flows":[]}"""))
+
+        val state = fold(runProbe(ConnectionSetupResult(baseUrl())))
+        assertFalse(state.isRunning)
+        assertEquals(ConnectionSetupTestStage.DASHBOARD, state.failedStage)
+        assertEquals(ConnectionSetupTestFailure.LEGACY_BROWSER_SIGN_IN, state.failedFailure)
+    }
+
+    @Test
     fun `too many attempts fails with rate limited and no retry`() = runTest {
         server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(MockResponse().setResponseCode(429).setBody("slow down"))
