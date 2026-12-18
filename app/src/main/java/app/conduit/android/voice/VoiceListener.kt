@@ -54,6 +54,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** Called with the words so far while Hermes' live transcription hears them (Hermes engine, `stt.streaming`). */
     var onPartial: ((String) -> Unit)? = null
 
+    /** Called once the microphone or speech recognizer is open and ready to hear speech. */
+    var onReady: (() -> Unit)? = null
+
     /** True while a push-to-talk window is open: only [finishManual] or [cancel] ends it. */
     var isManual = false
         private set
@@ -242,6 +245,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 val now = SystemClock.elapsedRealtime()
                 readyForSpeechAt = now
                 Log.i(VOICE_LOG_TAG, "onReadyForSpeech maker=${maker.name} bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
+                onReady?.invoke()
             }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) {
@@ -501,6 +505,8 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         recorder = rec
         if (!rec.start(onLimit = { handler.post { endHermes(gen, hermes) } })) {
             finish(gen, Result.Failed(tr("The microphone is not available right now.")))
+        } else {
+            onReady?.invoke()
         }
     }
 
