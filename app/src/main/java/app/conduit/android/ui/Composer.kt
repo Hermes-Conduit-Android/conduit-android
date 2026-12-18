@@ -393,7 +393,8 @@ fun Composer(
             },
             modifier = fieldModifier
                 .focusRequester(focusRequester)
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged { focused = it.isFocused }
+                .noAutofill(),
             textStyle = TextStyle(
                 color = ConduitColors.TextPrimary,
                 fontSize = 16.sp,
@@ -1411,7 +1412,8 @@ private fun FullScreenComposerDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(16.dp)
+                        .noAutofill(),
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
                 Row(

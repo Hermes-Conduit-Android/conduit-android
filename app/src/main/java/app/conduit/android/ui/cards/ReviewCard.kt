@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.HtmlPreviewDocument
 import app.conduit.android.proto.CardReview
+import app.conduit.android.ui.noAutofill
 import app.conduit.android.proto.CardReviewDecision
 import app.conduit.android.proto.CardReviewLayout
 import app.conduit.android.proto.CardReviewMark
@@ -1254,6 +1255,7 @@ private fun ReviewNoteField(
         maxLines = maxLines,
         modifier = modifier
             .fillMaxWidth()
+            .noAutofill()
             .border(1.dp, ConduitColors.TextPrimary.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
     )
 }

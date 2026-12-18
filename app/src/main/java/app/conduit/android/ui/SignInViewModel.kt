@@ -69,6 +69,7 @@ data class SignInUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val signedIn: Boolean = false,
+    val signedInWithPassword: Boolean = false,
     val confirmHost: String? = null,
     /**
      * Host awaiting confirmation for a public-http connection (issue #104);
@@ -1018,15 +1019,21 @@ class SignInViewModel(
                     cfCookieHeader = cfCookieHeaderFor(baseUrl),
                 ),
             )
-            _state.update { it.copy(busy = false, error = null, signedIn = true, hasRememberedDashboard = true) }
+            _state.update {
+                it.copy(
+                    busy = false, error = null, signedIn = true,
+                    signedInWithPassword = mode is AuthMode.Password && it.step == SignInStep.Password,
+                    hasRememberedDashboard = true,
+                )
+            }
         } catch (e: AuthError) {
             restoreCloudflareAccess()
-            _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false) }
+            _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false, signedInWithPassword = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
-            _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false) }
+            _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false, signedInWithPassword = false) }
         }
     }
 
