@@ -11,6 +11,7 @@ sealed class ConnectionSetupValidationError : Exception() {
     data object HTTPS_REQUIRED : ConnectionSetupValidationError()
     data object SCHEME_REQUIRED : ConnectionSetupValidationError()
     data object INVALID_URL : ConnectionSetupValidationError()
+    data object CREDENTIALS_REQUIRED : ConnectionSetupValidationError()
 
     override val message: String
         get() = when (this) {
@@ -20,6 +21,7 @@ sealed class ConnectionSetupValidationError : Exception() {
             HTTPS_REQUIRED -> tr("Enter the full HTTPS dashboard address.")
             SCHEME_REQUIRED -> tr("Choose HTTP or HTTPS to match the address Hermes supplied.")
             INVALID_URL -> tr("Enter a valid dashboard URL.")
+            CREDENTIALS_REQUIRED -> tr("Enter your Hermes dashboard username and password.")
         }
 }
 
@@ -51,7 +53,17 @@ data class ConnectionSetupDraft(
     val reverseProxyURL: String = "",
     val existingServerURL: String = "",
     val usesExistingAddress: Boolean = false,
+    val username: String = "",
+    val password: String = "",
 ) {
+    /** Whether the operator typed any credential at all (iOS `hasCredentialInput`). */
+    val hasCredentialInput: Boolean
+        get() = username.isNotBlank() || password.isNotBlank()
+
+    /** Both fields present; an empty-credential login is never sent. */
+    val hasUsableCredentials: Boolean
+        get() = username.isNotBlank() && password.isNotBlank()
+
     /** The route card's title (iOS `methodTitle`). */
     val methodTitle: String
         get() = when {
@@ -64,6 +76,32 @@ data class ConnectionSetupDraft(
                 null -> tr("Choose a connection method")
             }
         }
+}
+
+/** A validated address plus optional credentials (iOS `ConnectionSetupResult`); credentials never print. */
+data class ConnectionSetupResult(
+    val serverURL: String,
+    val username: String = "",
+    val password: String = "",
+) {
+    val hasUsableCredentials: Boolean get() = username.isNotBlank() && password.isNotBlank()
+
+    override fun toString(): String =
+        "ConnectionSetupResult(serverURL=$serverURL, username=$username, password=redacted)"
+}
+
+/** The address/credentials a validated [ConnectionSetupDraft] produces (iOS `testConfiguration` / `result`). */
+fun ConnectionSetupDraft.testConfiguration(): ConnectionSetupResult =
+    ConnectionSetupResult(
+        serverURL = ConnectionSetupAddressBuilder.build(this),
+        username = username.trim(),
+        password = password,
+    )
+
+/** Like [testConfiguration] but requires usable credentials. */
+fun ConnectionSetupDraft.result(): ConnectionSetupResult {
+    if (!hasUsableCredentials) throw ConnectionSetupValidationError.CREDENTIALS_REQUIRED
+    return testConfiguration()
 }
 
 /**

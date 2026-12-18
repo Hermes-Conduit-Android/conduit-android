@@ -12,8 +12,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,10 +26,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.AccessMethod
 import app.conduit.android.data.ConnectionSetupAddressBuilder
 import app.conduit.android.data.ConnectionSetupDraft
 import app.conduit.android.data.ConnectionSetupScheme
+import app.conduit.android.data.ConnectionSetupStageState
+import app.conduit.android.data.ConnectionSetupTestStage
+import app.conduit.android.data.ConnectionSetupTestState
+import app.conduit.android.data.ConnectionSetupValidationError
+import app.conduit.android.data.DashboardConnectionSetupProbe
+import app.conduit.android.data.testConfiguration
+import kotlinx.coroutines.launch
 import app.conduit.android.data.SetupAnswer
 import app.conduit.android.data.SetupFlow
 import app.conduit.android.data.SetupPrompt
@@ -42,16 +54,47 @@ import app.conduit.android.ui.theme.ConduitColors
  * [SetupFlow]). Two questions (is the dashboard running, how will this phone
  * reach it), the checklist for the chosen way with a copyable "Ask Hermes"
  * prompt, the address form ([ConnectionSetupDraft] /
- * [ConnectionSetupAddressBuilder]), then the hand-off of the built address to
- * the sign-in screen. Strictly opt-in and stores nothing. Not built yet:
- * iOS's staged connection test, review, repair mode and TLS pages; a Cloudflare
- * Access service token is entered on the sign-in screen or under Settings >
- * Connection.
+ * [ConnectionSetupAddressBuilder]), the staged connection test
+ * ([ConnectionSetupTestState] / [DashboardConnectionSetupProbe]), Review, and
+ * the hand-off of the validated address to the sign-in screen. Strictly
+ * opt-in and stores nothing. Not built yet: iOS's Repair mode and TLS /
+ * Cloudflare Access troubleshooting pages; a Cloudflare Access service token
+ * is entered on the sign-in screen or under Settings > Connection.
  */
 @Composable
 fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
     var flow by remember { mutableStateOf(SetupFlow()) }
     var notSure by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val probe = remember {
+        (context.applicationContext as? ConduitApp)?.httpClient?.let(::DashboardConnectionSetupProbe)
+    }
+
+    // One staged test run: snapshot the current draft's address/credentials and
+    // tag every event with this run's generation so a late result from an
+    // abandoned run can never overwrite newer state.
+    fun startTest() {
+        val started = flow.beginTest()
+        if (started === flow) return
+        flow = started
+        val generation = started.testGeneration
+        val configuration = try {
+            started.draft.testConfiguration()
+        } catch (e: ConnectionSetupValidationError) {
+            flow = flow.copy(validationError = e)
+            return
+        }
+        val current = probe ?: return
+        scope.launch {
+            current.run(configuration) { event -> flow = flow.applyTestEvent(event, generation) }
+        }
+    }
+
+    LaunchedEffect(flow.step) {
+        if (flow.step == SetupStep.CONNECTION_TEST && flow.testState == ConnectionSetupTestState()) startTest()
+    }
+
     val onBack = { if (flow.canGoBack) flow = flow.back() else onClose() }
     InfoPage(tr("Connection Setup"), onBack) {
         flow.progressStep?.let { Footnote(trf("Step %s of 2", it)) }
@@ -234,6 +277,106 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                     ActionButton(tr("Continue"), ConduitColors.Accent) { flow = flow.submitDetails() }
                 }
             }
+            SetupStep.LOGIN_CREDENTIALS -> {
+                InfoSection(tr("Dashboard credentials")) {
+                    Footnote(tr("Use your Hermes dashboard username and password. These are not your Tailscale, Cloudflare, or Apple credentials."))
+                    SetupField(
+                        label = tr("Dashboard username"),
+                        value = flow.draft.username,
+                        enabled = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+                    ) { flow = flow.updateCredentials(it, flow.draft.password) }
+                    SetupField(
+                        label = tr("Dashboard password"),
+                        value = flow.draft.password,
+                        enabled = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+                        visualTransformation = PasswordVisualTransformation(),
+                    ) { flow = flow.updateCredentials(flow.draft.username, it) }
+                    flow.validationError?.let { error ->
+                        Text(error.message, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                    }
+                    ActionButton(tr("Continue"), ConduitColors.Accent) { flow = flow.submitCredentials() }
+                }
+            }
+            SetupStep.CONNECTION_TEST -> {
+                InfoSection(tr("Test connection")) {
+                    Footnote(tr("Conduit will check the dashboard address and how it signs in, and try a username and password only if you entered them. Nothing is saved, and Conduit won’t connect yet — you’ll confirm everything on the Review screen."))
+                    MetricRow(tr("Dashboard address"), flow.draft.let { d -> flow.builtAddress ?: d.existingServerURL })
+                    ConnectionSetupTestStage.entries.forEach { stage ->
+                        val state = flow.testState[stage]
+                        val mark = when (state) {
+                            ConnectionSetupStageState.Succeeded -> "✓"
+                            ConnectionSetupStageState.Running -> "…"
+                            is ConnectionSetupStageState.Failed -> "✗"
+                            else -> "•"
+                        }
+                        val color = when (state) {
+                            ConnectionSetupStageState.Succeeded -> ConduitColors.Success
+                            is ConnectionSetupStageState.Failed -> ConduitColors.Error
+                            else -> ConduitColors.TextSecondary
+                        }
+                        Marked(mark, color, flow.testState.rowLabel(stage))
+                    }
+                    flow.testState.failedFailure?.let { failure ->
+                        Text(failure.message, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                    } ?: flow.testState.terminalMessage?.takeIf { flow.testState.requiresCredentials }?.let { message ->
+                        Text(message, color = ConduitColors.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp)
+                    }
+                    when {
+                        flow.testState.requiresCredentials -> ActionButton(tr("Enter Credentials"), ConduitColors.Accent) {
+                            flow = flow.editAfterFailedTest(SetupStep.LOGIN_CREDENTIALS)
+                        }
+                        flow.testState.failedStage != null -> {
+                            val failure = flow.testState.failedFailure
+                            if (failure?.offersRetry != false) {
+                                ActionButton(tr("Try Again"), ConduitColors.Accent) { startTest() }
+                            }
+                            val editCredentials = flow.testState.failedStage == ConnectionSetupTestStage.AUTHENTICATION
+                            ActionButton(
+                                if (editCredentials) tr("Edit Credentials") else tr("Edit Connection Details"),
+                                ConduitColors.Aura,
+                            ) {
+                                flow = flow.editAfterFailedTest(
+                                    if (editCredentials) SetupStep.LOGIN_CREDENTIALS else SetupStep.CONNECTION_DETAILS,
+                                )
+                            }
+                        }
+                        flow.testState.isRunning -> Footnote(tr("Testing…"))
+                        flow.canUseSettings -> ActionButton(tr("Continue"), ConduitColors.Accent) {
+                            flow = flow.continueToReview()
+                        }
+                        else -> {
+                            // Still pending (e.g. no probe available): allow a manual retry.
+                            ActionButton(tr("Try Again"), ConduitColors.Accent) { startTest() }
+                        }
+                    }
+                }
+            }
+            SetupStep.REVIEW -> {
+                val accepted = flow.acceptedResult().getOrNull()
+                InfoSection(tr("Review")) {
+                    flow.testState.terminalMessage?.let { Footnote(it) }
+                    if (accepted != null) {
+                        MetricRow(tr("Connection method"), tr(flow.draft.methodTitle))
+                        MetricRow(tr("Dashboard address"), accepted.serverURL)
+                        if (accepted.username.isNotBlank()) MetricRow(tr("Username"), accepted.username)
+                        if (!flow.draft.hasUsableCredentials) {
+                            MetricRow(tr("Password"), tr("None — browser sign-in"))
+                        }
+                        ActionButton(tr("Use these settings"), ConduitColors.Accent) {
+                            onUseAddress(accepted.serverURL)
+                        }
+                    } else {
+                        val error = flow.acceptedResult().exceptionOrNull() as? ConnectionSetupValidationError
+                        Text(error?.message ?: tr("Enter a valid dashboard URL."), color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                    }
+                    ActionButton(tr("Edit connection details"), ConduitColors.Aura) {
+                        flow = flow.back() // Review → Test
+                        flow = flow.editAfterFailedTest(SetupStep.CONNECTION_DETAILS)
+                    }
+                }
+            }
             SetupStep.DONE -> InfoSection(tr("You have what you need")) {
                 val address = flow.builtAddress
                 if (fromSignIn) {
@@ -343,6 +486,7 @@ private fun SetupField(
     value: String,
     enabled: Boolean,
     keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     onChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -353,6 +497,7 @@ private fun SetupField(
             singleLine = true,
             enabled = enabled,
             keyboardOptions = keyboardOptions,
+            visualTransformation = visualTransformation,
             modifier = Modifier.fillMaxWidth(),
         )
     }

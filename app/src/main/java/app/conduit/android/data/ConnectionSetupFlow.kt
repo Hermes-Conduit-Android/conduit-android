@@ -7,7 +7,10 @@ enum class SetupAnswer { YES, NO, UNKNOWN }
 enum class AccessMethod { LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY }
 
 /** One screen of the guided Connection Setup (iOS `ConnectionSetupStep`, the first-run part). */
-enum class SetupStep { DASHBOARD, ACCESS_METHOD, LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY, CONNECTION_DETAILS, DONE }
+enum class SetupStep {
+    DASHBOARD, ACCESS_METHOD, LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY, CONNECTION_DETAILS,
+    LOGIN_CREDENTIALS, CONNECTION_TEST, REVIEW, DONE,
+}
 
 /**
  * The copyable "Ask Hermes" prompts (iOS `ConnectionSetupPrompt`, copied word
@@ -54,6 +57,9 @@ data class SetupFlow(
     val method: AccessMethod? = null,
     val draft: ConnectionSetupDraft = ConnectionSetupDraft(),
     val validationError: ConnectionSetupValidationError? = null,
+    val testState: ConnectionSetupTestState = ConnectionSetupTestState(),
+    val testGeneration: Int = 0,
+    val testValidated: Boolean = false,
 ) {
     val step: SetupStep get() = path.last()
     val canGoBack: Boolean get() = path.size > 1
@@ -98,9 +104,33 @@ data class SetupFlow(
     fun confirmDetailsReady(): SetupFlow =
         if (step in BRANCHES) advance(SetupStep.CONNECTION_DETAILS) else this
 
-    /** Edits the address form; any change clears the previous validation error. */
+    /** Edits the address form; any change clears the previous error and any test result. */
     fun updateDraft(draft: ConnectionSetupDraft): SetupFlow =
-        if (step == SetupStep.CONNECTION_DETAILS) copy(draft = draft, validationError = null) else this
+        if (step == SetupStep.CONNECTION_DETAILS) {
+            copy(
+                draft = draft,
+                validationError = null,
+                testState = ConnectionSetupTestState(),
+                testValidated = false,
+                testGeneration = testGeneration + 1,
+            )
+        } else {
+            this
+        }
+
+    /** Edits the credentials (credentials step, or the fields shown on the form/test). */
+    fun updateCredentials(username: String, password: String): SetupFlow =
+        if (step == SetupStep.CONNECTION_DETAILS || step == SetupStep.LOGIN_CREDENTIALS || step == SetupStep.CONNECTION_TEST) {
+            copy(
+                draft = draft.copy(username = username, password = password),
+                validationError = null,
+                testState = ConnectionSetupTestState(),
+                testValidated = false,
+                testGeneration = testGeneration + 1,
+            )
+        } else {
+            this
+        }
 
     /** The dashboard address the form currently builds, or null while it is incomplete. */
     val builtAddress: String?
@@ -112,18 +142,114 @@ data class SetupFlow(
 
     /**
      * "Continue" on the address form: validates and builds the address with
-     * [ConnectionSetupAddressBuilder], moving to the hand-off only when it is
-     * valid; a failure stays on the form with its message.
+     * [ConnectionSetupAddressBuilder]; credentials typed here open the
+     * credentials step, otherwise the staged connection test starts.
      */
     fun submitDetails(): SetupFlow {
         if (step != SetupStep.CONNECTION_DETAILS) return this
         return try {
             ConnectionSetupAddressBuilder.build(draft)
-            copy(validationError = null).advance(SetupStep.DONE)
+            if (draft.hasCredentialInput) {
+                copy(validationError = null).advance(SetupStep.LOGIN_CREDENTIALS)
+            } else {
+                enterConnectionTest()
+            }
         } catch (e: ConnectionSetupValidationError) {
             copy(validationError = e)
         }
     }
+
+    /** "Continue" on the credentials step: needs both fields before testing. */
+    fun submitCredentials(): SetupFlow {
+        if (step != SetupStep.LOGIN_CREDENTIALS) return this
+        return try {
+            draft.result()
+            enterConnectionTest()
+        } catch (e: ConnectionSetupValidationError) {
+            copy(validationError = e)
+        }
+    }
+
+    private fun enterConnectionTest(): SetupFlow = copy(
+        path = if (step == SetupStep.CONNECTION_TEST) path else path + SetupStep.CONNECTION_TEST,
+        validationError = null,
+        testState = ConnectionSetupTestState(),
+        testValidated = false,
+    )
+
+    /** Starts a fresh test run on the test step; a running probe or another step is a no-op. */
+    fun beginTest(): SetupFlow =
+        if (step != SetupStep.CONNECTION_TEST || testState.isRunning) this
+        else copy(testState = ConnectionSetupTestState(), testValidated = false, testGeneration = testGeneration + 1)
+
+    /**
+     * Applies one probe event from the run tagged [generation]; stale runs
+     * are ignored. A terminal good outcome seals the current draft and moves
+     * to Review; `requiresCredentials` and failures stay on the test screen.
+     */
+    fun applyTestEvent(event: ConnectionSetupTestEvent, generation: Int): SetupFlow {
+        if (generation != testGeneration || step != SetupStep.CONNECTION_TEST) return this
+        val next = testState.apply(event)
+        val terminal = (event is ConnectionSetupTestEvent.Succeeded && event.stage == ConnectionSetupTestStage.AUTHENTICATION) ||
+            event is ConnectionSetupTestEvent.RequiresInteractiveSignIn ||
+            event is ConnectionSetupTestEvent.RequiresSignInChoice ||
+            event is ConnectionSetupTestEvent.RequiresSessionToken
+        return if (terminal) {
+            copy(testState = next, testValidated = true).advance(SetupStep.REVIEW)
+        } else {
+            copy(testState = next)
+        }
+    }
+
+    /** Leaves the test screen for the step owning the failed inputs; resets the test. */
+    fun editAfterFailedTest(target: SetupStep): SetupFlow {
+        if (step != SetupStep.CONNECTION_TEST) return this
+        if (target != SetupStep.CONNECTION_DETAILS && target != SetupStep.LOGIN_CREDENTIALS) return this
+        val base = if (target in path) {
+            path.subList(0, path.indexOf(target) + 1).toList()
+        } else {
+            path.dropLast(1) + target
+        }
+        return copy(
+            path = base,
+            validationError = null,
+            testState = ConnectionSetupTestState(),
+            testValidated = false,
+            testGeneration = testGeneration + 1,
+        )
+    }
+
+    /** Whether the current draft passed the test (fully, or its interactive/token terminal outcome). */
+    val canUseSettings: Boolean
+        get() = testValidated && (testState.allSucceeded || testState.requiresInteractiveOrToken)
+
+    /**
+     * The result Review can hand off. Interactive, sign-in-choice and
+     * session-token outcomes need only a valid address (discovery proved the
+     * auth mode); every other missing credential stays a validation failure.
+     */
+    fun acceptedResult(): Result<ConnectionSetupResult> {
+        try {
+            return Result.success(draft.result())
+        } catch (e: ConnectionSetupValidationError) {
+            if (e == ConnectionSetupValidationError.CREDENTIALS_REQUIRED && testValidated && testState.requiresInteractiveOrToken) {
+                return try {
+                    Result.success(draft.testConfiguration())
+                } catch (inner: ConnectionSetupValidationError) {
+                    Result.failure(inner)
+                }
+            }
+            return Result.failure(e)
+        }
+    }
+
+    /** The one-shot hand-off at Review; null until the test validated this draft. */
+    fun complete(): ConnectionSetupResult? =
+        if (step == SetupStep.REVIEW && canUseSettings) acceptedResult().getOrNull() else null
+
+    /** Continue from the test screen to Review when a current qualifying test exists. */
+    fun continueToReview(): SetupFlow =
+        if (step == SetupStep.CONNECTION_TEST && canUseSettings) advance(SetupStep.REVIEW) else this
 
     /** The Ask Hermes prompt shown on the current screen, if any. */
     val prompt: SetupPrompt?
