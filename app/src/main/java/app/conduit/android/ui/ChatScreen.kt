@@ -494,7 +494,7 @@ fun ChatScreen(
     var deleteOpen by remember { mutableStateOf(false) }
     var contextSheetOpen by remember { mutableStateOf(false) }
     var modelPickerOpen by remember { mutableStateOf(false) }
-    var botScreenOpen by remember { mutableStateOf(false) }
+    var botScreenOpen by rememberSaveable { mutableStateOf(false) }
     var workspaceOpen by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
     var dismissedError by remember(state.error) { mutableStateOf(false) }
@@ -1906,7 +1906,13 @@ fun ChatScreen(
 
     if (botScreenOpen) {
         chatBot?.let { bot ->
-            ChatBotScreenDialog(connection, bot, onDismiss = { botScreenOpen = false })
+            ChatBotScreenDialog(
+                connection = connection,
+                bot = bot,
+                onDismiss = { botScreenOpen = false },
+                botWorkStore = botWorkStore,
+                chatSessionIds = sessionIds,
+            )
         }
     }
 

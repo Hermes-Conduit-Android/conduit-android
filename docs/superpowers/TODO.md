@@ -42,7 +42,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 
 ### Bots and Bot Screen (Plan 6)
 
-- **Bot Screen extras.** In-app install with sudo prompt, sandbox image switch, and pinch zoom are not built (`ui/BotScreenView.kt` KDoc, checked 2026-12-13). "Who is using it" is also outstanding.
+- **Bot Screen extras.** Built (in-app install with sudo prompt, sandbox image switch, "Who is using it", pinch zoom, rotatable full screen, and owed hand-back retry).
 
 ### Skills, tools, models and plugins
 

@@ -346,7 +346,7 @@ fun SessionsScreen(
         }
     }
     var botReorderOpen by remember { mutableStateOf(false) }
-    var screenBot by remember { mutableStateOf<BotProfile?>(null) }
+    var screenBotProfile by rememberSaveable { mutableStateOf<String?>(null) }
     var holdsBot by remember { mutableStateOf<BotProfile?>(null) }
     var botNotice by remember { mutableStateOf<String?>(null) }
 
@@ -890,7 +890,7 @@ fun SessionsScreen(
                                         onEditBot = { setBotEditor(BotEditorTarget.Edit(it.name)) },
                                         onReorder = { botReorderOpen = true },
                                         onDirectory = { holdsBot = it },
-                                        onScreen = { screenBot = it },
+                                        onScreen = { screenBotProfile = it.name },
                                         onOpenPulse = onPulse,
                                         onOpenArtifacts = {
                                             artifactsProfile = null
@@ -906,7 +906,7 @@ fun SessionsScreen(
                                         onOpenWorkstreamSession = handleOpenWorkstream,
                                         onOpenNeedsYouChat = handleOpenNeedsYouChat,
                                         onOpenBotScreen = { profile ->
-                                            botsByName[profile]?.let { screenBot = it }
+                                            screenBotProfile = profile
                                         },
                                         onOpenGroupRoom = handleOpenGroupRoom,
                                         onOpenBotArtifacts = { profile ->
@@ -914,18 +914,13 @@ fun SessionsScreen(
                                             openArtifacts = true
                                         },
                                     )
-                                    screenBot?.let { bot ->
-                                        Dialog(
-                                            onDismissRequest = { screenBot = null },
-                                            properties = DialogProperties(
-                                                usePlatformDefaultWidth = false,
-                                                decorFitsSystemWindows = false,
-                                            ),
-                                        ) {
-                                            Box(Modifier.fillMaxSize().background(ConduitColors.Background)) {
-                                                BotScreenScreen(connection, bot, onBack = { screenBot = null })
-                                            }
-                                        }
+                                    screenBotProfile?.let { profile ->
+                                        ChatBotScreenDialog(
+                                            connection = connection,
+                                            bot = botsByName[profile] ?: BotProfile(name = profile),
+                                            onDismiss = { screenBotProfile = null },
+                                            botWorkStore = effectiveWorkStore,
+                                        )
                                     }
                                     holdsBot?.let { bot ->
                                         BotHoldsSheet(

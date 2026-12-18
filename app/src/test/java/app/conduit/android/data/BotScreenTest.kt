@@ -1,20 +1,36 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.RpcError
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /** The Bot Screen's models and lease rules, after iOS BotScreen.swift. */
 class BotScreenTest {
+    @Before
+    fun setUp() = BotScreenModel.resetForTesting()
+
+    @After
+    fun tearDown() = BotScreenModel.resetForTesting()
+
     private fun obj(text: String) = Json.parseToJsonElement(text) as JsonObject
 
     @Test
@@ -80,24 +96,68 @@ class BotScreenTest {
 
     private class FakeHost {
         var running = true
+        var installed = true
+        var epoch = 1
         var lease = """{"holder":"agent","epoch":1}"""
         val calls = ArrayList<String>()
+        val paramsLog = ArrayList<Pair<String, JsonObject>>()
         var tickets = 0
         val sockets = ArrayList<FakeSocket>()
         val listeners = ArrayList<BotScreenStreamListener>()
+        val events = MutableSharedFlow<BotScreenEvent>(extraBufferCapacity = 64)
+        val pendingSudo = LinkedHashMap<String, String>()
+        val sudoReplies = ArrayList<Pair<String, String>>()
+        var sudoShouldSucceed = true
+        var installStarted = true
+        var installGate: CompletableDeferred<Boolean>? = null
+        var acquireGate: CompletableDeferred<Unit>? = null
+        var releaseGate: CompletableDeferred<Unit>? = null
+        var releaseFailuresRemaining = 0
+        var releaseError: Exception? = null
+        var openSynchronously = false
 
-        fun status() = """{"supported":true,"installed":true,"running":$running,"geometry":"1000x500","lease":$lease,"profile_key":"k"}"""
+        fun status() = """{"supported":true,"installed":$installed,"running":$running,"geometry":"1000x500","lease":$lease,"profile_key":"k"}"""
 
-        val api = BotScreenApi { method, params, _ ->
+        val api = BotScreenApi(
+            events = events,
+            respondToDisplaySudo = { id, password ->
+                sudoReplies += id to password
+                if (sudoShouldSucceed) {
+                    pendingSudo.remove(id)
+                    true
+                } else {
+                    false
+                }
+            },
+            pendingDisplaySudo = { pendingSudo.toMap() },
+        ) { method, params, _ ->
             calls += method
+            paramsLog += method to params
             val viewer = (params["viewer_id"] as? JsonPrimitive)?.content
             when (method) {
                 "display.status" -> Json.parseToJsonElement(status()) as JsonObject
                 "display.start" -> { running = true; Json.parseToJsonElement(status()) as JsonObject }
                 "display.stop" -> { running = false; Json.parseToJsonElement(status()) as JsonObject }
-                "display.observe" -> Json.parseToJsonElement("""{"ticket":"t${++tickets}","viewer_id":"${viewer ?: "v1"}","path":"/api/display/ws","supported":true,"running":true,"lease":$lease}""") as JsonObject
-                "display.lease.acquire" -> { lease = """{"holder":"human","viewer_hash":"${BotScreenLease.hash(viewer!!)}","epoch":2}"""; Json.parseToJsonElement("""{"lease":$lease}""") as JsonObject }
-                "display.lease.release" -> { lease = """{"holder":"agent","epoch":3}"""; Json.parseToJsonElement("""{"lease":$lease}""") as JsonObject }
+                "display.install" -> {
+                    val started = installGate?.await() ?: installStarted
+                    Json.parseToJsonElement("""{"started":$started}""") as JsonObject
+                }
+                "display.switchSandboxImage" -> Json.parseToJsonElement(status()) as JsonObject
+                "display.observe" -> Json.parseToJsonElement("""{"ticket":"t${++tickets}","viewer_id":"${viewer ?: "v1"}","path":"/api/display/ws","supported":true,"installed":$installed,"running":true,"lease":$lease,"profile_key":"k"}""") as JsonObject
+                "display.lease.acquire" -> {
+                    acquireGate?.await()
+                    lease = """{"holder":"human","viewer_hash":"${BotScreenLease.hash(viewer!!)}","epoch":${++epoch}}"""
+                    Json.parseToJsonElement("""{"lease":$lease}""") as JsonObject
+                }
+                "display.lease.release" -> {
+                    releaseGate?.await()
+                    if (releaseFailuresRemaining > 0) {
+                        releaseFailuresRemaining--
+                        throw releaseError ?: IOException("offline")
+                    }
+                    lease = """{"holder":"agent","epoch":${++epoch}}"""
+                    Json.parseToJsonElement("""{"lease":$lease}""") as JsonObject
+                }
                 else -> error(method)
             }
         }
@@ -112,11 +172,18 @@ class BotScreenTest {
         val opener = BotScreenStreamOpener { _, ticket, listener ->
             calls += "open $ticket"
             listeners += listener
-            FakeSocket().also { sockets += it }
+            val sock = FakeSocket().also { sockets += it }
+            if (openSynchronously) listener.onOpen()
+            sock
         }
     }
 
-    private fun model(host: FakeHost) = BotScreenModel("ann", host.api, host.opener, CoroutineScope(Dispatchers.Unconfined))
+    private fun model(
+        host: FakeHost,
+        scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
+        releaseScope: CoroutineScope = scope,
+        retryDelaysMs: List<Long> = listOf(1L, 1L, 1L),
+    ) = BotScreenModel("ann", host.api, host.opener, scope, releaseScope, retryDelaysMs = retryDelaysMs)
 
     @Test
     fun `a running screen attaches once a page is ready and goes live when the page connects`() = runBlocking {
@@ -238,5 +305,275 @@ class BotScreenTest {
         m2.stop()
         assertEquals(BotScreenStream.Idle, m2.state.value.stream)
         assertFalse(m2.state.value.status!!.isRunning)
+    }
+
+    @Test
+    fun `status parses image_switch and ignores missing or empty target_image`() {
+        val withSwitch = BotScreenStatus.parse(
+            obj("""{"supported":true,"image_switch":{"current_image":"base:1","target_image":"desktop:2"}}"""),
+        )!!
+        assertEquals(BotScreenStatus.ImageSwitch("base:1", "desktop:2"), withSwitch.imageSwitch)
+
+        val emptyTarget = BotScreenStatus.parse(
+            obj("""{"supported":true,"image_switch":{"current_image":"base:1","target_image":""}}"""),
+        )!!
+        assertNull(emptyTarget.imageSwitch)
+
+        val missingTarget = BotScreenStatus.parse(
+            obj("""{"supported":true,"image_switch":{"current_image":"base:1"}}"""),
+        )!!
+        assertNull(missingTarget.imageSwitch)
+    }
+
+    @Test
+    fun `stream buffer holds early bytes behind open and chunks large bursts`() {
+        val buffer = BotScreenStreamBuffer(pieceBytes = 3)
+        assertFalse(buffer.append(byteArrayOf(1, 2)))
+        assertTrue(buffer.drain().isEmpty())
+        val initial = buffer.markOpenedAndDrain()
+        assertEquals(listOf("AQI="), initial)
+        assertTrue(buffer.append(byteArrayOf(3, 4, 5, 6, 7)))
+        assertEquals(listOf("AwQF", "Bgc="), buffer.drain())
+    }
+
+    @Test
+    fun `synchronous onOpen inside opener still delivers streamOpened after socket is bound`() = runBlocking {
+        val host = FakeHost().apply { openSynchronously = true }
+        val page = FakePage()
+        val model = model(host)
+        model.load()
+        model.pageReady(page)
+        assertTrue(page.log.contains("opened"))
+        model.pageSent("BAUG", page.tag)
+        assertEquals(listOf<Byte>(4, 5, 6), host.sockets[0].sent[0].toList())
+    }
+
+    @Test
+    fun `install streams log capped at 400 lines and handles done codes and late RPC reply`() = runBlocking {
+        val host = FakeHost().apply { installed = false; running = false }
+        val gate = CompletableDeferred<Boolean>()
+        host.installGate = gate
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, scope)
+        model.load()
+
+        val installJob = scope.launch { model.install() }
+        repeat(410) { i ->
+            host.events.emit(BotScreenEvent.Display("display.install.log", obj("""{"profile_key":"k","line":"line-$i"}""")))
+        }
+        assertTrue(model.state.value.isInstalling)
+        assertEquals(BotScreenModel.MAX_LOG_LINES, model.state.value.installLog.size)
+        assertEquals("line-10", model.state.value.installLog.first())
+        assertEquals("line-409", model.state.value.installLog.last())
+
+        // Done with code 0 clears log and applies updated status; late RPC reply must not flip isInstalling back.
+        host.events.emit(
+            BotScreenEvent.Display(
+                "display.install.done",
+                obj("""{"profile_key":"k","code":0,"status":{"supported":true,"installed":true,"running":false,"profile_key":"k"}}"""),
+            ),
+        )
+        assertFalse(model.state.value.isInstalling)
+        assertTrue(model.state.value.installLog.isEmpty())
+        assertTrue(model.state.value.status!!.isInstalled)
+
+        gate.complete(true)
+        installJob.join()
+        assertFalse(model.state.value.isInstalling)
+
+        // Code -2 sets no-sudo message; other non-zero keeps log + failure message.
+        host.events.emit(BotScreenEvent.Display("display.install.log", obj("""{"profile_key":"k","line":"err"}""")))
+        host.events.emit(BotScreenEvent.Display("display.install.done", obj("""{"profile_key":"k","code":-2}""")))
+        assertEquals("This host has no sudo. Run the install command on the host yourself.", model.state.value.error)
+        assertEquals(listOf("err"), model.state.value.installLog)
+
+        host.events.emit(BotScreenEvent.Display("display.install.done", obj("""{"profile_key":"k","code":1}""")))
+        assertEquals("The install didn't finish. Its log is below.", model.state.value.error)
+
+        model.continueAfterInstall()
+        assertTrue(model.state.value.installLog.isEmpty())
+        assertNull(model.state.value.error)
+        scope.cancel()
+    }
+
+    @Test
+    fun `sudo prompt buffers before load, recovers on reopen, restores on failure, and clears on cancel`() = runBlocking {
+        val host = FakeHost().apply { installed = false; running = false }
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, scope)
+
+        // Buffered before load().
+        host.events.emit(BotScreenEvent.SudoRequested("req-1", "k"))
+        assertNull(model.state.value.sudoRequestId)
+        model.load()
+        assertEquals("req-1", model.state.value.sudoRequestId)
+        assertTrue(model.state.value.isInstalling)
+
+        // Failed answerSudo restores sudoRequestId only when still pending and installing.
+        host.pendingSudo["req-1"] = "k"
+        host.sudoShouldSucceed = false
+        model.answerSudo("bad")
+        assertEquals("req-1", model.state.value.sudoRequestId)
+
+        // Successful answerSudo clears sudoRequestId and sends password.
+        host.sudoShouldSucceed = true
+        model.answerSudo("secret")
+        assertNull(model.state.value.sudoRequestId)
+        assertEquals("req-1" to "secret", host.sudoReplies.last())
+
+        // Cancelled sudo clears active and buffered prompts.
+        host.events.emit(BotScreenEvent.SudoRequested("req-2", "k"))
+        assertEquals("req-2", model.state.value.sudoRequestId)
+        host.events.emit(BotScreenEvent.SudoCancelled("req-2"))
+        assertNull(model.state.value.sudoRequestId)
+
+        // Reopen picks up an open sudo request from pendingDisplaySudo.
+        host.pendingSudo["req-3"] = "k"
+        val reopened = model(host, scope)
+        reopened.load()
+        assertEquals("req-3", reopened.state.value.sudoRequestId)
+        assertTrue(reopened.state.value.isInstalling)
+        scope.cancel()
+    }
+
+    @Test
+    fun `switchImage sends approve flag and live display events filter by profile_key`() = runBlocking {
+        val host = FakeHost().apply { running = false }
+        val page = FakePage()
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, scope)
+        model.load()
+        model.pageReady(page)
+
+        model.switchImage(approve = true)
+        model.switchImage(approve = false)
+        val switches = host.paramsLog.filter { it.first == "display.switchSandboxImage" }
+        assertEquals(true, (switches[0].second["approve"] as? JsonPrimitive)?.booleanOrNull)
+        assertEquals(false, (switches[1].second["approve"] as? JsonPrimitive)?.booleanOrNull)
+
+        // Wrong profile_key ignored.
+        host.events.emit(BotScreenEvent.Display("display.lease", obj("""{"profile_key":"other","lease":{"holder":"human","viewer_hash":"x","epoch":9}}""")))
+        assertEquals(1, model.state.value.status!!.lease.epoch)
+
+        // Matching profile_key updates lease respecting epoch monotonicity.
+        host.events.emit(BotScreenEvent.Display("display.lease", obj("""{"profile_key":"k","lease":{"holder":"human","viewer_hash":"x","epoch":5}}""")))
+        assertEquals(5, model.state.value.status!!.lease.epoch)
+        host.events.emit(BotScreenEvent.Display("display.lease", obj("""{"profile_key":"k","lease":{"holder":"agent","epoch":3}}""")))
+        assertEquals(5, model.state.value.status!!.lease.epoch)
+
+        // Matching display.status flipping running to true auto-attaches.
+        host.running = true
+        host.events.emit(BotScreenEvent.Display("display.status", obj("""{"supported":true,"installed":true,"running":true,"geometry":"1280x800","lease":{"holder":"agent","epoch":6},"profile_key":"k"}""")))
+        assertEquals(BotScreenStream.Connecting, model.state.value.stream)
+        scope.cancel()
+    }
+
+    @Test
+    fun `owed hand-back retries on transport and -32603 errors, clears on refusal, and drains on load`() = runBlocking {
+        val host = FakeHost()
+        val page = FakePage()
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, scope, retryDelaysMs = listOf(0L, 0L, 0L))
+        model.load(); model.pageReady(page); model.takeOver()
+
+        // First handBack fails with -32603, then retry succeeds and clears error + owed release.
+        host.releaseFailuresRemaining = 1
+        host.releaseError = RpcError(BotScreenApi.INTERNAL_ERROR, "internal", null)
+        model.handBack()
+        assertNull(model.state.value.error)
+        assertNull(BotScreenModel.owedReleaseFor(model.stateKey))
+        assertFalse(model.state.value.iHold)
+
+        // Non--32603 RpcError (4003 refusal) clears owed release immediately and does not retry.
+        host.releaseError = null
+        model.takeOver()
+        val callsBefore = host.calls.count { it == "display.lease.release" }
+        host.releaseFailuresRemaining = 1
+        host.releaseError = RpcError(4003, "not holder", null)
+        model.handBack()
+        assertEquals(callsBefore + 1, host.calls.count { it == "display.lease.release" })
+        assertNull(BotScreenModel.owedReleaseFor(model.stateKey))
+
+        // Exhausted retries leave owed release; next load() drains release before display.status.
+        host.releaseError = null
+        model.takeOver()
+        host.releaseFailuresRemaining = 10
+        host.releaseError = IOException("offline")
+        model.close(reconnecting = false)
+        assertNotNull(BotScreenModel.owedReleaseFor(model.stateKey))
+
+        host.releaseFailuresRemaining = 0
+        host.releaseError = null
+        host.calls.clear()
+        val nextModel = model(host, scope)
+        nextModel.load()
+        assertEquals("display.lease.release", host.calls[0])
+        assertEquals("display.status", host.calls[1])
+        assertNull(BotScreenModel.owedReleaseFor(nextModel.stateKey))
+        scope.cancel()
+    }
+
+    @Test
+    fun `takeOver cancels owed release, post-close takeOver releases, and close(reconnecting) keeps hold`() = runBlocking {
+        val host = FakeHost()
+        val page = FakePage()
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, scope, retryDelaysMs = emptyList())
+        model.load(); model.pageReady(page); model.takeOver()
+
+        // close(reconnecting = true) detaches without releasing or marking owed; viewerId persists.
+        val releasesBefore = host.calls.count { it == "display.lease.release" }
+        model.close(reconnecting = true)
+        assertEquals(releasesBefore, host.calls.count { it == "display.lease.release" })
+        assertNull(BotScreenModel.owedReleaseFor(model.stateKey))
+        assertEquals("v1", BotScreenModel.viewerIdFor(model.stateKey))
+
+        // Failed close marks owed release; subsequent takeOver cancels it.
+        host.releaseFailuresRemaining = 1
+        model.close(reconnecting = false)
+        assertEquals("v1", BotScreenModel.owedReleaseFor(model.stateKey))
+        host.releaseFailuresRemaining = 0
+        model.takeOver()
+        assertNull(BotScreenModel.owedReleaseFor(model.stateKey))
+
+        // takeOver answered after close() immediately sends owed release.
+        val gate = CompletableDeferred<Unit>()
+        host.acquireGate = gate
+        val takeOverJob = scope.launch { model.takeOver() }
+        model.close(reconnecting = false)
+        val releasesBeforeResume = host.calls.count { it == "display.lease.release" }
+        gate.complete(Unit)
+        takeOverJob.join()
+        assertTrue(host.calls.count { it == "display.lease.release" } > releasesBeforeResume)
+        scope.cancel()
+    }
+
+    @Test
+    fun `cancelled handBack spawns owed release on releaseScope and foregrounded reports prior away state`() = runBlocking {
+        val host = FakeHost()
+        val page = FakePage()
+        val uiScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val releaseScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val model = model(host, uiScope, releaseScope, retryDelaysMs = emptyList())
+        model.load(); model.pageReady(page); model.takeOver()
+
+        assertFalse(model.foregrounded())
+        model.backgrounded()
+        assertTrue(model.foregrounded())
+        assertFalse(model.foregrounded())
+        model.load()
+        model.takeOver()
+
+        val releaseGate = CompletableDeferred<Unit>()
+        host.releaseGate = releaseGate
+        val releasesBefore = host.calls.count { it == "display.lease.release" }
+        val handBackJob = uiScope.launch { model.handBack() }
+        // Cancel the UI scope while handBack is suspended; owed release must still complete on releaseScope.
+        host.releaseGate = null
+        handBackJob.cancel()
+        assertNull(BotScreenModel.owedReleaseFor(model.stateKey))
+        assertEquals(releasesBefore + 2, host.calls.count { it == "display.lease.release" })
+        uiScope.cancel()
+        releaseScope.cancel()
     }
 }

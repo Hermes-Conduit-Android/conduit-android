@@ -157,6 +157,7 @@
     <string name="l_108a32206d82" formatted="false">"이 채팅에서 화면을 사용 중"</string>
     <string name="l_1090fce74261" formatted="false">"싫어요 후 쉬는 중"</string>
     <string name="l_1097b553dcf8" formatted="false">"밤"</string>
+    <string name="l_10a42faee341" formatted="false">"설치가 완료되지 않았습니다. 로그는 아래에 있습니다."</string>
     <string name="l_10acb33bac57" formatted="false">"암호 관리자 잠금 해제"</string>
     <string name="l_10c52c8afbcb" formatted="false">"Pulse가 알려 준 일: %s\n\n지금 진행해 줘."</string>
     <string name="l_10e0ab4c7b68" formatted="false">"· 승인 필요"</string>
@@ -464,6 +465,7 @@
     <string name="l_32f9f2d1b7cb" formatted="false">"연결 정보가 있어요"</string>
     <string name="l_330f79070cbd" formatted="false">"%s 닫음"</string>
     <string name="l_3313a2dbc6ff" formatted="false">"입력 필요"</string>
+    <string name="l_333bf6edbd57" formatted="false">"호스트의 sudo 암호"</string>
     <string name="l_333c63a50210" formatted="false">"마지막 실행"</string>
     <string name="l_33acdbd634b2" formatted="false">"마스터 암호"</string>
     <string name="l_33af23349835" formatted="false">"사용할 음성"</string>
@@ -766,6 +768,7 @@
     <string name="l_56650c1c4055" formatted="false">"%s이(가) 초대했어요"</string>
     <string name="l_567a04e87e02" formatted="false">"기록됨"</string>
     <string name="l_568de7e1c3a4" formatted="false">"제목 없는 프로젝트"</string>
+    <string name="l_569e7263a58a" formatted="false">"봇 샌드박스에 데스크톱 이미지가 필요함"</string>
     <string name="l_56a2285c5b11" formatted="false">"저장 중…"</string>
     <string name="l_56b71e89fb10" formatted="false">"동영상"</string>
     <string name="l_56d09ffccda0" formatted="false">"내 확인 필요 · %s"</string>
@@ -782,6 +785,7 @@
     <string name="l_580f6ab716ab" formatted="false">"연결 테스트"</string>
     <string name="l_582d9a78d21a" formatted="false">"키 제거"</string>
     <string name="l_5837eea18d69" formatted="false">"지금은 마이크를 사용할 수 없어요."</string>
+    <string name="l_584fc827a51f" formatted="false">"샌드박스가 %s(으)로 실행 중입니다. 화면에는 %s이(가) 필요합니다. 전환해도 파일은 유지되며, 안에 설치한 패키지는 사용할 때 다시 설치됩니다."</string>
     <string name="l_5853af6a915c" formatted="false">"내다보기에서 다루지 않았습니다"</string>
     <string name="l_58bd096fdfee" formatted="false">"더 이상 활성 상태 아님"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Hermes 컴퓨터에 Tailscale이 설치되어 있어요."</string>
@@ -819,6 +823,7 @@
     <string name="l_5d49d2c3f42f" formatted="false">"Hermes의 변경 사항"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes가 보내거나 작성한 파일, 그린 페이지, 첨부한 파일과 링크가 여기에 표시됩니다."</string>
     <string name="l_5dc80069a64b" formatted="false">"켜면 응답할 때마다 Conduit이 자동으로 다시 듣고, 마이크를 일시 정지할 때까지 오래 조용해도 계속 들어요. 끄면 세션은 열린 채로 유지되고 다음 듣기 턴을 직접 시작해요. ‘마이크 일시 정지’, ‘중단’, ‘닫기’ 또는 호출어 설정은 바뀌지 않아요."</string>
+    <string name="l_5dcbf4948caa" formatted="false">"전체 화면 종료"</string>
     <string name="l_5df275689fa6" formatted="false">"이 Hermes 버전에서는 프로젝트 이름을 변경하거나 삭제할 수 없어요."</string>
     <string name="l_5e080b23571b" formatted="false">"계속하려면 %s에게 답변이 필요해요."</string>
     <string name="l_5e5bbf1923ff" formatted="false">"로그인이 완료되지 않았어요. Conduit으로 돌아가도 돼요."</string>
@@ -856,6 +861,7 @@
     <string name="l_61e97a395dc0" formatted="false">"Hermes 서버가 아직 이 기능을 지원하지 않아요. Hermes를 업데이트한 다음 다시 시도하세요."</string>
     <string name="l_62009bc1fa92" formatted="false">"전체 기록"</string>
     <string name="l_62256a20aecf" formatted="false">"동시에 작업할 수 있는 하위 에이전트의 최대 수."</string>
+    <string name="l_624eff69f51a" formatted="false">"호스트에 설치"</string>
     <string name="l_628eea4682a0" formatted="false">"로컬 네트워크의 다른 기기에서 Hermes 대시보드에 접근할 수 있는지 확인한 다음, Hermes Conduit에서 사용할 이 컴퓨터의 로컬 IP 주소와 대시보드 포트를 알려 주세요. 대시보드 인증은 켜 둔 상태로 유지해 주세요."</string>
     <string name="l_62ddaf7e7e90" formatted="false">"음성 응답"</string>
     <string name="l_630d0b1949d4" formatted="false">"지금 다시 시작"</string>
@@ -881,6 +887,7 @@
     <string name="l_65754a098c3f" formatted="false">"Hermes가 새 채팅을 시작할 수 없어서 스크린샷이 이 채팅에 그대로 있어요."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes가 이 스킬을 검사하지 못해 여기서 설치할 수 없습니다."</string>
     <string name="l_660cb8155d48" formatted="false">"로그인 필요"</string>
+    <string name="l_6662c40bac78" formatted="false">"키보드"</string>
     <string name="l_66639f7d455d" formatted="false">"바이너리"</string>
     <string name="l_66ad6e9f82f1" formatted="false">"%s까지 일시 정지됨."</string>
     <string name="l_66b7a7289e02" formatted="false">"화면에서 했어요. 계속하세요."</string>
@@ -904,6 +911,7 @@
     <string name="l_6956c10eceac_other" formatted="false">"질문 %s개"</string>
     <string name="l_69782a569bf4" formatted="false">"첨부된 이미지"</string>
     <string name="l_6988b16a8fd2" formatted="false">"다시 연결"</string>
+    <string name="l_6988ce5021b0" formatted="false">"호스트에 설치하는 중…"</string>
     <string name="l_69bbb6aa2742" formatted="false">"Conduit이 단축어에서 요청한 프로필을 열 수 없어서 스크린샷이 이 프로필에 있어요."</string>
     <string name="l_6a1cb9bc67a5" formatted="false">"단축어가 오류로 중단되었습니다: %s"</string>
     <string name="l_6a598ceaaabf" formatted="false">"한도 %s"</string>
@@ -1176,6 +1184,7 @@
     <string name="l_88b88becfe9f" formatted="false">"⚠️ 명령 별칭이 너무 많아요."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"보고서"</string>
     <string name="l_88d8294ba01a" formatted="false">"이 Hermes의 모든 봇."</string>
+    <string name="l_893321ce2c6f" formatted="false">"현재 이미지 유지"</string>
     <string name="l_897ac855f273" formatted="false">"슬러그는 만든 후에 변경할 수 없어요."</string>
     <string name="l_898770871c9b" formatted="false">"이 서버에서는 Hermes가 응답하므로 서버에서 설정할 것이 없습니다. Conduit 플러그인이 각 턴을 진행하고 서버가 답변을 읽어 주게 합니다."</string>
     <string name="l_89b86ab0e66f" formatted="false">"언어"</string>
@@ -1187,6 +1196,7 @@
     <string name="l_8a8b956178c8" formatted="false">"다시 연결 중…"</string>
     <string name="l_8a92d8aab6e6" formatted="false">"이 서버에 아직 프로젝트가 없어요 — 보드는 프로젝트에 묶이지 않아요(임시 작업 공간)."</string>
     <string name="l_8aa57de6dce6" formatted="false">"변경 사항"</string>
+    <string name="l_8ad2b7db7a08" formatted="false">"지금은 아무도 사용하지 않습니다. 마지막 사용: %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"연결 안 됨"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s은(는) 간단한 질문과 작업을 봇 채팅에서 바로 처리합니다. 오래 걸리는 일은 백그라운드에서 실행되고, 끝나면 그곳에서 알려 드립니다."</string>
     <string name="l_8b7bff3cc959" formatted="false">"캘린더, 미리 알림 또는 예약 작업에 이미 있습니다"</string>
@@ -1271,6 +1281,7 @@
     <string name="l_943d2be86c2f" formatted="false">"대화만"</string>
     <string name="l_9457bb82a8b5" formatted="false">"단축어: %s"</string>
     <string name="l_9471a76add1b" formatted="false">"Grok Live 연결을 열 수 없어요."</string>
+    <string name="l_9485973443e0" formatted="false">"전체 화면으로 표시 중"</string>
     <string name="l_94a099e85026" formatted="false">"대화에 도구 호출과 펼칠 수 있는 세부 정보를 표시해요."</string>
     <string name="l_94a6ec6bb35b" formatted="false">"기타 데이터"</string>
     <string name="l_94ac9a58b609" formatted="false">"이름 변경…"</string>
@@ -1278,6 +1289,7 @@
     <string name="l_952f375412e8" formatted="false">"시작"</string>
     <string name="l_956bfe263fad" formatted="false">"음성 대화에서 Hermes가 답할 때 사용하는 모델이에요. 응답이 더 빨리 시작되도록 추론은 기본적으로 꺼져 있어요. 입력한 메시지에는 채팅 모델이 그대로 사용돼요. Hermes Desktop도 이 설정을 사용해요."</string>
     <string name="l_9586ee780fc2" formatted="false">"Local Live를 사용하려면 Hermes 호스트의 Conduit 플러그인을 업데이트하세요."</string>
+    <string name="l_95a1092eac6f" formatted="false">"화면 전체 보기"</string>
     <string name="l_95a50fffa4c0" formatted="false">"연속성"</string>
     <string name="l_95a6d018cd69" formatted="false">"'나중에'를 눌러 쉬는 중"</string>
     <string name="l_95c4564a945f" formatted="false">"테스트 중…"</string>
@@ -1425,6 +1437,7 @@
     <string name="l_a588d9225187" formatted="false">"호출어를 사용하려면 ‘설정’에서 Conduit의 마이크 및 음성 인식 접근을 허용하세요."</string>
     <string name="l_a58ddf50c5ea" formatted="false">"너비"</string>
     <string name="l_a58ffb48a6cf" formatted="false">"리포트에서 다루지 않았습니다"</string>
+    <string name="l_a5b6c9b5770e" formatted="false">"이미지 전환"</string>
     <string name="l_a5b79f5961a2" formatted="false">"아티팩트"</string>
     <string name="l_a5b95d20f173" formatted="false">"필요한 것:"</string>
     <string name="l_a5c78a86fab1" formatted="false">"세리프"</string>
@@ -1638,6 +1651,7 @@
     <string name="l_bae18d6dd5fc" formatted="false">"%s님이 답변함"</string>
     <string name="l_bae7d5be7082" formatted="false">"상태"</string>
     <string name="l_bb1413d2e3d2" formatted="false">"공유 메모가 너무 길어요. 4KB 이내로 적어 주세요."</string>
+    <string name="l_bb160370dcac" formatted="false">"이 설치에만 Hermes 호스트로 전송되며 저장되지 않습니다."</string>
     <string name="l_bb2279f04dbd" formatted="false">"할당 대상"</string>
     <string name="l_bb335b57677e" formatted="false">"향후 30일"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"내 답변"</string>
@@ -1760,6 +1774,7 @@
     <string name="l_c9bdb21e7a93" formatted="false">"읽지 않은 채팅"</string>
     <string name="l_c9d88a87a5bb" formatted="false">"상세"</string>
     <string name="l_c9e76ccad2f9" formatted="false">"파일을 저장할 수 없습니다. 다시 시도하세요."</string>
+    <string name="l_c9fb5fc4bc91" formatted="false">"키보드 숨기기"</string>
     <string name="l_ca04227ac3bf" formatted="false">"작업이 진행되는 동안 보조 모델이 읽은 내용입니다."</string>
     <string name="l_ca07079c8bbb" formatted="false">"명령 복사"</string>
     <string name="l_ca2414298ccb" formatted="false">"자체 위임 에이전트를 시작할 수 있는 단계 수입니다. 1이면 위임 에이전트는 시작할 수 없습니다."</string>
@@ -1773,6 +1788,7 @@
     <string name="l_cb4f84399548" formatted="false">"봇의 SOUL.md로 저장돼요."</string>
     <string name="l_cb5e93128b7c" formatted="false">"명령 허용 목록"</string>
     <string name="l_cb68e3136f65" formatted="false">"이 세션의 토큰 사용량 보기"</string>
+    <string name="l_cb715b87a2a7" formatted="false">"전체 화면"</string>
     <string name="l_cb79cdf92800" formatted="false">"이전에 건너뜀"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"컨텍스트"</string>
     <string name="l_cc22d984c3b1_other" formatted="false">"도구 %s개"</string>
@@ -1909,6 +1925,7 @@
     <string name="l_da42b5abde02" formatted="false">"그룹 채팅"</string>
     <string name="l_da56dc15d520" formatted="false">"선택하여 확인"</string>
     <string name="l_da5c4156c164" formatted="false">"스킬 큐레이터"</string>
+    <string name="l_da761603b9a8" formatted="false">"설치 취소"</string>
     <string name="l_da99e8bee04d" formatted="false">"그룹 채팅을 만들 수 없어요: %s"</string>
     <string name="l_dab0bfdf9671" formatted="false">"아래에서 업데이트됨"</string>
     <string name="l_dae54daeec43" formatted="false">"Pulse는 지금 조용합니다"</string>
@@ -2040,6 +2057,7 @@
     <string name="l_eac4e4a48928" formatted="false">"Hermes가 설치를 시작하지 않았습니다."</string>
     <string name="l_ead19fb822ee" formatted="false">"초고속"</string>
     <string name="l_eafb556167bc" formatted="false">"소리 내어 읽는 중"</string>
+    <string name="l_eb0c254ec917" formatted="false">"이 호스트에는 sudo가 없습니다. 호스트에서 설치 명령을 직접 실행하세요."</string>
     <string name="l_eb28210f7a63" formatted="false">"일반 ws://는 홈 네트워크와 Tailscale 주소에서 사용할 수 있어요. 인터넷에 있는 서버는 wss://가 필요해요."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"음성 서버가 Hermes에 묻지 않고 답했어요. 모델 주소와 키가 ‘설정’ &gt; ‘음성’ &gt; ‘Local Live’와 같은지 확인한 뒤 서버를 다시 시작하세요."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"날짜"</string>
@@ -2193,6 +2211,8 @@
     <string name="l_fceb627b87f7" formatted="false">"실패: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"시작 기준과 같음"</string>
     <string name="l_fd346d89a760" formatted="false">"답변 길이"</string>
+    <string name="l_fd3613c82c78" formatted="false">"두 손가락을 벌려 확대하세요. 두 손가락으로 드래그해 둘러보세요."</string>
+    <string name="l_fd39ace74a72" formatted="false">"설치 완료"</string>
     <string name="l_fd3e79699426" formatted="false">"연결 중…"</string>
     <string name="l_fd50f43d843f" formatted="false">"공유 끄기"</string>
     <string name="l_fd57e65b2e31" formatted="false">"새 프로젝트"</string>

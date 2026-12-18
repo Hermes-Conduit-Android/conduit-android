@@ -327,9 +327,12 @@ falls back to its full-screen ringing notification (and rings as a plain notific
   (`reportHeight`). In-page, `window.hermes.send` exists only so widget buttons do not throw; it resolves `{ok:false,…undelivered}`.
   Conduit takes no prompt from the page and delivers nothing back.
 - **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by
-  `ui/BotScreenView.kt`'s `BotScreenWebView`, which defines the `conduitScreen` message handler the page calls
-  (`window.webkit.messageHandlers.screen.postMessage`) in front of it, so the file stays as-is. See
-  [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md).
+  `ui/BotScreenView.kt`'s `BotScreenWebView` inside `ui/BotScreenZoomContainer.kt` (sharp frame-resizing pinch zoom, pan, and native
+  rounded outline clipping). An injected `<head>` shim defines `window.webkit.messageHandlers.screen.postMessage` and disables
+  Android WebView's `VideoDecoder` H.264 probe so noVNC renders reliably via 2D canvas. `data/Connection.kt` routes live `display.*`
+  events and `display.install.sudo` server requests (plus `session.resume` `open_requests` replay and `request.cancel` cleanup),
+  while `data/BotScreenModel.kt` owns coalesced RFB streaming (`BotScreenStreamBuffer`), install/image-switch state, and process-scoped
+  `viewerId` / owed hand-back retry (`[1s, 3s, 9s]`). See [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md).
 - **BotWork beside pane**: `ui/work/` (`BotWorkPanel`, `BotWorkBesidePane`, `BotWorkChatChrome`, `BotWorkQuestionCards`) shows a
   bot's workstreams beside its chat, backed by `data/BotWorkStore` (reactive store), `data/BotWorkDiskCache` (raw plugin JSON cached
   under `filesDir/bot-work-cache`, dashboard-scoped), and the `bot-work-settings` / `bot-work-watch-model` routes.
