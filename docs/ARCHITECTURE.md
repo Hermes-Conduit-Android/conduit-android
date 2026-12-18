@@ -94,7 +94,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), read-only Workspace files (`WorkspaceFiles`,
   `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
   Connectors (`Connectors.kt`), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
-  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
+  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
   `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
   `sessions.changed` coalescing), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.

@@ -124,9 +124,10 @@ class DashboardHttp(
 
     /**
      * One JSON request. [query] is added to the path; [body] is sent as JSON
-     * for PATCH/POST. A 401 on a password sign-in is retried once with fresh
-     * cookies (the dashboard session expired). [maxResponseBytes] bounds what
-     * is read, as iOS' `requestJSON(maxResponseBytes:)` does.
+     * for PUT, POST and DELETE when one is given (GET never sends one). A 401
+     * on a password sign-in is retried once with fresh cookies (the dashboard
+     * session expired). [maxResponseBytes] bounds what is read, as iOS'
+     * `requestJSON(maxResponseBytes:)` does.
      *
      * @throws DashboardHttpException on a non-2xx answer.
      * @throws DashboardResponseTooLargeException when the answer exceeds [maxResponseBytes].

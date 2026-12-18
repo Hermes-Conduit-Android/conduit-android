@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +55,8 @@ class ProviderSettingsTest {
         assertEquals("credential_pool_strategies.anthropic", KeyOrder.settingKey("anthropic"))
         assertNull(KeyOrder.settingKey(""))
         assertNull(KeyOrder.settingKey("  "))
+        assertNull(KeyOrder.settingKey(" anthropic"))
+        assertNull(KeyOrder.settingKey("anthropic "))
         assertNull(KeyOrder.settingKey("custom.foo"))
     }
 
@@ -63,6 +66,14 @@ class ProviderSettingsTest {
         assertFalse(ProviderCheck(ok = true, reachable = true, message = "").blocksSave)
         assertFalse(ProviderCheck(ok = false, reachable = false, message = "Offline").blocksSave)
         assertFalse(ProviderCheck(ok = true, reachable = false, message = "").blocksSave)
+    }
+
+    @Test
+    fun `an endpoint check blocks save only when it failed against a reachable server`() {
+        assertTrue(EndpointCheck(ok = false, reachable = true, message = "Bad key", models = emptyList()).blocksSave)
+        assertFalse(EndpointCheck(ok = true, reachable = true, message = "", models = emptyList()).blocksSave)
+        assertFalse(EndpointCheck(ok = false, reachable = false, message = "Offline", models = emptyList()).blocksSave)
+        assertFalse(EndpointCheck(ok = true, reachable = false, message = "", models = emptyList()).blocksSave)
     }
 
     @Test
@@ -88,7 +99,45 @@ class ProviderSettingsTest {
         assertEquals("http://example.com", keptAddress("http://example.com/some/path?token=x"))
         assertEquals("https://example.com", keptAddress("https://example.com:443/path"))
         assertEquals("http://example.com", keptAddress("http://example.com:80/path"))
+        assertEquals("http://[::1]:11434", keptAddress("http://[::1]:11434/v1"))
+        assertEquals(
+            "https://api.example.com:8443",
+            keptAddress("https://user:pass@api.example.com:8443/v1/chat?api_key=secret#frag"),
+        )
+        assertEquals("host:8000/v1", keptAddress("user:pass@host:8000/v1?api_key=secret"))
+        assertEquals("http://host:8000", keptAddress("http://host:8000/"))
         assertEquals("not a url", keptAddress("  not a url  "))
+    }
+
+    @Test
+    fun `draft and sign-in toString redact secrets`() {
+        val draft = CustomEndpointDraft(
+            name = "Local",
+            baseURL = "https://user:pass@api.example.com:8443/v1",
+            apiKey = "sk-secret",
+        )
+        val draftText = draft.toString()
+        assertFalse("sk-secret" in draftText)
+        assertTrue("apiKey=***" in draftText)
+        assertTrue("https://api.example.com:8443" in draftText)
+        val blankKeyDraft = CustomEndpointDraft(name = "Local", baseURL = "http://localhost", apiKey = "")
+        val blankText = blankKeyDraft.toString()
+        assertTrue("apiKey=" in blankText)
+        assertFalse("apiKey=***" in blankText)
+
+        val signIn = ProviderSignIn(
+            sessionId = "sess-secret",
+            userCode = "CODE-SECRET",
+            verificationUrl = "https://example.test/device",
+            pollIntervalMs = 5000L,
+        )
+        val signInText = signIn.toString()
+        assertFalse("sess-secret" in signInText)
+        assertFalse("CODE-SECRET" in signInText)
+        assertTrue("sessionId=***" in signInText)
+        assertTrue("userCode=***" in signInText)
+        assertTrue("verificationUrl=https://example.test/device" in signInText)
+        assertTrue("pollIntervalMs=5000" in signInText)
     }
 
     @Test
@@ -241,6 +290,39 @@ class ProviderSettingsTest {
     }
 
     @Test
+    fun `optional routes rethrow server errors`() = runBlocking {
+        val api = api()
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        val oauthError = try {
+            api.oauthProviders()
+            null
+        } catch (e: DashboardHttpException) {
+            e
+        }
+        assertEquals(500, oauthError?.status)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        val customError = try {
+            api.customEndpoints("work")
+            null
+        } catch (e: DashboardHttpException) {
+            e
+        }
+        assertEquals(500, customError?.status)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        val poolError = try {
+            api.pool("work")
+            null
+        } catch (e: DashboardHttpException) {
+            e
+        }
+        assertEquals(500, poolError?.status)
+    }
+
+    @Test
     fun `check key posts variable and value and defaults missing fields`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"ok":false,"reachable":true,"message":"Bad key"}"""))
         val check = api().checkKey("ANTHROPIC_API_KEY", "sk-test")
@@ -292,7 +374,7 @@ class ProviderSettingsTest {
         assertEquals("Conduit (this profile)", ownBody["label"]!!.jsonPrimitive.content)
 
         api.addPoolKey("default", "anthropic", "sk-main", "Conduit (this profile)", shared = false)
-        assertEquals("/api/credentials/pool", server.takeRequest().path)
+        assertEquals("/api/credentials/pool?profile=default", server.takeRequest().path)
     }
 
     @Test
@@ -311,7 +393,7 @@ class ProviderSettingsTest {
     @Test
     fun `delete pool row and remove endpoint reject unsafe path segments without a request`() = runBlocking {
         val api = api()
-        for (bad in listOf("my/provider", "..", ".")) {
+        for (bad in listOf("my/provider", "..", ".", "..\\..\\env", "a\\b", "", "a\u0000b")) {
             val poolError = try {
                 api.deletePoolRow("work", bad, 1, shared = false)
                 null
@@ -380,6 +462,37 @@ class ProviderSettingsTest {
         assertEquals("/api/credentials/pool?profile=work", server.takeRequest().path)
         assertEquals("/api/credentials/pool/anthropic/2?profile=work", server.takeRequest().path)
         assertEquals("/api/credentials/pool/anthropic/1?profile=work", server.takeRequest().path)
+    }
+
+    @Test
+    fun `delete pool rows treats a not-found delete as already removed and reports 500`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"providers":[{"provider":"anthropic","entries":[
+                  {"id":"a","index":1,"label":"L","source":"s","auth_type":"api_key"},
+                  {"id":"b","index":2,"label":"L","source":"s","auth_type":"api_key"}
+                ]}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(404).setBody("nope"))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        val failed = api().deletePoolRows("work", "anthropic", listOf("a", "b"), shared = false)
+        assertEquals(listOf("a"), failed)
+        assertEquals("/api/credentials/pool?profile=work", server.takeRequest().path)
+        assertEquals("/api/credentials/pool/anthropic/2?profile=work", server.takeRequest().path)
+        assertEquals("/api/credentials/pool/anthropic/1?profile=work", server.takeRequest().path)
+    }
+
+    @Test
+    fun `delete pool rows rejects unsafe provider before rereading the pool`() = runBlocking {
+        val error = try {
+            api().deletePoolRows("work", "bad/provider", listOf("a"), shared = false)
+            null
+        } catch (e: IOException) {
+            e
+        }
+        assertTrue(error != null)
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -478,6 +591,10 @@ class ProviderSettingsTest {
         server.enqueue(MockResponse().setBody("""{"session_id":"s2","user_code":"CODE-2"}"""))
         server.enqueue(MockResponse().setBody("""{"session_id":"s3","user_code":"CODE-3","poll_interval":12}"""))
         server.enqueue(MockResponse().setBody("""{"session_id":"s4"}"""))
+        server.enqueue(MockResponse().setBody("""{"session_id":"s5","user_code":"CODE-5","poll_interval":"NaN"}"""))
+        server.enqueue(MockResponse().setBody("""{"session_id":"s6","user_code":"CODE-6","poll_interval":"Infinity"}"""))
+        server.enqueue(MockResponse().setBody("""{"session_id":"s7","user_code":"CODE-7","poll_interval":-3}"""))
+        server.enqueue(MockResponse().setBody("""{"session_id":"s8","user_code":"CODE-8","poll_interval":600}"""))
         val api = api()
 
         val first = api.startSignIn("anthropic")!!
@@ -498,6 +615,11 @@ class ProviderSettingsTest {
         assertEquals(12000L, third.pollIntervalMs)
 
         assertNull(api.startSignIn("anthropic"))
+
+        assertEquals(5000L, api.startSignIn("anthropic")!!.pollIntervalMs)
+        assertEquals(5000L, api.startSignIn("anthropic")!!.pollIntervalMs)
+        assertEquals(1000L, api.startSignIn("anthropic")!!.pollIntervalMs)
+        assertEquals(300000L, api.startSignIn("anthropic")!!.pollIntervalMs)
     }
 
     @Test
@@ -552,6 +674,7 @@ class ProviderSettingsTest {
     fun `validate endpoint sends discover models and key only when set`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"ok":true,"reachable":true,"message":"answered","models":["m1","m2",{"bad":1}]}"""))
         server.enqueue(MockResponse().setBody("""{"ok":false,"reachable":true,"message":"bad key","models":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"reachable":true,"message":"answered","models":[]}"""))
         val api = api()
 
         val check = api.validateEndpoint(
@@ -585,6 +708,16 @@ class ProviderSettingsTest {
         assertEquals("true", secondBody["discover_models"]!!.jsonPrimitive.content)
         assertFalse(withKey.ok)
         assertTrue(withKey.reachable)
+
+        api.validateEndpoint(
+            CustomEndpointDraft(
+                name = "Local",
+                baseURL = "http://localhost",
+                discoverModels = false,
+            ),
+        )
+        val thirdBody = obj(server.takeRequest().body.readUtf8())
+        assertEquals("false", thirdBody["discover_models"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -667,5 +800,31 @@ class ProviderSettingsTest {
         }
         assertTrue(dotted != null)
         assertEquals(before, server.requestCount)
+    }
+
+    @Test
+    fun `set key order writes a fresh strategies object when missing or not an object`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"other":1}"""))
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(MockResponse().setBody("""{"credential_pool_strategies":"weird","other":1}"""))
+        server.enqueue(MockResponse().setBody("{}"))
+        val api = api()
+
+        api.setKeyOrder("work", "anthropic", KeyOrder.RANDOM)
+        server.takeRequest()
+        val missingWrite = server.takeRequest()
+        val missingConfig = obj(missingWrite.body.readUtf8())["config"]!!.jsonObject
+        assertEquals("random", missingConfig["credential_pool_strategies"]!!.jsonObject["anthropic"]!!.jsonPrimitive.content)
+        assertEquals("1", missingConfig["other"]!!.jsonPrimitive.content)
+
+        api.setKeyOrder("work", "anthropic", KeyOrder.LEAST_USED)
+        server.takeRequest()
+        val nonObjectWrite = server.takeRequest()
+        val nonObjectConfig = obj(nonObjectWrite.body.readUtf8())["config"]!!.jsonObject
+        assertEquals(
+            "least_used",
+            nonObjectConfig["credential_pool_strategies"]!!.jsonObject["anthropic"]!!.jsonPrimitive.content,
+        )
+        assertEquals("1", nonObjectConfig["other"]!!.jsonPrimitive.content)
     }
 }

@@ -11,9 +11,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import kotlin.math.roundToLong
 
 /** Key rotation order stored under `credential_pool_strategies.<provider>` (iOS `KeyOrder`). */
 enum class KeyOrder(val wire: String, private val titleEn: String) {
@@ -28,9 +28,13 @@ enum class KeyOrder(val wire: String, private val titleEn: String) {
         fun fromWire(value: String?): KeyOrder? =
             entries.firstOrNull { it.wire == value?.trim()?.lowercase() }
 
-        /** The config key for [provider]; null when the provider is blank or contains a dot. */
+        /** The config key for [provider]; null when blank, padded with whitespace, or containing a dot. */
         fun settingKey(provider: String): String? =
-            if (provider.isBlank() || '.' in provider) null else "credential_pool_strategies.$provider"
+            if (provider.isBlank() || provider != provider.trim() || '.' in provider) {
+                null
+            } else {
+                "credential_pool_strategies.$provider"
+            }
     }
 }
 
@@ -46,7 +50,10 @@ data class ProviderSignIn(
     val userCode: String,
     val verificationUrl: String?,
     val pollIntervalMs: Long,
-)
+) {
+    override fun toString(): String =
+        "ProviderSignIn(sessionId=***, userCode=***, verificationUrl=$verificationUrl, pollIntervalMs=$pollIntervalMs)"
+}
 
 enum class SignInOutcome { PENDING, APPROVED, DENIED, EXPIRED, CANCELLED, FAILED }
 
@@ -69,17 +76,24 @@ data class CustomEndpointDraft(
         put("api_mode", apiMode)
         if (apiKey.isNotBlank()) put("api_key", apiKey)
         if (forCheck) {
-            put("discover_models", true)
+            put("discover_models", discoverModels)
         } else {
             put("make_default", useAsDefault)
         }
     }
 
+    override fun toString(): String =
+        "CustomEndpointDraft(name=$name, baseURL=${keptAddress(baseURL)}, " +
+            "apiKey=${if (apiKey.isNotBlank()) "***" else ""}, apiMode=$apiMode, model=$model, " +
+            "useAsDefault=$useAsDefault, discoverModels=$discoverModels)"
+
     companion object {
+        private val SLUG_SEPARATORS = Regex("[^a-z0-9]+")
+
         /** A slug for [forName] that avoids every id in [taken] (`custom:` / `endpoint:` stripped). */
         fun endpointID(forName: String, taken: Collection<String>): String {
             val slug = forName.lowercase()
-                .replace(Regex("[^a-z0-9]+"), "-")
+                .replace(SLUG_SEPARATORS, "-")
                 .trim('-')
                 .ifEmpty { "endpoint" }
             val used = taken.mapTo(mutableSetOf()) { entry ->
@@ -104,10 +118,34 @@ data class CustomEndpointDraft(
  */
 fun keptAddress(url: String): String {
     val trimmed = url.trim()
-    val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
-    if (parsed.host.isEmpty()) return trimmed
-    val port = if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) ":${parsed.port}" else ""
-    return "${parsed.scheme}://${parsed.host}$port"
+    val parsed = trimmed.toHttpUrlOrNull()
+    if (parsed != null && parsed.host.isNotEmpty()) {
+        return parsed.newBuilder()
+            .username("")
+            .password("")
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
+            .trimEnd('/')
+    }
+    val withoutSuffix = trimmed.substringBefore('?').substringBefore('#')
+    val schemeSeparator = withoutSuffix.indexOf("://")
+    val stripped = if (schemeSeparator >= 0) {
+        val scheme = withoutSuffix.substring(0, schemeSeparator)
+        "$scheme://${stripUserInfo(withoutSuffix.substring(schemeSeparator + 3))}"
+    } else {
+        stripUserInfo(withoutSuffix)
+    }
+    return stripped.trimEnd('/')
+}
+
+private fun stripUserInfo(value: String): String {
+    val slash = value.indexOf('/')
+    val authority = if (slash >= 0) value.substring(0, slash) else value
+    val path = if (slash >= 0) value.substring(slash) else ""
+    return authority.substringAfterLast('@') + path
 }
 
 data class EnvProviderProfile(
@@ -166,7 +204,10 @@ data class EndpointCheck(
     val reachable: Boolean,
     val message: String,
     val models: List<String>,
-)
+) {
+    /** A failed check against a server that answered blocks saving; unreachable hosts do not. */
+    val blocksSave: Boolean get() = !ok && reachable
+}
 
 /** `/api/env` is a map of variable name to metadata; malformed rows are skipped. */
 fun parseEnv(root: JsonObject): List<EnvEntry> = root.entries.mapNotNull { (variable, element) ->
@@ -262,37 +303,37 @@ private fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.intOrNull
 /** Providers, keys, OAuth and custom-endpoint REST routes (iOS `ProviderSettingsService`). */
 class ProviderSettingsApi(private val http: DashboardHttp, private val config: ProfileConfigApi) {
 
-    private fun profileQuery(profile: String, explicitDefault: Boolean = false): List<Pair<String, String>> =
-        if (profile == DEFAULT_PROFILE && !explicitDefault) {
-            emptyList()
-        } else {
-            listOf("profile" to profile)
-        }
+    private fun profileQuery(profile: String): List<Pair<String, String>> =
+        if (profile == DEFAULT_PROFILE) emptyList() else listOf("profile" to profile)
 
     /** Optional Hermes routes answer 404/405/410 on older hosts; those read as absent. */
     private suspend fun optional(block: suspend () -> JsonObject): JsonObject? = try {
         block()
     } catch (e: DashboardHttpException) {
-        if (e.status == 404 || e.status == 405 || e.status == 410) null else throw e
+        if (e.status in ABSENT_STATUSES) null else throw e
     }
+
+    private suspend fun <T> optionalList(
+        parse: (JsonObject) -> List<T>,
+        block: suspend () -> JsonObject,
+    ): List<T> = optional(block)?.let(parse).orEmpty()
 
     suspend fun env(profile: String): List<EnvEntry> =
         parseEnv(http.json("GET", "/api/env", profileQuery(profile)))
 
-    suspend fun oauthProviders(): List<OAuthProviderEntry> {
-        val root = optional { http.json("GET", "/api/providers/oauth", profileQuery(DEFAULT_PROFILE, explicitDefault = true)) }
-        return root?.let(::parseOAuthProviders).orEmpty()
-    }
+    suspend fun oauthProviders(): List<OAuthProviderEntry> =
+        optionalList(::parseOAuthProviders) { http.json("GET", "/api/providers/oauth", DEFAULT_QUERY) }
 
-    suspend fun customEndpoints(profile: String): List<CustomEndpointEntry> {
-        val root = optional { http.json("GET", "/api/providers/custom-endpoints", profileQuery(profile)) }
-        return root?.let(::parseCustomEndpoints).orEmpty()
-    }
+    suspend fun customEndpoints(profile: String): List<CustomEndpointEntry> =
+        optionalList(::parseCustomEndpoints) { http.json("GET", "/api/providers/custom-endpoints", profileQuery(profile)) }
 
+    /**
+     * The provider key pool for [profile]'s own pool by default; pass [shared] = true
+     * to target the shared (main-profile) pool instead.
+     */
     suspend fun pool(profile: String, shared: Boolean = false): List<ProviderPool> {
-        val query = profileQuery(if (shared) DEFAULT_PROFILE else profile, explicitDefault = true)
-        val root = optional { http.json("GET", "/api/credentials/pool", query) }
-        return root?.let(::parsePool).orEmpty()
+        val target = if (shared) DEFAULT_PROFILE else profile
+        return optionalList(::parsePool) { http.json("GET", "/api/credentials/pool", listOf("profile" to target)) }
     }
 
     suspend fun checkKey(variable: String, value: String): ProviderCheck {
@@ -311,12 +352,22 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         )
     }
 
-    suspend fun addPoolKey(profile: String, provider: String, apiKey: String, label: String, shared: Boolean) {
-        val query = if (shared) profileQuery(DEFAULT_PROFILE, explicitDefault = true) else profileQuery(profile)
+    /**
+     * Adds a key to [profile]'s own pool by default; pass [shared] = true to
+     * target the shared (main-profile) pool instead.
+     */
+    suspend fun addPoolKey(
+        profile: String,
+        provider: String,
+        apiKey: String,
+        label: String,
+        shared: Boolean = false,
+    ) {
+        val target = if (shared) DEFAULT_PROFILE else profile
         http.json(
             "POST",
             "/api/credentials/pool",
-            query,
+            listOf("profile" to target),
             buildJsonObject {
                 put("provider", provider)
                 put("api_key", apiKey)
@@ -326,37 +377,37 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
     }
 
     /**
-     * Deletes one row from the provider's key pool. Pass [shared] = true when
-     * acting on the shared (main-profile) key pool, so the request always
-     * targets the same pool as `addPoolKey(..., shared)`.
+     * Deletes one row from [profile]'s own key pool by default; pass [shared] = true
+     * to target the shared (main-profile) key pool instead.
      */
     suspend fun deletePoolRow(
         profile: String,
         provider: String,
         index: Int,
-        shared: Boolean = profile == DEFAULT_PROFILE,
+        shared: Boolean = false,
     ) {
-        val query = if (shared) profileQuery(DEFAULT_PROFILE, explicitDefault = true) else profileQuery(profile)
+        val target = if (shared) DEFAULT_PROFILE else profile
         http.json(
             "DELETE",
             "/api/credentials/pool/${pathId(provider)}/$index",
-            query,
+            listOf("profile" to target),
         )
     }
 
     /**
      * Re-reads the pool once and deletes the matching rows from highest index
      * down (1-based indices shift after each delete). Returns the ids whose
-     * delete failed; rows already gone are not failures. Pass [shared] = true
-     * when acting on the shared (main-profile) key pool, so both the re-read
-     * and each delete target the same pool as `addPoolKey(..., shared)`.
+     * delete failed; rows already gone are not failures. Targets [profile]'s
+     * own pool by default; pass [shared] = true to target the shared
+     * (main-profile) pool instead.
      */
     suspend fun deletePoolRows(
         profile: String,
         provider: String,
         ids: Collection<String>,
-        shared: Boolean = profile == DEFAULT_PROFILE,
+        shared: Boolean = false,
     ): List<String> {
+        pathId(provider)
         if (ids.isEmpty()) return emptyList()
         val wanted = ids.toSet()
         val pools = pool(profile, shared = shared)
@@ -368,6 +419,8 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         for (row in rows) {
             try {
                 deletePoolRow(profile, provider, row.index, shared = shared)
+            } catch (e: DashboardHttpException) {
+                if (e.status !in ABSENT_STATUSES) failed += row.id
             } catch (e: IOException) {
                 failed += row.id
             }
@@ -403,7 +456,7 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
                     },
                 )
             } catch (e: DashboardHttpException) {
-                if (e.status != 404 && e.status != 405 && e.status != 410) failed += key
+                if (e.status !in ABSENT_STATUSES) failed += key
             } catch (e: IOException) {
                 failed += key
             }
@@ -415,20 +468,21 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         val root = http.json(
             "POST",
             "/api/providers/oauth/${pathId(provider)}/start",
-            profileQuery(DEFAULT_PROFILE, explicitDefault = true),
+            DEFAULT_QUERY,
             JsonObject(emptyMap()),
         )
         val sessionId = root["session_id"].str()?.takeIf { it.isNotBlank() } ?: return null
         val userCode = root["user_code"].str()?.takeIf { it.isNotBlank() } ?: return null
         val intervalSeconds = (root["poll_interval"] as? JsonPrimitive)?.contentOrNull
             ?.toDoubleOrNull()
-            ?.coerceAtLeast(1.0)
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(1.0, 300.0)
             ?: 5.0
         return ProviderSignIn(
             sessionId = sessionId,
             userCode = userCode,
             verificationUrl = root["verification_url"].str()?.takeIf { it.isNotBlank() },
-            pollIntervalMs = (intervalSeconds * 1000).toLong(),
+            pollIntervalMs = (intervalSeconds * 1000).roundToLong(),
         )
     }
 
@@ -436,16 +490,11 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         val root = http.json(
             "GET",
             "/api/providers/oauth/${pathId(provider)}/poll/${pathId(sessionId)}",
-            listOf("profile" to DEFAULT_PROFILE, "wait" to "20"),
+            DEFAULT_QUERY + listOf("wait" to "20"),
         )
-        val outcome = when (root["status"].str()?.trim()?.lowercase()) {
-            "pending" -> SignInOutcome.PENDING
-            "approved" -> SignInOutcome.APPROVED
-            "denied" -> SignInOutcome.DENIED
-            "expired" -> SignInOutcome.EXPIRED
-            "cancelled" -> SignInOutcome.CANCELLED
-            else -> SignInOutcome.FAILED
-        }
+        val status = root["status"].str()?.trim()
+        val outcome = SignInOutcome.entries.firstOrNull { it.name.equals(status, ignoreCase = true) }
+            ?: SignInOutcome.FAILED
         return SignInPoll(outcome, root["error_message"].str())
     }
 
@@ -454,12 +503,10 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
             http.json(
                 "DELETE",
                 "/api/providers/oauth/sessions/${pathId(sessionId)}",
-                profileQuery(DEFAULT_PROFILE, explicitDefault = true),
+                DEFAULT_QUERY,
             )
-        } catch (e: DashboardHttpException) {
+        } catch (_: IOException) {
             // Best-effort cleanup: a cancel that fails leaves nothing to retry.
-        } catch (e: IOException) {
-            // Same for a transport failure.
         }
     }
 
@@ -467,7 +514,7 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
         http.json(
             "DELETE",
             "/api/providers/oauth/${pathId(provider)}",
-            profileQuery(DEFAULT_PROFILE, explicitDefault = true),
+            DEFAULT_QUERY,
         )
     }
 
@@ -502,21 +549,17 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
     }
 
     suspend fun setKeyOrder(profile: String, provider: String, order: KeyOrder) {
-        if (KeyOrder.settingKey(provider) == null) {
-            throw IllegalArgumentException("Cannot set a key order for provider \"$provider\".")
-        }
-        config.update(profile) { cfg ->
-            val strategies = ((cfg["credential_pool_strategies"] as? JsonObject) ?: JsonObject(emptyMap())).toMutableMap()
-            strategies[provider] = JsonPrimitive(order.wire)
-            val out = cfg.toMutableMap()
-            out["credential_pool_strategies"] = JsonObject(strategies)
-            JsonObject(out)
-        }
+        val key = KeyOrder.settingKey(provider)
+            ?: throw IllegalArgumentException("Cannot set a key order for provider \"$provider\".")
+        config.save(profile, key, ProfileSettingValue.Text(order.wire))
     }
 
-    /** Exact dot segments would navigate up a URL directory. */
+    /** Exact dot segments and path or control characters could escape or break a URL path. */
     private fun pathId(id: String): String {
-        if (id.isEmpty() || id == "." || id == ".." || '/' in id) {
+        if (
+            id.isEmpty() || id == "." || id == ".." || '/' in id || '\\' in id ||
+            id.any { it.code < 0x20 || it.code == 0x7F }
+        ) {
             throw IOException("Could not build a safe Hermes request (invalid id). The operation was cancelled before any data changed.")
         }
         return id
@@ -524,5 +567,9 @@ class ProviderSettingsApi(private val http: DashboardHttp, private val config: P
 
     private companion object {
         const val DEFAULT_PROFILE = "default"
+        val DEFAULT_QUERY = listOf("profile" to DEFAULT_PROFILE)
+
+        /** Optional Hermes routes answer these on older hosts; those read as absent or already gone. */
+        val ABSENT_STATUSES = setOf(404, 405, 410)
     }
 }
