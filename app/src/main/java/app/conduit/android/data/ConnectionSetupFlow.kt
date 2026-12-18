@@ -190,10 +190,10 @@ data class SetupFlow(
     fun applyTestEvent(event: ConnectionSetupTestEvent, generation: Int): SetupFlow {
         if (generation != testGeneration || step != SetupStep.CONNECTION_TEST) return this
         val next = testState.apply(event)
-        val terminal = (event is ConnectionSetupTestEvent.Succeeded && event.stage == ConnectionSetupTestStage.AUTHENTICATION) ||
-            event is ConnectionSetupTestEvent.RequiresInteractiveSignIn ||
-            event is ConnectionSetupTestEvent.RequiresSignInChoice ||
-            event is ConnectionSetupTestEvent.RequiresSessionToken
+        // Judge terminality by the resulting state, not the event's shape: a
+        // terminal outcome only counts once the earlier stages passed, and a
+        // late/duplicate event that did not change the state never advances.
+        val terminal = next.allSucceeded || next.requiresInteractiveOrToken
         return if (terminal) {
             copy(testState = next, testValidated = true).advance(SetupStep.REVIEW)
         } else {
