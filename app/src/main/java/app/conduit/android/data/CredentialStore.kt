@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCookies
+import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.originOf
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -226,17 +227,20 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
                     remove(KEY_MODE_TYPE)
                     remove(KEY_TOKEN)
                     remove(KEY_PASS)
+                    remove(KEY_SESSION_COOKIE)
                 }
                 is AuthMode.Token -> {
                     putString(KEY_MODE_TYPE, MODE_TOKEN)
                     putString(KEY_TOKEN, m.token)
                     remove(KEY_PASS)
+                    remove(KEY_SESSION_COOKIE)
                 }
                 is AuthMode.Password -> {
                     putString(KEY_MODE_TYPE, MODE_PASSWORD)
                     putString(KEY_USER, m.user)
                     putString(KEY_PASS, m.pass)
                     remove(KEY_TOKEN)
+                    remove(KEY_SESSION_COOKIE)
                 }
                 is AuthMode.Bearer -> {
                     putString(KEY_MODE_TYPE, MODE_NATIVE_OAUTH)
@@ -245,6 +249,18 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
                     putLong(KEY_OAUTH_EXPIRES_AT, m.expiresAt)
                     putString(KEY_OAUTH_PROVIDER, m.provider)
                     putString(KEY_OAUTH_USER_ID, m.userId)
+                    remove(KEY_TOKEN)
+                    remove(KEY_PASS)
+                    remove(KEY_SESSION_COOKIE)
+                }
+                is AuthMode.CookieSession -> {
+                    putString(KEY_MODE_TYPE, MODE_COOKIE_SESSION)
+                    val cookie = LegacySessionCookies.sanitize(m.cookieHeader)
+                    if (cookie.isNotEmpty()) {
+                        putString(KEY_SESSION_COOKIE, cookie)
+                    } else {
+                        remove(KEY_SESSION_COOKIE)
+                    }
                     remove(KEY_TOKEN)
                     remove(KEY_PASS)
                 }
@@ -270,6 +286,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
                 provider = prefs.getString(KEY_OAUTH_PROVIDER, null).orEmpty(),
                 userId = prefs.getString(KEY_OAUTH_USER_ID, null).orEmpty(),
             )
+            MODE_COOKIE_SESSION -> AuthMode.CookieSession(
+                cookieHeader = prefs.getString(KEY_SESSION_COOKIE, null) ?: return null,
+            )
             else -> null // loopback: scrape token fresh each connect
         }
         return Credentials(
@@ -294,6 +313,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
             remove(KEY_OAUTH_EXPIRES_AT)
             remove(KEY_OAUTH_PROVIDER)
             remove(KEY_OAUTH_USER_ID)
+            remove(KEY_SESSION_COOKIE)
             // The secret goes with the sign-in; the Client ID stays like the
             // username (iOS clears the token, not its id).
             remove(KEY_CF_CLIENT_SECRET)
@@ -324,6 +344,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
             remove(KEY_OAUTH_EXPIRES_AT)
             remove(KEY_OAUTH_PROVIDER)
             remove(KEY_OAUTH_USER_ID)
+            remove(KEY_SESSION_COOKIE)
             putBoolean(KEY_SIGNED_IN, false)
             if (d == null || d.baseUrl.isBlank()) {
                 remove(KEY_BASE_URL)
@@ -337,6 +358,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
                     remove(KEY_CF_CLIENT_ID)
                     remove(KEY_CF_CLIENT_SECRET)
                     remove(KEY_CF_COOKIE)
+                    remove(KEY_SESSION_COOKIE)
                 }
                 putString(KEY_BASE_URL, d.baseUrl)
                 putString(KEY_USER, d.username)
@@ -372,6 +394,8 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val MODE_TOKEN = "token"
         private const val MODE_PASSWORD = "password"
         private const val MODE_NATIVE_OAUTH = "native_oauth"
+        private const val MODE_COOKIE_SESSION = "cookie_session"
+        private const val KEY_SESSION_COOKIE = "session_cookie"
         private const val KEY_OAUTH_ACCESS = "oauth_access"
         private const val KEY_OAUTH_REFRESH = "oauth_refresh"
         private const val KEY_OAUTH_EXPIRES_AT = "oauth_expires_at"

@@ -87,6 +87,15 @@ sealed interface AuthMode {
             const val REFRESH_SKEW_SECONDS = 60L
         }
     }
+
+    /**
+     * Session cookies harvested from an embedded legacy browser sign-in
+     * (sent as `Cookie`, ws-ticket minted from them). Never logged: [toString]
+     * redacts the header.
+     */
+    data class CookieSession(val cookieHeader: String) : AuthMode {
+        override fun toString(): String = "CookieSession(cookieHeader=<redacted>)"
+    }
 }
 
 /**
@@ -115,6 +124,13 @@ class DashboardAuth(
      * other request can spend it again. Never logs the tokens.
      */
     var onTokensRotated: (suspend (AuthMode.Bearer) -> Unit)? = null
+
+    /**
+     * Called with rotated session cookies after `mintTicket` when a
+     * `CookieSession` sign-in received new `Set-Cookie` headers, so the
+     * caller's store can persist the replacement. Never logs the header.
+     */
+    var onCookiesRotated: (suspend (AuthMode.CookieSession) -> Unit)? = null
 
     private val refreshMutex = Mutex()
 
@@ -175,6 +191,10 @@ class DashboardAuth(
             val fresh = freshBearer(mode)
             DashboardUrl.webSocket(baseUrl, mintTicketWithBearer(fresh.accessToken))
         }
+
+        is AuthMode.CookieSession -> {
+            DashboardUrl.webSocket(baseUrl, mintCookieSessionTicket(mode))
+        }
     }
 
     /**
@@ -196,6 +216,7 @@ class DashboardAuth(
                 val fresh = freshBearer(mode)
                 builder.addQueryParameter("ticket", mintTicketWithBearer(fresh.accessToken))
             }
+            is AuthMode.CookieSession -> builder.addQueryParameter("ticket", mintCookieSessionTicket(mode))
         }
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         return WS_SCHEME_PREFIX.replace(builder.build().toString(), "${webSocketScheme(baseUrl)}://")
@@ -234,6 +255,15 @@ class DashboardAuth(
      * `providers` → [AuthError.NotHermes].
      */
     suspend fun needsPassword(): Boolean = passwordProvider() != null
+
+    /**
+     * `GET /api/status`'s `auth_flows`: true iff the dashboard advertises
+     * `native_pkce` sign-in. Used to resolve a lazy "Sign in with browser"
+     * choice between Custom Tabs and the legacy embedded browser.
+     */
+    suspend fun supportsNativeOAuth(): Boolean = withContext(Dispatchers.IO) {
+        DashboardProviderCheck.advertisesNativeSignIn(statusAuthFlows())
+    }
 
     /**
      * How this dashboard signs in, from `GET /api/auth/providers` plus
@@ -540,6 +570,42 @@ class DashboardAuth(
             ticket to merged
         }
     }
+
+    /**
+     * Mint a ws-ticket from persisted session cookies: parse the header into
+     * OkHttp cookies, call [mintTicket], and notify [onCookiesRotated] when a
+     * `Set-Cookie` changed the header. A 401 means the browser session
+     * expired (never a password retry): [AuthError.SessionExpired].
+     */
+    private suspend fun mintCookieSessionTicket(mode: AuthMode.CookieSession): String {
+        val cookies = cookieList(mode.cookieHeader)
+        val (ticket, merged) = try {
+            mintTicket(cookies)
+        } catch (e: AuthError.BadCredentials) {
+            throw AuthError.SessionExpired
+        }
+        val existingHeader = cookieHeaderOf(cookies)
+        val mergedHeader = cookieHeaderOf(merged)
+        if (mergedHeader != existingHeader) {
+            onCookiesRotated?.invoke(AuthMode.CookieSession(mergedHeader))
+        }
+        return ticket
+    }
+
+    private fun cookieList(header: String?): List<Cookie> {
+        val root = DashboardUrl.endpoint(baseUrl, "/")
+        return CloudflareAccessCookies.parse(header).map { (name, value) ->
+            Cookie.Builder()
+                .name(name)
+                .value(value)
+                .hostOnlyDomain(root.host)
+                .path("/")
+                .build()
+        }
+    }
+
+    private fun cookieHeaderOf(cookies: List<Cookie>): String =
+        cookies.joinToString("; ") { "${it.name}=${it.value}" }
 
     // --- internals ---
 

@@ -22,6 +22,9 @@ interface DashboardAuthSource {
 
     /** Exchange a native browser sign-in code: `POST /auth/native/token`. */
     suspend fun exchangeCode(baseUrl: String, code: String, verifier: String): AuthMode.Bearer
+
+    /** Whether the dashboard advertises `native_pkce` sign-in; lazy check for PasswordOrBrowser. */
+    suspend fun supportsNativeOAuth(baseUrl: String): Boolean
 }
 
 /** [DashboardAuthSource] backed by OkHttp + [DashboardAuth]. */
@@ -32,4 +35,6 @@ class OkHttpDashboardAuthSource(private val http: OkHttpClient) : DashboardAuthS
         DashboardAuth(baseUrl, http).discovery()
     override suspend fun exchangeCode(baseUrl: String, code: String, verifier: String): AuthMode.Bearer =
         DashboardAuth(baseUrl, http).exchangeCode(code, verifier)
+    override suspend fun supportsNativeOAuth(baseUrl: String): Boolean =
+        DashboardAuth(baseUrl, http).supportsNativeOAuth()
 }

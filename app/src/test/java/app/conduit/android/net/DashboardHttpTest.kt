@@ -332,4 +332,59 @@ class DashboardHttpTest {
         assertEquals(0L, dest.length())
         assertTrue(dest.delete())
     }
+
+    @Test
+    fun `cookie session sends the persisted cookie header`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val http = DashboardHttp(baseUrl(), AuthMode.CookieSession("session=abc; theme=dark"), client)
+
+        http.json("GET", "/api/status")
+
+        val recorded = server.takeRequest()
+        assertEquals("session=abc; theme=dark", recorded.getHeader("Cookie"))
+    }
+
+    @Test
+    fun `cookie session 401 throws without retrying a login`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("Unauthorized"))
+        val http = DashboardHttp(baseUrl(), AuthMode.CookieSession("session=expired"), client)
+
+        try {
+            http.json("GET", "/api/status")
+            fail("expected 401 refusal")
+        } catch (e: DashboardHttpException) {
+            assertEquals(401, e.status)
+        }
+        assertEquals(1, server.requestCount)
+        assertEquals("/api/status", server.takeRequest().path)
+    }
+
+    @Test
+    fun `cookie session set-cookie rotates the header and notifies`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=rotated; Path=/")
+                .setBody("""{"ok":true}"""),
+        )
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        var rotated: AuthMode.CookieSession? = null
+        val http = DashboardHttp(
+            baseUrl(),
+            AuthMode.CookieSession("session=old; theme=dark"),
+            client,
+            onCookiesRotated = { rotated = it },
+        )
+
+        http.json("GET", "/api/status")
+        http.json("GET", "/api/status")
+
+        val updated = rotated?.cookieHeader.orEmpty()
+        assertTrue(updated.contains("session=rotated"))
+        assertTrue(updated.contains("theme=dark"))
+        val first = server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals("/api/status", first.path)
+        assertTrue((first.getHeader("Cookie") ?: "").contains("session=old"))
+        assertTrue((second.getHeader("Cookie") ?: "").contains("session=rotated"))
+    }
 }

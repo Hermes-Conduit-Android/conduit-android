@@ -3,6 +3,7 @@ package app.conduit.android.data
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.DashboardUrl
+import app.conduit.android.net.LegacySessionCookies
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -21,7 +22,7 @@ data class SavedDashboardEntry(
     val username: String = "",
     val profile: String = "default",
     val signedIn: Boolean = true,
-    /** "token", "password", "native_oauth" or "" (loopback: the token is read fresh on connect). */
+    /** "token", "password", "native_oauth", "cookie_session" or "" (loopback: the token is read fresh on connect). */
     val modeType: String = "",
     val token: String = "",
     val password: String = "",
@@ -37,6 +38,8 @@ data class SavedDashboardEntry(
     val cfClientSecret: String = "",
     /** Interactive Access session cookie(s) for this address (#124); wiped on Sign Out like the secret. */
     val cfCookieHeader: String = "",
+    /** Dashboard session cookies from the legacy embedded browser sign-in; wiped on Sign Out. Never logged. */
+    val sessionCookieHeader: String = "",
 ) {
     /** The name the list shows: the typed name, else the address's host. */
     val displayName: String
@@ -49,6 +52,7 @@ data class SavedDashboardEntry(
             "token" -> AuthMode.Token(token)
             "password" -> AuthMode.Password(username, password)
             "native_oauth" -> AuthMode.Bearer(token, oauthRefresh, oauthExpiresAt, oauthProvider, oauthUserId)
+            "cookie_session" -> AuthMode.CookieSession(sessionCookieHeader)
             else -> null
         }
         return Credentials(
@@ -143,6 +147,7 @@ class DashboardRegistry(
             is AuthMode.Token -> listOf("token", m.token, "", "")
             is AuthMode.Password -> listOf("password", "", m.user, m.pass)
             is AuthMode.Bearer -> listOf("native_oauth", m.accessToken, "", "")
+            is AuthMode.CookieSession -> listOf("cookie_session", "", "", "")
             null -> listOf("", "", "", "")
         }
         val oauth = c.mode as? AuthMode.Bearer
@@ -165,6 +170,9 @@ class DashboardRegistry(
             cfClientId = c.cfClientId,
             cfClientSecret = c.cfClientSecret,
             cfCookieHeader = CloudflareAccessCookies.sanitize(c.cfCookieHeader),
+            sessionCookieHeader = LegacySessionCookies.sanitize(
+                (c.mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty(),
+            ),
         )
         commit(
             SavedDashboardRegistryState(
@@ -193,6 +201,7 @@ class DashboardRegistry(
                         // The Client ID stays like the username (iOS keeps it).
                         cfClientSecret = "",
                         cfCookieHeader = "",
+                        sessionCookieHeader = "",
                     ) else it
                 },
             ),

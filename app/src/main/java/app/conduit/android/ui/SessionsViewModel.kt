@@ -696,6 +696,7 @@ class SessionsViewModel(
         cache?.wipeAll()
         botWorkCache?.wipeAll()
         botWorkStore?.clear()
+        LegacyWebViewCookies.clearAll()
         connection.signOut()
     }
 
@@ -723,6 +724,7 @@ class SessionsViewModel(
         activeId?.takeIf { it.isNotBlank() }?.let { botWorkCache?.wipeDashboard(it) }
         botWorkStore?.clear()
         credentialStore.forgetDashboard()
+        LegacyWebViewCookies.clearAll()
         connection.signOut()
     }
 
@@ -817,6 +819,7 @@ class SessionsViewModel(
             botWorkCache?.wipeDashboard(it)
         }
         botWorkCache?.wipeDashboard(id)
+        LegacyWebViewCookies.clearAll()
         registry.remove(id)
         return false
     }

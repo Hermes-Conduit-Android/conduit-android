@@ -226,6 +226,156 @@ class SignInViewModelTest {
         vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
         assertEquals(SignInStep.Browser, vm.state.value.step)
         assertTrue(vm.state.value.browserLegacy)
+        assertNull(vm.state.value.legacyBrowserUrl)
+    }
+
+    // --- legacy embedded-browser sign-in ---
+
+    @Test
+    fun `legacy browser sign-in opens embedded sheet for dashboard url`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        assertTrue(vm.state.value.browserLegacy)
+
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        assertEquals("https://dash.example", vm.state.value.legacyBrowserUrl)
+        assertEquals(SignInStep.Browser, vm.state.value.step)
+        assertTrue(vm.state.value.browserLegacy)
+        assertFalse(vm.state.value.busy)
+        assertNull(vm.state.value.browserAuthorizeUrl)
+        assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `legacy browser harvest connects with cookie session`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        vm.onLegacyBrowserFinished("session=abc; bad name=1; broken; theme=dark")
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.signedIn)
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertNull(vm.state.value.error)
+        assertEquals(1, conn.signInCalls)
+        assertEquals(
+            AuthMode.CookieSession("session=abc; theme=dark"),
+            conn.lastCredentials!!.mode,
+        )
+        assertEquals("https://dash.example", conn.lastCredentials!!.baseUrl)
+    }
+
+    @Test
+    fun `legacy browser empty harvest does not sign in and says so`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        vm.onLegacyBrowserFinished("broken; bad name=1")
+
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertFalse(vm.state.value.busy)
+        assertEquals("Unable to start the Hermes session.", vm.state.value.error)
+        assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `password or browser falls back to legacy when dashboard lacks native pkce`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(
+            authRequired = true,
+            decision = DashboardSignInDecision.PasswordOrBrowser("self-hosted"),
+            nativeOAuth = false,
+        )
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        assertEquals(SignInStep.Password, vm.state.value.step)
+        assertTrue(vm.state.value.browserOffer)
+
+        vm.signInWithBrowser(); runCurrent()
+
+        assertEquals(1, auth.supportsNativeOAuthCalls)
+        assertEquals("https://dash.example", vm.state.value.legacyBrowserUrl)
+        assertEquals(SignInStep.Browser, vm.state.value.step)
+        assertTrue(vm.state.value.browserLegacy)
+        assertNull(vm.state.value.browserAuthorizeUrl)
+        assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `password or browser keeps native flow when dashboard supports native pkce`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(
+            authRequired = true,
+            decision = DashboardSignInDecision.PasswordOrBrowser("self-hosted"),
+            nativeOAuth = true,
+        )
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+
+        vm.signInWithBrowser(); runCurrent()
+
+        assertEquals(1, auth.supportsNativeOAuthCalls)
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertTrue(vm.state.value.browserAuthorizeUrl!!.contains("/auth/native/authorize"))
+        vm.cancelBrowserSignIn(); runCurrent()
+    }
+
+    @Test
+    fun `cancelling the legacy sheet leaves saved credentials untouched`() = runTest {
+        val saved = Credentials("https://dash.example", AuthMode.CookieSession("session=kept"))
+        val store = InMemoryCredentialStore().apply { save(saved) }
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth, store)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        vm.cancelLegacyBrowserSignIn()
+
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertFalse(vm.state.value.busy)
+        assertEquals("Browser sign-in was cancelled.", vm.state.value.error)
+        assertEquals(saved, store.load())
+        assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `unavailable legacy WebView surfaces no webview message`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        vm.onLegacyWebViewUnavailable()
+
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertFalse(vm.state.value.busy)
+        assertEquals("This device has no WebView available for embedded sign-in.", vm.state.value.error)
+        assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `legacy browser sign-in times out when sheet never finishes`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); advanceUntilIdle()
+
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertFalse(vm.state.value.busy)
+        assertEquals("Browser sign-in timed out. Try again.", vm.state.value.error)
+        assertEquals(0, conn.signInCalls)
     }
 
     // --- Cloudflare edge browser sign-in (#124) ---
@@ -1153,12 +1303,14 @@ class SignInViewModelTest {
         val statusThrows: Throwable? = null,
         val decision: DashboardSignInDecision? = null,
         val exchangeThrows: Throwable? = null,
+        val nativeOAuth: Boolean = true,
     ) : DashboardAuthSource {
         var statusCalls = 0
         var discoveryCalls = 0
         var discoveryAccessToken: CloudflareAccessToken? = null
         var needsPasswordCalls = 0
         var exchangeCalls = 0
+        var supportsNativeOAuthCalls = 0
         var lastExchangeCode: String? = null
         var lastExchangeVerifier: String? = null
         /** Decisions handed out in order before [decision]; an edge harvest re-runs discovery. */
@@ -1197,6 +1349,10 @@ class SignInViewModelTest {
                 provider = "self-hosted",
                 userId = "dnny44",
             )
+        }
+        override suspend fun supportsNativeOAuth(baseUrl: String): Boolean {
+            supportsNativeOAuthCalls++
+            return nativeOAuth
         }
     }
 }

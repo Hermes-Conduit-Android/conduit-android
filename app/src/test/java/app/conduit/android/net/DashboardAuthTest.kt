@@ -375,6 +375,95 @@ class DashboardAuthTest {
         }
     }
 
+    // --- cookie session ---
+
+    @Test
+    fun `cookie session toString redacts the cookie header`() {
+        val mode = AuthMode.CookieSession("session=secret")
+        assertEquals("CookieSession(cookieHeader=<redacted>)", mode.toString())
+        assertFalse(mode.toString().contains("secret"))
+    }
+
+    @Test
+    fun `socketUrl cookie session sends cookie header and reports rotated cookies`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Set-Cookie", "session=rotated; Path=/")
+                .setBody("""{"ticket":"T"}"""),
+        )
+        val a = auth()
+        var rotated: AuthMode.CookieSession? = null
+        a.onCookiesRotated = { rotated = it }
+
+        val url = a.socketUrl(AuthMode.CookieSession("session=old; theme=dark"))
+
+        assertEquals(
+            server.url("/").toString().trimEnd('/')
+                .replaceFirst("http://", "ws://") + "/api/ws?ticket=T",
+            url,
+        )
+        assertEquals(1, server.requestCount)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/auth/ws-ticket", req.path)
+        val cookieHeader = req.getHeader("Cookie") ?: ""
+        assertTrue(cookieHeader.contains("session=old"))
+        assertTrue(cookieHeader.contains("theme=dark"))
+        val updated = rotated?.cookieHeader.orEmpty()
+        assertTrue(updated.contains("session=rotated"))
+        assertTrue(updated.contains("theme=dark"))
+    }
+
+    @Test
+    fun `socketUrlFor cookie session mints a ticket for the stream route`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T2"}"""))
+
+        val url = auth().socketUrlFor(
+            AuthMode.CookieSession("session=abc"),
+            "/api/audio/transcribe-stream",
+            listOf("profile" to "work"),
+        )
+
+        assertTrue(url.startsWith(server.url("/").toString().trimEnd('/').replaceFirst("http://", "ws://")))
+        assertTrue(url.contains("/api/audio/transcribe-stream"))
+        assertTrue(url.contains("ticket=T2"))
+        assertTrue(url.contains("profile=work"))
+        val req = server.takeRequest()
+        assertEquals("/api/auth/ws-ticket", req.path)
+        assertTrue((req.getHeader("Cookie") ?: "").contains("session=abc"))
+    }
+
+    @Test
+    fun `cookie session 401 is SessionExpired without retrying password login`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        try {
+            auth().socketUrl(AuthMode.CookieSession("session=expired"))
+            fail("expected AuthError.SessionExpired")
+        } catch (e: AuthError.SessionExpired) {
+            // expected
+        }
+        assertEquals(1, server.requestCount)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/auth/ws-ticket", req.path)
+    }
+
+    @Test
+    fun `supportsNativeOAuth reads native_pkce from status auth_flows`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"auth_flows":["password","native_pkce"]}"""))
+        assertTrue(auth().supportsNativeOAuth())
+
+        server.enqueue(MockResponse().setBody("""{"auth_flows":["password"]}"""))
+        assertFalse(auth().supportsNativeOAuth())
+
+        server.enqueue(MockResponse().setBody("""{}"""))
+        assertFalse(auth().supportsNativeOAuth())
+        val req = server.takeRequest()
+        assertEquals("/api/status", req.path)
+    }
+
     // --- cross-origin redirect ---
 
     @Test
