@@ -79,13 +79,15 @@ android {
         // Robolectric (src/test ...ChannelsTest): the merged manifest and
         // resources on the unit-test classpath, as Robolectric requires.
         unitTests.isIncludeAndroidResources = true
-        // Temporary diagnostic for PR #289 CI: print the full stack trace and causes
+        // Temporary diagnostic for PR #289 CI: print the full stack trace, causes and
+        // standard streams (stderr, where kotlinx.coroutines reports leaked exceptions)
         // for failing tests so the ApprovalCardUiTest UncaughtExceptionsBeforeTest
         // leak (which only appears in a full-suite run) can be traced to its source.
         unitTests.all {
             it.testLogging {
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 showCauses = true
+                showStandardStreams = true
             }
         }
     }
