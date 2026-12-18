@@ -2462,7 +2462,7 @@ class Connection(
                 store.save(updated)
             },
             onCookiesRotated = { rotated ->
-                onCookieSessionRotated(c, rotated, resetClient = true)
+                onCookieSessionRotated(c, rotated, resetClient = false)
             },
         ).also { rest = it }
     }
@@ -2755,7 +2755,9 @@ class Connection(
             return
         }
         val current = credentials ?: return
-        if (current.baseUrl != source.baseUrl || current.profile != source.profile) return
+        // Session cookies belong to the dashboard, not the profile: keep
+        // accepting rotations after switchProfile() moved the active profile.
+        if (current.baseUrl != source.baseUrl) return
         if (current.mode !is AuthMode.CookieSession) return
         val updated = current.copy(mode = rotated)
         credentials = updated

@@ -289,7 +289,7 @@ class ConnectionTest {
     }
 
     @Test
-    fun `rest cookie session rotation is persisted and resets the rest client`() = runBlocking {
+    fun `rest cookie session rotation is persisted`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         val cookies = CopyOnWriteArrayList<Pair<String, String>>()
         server.dispatcher = object : Dispatcher() {
@@ -326,6 +326,48 @@ class ConnectionTest {
 
         assertEquals("session=old", cookies.first { it.first.contains("s1") }.second)
         assertEquals("session=rest-rotated", cookies.first { it.first.contains("s2") }.second)
+    }
+
+    @Test
+    fun `rest cookie session rotation is persisted after switchProfile`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val cookies = CopyOnWriteArrayList<Pair<String, String>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") ->
+                        MockResponse().setBody("""{"ticket":"T"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    path.startsWith("/api/sessions/") -> {
+                        cookies += path to request.getHeader("Cookie").orEmpty()
+                        val response = MockResponse().setBody("""{"messages":[]}""")
+                        if (path.startsWith("/api/sessions/s1/messages")) {
+                            response.addHeader("Set-Cookie", "session=after-switch; Path=/")
+                        }
+                        if (path.startsWith("/api/sessions/s2/messages") &&
+                            request.getHeader("Cookie") != "session=after-switch"
+                        ) {
+                            MockResponse().setResponseCode(401)
+                        } else {
+                            response
+                        }
+                    }
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection()
+        val cookieMode = AuthMode.CookieSession("session=old")
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = cookieMode, profile = "default"))
+        conn.switchProfile(Credentials(baseUrl = baseUrl(), mode = cookieMode, profile = "work"))
+
+        conn.sessionMessages("s1")
+        val saved = store.load()
+        assertEquals("work", saved?.profile)
+        assertEquals(AuthMode.CookieSession("session=after-switch"), saved?.mode)
+        conn.sessionMessages("s2")
+        assertEquals("session=after-switch", cookies.first { it.first.contains("s2") }.second)
     }
 
     // --- events mapping (CHANGE D) ---
