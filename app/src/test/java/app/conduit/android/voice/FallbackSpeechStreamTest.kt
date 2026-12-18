@@ -141,7 +141,7 @@ class FallbackSpeechStreamTest {
             onEncodedAudio = { throw IOException("setup failed before start") },
             onFallback = { fallbackCount++ },
             hasStartedPlayback = { false },
-            onDiscardPendingAudio = { discarded++ },
+            onDiscardPendingAudio = { discarded++; false },
         )
         stream.append("Hello.")
         assertTrue(stream.finish())
@@ -206,13 +206,68 @@ class FallbackSpeechStreamTest {
             onEncodedAudio = { },
             onFallback = { fallbackCount++ },
             hasStartedPlayback = { false },
-            onDiscardPendingAudio = { discarded++ },
+            onDiscardPendingAudio = { discarded++; false },
         )
         stream.append("Paused reply.")
         assertTrue(stream.finish())
         assertEquals(1, fallbackCount)
         assertEquals(1, discarded)
         assertEquals(listOf("Paused reply."), collected)
+    }
+
+    @Test fun playbackStartingBetweenAppendFailureAndFinishPreventsOnDeviceReplay() = runBlocking {
+        val collected = mutableListOf<String>()
+        var fallbackCount = 0
+        var started = false
+        var discarded = 0
+        val primary = scripted(appendError = IOException("socket dropped"))
+        val stream = FallbackSpeechStream.open(
+            primary = { _, _, _ -> primary },
+            onDevice = collector(collected),
+            onStart = { },
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { },
+            onFallback = { fallbackCount++ },
+            hasStartedPlayback = { started },
+            onDiscardPendingAudio = { discarded++; started },
+        )
+        stream.append("Hello ")
+        // Queued PCM starts playing after primaryFailed recorded the error and before finish().
+        started = true
+        try {
+            stream.finish()
+            fail("playback started before fallback commit must propagate original error")
+        } catch (e: IOException) {
+            assertEquals("socket dropped", e.message)
+        }
+        assertEquals(0, fallbackCount)
+        assertTrue(collected.isEmpty())
+        assertTrue(primary.cancelled)
+    }
+
+    @Test fun discardReportingPlaybackStartedBlocksFallbackAtomically() = runBlocking {
+        val collected = mutableListOf<String>()
+        var fallbackCount = 0
+        val primary = scripted(finishError = IOException("dropped"))
+        val stream = FallbackSpeechStream.open(
+            primary = { _, _, _ -> primary },
+            onDevice = collector(collected),
+            onStart = { },
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { },
+            onFallback = { fallbackCount++ },
+            hasStartedPlayback = { false },
+            onDiscardPendingAudio = { true },
+        )
+        stream.append("Hello.")
+        try {
+            stream.finish()
+            fail("atomic discard reporting started playback must block fallback")
+        } catch (e: IOException) {
+            assertEquals("dropped", e.message)
+        }
+        assertEquals(0, fallbackCount)
+        assertTrue(collected.isEmpty())
     }
 
     @Test fun cancellationIsNotAFailureToFallBackFrom() = runBlocking {

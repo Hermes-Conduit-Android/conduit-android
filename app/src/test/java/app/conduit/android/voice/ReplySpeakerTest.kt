@@ -41,7 +41,7 @@ class ReplySpeakerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { appended += text }
                     override suspend fun finish(): Boolean {
@@ -91,7 +91,7 @@ class ReplySpeakerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { appended += text }
                     override suspend fun finish(): Boolean {
@@ -104,12 +104,13 @@ class ReplySpeakerTest {
         }
         try {
             val stream = speaker.beginStream(VoiceSpeechOutput.Hermes, rate = 1f, onEnd = {})
-            stream.append("MEDIA:/tmp/photo.png")
-            stream.append("*sets down the gavel*")
+            stream.append("MEDIA:/tmp/")
+            stream.append("photo.png\n")
+            stream.append("*sets down the gavel* ")
             stream.append("Hello ")
             stream.finish()
             assertTrue(appended.any { it.contains("Hello") })
-            assertTrue(appended.none { it.contains("MEDIA") || it.contains("gavel") || it.contains("sets") })
+            assertTrue(appended.none { it.contains("MEDIA") || it.contains("photo") || it.contains("gavel") || it.contains("sets") })
             shadow.invokeCompletionListener()
         } finally {
             speaker.shutdown()
@@ -182,7 +183,7 @@ class ReplySpeakerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { throw CancellationException("ended") }
                     override suspend fun finish(): Boolean = true
@@ -223,7 +224,7 @@ class ReplySpeakerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ) = object : VoiceSpeechStream {
                     override suspend fun append(text: String) { appended += text }
                     override suspend fun finish(): Boolean {
@@ -263,7 +264,7 @@ class ReplySpeakerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ): VoiceSpeechStream = object : VoiceSpeechStream {
                     override suspend fun append(text: String) {
                         onStart(24_000)
@@ -283,6 +284,70 @@ class ReplySpeakerTest {
             stream.append("Hello.")
             ShadowLooper.idleMainLooper()
             assertEquals(0, startedCount)
+        } finally {
+            speaker.shutdown()
+        }
+    }
+
+    @Test fun `stale discard callback does not detach a newer reply and discarded reply rejects late pcm`() {
+        val app = RuntimeEnvironment.getApplication()
+        val discards = mutableListOf<() -> Boolean>()
+        val pcmCallbacks = mutableListOf<(ByteArray, Int) -> Unit>()
+        val startCallbacks = mutableListOf<(Int) -> Unit>()
+        val speaker = ReplySpeaker(app) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Boolean,
+                ): VoiceSpeechStream {
+                    discards += onDiscardPendingAudio
+                    pcmCallbacks += onPcm16
+                    startCallbacks += onStart
+                    return object : VoiceSpeechStream {
+                        override suspend fun append(text: String) {}
+                        override suspend fun finish(): Boolean = true
+                        override fun cancel() {}
+                    }
+                }
+            }
+        }
+        try {
+            val s1 = speaker.beginStream(VoiceSpeechOutput.Hermes, rate = 1f, onEnd = {})
+            s1.append("First.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, discards.size)
+
+            // Discard pending audio for reply 1 (not started yet -> returns false).
+            assertFalse(discards[0]())
+            // Late PCM arriving for abandoned reply 1 must not recreate a player.
+            startCallbacks[0](24_000)
+            pcmCallbacks[0](byteArrayOf(0, 127), 24_000)
+            assertEquals(0f, speaker.outputLevel)
+
+            // Start reply 2 and create its PCM player.
+            val s2 = speaker.beginStream(VoiceSpeechOutput.Hermes, rate = 1f, onEnd = {})
+            s2.append("Second.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(2, discards.size)
+            startCallbacks[1](24_000)
+            pcmCallbacks[1](byteArrayOf(0, 127), 24_000)
+            assertTrue(speaker.outputLevel > 0f)
+
+            // Stale discard callback from reply 1 must not stop or detach reply 2's player.
+            assertTrue(discards[0]())
+            assertTrue(speaker.outputLevel > 0f)
+
+            // Reply 2 can still discard its own unheard PCM.
+            assertFalse(discards[1]())
+            assertEquals(0f, speaker.outputLevel)
         } finally {
             speaker.shutdown()
         }

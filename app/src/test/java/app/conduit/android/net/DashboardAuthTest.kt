@@ -518,13 +518,14 @@ class DashboardAuthTest {
     }
 
     @Test
-    fun `socketUrlFor refuses cleartext ws to non-loopback host before attaching credentials`() = runTest {
+    fun `socketUrlFor refuses cleartext ws to non-loopback host when requireSecure is true`() = runTest {
         val remote = DashboardAuth("http://hermes.example.com:9119", OkHttpClient())
         try {
             remote.socketUrlFor(
                 AuthMode.Token("secret-token"),
                 "/api/audio/speak-stream",
                 listOf("profile" to "work"),
+                requireSecure = true,
             )
             fail("expected cleartext ws refusal")
         } catch (e: java.io.IOException) {
@@ -533,8 +534,9 @@ class DashboardAuthTest {
         try {
             remote.socketUrlFor(
                 AuthMode.CookieSession("session=abc"),
-                "/api/audio/transcribe-stream",
+                "/api/audio/speak-stream",
                 emptyList(),
+                requireSecure = true,
             )
             fail("expected cleartext ws refusal")
         } catch (_: java.io.IOException) {
@@ -549,12 +551,31 @@ class DashboardAuthTest {
     }
 
     @Test
+    fun `socketUrlFor preserves private-network http sockets when requireSecure is false`() = runTest {
+        val lan = DashboardAuth("http://192.168.1.10:9119", OkHttpClient())
+        val displayUrl = lan.socketUrlFor(
+            AuthMode.Token("t1"),
+            "/api/display/ws",
+            listOf("display_ticket" to "dt1"),
+        )
+        assertEquals("ws://192.168.1.10:9119/api/display/ws?token=t1&display_ticket=dt1", displayUrl)
+
+        val liveUrl = lan.socketUrlFor(
+            AuthMode.Token("t1"),
+            "/api/plugins/conduit_push/local-live/socket",
+            listOf("profile" to "default"),
+        )
+        assertEquals("ws://192.168.1.10:9119/api/plugins/conduit_push/local-live/socket?token=t1&profile=default", liveUrl)
+    }
+
+    @Test
     fun `socketUrlFor uses wss for remote https host`() = runTest {
         val remote = DashboardAuth("https://hermes.example.com", OkHttpClient())
         val url = remote.socketUrlFor(
             AuthMode.Token("t1"),
             "/api/audio/speak-stream",
             listOf("profile" to "default"),
+            requireSecure = true,
         )
         assertEquals("wss://hermes.example.com/api/audio/speak-stream?token=t1&profile=default", url)
     }

@@ -79,6 +79,51 @@ class VoiceModelsTest {
         assertEquals("Keep *this open", flushed)
     }
 
+    @Test fun streamFilterMatchesWholeTextAcrossSplitMediaTagsAndBoundaries() {
+        fun stream(vararg chunks: String): String {
+            val f = SpokenText.StreamFilter()
+            return buildString {
+                chunks.forEach { append(f.append(it)) }
+                append(f.finish())
+            }
+        }
+
+        // Split inline MEDIA tag body and split MEDIA: prefix.
+        assertEquals(
+            SpokenText.filter("Hello. MEDIA:/tmp/photo.png\nDone."),
+            stream("Hello. MEDIA:/tmp/", "photo.png\nDone."),
+        )
+        assertEquals(
+            SpokenText.filter("Hello. MEDIA:/tmp/photo.png\nDone."),
+            stream("Hello. MED", "IA:/tmp/", "photo.png\nDone."),
+        )
+        // Standalone line MEDIA tag split across indent, prefix, path, and newline.
+        assertEquals(
+            SpokenText.filter("Here you go.\n  MEDIA:/tmp/a.png  \nEnjoy"),
+            stream("Here you go.\n  MED", "IA:/tmp/", "a.png  ", "\nEnjoy"),
+        )
+        // Incomplete prefix at EOF is preserved literally.
+        assertEquals(
+            SpokenText.filter("Hello. MED"),
+            stream("Hello. MED"),
+        )
+        // Terminal closing marker waits for lookahead so intraword underscore is skipped.
+        assertEquals(
+            SpokenText.filter("_checks the foo_bar value_ Hello."),
+            stream("_checks the foo_", "bar value_ Hello."),
+        )
+        // Closing marker at EOF resolves on finish().
+        assertEquals(
+            SpokenText.filter("Hello. _checks the foo_"),
+            stream("Hello. _checks the foo_"),
+        )
+        // Emoji removal does not alter lexical boundary context for next action marker.
+        assertEquals(
+            SpokenText.filter("Hi🎉*sets down the gavel* Bye."),
+            stream("Hi🎉", "*sets down the gavel* Bye."),
+        )
+    }
+
     @Test fun mediaTagsAreNotSpoken() {
         assertEquals("Here you go.\nEnjoy", SpokenText.dropMediaTags("Here you go.\nMEDIA:/tmp/a.png\nEnjoy"))
         assertEquals("text  more", SpokenText.dropMediaTags("text MEDIA:/x.png more"))

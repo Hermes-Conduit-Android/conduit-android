@@ -46,6 +46,7 @@ internal class OneShotSpeechStream(
             terminal = true
             text.toString()
         }
+        if (request.isBlank()) return false
         try {
             val audio = speak(request)
             if (synchronized(lock) { cancelled }) throw kotlinx.coroutines.CancellationException()

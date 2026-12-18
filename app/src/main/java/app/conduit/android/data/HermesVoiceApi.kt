@@ -64,13 +64,16 @@ interface VoiceBackend {
         onEncodedAudio: suspend (ByteArray) -> Unit,
         openOnDevice: () -> VoiceSpeechStream,
         hasStartedPlayback: (() -> Boolean)? = null,
-        onDiscardPendingAudio: () -> Unit = {},
+        onDiscardPendingAudio: () -> Boolean = { false },
     ): VoiceSpeechStream =
         if (output == VoiceSpeechOutput.OnDevice) openOnDevice()
         else OneShotSpeechStream({ speak(it) }, onEncodedAudio)
 
     /** Forgets the per-profile Hermes speech failure latch (a voice setting changed). */
     fun resetSpeechFallback() {}
+
+    /** Invalidates pending speech and latches when the signed-in dashboard or profile changes. */
+    fun onDestinationChanged() { resetSpeechFallback() }
 }
 
 /** Buffers socket frames until the stream that consumes them is built, in arrival order. */
@@ -119,8 +122,11 @@ class HermesVoiceApi(
         profile: String,
         extraQuery: List<Pair<String, String>>,
         pingIntervalMs: Long,
+        requireSecure: Boolean,
         listener: WebSocketListener,
     ) -> WebSocket?)? = null,
+    /** Identifies the currently active dashboard so delayed speech never crosses dashboards. */
+    private val dashboardScope: () -> String = { "" },
 ) : VoiceBackend {
 
     /** Profiles whose host answered `error` to live transcription: not tried again until the app restarts (iOS `onUnavailable`). */
@@ -130,9 +136,19 @@ class HermesVoiceApi(
     private val speechLock = Any()
     private var hermesSpeechFailedProfile: String? = null
     private var speechEpoch = 0L
+    private var destinationEpoch = 0L
 
     override fun resetSpeechFallback() {
         synchronized(speechLock) {
+            speechEpoch++
+            hermesSpeechFailedProfile = null
+        }
+    }
+
+    override fun onDestinationChanged() {
+        noLiveTranscription.clear()
+        synchronized(speechLock) {
+            destinationEpoch++
             speechEpoch++
             hermesSpeechFailedProfile = null
         }
@@ -150,7 +166,7 @@ class HermesVoiceApi(
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { early = true; live?.onTransportFailure() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { early = true; live?.onTransportFailure() }
         }
-        val socket = open(HermesLiveTranscription.PATH, name, emptyList(), AUDIO_SOCKET_PING_MS, listener) ?: return null
+        val socket = open(HermesLiveTranscription.PATH, name, emptyList(), AUDIO_SOCKET_PING_MS, false, listener) ?: return null
         val created = HermesLiveTranscription(
             socket = speechAdapter(socket),
             sampleRate = sampleRate,
@@ -170,10 +186,13 @@ class HermesVoiceApi(
         onEncodedAudio: suspend (ByteArray) -> Unit,
         openOnDevice: () -> VoiceSpeechStream,
         hasStartedPlayback: (() -> Boolean)?,
-        onDiscardPendingAudio: () -> Unit,
+        onDiscardPendingAudio: () -> Boolean,
     ): VoiceSpeechStream {
         val name = profile()
-        val epoch = synchronized(speechLock) {
+        val dashboard = dashboardScope()
+        val epoch: Long
+        val originDestination: Long
+        synchronized(speechLock) {
             if (hermesSpeechFailedProfile != null && hermesSpeechFailedProfile != name) {
                 hermesSpeechFailedProfile = null
                 speechEpoch++
@@ -183,14 +202,15 @@ class HermesVoiceApi(
                 // An in-flight Hermes stream can't re-latch after switching away.
                 speechEpoch++
             }
-            speechEpoch
+            epoch = speechEpoch
+            originDestination = destinationEpoch
         }
         if (output == VoiceSpeechOutput.SpeechServer) {
-            if (!fallsBackToOnDevice) return openSpeechServerSpeech(onStart, onPcm16)
+            if (!fallsBackToOnDevice) return openSpeechServerSpeech(name, onStart, onPcm16)
             // A server that can't speak this reply leaves it to the phone, reply by
             // reply: the next one tries the server again.
             return FallbackSpeechStream.open(
-                primary = { start, pcm, _ -> openSpeechServerSpeech(start, pcm) },
+                primary = { start, pcm, _ -> openSpeechServerSpeech(name, start, pcm) },
                 onDevice = { _, _ -> openOnDevice() },
                 onStart = onStart,
                 onPcm16 = onPcm16,
@@ -205,11 +225,29 @@ class HermesVoiceApi(
             return openOnDevice()
         }
         if (!fallsBackToOnDevice) {
-            return openHermesSpeechStream(onStart, onPcm16, onEncodedAudio, hasStartedPlayback, onDiscardPendingAudio)
+            return openHermesSpeechStream(
+                originProfile = name,
+                originDashboard = dashboard,
+                originDestination = originDestination,
+                onStart = onStart,
+                onPcm16 = onPcm16,
+                onEncodedAudio = onEncodedAudio,
+                hasStartedPlayback = hasStartedPlayback,
+                onDiscardPendingAudio = onDiscardPendingAudio,
+            )
         }
         return FallbackSpeechStream.open(
             primary = { start, pcm, encoded ->
-                openHermesSpeechStream(start, pcm, encoded, hasStartedPlayback, onDiscardPendingAudio)
+                openHermesSpeechStream(
+                    originProfile = name,
+                    originDashboard = dashboard,
+                    originDestination = originDestination,
+                    onStart = start,
+                    onPcm16 = pcm,
+                    onEncodedAudio = encoded,
+                    hasStartedPlayback = hasStartedPlayback,
+                    onDiscardPendingAudio = onDiscardPendingAudio,
+                )
             },
             onDevice = { _, _ -> openOnDevice() },
             onStart = onStart,
@@ -241,10 +279,24 @@ class HermesVoiceApi(
         return raw.trim()
     }
 
-    override suspend fun speak(text: String): ByteArray {
+    override suspend fun speak(text: String): ByteArray = speakTo(text, profile())
+
+    private suspend fun speakFor(
+        text: String,
+        originProfile: String,
+        originDashboard: String,
+        originDestination: Long,
+    ): ByteArray {
+        if (!matchesDestination(originProfile, originDashboard, originDestination)) {
+            throw CancellationException("Speech destination changed.")
+        }
+        return speakTo(text, originProfile)
+    }
+
+    private suspend fun speakTo(text: String, targetProfile: String): ByteArray {
         val response = withTimeoutOrNull(HermesSpeech.SPEAK_TIMEOUT_MS) {
             request.request(
-                "POST", HermesSpeech.SPEAK_PATH, profile(), emptyList(),
+                "POST", HermesSpeech.SPEAK_PATH, targetProfile, emptyList(),
                 buildJsonObject { put("text", text) },
             )
         } ?: throw IOException(tr("Hermes speech timed out."))
@@ -254,6 +306,14 @@ class HermesVoiceApi(
             ?: throw IOException(tr("Hermes returned invalid fallback audio."))
     }
 
+    private fun matchesDestination(
+        originProfile: String,
+        originDashboard: String,
+        originDestination: Long,
+    ): Boolean = synchronized(speechLock) { destinationEpoch == originDestination } &&
+        profile() == originProfile &&
+        dashboardScope() == originDashboard
+
     private fun speechAdapter(socket: WebSocket) = object : SpeechSocket {
         override fun send(text: String) = socket.send(text)
         override fun send(bytes: ByteArray) = socket.send(bytes.toByteString())
@@ -261,14 +321,19 @@ class HermesVoiceApi(
     }
 
     private suspend fun openHermesSpeechStream(
+        originProfile: String,
+        originDashboard: String,
+        originDestination: Long,
         onStart: (Int) -> Unit,
         onPcm16: (ByteArray, Int) -> Unit,
         onEncodedAudio: suspend (ByteArray) -> Unit,
         hasStartedPlayback: (() -> Boolean)? = null,
-        onDiscardPendingAudio: () -> Unit = {},
+        onDiscardPendingAudio: () -> Boolean = { false },
     ): VoiceSpeechStream {
-        val open = openSocket ?: return OneShotSpeechStream({ speak(it) }, onEncodedAudio)
-        val name = profile()
+        val boundSpeak: suspend (String) -> ByteArray = {
+            speakFor(it, originProfile, originDashboard, originDestination)
+        }
+        val open = openSocket ?: return OneShotSpeechStream(boundSpeak, onEncodedAudio)
         val gate = FrameGate<HermesSpeechStream>()
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { gate.deliver { it.onText(text) } }
@@ -281,16 +346,20 @@ class HermesVoiceApi(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { gate.deliver { it.onTransportFailure() } }
         }
         val socket = try {
-            open(HermesSpeechStream.PATH, name, emptyList(), AUDIO_SOCKET_PING_MS, listener)
+            open(HermesSpeechStream.PATH, originProfile, emptyList(), AUDIO_SOCKET_PING_MS, true, listener)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             null
-        } ?: return OneShotSpeechStream({ speak(it) }, onEncodedAudio)
+        } ?: return OneShotSpeechStream(boundSpeak, onEncodedAudio)
+        if (!matchesDestination(originProfile, originDashboard, originDestination)) {
+            socket.close(1000, null)
+            throw CancellationException("Speech destination changed.")
+        }
         val adapter = speechAdapter(socket)
         val created = HermesSpeechStream(
             socket = adapter,
-            fallback = { speak(it) },
+            fallback = boundSpeak,
             onStart = onStart,
             onPcm16 = onPcm16,
             onEncodedAudio = onEncodedAudio,
@@ -302,11 +371,11 @@ class HermesVoiceApi(
     }
 
     private suspend fun openSpeechServerSpeech(
+        originProfile: String,
         onStart: (Int) -> Unit,
         onPcm16: (ByteArray, Int) -> Unit,
     ): VoiceSpeechStream {
         val open = openSocket ?: throw IOException(tr("Could not open the speech stream."))
-        val name = profile()
         val gate = FrameGate<SpeechServerSpeechStream>()
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { gate.deliver { it.onText(text) } }
@@ -320,9 +389,10 @@ class HermesVoiceApi(
         }
         val socket = open(
             SpeechServerSpeechStream.PATH,
-            name,
+            originProfile,
             listOf("mode" to "speak"),
             AUDIO_SOCKET_PING_MS,
+            true,
             listener,
         ) ?: throw IOException(tr("Could not open the speech stream."))
         val created = SpeechServerSpeechStream(speechAdapter(socket), onStart, onPcm16)

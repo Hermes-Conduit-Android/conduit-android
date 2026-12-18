@@ -76,6 +76,7 @@ class VoiceConversationController(
         private set
 
     private var watcherJob: Job? = null
+    private var turnInFlight = false
     private var silences = 0
 
     override val interruptAvailable: Boolean get() = state == VoiceState.Speaking && !isOutputMuted
@@ -113,6 +114,10 @@ class VoiceConversationController(
         isMicrophonePaused = false
         watcherJob?.cancel()
         watcherJob = null
+        if (turnInFlight) {
+            turnInFlight = false
+            chat.stop()
+        }
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
@@ -171,7 +176,7 @@ class VoiceConversationController(
         }
     }
 
-    private fun submit(text: String) {
+    internal fun submit(text: String) {
         lastHeard = text
         state = VoiceState.Thinking
         var before = 0
@@ -179,6 +184,7 @@ class VoiceConversationController(
         // The rows at the moment of sending: the answer is what comes after them.
         watcherJob = scope.launch {
             var watcher: VoiceTurnWatcher? = null
+            var requestedStopForOldTurn = false
             var forwarded = ""
             var stream: ReplySpeaker.Stream? = null
             fun beginIfNeeded() {
@@ -213,14 +219,26 @@ class VoiceConversationController(
             chat.updates.collect { (messages, busy) ->
                 val observing = watcher
                 if (observing == null) {
+                    if (busy) {
+                        // Wait for an interrupted prior turn to settle before submitting
+                        // the next utterance so its completion cannot settle this watcher.
+                        if (!requestedStopForOldTurn) {
+                            requestedStopForOldTurn = true
+                            turnInFlight = false
+                            chat.stop()
+                        }
+                        return@collect
+                    }
                     before = messages.size
                     watcher = VoiceTurnWatcher(before)
+                    turnInFlight = true
                     chat.send(text)
                     return@collect
                 }
                 val reply = VoiceTurnWatcher.replyAfter(messages, before)
                 appendReply(reply)
                 val result = observing.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
+                turnInFlight = false
                 lastReply = result.text
                 if (result.text.isBlank() || isOutputMuted || !isActive) {
                     stream?.cancel()
@@ -252,8 +270,12 @@ class VoiceConversationController(
 
     /** Stops Hermes' speech and starts listening right away. */
     override fun interrupt() {
-        if (state == VoiceState.Thinking) chat.stop()
+        if (state == VoiceState.Thinking || turnInFlight) {
+            turnInFlight = false
+            chat.stop()
+        }
         watcherJob?.cancel()
+        watcherJob = null
         listen()
     }
 
@@ -275,7 +297,9 @@ class VoiceConversationController(
     override fun close() {
         isActive = false
         isListeningReady = false
+        turnInFlight = false
         watcherJob?.cancel()
+        watcherJob = null
         listener.cancel()
         speaker.stop()
         level = 0f

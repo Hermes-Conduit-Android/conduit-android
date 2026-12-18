@@ -280,4 +280,69 @@ class SpeechServerSpeechStreamTest {
         assertFalse(Character.isHighSurrogate(split.ready.last()))
         assertTrue(split.rest.startsWith(emoji))
     }
+
+    @Test fun finishWaitsForVerifiedPcmDeliveryOfLastSentence() = runBlocking {
+        val socket = FakeSocket()
+        val audio = mutableListOf<Byte>()
+        val enteredDelivery = java.util.concurrent.CountDownLatch(1)
+        val releaseDelivery = java.util.concurrent.CountDownLatch(1)
+        val out = SpeechServerSpeechStream(
+            socket = socket,
+            onStart = {},
+            onPcm16 = { pcm, _ ->
+                if (audio.isEmpty()) {
+                    enteredDelivery.countDown()
+                    releaseDelivery.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                audio += pcm.toList()
+            },
+        )
+        out.append("Hello. ")
+        val pcm1 = pcmBase64(1, 0)
+        val pcm2 = pcmBase64(2, 0)
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm1"}""")
+        out.onText("""{"type":"response.output_audio.delta","delta":"$pcm2"}""")
+        out.onText("""{"type":"response.output_audio_transcript.delta","delta":"Hello."}""")
+
+        val deliveryThread = Thread {
+            out.onText("""{"type":"response.done"}""")
+        }
+        deliveryThread.start()
+        assertTrue(enteredDelivery.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+        // finish() arrives while verified PCM is still being delivered to the player.
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { out.finish() }
+        assertFalse(finishing.isCompleted)
+        releaseDelivery.countDown()
+        deliveryThread.join(2_000)
+
+        assertTrue(finishing.await())
+        assertEquals(listOf<Byte>(1, 0, 2, 0), audio)
+    }
+
+    @Test fun responseAudioBudgetExceededFailsWithoutRetainingExcess() = runBlocking {
+        val socket = FakeSocket()
+        val audio = mutableListOf<Byte>()
+        val out = SpeechServerSpeechStream(
+            socket = socket,
+            onStart = {},
+            onPcm16 = { pcm, _ -> audio += pcm.toList() },
+            maxResponseAudioBytes = 4,
+        )
+        out.append("Hello.")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { out.finish() }
+        val chunk = pcmBase64(1, 0, 2, 0) // 4 bytes: fits within budget
+        out.onText("""{"type":"response.output_audio.delta","delta":"$chunk"}""")
+        // Next chunk pushes past the 4-byte budget and must fail immediately.
+        out.onText("""{"type":"response.output_audio.delta","delta":"${pcmBase64(3, 0)}"}""")
+        try {
+            finishing.await()
+            fail("audio exceeding per-response budget must fail")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("couldn't speak"))
+        }
+        assertTrue(audio.isEmpty())
+        assertEquals("response.cancel", socket.types().last())
+        assertTrue(socket.closed > 0)
+    }
 }

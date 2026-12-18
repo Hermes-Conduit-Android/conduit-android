@@ -391,6 +391,7 @@ class DashboardHttp(
         query: List<Pair<String, String>>,
         listener: WebSocketListener,
         pingIntervalMs: Long = 0L,
+        requireSecure: Boolean = false,
     ): WebSocket {
         val active = mode?.let {
             if (it is AuthMode.CookieSession) {
@@ -404,7 +405,7 @@ class DashboardHttp(
             scrapedToken ?: auth.loopbackToken()?.takeIf { it.isNotBlank() }?.also { scrapedToken = it }
                 ?: throw DashboardHttpException(401, ""),
         )
-        val url = auth.socketUrlFor(m, path, query)
+        val url = auth.socketUrlFor(m, path, query, requireSecure = requireSecure)
         val request = Request.Builder().url(url).header("X-Conduit-Client", "conduit").build()
         val pingMs = if (pingIntervalMs > 0L) pingIntervalMs else SOCKET_PING_SECONDS * 1_000L
         return client.newBuilder().pingInterval(pingMs, java.util.concurrent.TimeUnit.MILLISECONDS).build()

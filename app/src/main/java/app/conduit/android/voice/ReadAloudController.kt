@@ -110,17 +110,17 @@ class ReadAloudController(
         }
         val readable = SpokenText.dropMediaTags(content)
         if (autoId == null) {
+            if (state is State.Preparing || state is State.Playing) return
             if (readable.isBlank()) return
+            if (microphoneIsHeld()) return
             if (complete) {
-                if (microphoneIsHeld()) return
                 readFinishedReply(messageId, content)
                 return
             }
-            if (microphoneIsHeld()) return
             autoId = messageId
             autoForwarded = content
             autoDone = false
-            start(messageId, readable, finish = false)
+            start(messageId, content, finish = false)
             return
         }
         activeStream?.let { stream ->

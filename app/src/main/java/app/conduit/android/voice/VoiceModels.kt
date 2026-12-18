@@ -85,18 +85,153 @@ object SpokenText {
 
     fun filter(text: String): String = speakable(dropActions(dropMediaTags(text)))
 
-    /** Stateful streaming form of [filter] that holds incomplete action markers across chunks. */
+    /** Stateful streaming form of [filter] that holds incomplete media tags and action markers across chunks. */
     class StreamFilter {
         private val pending = StringBuilder()
-        private var previous: Char? = null
+        private var previousRaw: Char? = null
+        private var previousEmitted: Char? = null
+
+        private val mediaPending = StringBuilder()
+        private var mediaInTag = false
+        private var mediaTagLineStart = false
+        private var mediaLeadingSpaces = ""
+        private val mediaTrailingSpaces = StringBuilder()
+        private var mediaAwaitLineEnd = false
+        private var mediaAtLineStart = true
+        private var mediaPrevIsWord = false
 
         fun append(chunk: String): String {
             if (chunk.isEmpty()) return ""
-            pending.append(dropMediaTags(chunk))
+            pending.append(stripMedia(chunk, flush = false))
             return drain(flush = false)
         }
 
-        fun finish(): String = drain(flush = true)
+        fun finish(): String {
+            pending.append(stripMedia("", flush = true))
+            return drain(flush = true)
+        }
+
+        private enum class MediaMatch { Hold, TagStart, Literal, None }
+
+        private fun matchMediaAt(input: String, pos: Int, flush: Boolean): MediaMatch {
+            val rem = input.length - pos
+            if (rem < MEDIA_PREFIX.length) {
+                return if (!flush && MEDIA_PREFIX.startsWith(input.substring(pos))) MediaMatch.Hold else MediaMatch.None
+            }
+            if (!input.startsWith(MEDIA_PREFIX, pos)) return MediaMatch.None
+            val after = pos + MEDIA_PREFIX.length
+            if (after == input.length) return if (!flush) MediaMatch.Hold else MediaMatch.Literal
+            return if (!input[after].isWhitespace()) MediaMatch.TagStart else MediaMatch.Literal
+        }
+
+        private fun stripMedia(chunk: String, flush: Boolean): String {
+            val input = if (mediaPending.isEmpty()) chunk else mediaPending.toString() + chunk
+            mediaPending.setLength(0)
+            val out = StringBuilder()
+            var i = 0
+            while (i < input.length) {
+                if (mediaInTag) {
+                    while (i < input.length && !input[i].isWhitespace()) i++
+                    if (i == input.length) break
+                    mediaInTag = false
+                    if (mediaTagLineStart) {
+                        mediaAwaitLineEnd = true
+                        mediaTrailingSpaces.setLength(0)
+                    } else {
+                        mediaAtLineStart = false
+                    }
+                    continue
+                }
+                if (mediaAwaitLineEnd) {
+                    while (i < input.length && (input[i] == ' ' || input[i] == '\t')) {
+                        mediaTrailingSpaces.append(input[i++])
+                    }
+                    if (i == input.length) break
+                    mediaAwaitLineEnd = false
+                    mediaTagLineStart = false
+                    if (input[i] == '\n') {
+                        i++
+                        mediaLeadingSpaces = ""
+                        mediaTrailingSpaces.setLength(0)
+                        mediaAtLineStart = true
+                        mediaPrevIsWord = false
+                        continue
+                    }
+                    out.append(mediaLeadingSpaces).append(mediaTrailingSpaces)
+                    mediaLeadingSpaces = ""
+                    mediaTrailingSpaces.setLength(0)
+                    mediaAtLineStart = false
+                    mediaPrevIsWord = false
+                    continue
+                }
+                if (mediaAtLineStart) {
+                    var j = i
+                    while (j < input.length && (input[j] == ' ' || input[j] == '\t')) j++
+                    if (j == input.length) {
+                        if (!flush && j - i < MAX_HELD_INDENT) {
+                            mediaPending.append(input, i, input.length)
+                        } else {
+                            out.append(input, i, input.length)
+                            if (j > i) { mediaAtLineStart = false; mediaPrevIsWord = false }
+                        }
+                        break
+                    }
+                    when (matchMediaAt(input, j, flush)) {
+                        MediaMatch.Hold -> { mediaPending.append(input, i, input.length); break }
+                        MediaMatch.TagStart -> {
+                            mediaLeadingSpaces = input.substring(i, j)
+                            mediaInTag = true
+                            mediaTagLineStart = true
+                            i = j + MEDIA_PREFIX.length + 1
+                            continue
+                        }
+                        MediaMatch.Literal -> {
+                            val after = j + MEDIA_PREFIX.length
+                            out.append(input, i, after)
+                            i = after; mediaAtLineStart = false; mediaPrevIsWord = false
+                            continue
+                        }
+                        MediaMatch.None -> if (j > i) {
+                            out.append(input, i, j)
+                            i = j; mediaAtLineStart = false; mediaPrevIsWord = false
+                            continue
+                        }
+                    }
+                }
+                if (!mediaPrevIsWord && input[i] == 'M') {
+                    when (matchMediaAt(input, i, flush)) {
+                        MediaMatch.Hold -> { mediaPending.append(input, i, input.length); break }
+                        MediaMatch.TagStart -> {
+                            mediaInTag = true
+                            mediaTagLineStart = false
+                            i += MEDIA_PREFIX.length + 1
+                            continue
+                        }
+                        MediaMatch.Literal -> {
+                            val after = i + MEDIA_PREFIX.length
+                            out.append(input, i, after)
+                            i = after; mediaAtLineStart = false; mediaPrevIsWord = false
+                            continue
+                        }
+                        MediaMatch.None -> {}
+                    }
+                }
+                val c = input[i++]
+                out.append(c)
+                mediaAtLineStart = (c == '\n')
+                mediaPrevIsWord = isMediaWord(c)
+            }
+            if (flush) {
+                mediaInTag = false
+                mediaTagLineStart = false
+                mediaAwaitLineEnd = false
+                mediaLeadingSpaces = ""
+                mediaTrailingSpaces.setLength(0)
+            }
+            return out.toString()
+        }
+
+        private fun isMediaWord(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
         private fun drain(flush: Boolean): String {
             val text = pending.toString()
@@ -105,7 +240,7 @@ object SpokenText {
             val out = StringBuilder()
             var i = 0
             while (i < text.length) {
-                val before = if (out.isEmpty()) previous else out.last()
+                val before = if (out.isEmpty()) previousRaw else out.last()
                 val open = firstActionMarker(text, i, before)
                 if (open < 0) {
                     out.append(text, i, text.length)
@@ -113,7 +248,7 @@ object SpokenText {
                 }
                 val marker = text[open]
                 out.append(text, i, open)
-                when (val closing = closingMarker(marker, text, open + 1)) {
+                when (val closing = closingMarker(marker, text, open + 1, flush)) {
                     is Closing.Close -> {
                         val inner = text.substring(open + 1, closing.index)
                         if (isAction(inner)) out.append(' ') else out.append(text, open, closing.index + 1)
@@ -135,12 +270,18 @@ object SpokenText {
                     }
                 }
             }
+            if (out.isNotEmpty()) previousRaw = out.last()
             var emitted = speakable(out.toString())
-            if (previous == ' ' && emitted.startsWith(' ')) {
+            if (previousEmitted == ' ' && emitted.startsWith(' ')) {
                 emitted = emitted.trimStart(' ')
             }
-            if (emitted.isNotEmpty()) previous = emitted.last()
+            if (emitted.isNotEmpty()) previousEmitted = emitted.last()
             return emitted
+        }
+
+        private companion object {
+            const val MEDIA_PREFIX = "MEDIA:"
+            const val MAX_HELD_INDENT = 64
         }
     }
 
@@ -211,7 +352,7 @@ object SpokenText {
         data object None : Closing()
     }
 
-    private fun closingMarker(marker: Char, text: String, from: Int): Closing {
+    private fun closingMarker(marker: Char, text: String, from: Int, flush: Boolean = true): Closing {
         var index = from
         val limit = minOf(text.length, from + MAXIMUM_HELD_CHARACTERS - 1)
         while (index < limit) {
@@ -219,6 +360,9 @@ object SpokenText {
             if (c == '\n' || c == '\r') return Closing.None
             if (c != marker) { index++; continue }
             val next = index + 1
+            if (!flush && next == text.length && text.length - from < MAXIMUM_HELD_CHARACTERS - 1) {
+                return Closing.None
+            }
             if (next < text.length && text[next] == marker) { index = next + 1; continue }
             if (index > from && text[index - 1].isWhitespace()) {
                 if (next < text.length && !text[next].isWhitespace()) return Closing.Reopen(index)

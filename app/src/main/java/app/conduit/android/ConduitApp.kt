@@ -231,9 +231,10 @@ class ConduitApp : Application() {
                 connection.dashboardPluginRequest(method, path, profile, query, body)
             },
             profile = { connection.savedCredentials()?.profile ?: "default" },
-            openSocket = { path, profile, extraQuery, pingIntervalMs, listener ->
-                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, listener)
+            openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
+                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
             },
+            dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
         )
     }
 
@@ -328,6 +329,15 @@ class ConduitApp : Application() {
     /** The reply being read aloud, shared by every chat and the player bar. */
     lateinit var readAloud: app.conduit.android.voice.ReadAloudController
         private set
+
+    private fun stopReadAloudOnMain() {
+        if (!::readAloud.isInitialized) return
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            readAloud.stop()
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { readAloud.stop() }
+        }
+    }
 
     /** The dashboard and profile Conduit is signed in to now: where location and health may go. */
     private fun sharingDestination(): app.conduit.android.location.LocationBinding? {
@@ -786,7 +796,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
-            voiceBackend.resetSpeechFallback()
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
             DiagLog.beginChat()
             chatShortcuts.clear()
             screenQuestions.discardAll()
@@ -803,7 +814,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
-            voiceBackend.resetSpeechFallback()
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()
@@ -817,7 +829,8 @@ class ConduitApp : Application() {
         }
         connection.onProfileChanged = { profile ->
             hermesInboxStore.onProfileChanged(profile)
-            voiceBackend.resetSpeechFallback()
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
         }
         syncDirectNotificationRuntime()
 

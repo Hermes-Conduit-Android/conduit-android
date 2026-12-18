@@ -70,6 +70,7 @@ class ReplySpeaker(
     private var activeVoiceStream: VoiceSpeechStream? = null
     private val playerLock = Any()
     @Volatile private var pcm: PcmStreamPlayer? = null
+    private var pcmDiscarded = false
     private var player: MediaPlayer? = null
     private var playerFile: File? = null
     @Volatile private var startedSpeaking = false
@@ -193,12 +194,12 @@ class ReplySpeaker(
                         }
                         if (gen != generation) return
                         try {
-                            drainPcm()
+                            drainPcm(gen)
                         } catch (e: CancellationException) {
                             finishAfterCancelledStream(gen)
                             return
                         } catch (e: Throwable) {
-                            if (gen == generation && !hasStarted(gen) && output != VoiceSpeechOutput.OnDevice && spokenText.isNotEmpty()) {
+                            if (gen == generation && !discardPendingAudio(gen) && output != VoiceSpeechOutput.OnDevice && spokenText.isNotEmpty()) {
                                 try {
                                     val fallback = openDeviceStream(gen)
                                     activeVoiceStream = fallback
@@ -243,8 +244,12 @@ class ReplySpeaker(
         this.onEnd = onEnd
         isSpeaking = true
         isPaused = false
-        startedSpeaking = false
-        val gen = ++generation
+        val gen: Long
+        synchronized(playerLock) {
+            startedSpeaking = false
+            pcmDiscarded = false
+            gen = ++generation
+        }
         val stream = Stream(gen, output)
         current = stream
         stream.start()
@@ -341,7 +346,7 @@ class ReplySpeaker(
     }
 
     private fun stopInternal() {
-        generation++
+        synchronized(playerLock) { generation++ }
         val done = onEnd
         val stream = current
         current = null
@@ -361,12 +366,17 @@ class ReplySpeaker(
     private fun clear() {
         onStart = null; onEnd = null
         isSpeaking = false; isPaused = false
-        synchronized(playerLock) { startedSpeaking = false }
+        synchronized(playerLock) {
+            startedSpeaking = false
+            pcmDiscarded = false
+        }
     }
 
     private fun end(gen: Long, outcome: Outcome) {
-        if (gen != generation) return
-        generation++
+        synchronized(playerLock) {
+            if (gen != generation) return
+            generation++
+        }
         val done = onEnd
         current = null
         activeVoiceStream = null
@@ -379,7 +389,11 @@ class ReplySpeaker(
     }
 
     private fun hasStarted(gen: Long): Boolean = synchronized(playerLock) {
-        gen == generation && startedSpeaking
+        if (gen != generation) return false
+        if (startedSpeaking) return true
+        val progressed = pcm?.hasPlaybackStarted() == true
+        if (progressed) startedSpeaking = true
+        progressed
     }
 
     private fun started(gen: Long) {
@@ -414,18 +428,45 @@ class ReplySpeaker(
             onEncodedAudio = onEncoded,
             openOnDevice = openOnDevice,
             hasStartedPlayback = { hasStarted(gen) },
-            onDiscardPendingAudio = { releasePcm() },
+            onDiscardPendingAudio = { discardPendingAudio(gen) },
         )
     }
 
     private fun ensurePcmPlayer(gen: Long, sampleRate: Int): PcmStreamPlayer? = synchronized(playerLock) {
-        if (gen != generation) return null
+        if (gen != generation || pcmDiscarded) return null
         pcm?.let { return it }
         val player = PcmStreamPlayer(audioUsage, onPlaybackStarted = { started(gen) })
         player.start(sampleRate, rate)
         if (isPaused) player.pause()
         pcm = player
         player
+    }
+
+    /**
+     * Scopes pending PCM discard to [gen], atomically detaching the player and
+     * rejecting any late primary PCM for [gen]. Returns true if playback had
+     * already started (or if [gen] is stale) so fallback will never replay.
+     */
+    private fun discardPendingAudio(gen: Long): Boolean {
+        val old: PcmStreamPlayer?
+        var alreadyStarted: Boolean
+        synchronized(playerLock) {
+            if (gen != generation) return true
+            alreadyStarted = startedSpeaking
+            pcmDiscarded = true
+            old = pcm
+            pcm = null
+        }
+        if (old != null) {
+            val trackPlayed = runCatching { old.stopAndReportPlayed() }.getOrDefault(false)
+            if (trackPlayed) {
+                alreadyStarted = true
+                synchronized(playerLock) {
+                    if (gen == generation) startedSpeaking = true
+                }
+            }
+        }
+        return alreadyStarted
     }
 
     private fun releasePcm() {
@@ -437,8 +478,18 @@ class ReplySpeaker(
         runCatching { p?.stopNow() }
     }
 
-    private suspend fun drainPcm() {
-        val p = synchronized(playerLock) { pcm } ?: return
+    private fun releasePcmFor(gen: Long) {
+        val p = synchronized(playerLock) {
+            if (gen != generation) return
+            val old = pcm
+            pcm = null
+            old
+        }
+        runCatching { p?.stopNow() }
+    }
+
+    private suspend fun drainPcm(gen: Long) {
+        val p = synchronized(playerLock) { if (gen == generation) pcm else null } ?: return
         try {
             p.drainAndFinish()
         } catch (e: CancellationException) {
@@ -451,7 +502,7 @@ class ReplySpeaker(
     // --- on-device voice stream ---
 
     private fun openDeviceStream(gen: Long): VoiceSpeechStream {
-        releasePcm()
+        releasePcmFor(gen)
         val stream = DeviceStream(gen)
         deviceStream = stream
         return stream
@@ -660,7 +711,7 @@ class ReplySpeaker(
     private suspend fun playEncoded(gen: Long, audio: ByteArray) {
         if (gen != generation) throw CancellationException()
         withContext(Dispatchers.Main.immediate) {
-            releasePcm()
+            releasePcmFor(gen)
             suspendCancellableCoroutine<Unit> { continuation ->
                 if (gen != generation) {
                     continuation.resumeWithException(CancellationException())
@@ -674,7 +725,7 @@ class ReplySpeaker(
                     temp
                 } catch (e: Exception) {
                     createdFile?.delete()
-                    continuation.resumeWithException(IOException(tr("Hermes returned invalid fallback audio.")))
+                    continuation.resumeWithException(IOException(tr("Hermes returned invalid fallback audio."), e))
                     return@suspendCancellableCoroutine
                 }
                 val p = MediaPlayer()
@@ -727,7 +778,7 @@ class ReplySpeaker(
                             mp.start()
                             started(gen)
                         } catch (e: Exception) {
-                            finishError(IOException(tr("Hermes returned invalid fallback audio.")))
+                            finishError(IOException(tr("Hermes returned invalid fallback audio."), e))
                         }
                     }
                     p.setOnCompletionListener {
@@ -742,7 +793,7 @@ class ReplySpeaker(
                     }
                     p.prepareAsync()
                 } catch (e: Exception) {
-                    finishError(IOException(tr("Hermes returned invalid fallback audio.")))
+                    finishError(IOException(tr("Hermes returned invalid fallback audio."), e))
                 }
             }
         }

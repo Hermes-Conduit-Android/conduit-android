@@ -40,9 +40,10 @@ class HermesSpeechStream(
     private val finishIdleTimeoutMs: Long = FINISH_IDLE_TIMEOUT_MS,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val hasStartedPlayback: (() -> Boolean)? = null,
-    private val onDiscardPendingAudio: () -> Unit = {},
+    private val onDiscardPendingAudio: () -> Boolean = { false },
 ) : VoiceSpeechStream {
     private val lock = Any()
+    private val pcmLock = Any()
     private val result = CompletableDeferred<Boolean>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val allText = StringBuilder()
@@ -70,26 +71,27 @@ class HermesSpeechStream(
             if (fallbackMode) return
         }
         if (sendText(buildJsonObject { put("text", text) })) return
-        val played = hasPlayedAudio()
-        val error = synchronized(lock) {
-            if (cancelledByClient) throw CancellationException()
-            terminalError?.let { throw it }
-            if (terminal) throw CancellationException()
-            if (played) IOException(tr("Lost the connection to Hermes speech."))
-            else {
+        when (tryEnterFallback()) {
+            FallbackTransition.Ignored -> {
+                synchronized(lock) {
+                    if (cancelledByClient) throw CancellationException()
+                    terminalError?.let { throw it }
+                    if (terminal) throw CancellationException()
+                }
+                return
+            }
+            FallbackTransition.AlreadyPlayed -> {
+                val error = IOException(tr("Lost the connection to Hermes speech."))
+                fail(error)
+                throw error
+            }
+            FallbackTransition.Entered -> {
                 // The socket never carried speech (a refused handshake or an
                 // early drop). The text is already kept for the one-shot fallback.
-                fallbackMode = true
-                null
+                socket.close()
+                if (synchronized(lock) { finishRequested }) launchFallbackIfNeeded()
             }
         }
-        if (error != null) {
-            fail(error)
-            throw error
-        }
-        onDiscardPendingAudio()
-        socket.close()
-        if (synchronized(lock) { finishRequested }) launchFallbackIfNeeded()
     }
 
     override suspend fun finish(): Boolean {
@@ -162,33 +164,48 @@ class HermesSpeechStream(
 
     /** The socket failed, closed early, or its keepalive ping went unanswered. */
     fun onTransportFailure() {
-        val played = hasPlayedAudio()
-        val lostAfterAudio: Boolean
-        val fallbackNow: Boolean
-        val enteredFallback: Boolean
-        synchronized(lock) {
-            if (terminal || cancelledByClient || fallbackMode) return
-            if (played) {
-                if (!finishRequested) {
-                    pathLost = true
-                    return
+        when (tryEnterFallback()) {
+            FallbackTransition.Ignored -> return
+            FallbackTransition.Entered -> {
+                if (synchronized(lock) { finishRequested }) launchFallbackIfNeeded()
+            }
+            FallbackTransition.AlreadyPlayed -> {
+                val failNow = synchronized(lock) {
+                    if (terminal || cancelledByClient || fallbackMode) return
+                    if (!finishRequested) {
+                        pathLost = true
+                        false
+                    } else {
+                        true
+                    }
                 }
-                lostAfterAudio = true
-                fallbackNow = false
-                enteredFallback = false
-            } else {
-                fallbackMode = true
-                lostAfterAudio = false
-                fallbackNow = finishRequested
-                enteredFallback = true
+                if (failNow) fail(IOException(tr("Lost the connection to Hermes speech.")))
             }
         }
-        if (enteredFallback) onDiscardPendingAudio()
-        if (lostAfterAudio) {
-            fail(IOException(tr("Lost the connection to Hermes speech.")))
-        } else if (fallbackNow) {
-            launchFallbackIfNeeded()
+    }
+
+    private enum class FallbackTransition { Entered, AlreadyPlayed, Ignored }
+
+    /**
+     * Atomically invalidates primary PCM delivery and discards unheard queued
+     * audio under [pcmLock] so late primary PCM callbacks cannot run after
+     * fallback begins.
+     */
+    private fun tryEnterFallback(): FallbackTransition = synchronized(pcmLock) {
+        val canTry = synchronized(lock) {
+            if (terminal || cancelledByClient || fallbackMode) return FallbackTransition.Ignored
+            if (hasPlayedAudio()) false
+            else {
+                fallbackMode = true
+                true
+            }
         }
+        if (!canTry) return FallbackTransition.AlreadyPlayed
+        if (onDiscardPendingAudio()) {
+            synchronized(lock) { fallbackMode = false }
+            return FallbackTransition.AlreadyPlayed
+        }
+        FallbackTransition.Entered
     }
 
     private fun hasPlayedAudio(): Boolean = hasStartedPlayback?.invoke() ?: synchronized(lock) { receivedPCM }
@@ -216,27 +233,33 @@ class HermesSpeechStream(
                 }
                 ensureStarted(rate)
             }
-            "end" -> completeSuccess(synchronized(lock) { receivedPCM })
-            "fallback" -> {
-                val played = hasPlayedAudio()
-                var lostAfterAudio = false
-                val startNow = synchronized(lock) {
+            "end" -> {
+                val silentNonEmpty = synchronized(lock) {
                     if (terminal || cancelledByClient || fallbackMode) return
-                    if (played) {
-                        lostAfterAudio = true
-                        false
-                    } else {
-                        fallbackMode = true
-                        finishRequested
-                    }
+                    !receivedPCM && allText.isNotBlank()
                 }
-                if (lostAfterAudio) {
-                    fail(IOException(tr("Lost the connection to Hermes speech.")))
+                if (!silentNonEmpty) {
+                    completeSuccess(synchronized(lock) { receivedPCM })
                     return
                 }
-                onDiscardPendingAudio()
-                socket.close()
-                if (startNow) launchFallbackIfNeeded()
+                when (tryEnterFallback()) {
+                    FallbackTransition.Ignored -> return
+                    FallbackTransition.AlreadyPlayed -> completeSuccess(true)
+                    FallbackTransition.Entered -> {
+                        socket.close()
+                        if (synchronized(lock) { finishRequested }) launchFallbackIfNeeded()
+                    }
+                }
+            }
+            "fallback" -> {
+                when (tryEnterFallback()) {
+                    FallbackTransition.Ignored -> return
+                    FallbackTransition.AlreadyPlayed -> fail(IOException(tr("Lost the connection to Hermes speech.")))
+                    FallbackTransition.Entered -> {
+                        socket.close()
+                        if (synchronized(lock) { finishRequested }) launchFallbackIfNeeded()
+                    }
+                }
             }
             "error" -> {
                 val message = (frame["message"] as? JsonPrimitive)?.contentOrNull
@@ -246,37 +269,35 @@ class HermesSpeechStream(
     }
 
     private fun emitPcm(bytes: ByteArray) {
-        val rate: Int
-        val wasStarted: Boolean
-        synchronized(lock) {
-            if (terminal || cancelledByClient || fallbackMode) return
-            rate = sampleRate
-            wasStarted = started
-        }
-        ensureStarted(rate)
-        if (!wasStarted) {
-            // ensureStarted may have failed the stream (onStart threw).
-            if (synchronized(lock) { terminal || cancelledByClient }) return
-        }
-        synchronized(lock) {
-            if (terminal || cancelledByClient || fallbackMode) return
-            receivedPCM = true
-        }
-        try {
-            onPcm16(bytes, rate)
-        } catch (e: CancellationException) {
-            fail(e)
-            return
-        } catch (e: Exception) {
-            fail(e)
-            return
+        synchronized(pcmLock) {
+            val rate: Int
+            synchronized(lock) {
+                if (terminal || cancelledByClient || fallbackMode) return
+                rate = sampleRate
+            }
+            ensureStartedLocked(rate)
+            synchronized(lock) {
+                if (terminal || cancelledByClient || fallbackMode) return
+                receivedPCM = true
+            }
+            try {
+                onPcm16(bytes, rate)
+            } catch (e: CancellationException) {
+                fail(e)
+            } catch (e: Exception) {
+                fail(e)
+            }
         }
     }
 
     private fun ensureStarted(rate: Int) {
+        synchronized(pcmLock) { ensureStartedLocked(rate) }
+    }
+
+    private fun ensureStartedLocked(rate: Int) {
         val call: Boolean
         synchronized(lock) {
-            if (terminal || cancelledByClient) return
+            if (terminal || cancelledByClient || fallbackMode) return
             call = !started
             if (call) started = true
         }
@@ -300,18 +321,13 @@ class HermesSpeechStream(
     }
 
     private fun finishSendFailed(error: Throwable) {
-        val played = hasPlayedAudio()
-        val pcm = synchronized(lock) {
-            if (terminal || cancelledByClient) return
-            if (played) true else {
-                fallbackMode = true
-                false
+        when (tryEnterFallback()) {
+            FallbackTransition.Ignored -> return
+            FallbackTransition.AlreadyPlayed -> fail(error)
+            FallbackTransition.Entered -> {
+                socket.close()
+                launchFallbackIfNeeded()
             }
-        }
-        if (pcm) fail(error) else {
-            onDiscardPendingAudio()
-            socket.close()
-            launchFallbackIfNeeded()
         }
     }
 
@@ -332,19 +348,14 @@ class HermesSpeechStream(
                 if (synchronized(lock) { terminal || cancelledByClient }) return@launch
                 if (synchronized(lock) { nowMs() - lastActivityMs >= finishIdleTimeoutMs }) break
             }
-            val played = hasPlayedAudio()
-            val action = synchronized(lock) {
-                if (terminal || cancelledByClient) return@launch
-                if (fallbackAttempted) return@launch
-                if (played) 1 else {
-                    fallbackMode = true
-                    2
+            if (synchronized(lock) { terminal || cancelledByClient || fallbackAttempted }) return@launch
+            when (tryEnterFallback()) {
+                FallbackTransition.Ignored -> return@launch
+                FallbackTransition.AlreadyPlayed -> fail(IOException(tr("Hermes speech streaming timed out.")))
+                FallbackTransition.Entered -> {
+                    socket.close()
+                    launchFallbackIfNeeded()
                 }
-            }
-            if (action == 1) fail(IOException(tr("Hermes speech streaming timed out.")))
-            else {
-                onDiscardPendingAudio()
-                launchFallbackIfNeeded()
             }
         }
     }
@@ -357,6 +368,10 @@ class HermesSpeechStream(
             text = allText.toString()
         }
         idleJob?.cancel(); idleJob = null
+        if (text.isBlank()) {
+            completeSuccess(false)
+            return
+        }
         fallbackJob = scope.launch {
             try {
                 val data = fallback(text)

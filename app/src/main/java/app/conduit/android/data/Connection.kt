@@ -499,6 +499,7 @@ class Connection(
         _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+        val previousProfile = credentials?.profile
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
         signedIn = true
         credentials = c
@@ -512,6 +513,8 @@ class Connection(
         publishStatus()
         if (previousDashboard != null && previousDashboard != nextDashboard) {
             onDashboardChanged?.invoke(nextDashboard)
+        } else if (previousProfile != null && previousProfile != c.profile) {
+            onProfileChanged?.invoke(c.profile)
         }
     }
 
@@ -2113,16 +2116,23 @@ class Connection(
      * does when a ticket or URL fails).
      */
     suspend fun openAudioSocket(path: String, profile: String, listener: okhttp3.WebSocketListener): okhttp3.WebSocket? =
-        openAudioSocket(path, profile, emptyList(), 0L, listener)
+        openAudioSocket(path, profile, emptyList(), 0L, false, listener)
 
     suspend fun openAudioSocket(
         path: String,
         profile: String,
         extraQuery: List<Pair<String, String>> = emptyList(),
         pingIntervalMs: Long = 0L,
+        requireSecure: Boolean = false,
         listener: okhttp3.WebSocketListener,
     ): okhttp3.WebSocket? = try {
-        restClient().openSocket(path, listOf("profile" to profile) + extraQuery, listener, pingIntervalMs)
+        restClient().openSocket(
+            path,
+            listOf("profile" to profile) + extraQuery,
+            listener,
+            pingIntervalMs,
+            requireSecure = requireSecure,
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {

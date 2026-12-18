@@ -15,7 +15,7 @@ class FallbackSpeechStream private constructor(
     private val onStart: (Int) -> Unit,
     private val onPcm16: (ByteArray, Int) -> Unit,
     private val hasStartedPlayback: (() -> Boolean)?,
-    private val onDiscardPendingAudio: () -> Unit,
+    private val onDiscardPendingAudio: () -> Boolean,
 ) : VoiceSpeechStream {
     private val lock = Any()
     private val buffered = StringBuilder()
@@ -96,8 +96,11 @@ class FallbackSpeechStream private constructor(
             failed
         }
         synchronized(lock) { current }?.cancel()
-        onDiscardPendingAudio()
+        val alreadyPlayed = hasAudioStarted() || onDiscardPendingAudio()
+        if (alreadyPlayed) throw error
         val saved = synchronized(lock) {
+            if (cancelled) throw CancellationException()
+            if (usingFallback) return
             usingFallback = true
             buffered.toString()
         }
@@ -131,7 +134,7 @@ class FallbackSpeechStream private constructor(
             onEncodedAudio: suspend (ByteArray) -> Unit,
             onFallback: (Throwable) -> Unit = {},
             hasStartedPlayback: (() -> Boolean)? = null,
-            onDiscardPendingAudio: () -> Unit = {},
+            onDiscardPendingAudio: () -> Boolean = { false },
         ): VoiceSpeechStream {
             val stream = FallbackSpeechStream(
                 openOnDevice = onDevice,

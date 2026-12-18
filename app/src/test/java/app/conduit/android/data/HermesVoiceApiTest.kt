@@ -18,8 +18,10 @@ import java.util.Base64
 
 class HermesVoiceApiTest {
     private class Fake(val answer: JsonObject) : DashboardRequest {
+        var calls = 0
         var method = ""; var path = ""; var profile = ""; var body: JsonObject? = null
         override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject {
+            calls++
             this.method = method; this.path = path; this.profile = profile; this.body = body
             return answer
         }
@@ -191,7 +193,7 @@ class HermesVoiceApiTest {
         val api = HermesVoiceApi(
             request = fake,
             profile = { "work" },
-            openSocket = { _, _, _, _, _ -> null },
+            openSocket = { _, _, _, _, _, _ -> null },
         )
         val stream = api.openSpeechStream(
             output = VoiceSpeechOutput.Hermes,
@@ -215,7 +217,7 @@ class HermesVoiceApiTest {
         val api = HermesVoiceApi(
             request = Fake(buildJsonObject { }),
             profile = { "work" },
-            openSocket = { _, _, _, _, _ -> throw kotlinx.coroutines.CancellationException("cancelled") },
+            openSocket = { _, _, _, _, _, _ -> throw kotlinx.coroutines.CancellationException("cancelled") },
         )
         try {
             api.openSpeechStream(
@@ -249,7 +251,7 @@ class HermesVoiceApiTest {
         val api = HermesVoiceApi(
             request = Fake(buildJsonObject { put("data_url", url) }),
             profile = { "work" },
-            openSocket = { _, _, _, _, listener ->
+            openSocket = { _, _, _, _, _, listener ->
                 capturedListener = listener
                 fakeSocket
             },
@@ -267,6 +269,137 @@ class HermesVoiceApiTest {
         assertTrue(closeCalls > 0)
         assertFalse(stream.finish())
         assertTrue(encoded!!.contentEquals(audio))
+    }
+
+    @Test fun delayedOneShotSpeechRefusesToSendAfterDashboardOrProfileChange() = runBlocking {
+        val audio = byteArrayOf(5, 6, 7)
+        val url = "data:audio/mpeg;base64," + Base64.getEncoder().encodeToString(audio)
+        val fake = Fake(buildJsonObject { put("data_url", url) })
+        var activeProfile = "work"
+        var activeDashboard = "https://dash-a.example"
+        var capturedListener: okhttp3.WebSocketListener? = null
+        val fakeSocket = object : okhttp3.WebSocket {
+            override fun request() = okhttp3.Request.Builder().url("https://dash-a.example").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+
+        // 1. openSocket == null path
+        val noSocketApi = HermesVoiceApi(
+            request = fake,
+            profile = { activeProfile },
+            dashboardScope = { activeDashboard },
+        )
+        val s1 = noSocketApi.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = false,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { RecordingStream() },
+        )
+        s1.append("Secret from dashboard A.")
+        activeDashboard = "https://dash-b.example"
+        try {
+            s1.finish()
+            fail("delayed speak after dashboard switch must cancel")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        assertEquals(0, fake.calls)
+
+        // 2. openSocket returns null path (profile switch)
+        activeDashboard = "https://dash-a.example"
+        val nullSocketApi = HermesVoiceApi(
+            request = fake,
+            profile = { activeProfile },
+            openSocket = { _, _, _, _, _, _ -> null },
+            dashboardScope = { activeDashboard },
+        )
+        val s2 = nullSocketApi.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { RecordingStream() },
+        )
+        s2.append("Secret from work profile.")
+        activeProfile = "personal"
+        try {
+            s2.finish()
+            fail("delayed speak after profile switch must cancel")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        assertEquals(0, fake.calls)
+
+        // 3. HermesSpeechStream fallback path after onDestinationChanged (even returning to same name)
+        activeProfile = "work"
+        val streamApi = HermesVoiceApi(
+            request = fake,
+            profile = { activeProfile },
+            openSocket = { _, _, _, _, _, listener ->
+                capturedListener = listener
+                fakeSocket
+            },
+            dashboardScope = { activeDashboard },
+        )
+        val s3 = streamApi.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { RecordingStream() },
+        )
+        s3.append("Secret from first session.")
+        streamApi.onDestinationChanged()
+        capturedListener!!.onClosed(fakeSocket, 1000, "closed")
+        try {
+            s3.finish()
+            fail("delayed HermesSpeechStream fallback after destination change must cancel")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+        assertEquals(0, fake.calls)
+    }
+
+    @Test fun speechStreamsRequireSecureSocketsWhileLiveTranscriptionPreservesConfiguredScheme() = runBlocking {
+        val observed = mutableListOf<Pair<String, Boolean>>()
+        val api = HermesVoiceApi(
+            request = Fake(buildJsonObject { }),
+            profile = { "work" },
+            openSocket = { path, _, _, _, requireSecure, _ ->
+                observed += path to requireSecure
+                null
+            },
+        )
+        api.openLiveTranscription(16_000) {}
+        api.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = false,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { RecordingStream() },
+        ).cancel()
+        api.openSpeechStream(
+            output = VoiceSpeechOutput.SpeechServer,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { RecordingStream() },
+        ).cancel()
+        assertEquals(
+            listOf(
+                "/api/audio/transcribe-stream" to false,
+                "/api/audio/speak-stream" to true,
+                "/api/plugins/conduit_push/local-live/socket" to true,
+            ),
+            observed,
+        )
     }
 
 }

@@ -35,13 +35,16 @@ class SpeechServerSpeechStream(
     private val onPcm16: (ByteArray, Int) -> Unit,
     private val idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val maxResponseAudioBytes: Int = MAX_RESPONSE_AUDIO_BYTES,
 ) : VoiceSpeechStream {
     private val lock = Any()
     private val result = CompletableDeferred<Boolean>()
     private val pending = StringBuilder()
     private val queued = ArrayDeque<String>()
     private val pendingAudio = ArrayList<ByteArray>()
+    private var pendingAudioBytes = 0
     private var speaking: String? = null
+    private var deliveringAudio = false
     private var spokenTranscript = ""
     private var responseHadAudio = false
     private var finishRequested = false
@@ -90,7 +93,7 @@ class SpeechServerSpeechStream(
                 if (comparable(words).isNotEmpty()) queued.addLast(words)
             }
             frames = nextFramesLocked()
-            if (speaking == null && queued.isEmpty()) {
+            if (speaking == null && !deliveringAudio && queued.isEmpty()) {
                 doneNow = true
             } else {
                 lastActivityMs = nowMs()
@@ -179,10 +182,19 @@ class SpeechServerSpeechStream(
 
     private fun handleSpeech(pcm: ByteArray) {
         if (pcm.isEmpty()) return
+        var overflow = false
         synchronized(lock) {
             if (terminal || speaking == null) return
-            pendingAudio += pcm
-            responseHadAudio = true
+            if (pcm.size > maxResponseAudioBytes - pendingAudioBytes) {
+                overflow = true
+            } else {
+                pendingAudio += pcm
+                pendingAudioBytes += pcm.size
+                responseHadAudio = true
+            }
+        }
+        if (overflow) {
+            fail(IOException(tr("Your speech server couldn't speak the reply.")), cancelResponse = true)
         }
     }
 
@@ -232,7 +244,7 @@ class SpeechServerSpeechStream(
     }
 
     private fun nextFramesLocked(): List<JsonObject> {
-        if (terminal || speaking != null || queued.isEmpty()) return emptyList()
+        if (terminal || speaking != null || deliveringAudio || queued.isEmpty()) return emptyList()
         val words = queued.removeFirst()
         speaking = words
         spokenTranscript = ""
@@ -244,6 +256,7 @@ class SpeechServerSpeechStream(
         var markedFailure: Throwable? = null
         var cancelFirst = false
         var verifiedAudio: List<ByteArray> = emptyList()
+        var delivering = false
         var frames: List<JsonObject> = emptyList()
         var completeNow = false
         synchronized(lock) {
@@ -262,20 +275,22 @@ class SpeechServerSpeechStream(
                 }
                 if (markedFailure != null) {
                     pendingAudio.clear()
+                    pendingAudioBytes = 0
                     terminal = true
                     terminalError = markedFailure
                 } else {
                     verifiedAudio = pendingAudio.toList()
                     pendingAudio.clear()
+                    pendingAudioBytes = 0
                     speaking = null
                     spokenTranscript = ""
                     responseHadAudio = false
-                    frames = nextFramesLocked()
-                    completeNow = finishRequested && speaking == null && queued.isEmpty()
+                    deliveringAudio = true
+                    delivering = true
                 }
             } else {
                 frames = nextFramesLocked()
-                completeNow = finishRequested && speaking == null && queued.isEmpty()
+                completeNow = finishRequested && speaking == null && !deliveringAudio && queued.isEmpty()
             }
         }
         val error = markedFailure
@@ -285,7 +300,19 @@ class SpeechServerSpeechStream(
             result.completeExceptionally(error)
             return
         }
-        emitVerifiedSpeech(verifiedAudio)
+        if (delivering) {
+            try {
+                emitVerifiedSpeech(verifiedAudio)
+            } finally {
+                synchronized(lock) {
+                    deliveringAudio = false
+                    if (!terminal) {
+                        frames = nextFramesLocked()
+                        completeNow = finishRequested && speaking == null && queued.isEmpty()
+                    }
+                }
+            }
+        }
         if (synchronized(lock) { terminal }) return
         for (frame in frames) send(frame)
         if (completeNow) completeSuccess(synchronized(lock) { receivedPCM })
@@ -316,6 +343,7 @@ class SpeechServerSpeechStream(
         synchronized(lock) {
             if (terminal) return
             pendingAudio.clear()
+            pendingAudioBytes = 0
             terminal = true
             terminalError = null
         }
@@ -328,6 +356,7 @@ class SpeechServerSpeechStream(
         synchronized(lock) {
             if (terminal) return
             pendingAudio.clear()
+            pendingAudioBytes = 0
             terminal = true
             terminalError = error
             sendCancel = cancelResponse && speaking != null
@@ -344,6 +373,9 @@ class SpeechServerSpeechStream(
         const val SAMPLE_RATE = 24_000
         const val MAXIMUM_CHUNK_CHARACTERS = 280
         const val IDLE_TIMEOUT_MS = 20_000L
+
+        /** Per-sentence PCM verification budget (~87 s of 24 kHz 16-bit mono PCM). */
+        const val MAX_RESPONSE_AUDIO_BYTES = 4 * 1024 * 1024
 
         data class SentenceSplit(val ready: String, val rest: String) {
             val first: String get() = ready

@@ -566,6 +566,7 @@ fun ChatScreen(
     LaunchedEffect(replyAfterLastUser?.first, replyAfterLastUser?.second, turnStreaming, voiceOpen) {
         val controller = conduitApp?.readAloud ?: return@LaunchedEffect
         if (voiceOpen) {
+            autoReadId?.let { controller.cancelAutoRead(it) }
             autoReadId = null
             observedTurn = false
             return@LaunchedEffect

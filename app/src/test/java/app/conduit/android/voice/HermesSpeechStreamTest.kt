@@ -267,4 +267,81 @@ class HermesSpeechStreamTest {
         assertTrue(socket.texts.isEmpty())
         assertTrue(socket.closed > 0)
     }
+
+    @Test fun silentEndForNonEmptyReplyTriggersOneShotFallback() = runBlocking {
+        val socket = FakeSocket()
+        val fallbackText = mutableListOf<String>()
+        val encoded = mutableListOf<ByteArray>()
+        val s = stream(socket, fallbackText = fallbackText, encoded = encoded)
+        s.append("Hello.")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { s.finish() }
+        s.onText("""{"type":"end"}""")
+        assertFalse(finishing.await())
+        assertEquals(listOf("Hello."), fallbackText)
+        assertEquals(1, encoded.size)
+    }
+
+    @Test fun silentEndForEmptyReplyCompletesNormallyWithoutFallback() = runBlocking {
+        val socket = FakeSocket()
+        val fallbackText = mutableListOf<String>()
+        val encoded = mutableListOf<ByteArray>()
+        val s = stream(socket, fallbackText = fallbackText, encoded = encoded)
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { s.finish() }
+        s.onText("""{"type":"end"}""")
+        assertFalse(finishing.await())
+        assertTrue(fallbackText.isEmpty())
+        assertTrue(encoded.isEmpty())
+    }
+
+    @Test fun discardReportingPlaybackStartedAbortsOneShotFallback() = runBlocking {
+        val socket = FakeSocket()
+        val fallbackText = mutableListOf<String>()
+        val encoded = mutableListOf<ByteArray>()
+        val s = HermesSpeechStream(
+            socket = socket,
+            fallback = { text -> fallbackText += text; byteArrayOf(7, 8) },
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { encoded += it },
+            hasStartedPlayback = { false },
+            onDiscardPendingAudio = { true },
+        )
+        s.append("Hello.")
+        s.onBinary(byteArrayOf(1, 0))
+        s.onText("""{"type":"fallback"}""")
+        try {
+            s.finish()
+            fail("playback started at discard must fail instead of falling back")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("Lost the connection to Hermes speech"))
+        }
+        assertTrue(fallbackText.isEmpty())
+        assertTrue(encoded.isEmpty())
+    }
+
+    @Test fun latePcmAfterFallbackTransitionIsRejected() = runBlocking {
+        val socket = FakeSocket()
+        val pcm = mutableListOf<ByteArray>()
+        val started = mutableListOf<Int>()
+        val fallbackText = mutableListOf<String>()
+        val encoded = mutableListOf<ByteArray>()
+        val s = HermesSpeechStream(
+            socket = socket,
+            fallback = { text -> fallbackText += text; byteArrayOf(7, 8) },
+            onStart = { started += it },
+            onPcm16 = { data, _ -> pcm += data },
+            onEncodedAudio = { encoded += it },
+            hasStartedPlayback = { false },
+            onDiscardPendingAudio = { false },
+        )
+        s.append("Hello.")
+        s.onTransportFailure()
+        s.onText("""{"type":"start","sample_rate":24000}""")
+        s.onBinary(byteArrayOf(1, 0, 2, 0))
+        assertFalse(s.finish())
+        assertTrue(started.isEmpty())
+        assertTrue(pcm.isEmpty())
+        assertEquals(listOf("Hello."), fallbackText)
+        assertEquals(1, encoded.size)
+    }
 }

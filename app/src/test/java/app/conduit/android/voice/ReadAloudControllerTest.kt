@@ -43,7 +43,7 @@ class ReadAloudControllerTest {
                     onEncodedAudio: suspend (ByteArray) -> Unit,
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Unit,
+                    onDiscardPendingAudio: () -> Boolean,
                 ) = RecordingStream(appended, finishes)
             }
         }
@@ -133,6 +133,74 @@ class ReadAloudControllerTest {
             controller.readReplyUpdate("m1", "Hello. *sets down the gavel* Goodbye.", complete = true)
             ShadowLooper.idleMainLooper()
             assertEquals("Hello. Goodbye.", appended.joinToString(""))
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `automatic streaming preserves active manual playback`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = VoicePrefs(app)
+        prefs.readRepliesAloud = true
+        prefs.speechOutput = VoiceSpeechOutput.Hermes
+        val opened = mutableListOf<String>()
+        var cancelledManual = false
+        val pendingFinish = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = ReadAloudController(app, prefs) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf()
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Boolean,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) { opened += text }
+                    override suspend fun finish(): Boolean = pendingFinish.await()
+                    override fun cancel() { cancelledManual = true }
+                }
+            }
+        }
+        try {
+            // Manual playback of reply A from its speaker button (autoId is null).
+            controller.toggle("reply-a", "Manual reply A.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(true, controller.isActive("reply-a"))
+
+            // First partial update for reply B must not interrupt manual reply A.
+            controller.readReplyUpdate("reply-b", "Streaming reply B", complete = false)
+            controller.readReplyUpdate("reply-b", "Streaming reply B done.", complete = true)
+            ShadowLooper.idleMainLooper()
+
+            assertEquals(true, controller.isActive("reply-a"))
+            assertFalse(controller.isActive("reply-b"))
+            assertFalse(cancelledManual)
+            assertEquals(listOf("Manual reply A."), opened)
+        } finally {
+            pendingFinish.complete(false)
+            controller.release()
+        }
+    }
+
+    @Test fun `chunked auto read suppresses split media tag starting in first update`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello. MEDIA:/tmp/", complete = false)
+            controller.readReplyUpdate("m1", "Hello. MEDIA:/tmp/photo.png\nDone.", complete = true)
+            ShadowLooper.idleMainLooper()
+            val spoken = appended.joinToString("")
+            assertFalse(spoken.contains("photo.png"))
+            assertFalse(spoken.contains("MEDIA"))
+            assertEquals("Hello. \nDone.", spoken)
             assertEquals(1, finishes.size)
         } finally {
             controller.release()
