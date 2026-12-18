@@ -303,10 +303,13 @@ device cannot scan, the sheet says to type or paste the address instead.
 A message sent while the connection is down waits in the chat ("Sends when
 connected"). Waiting messages are saved on the phone (`held-sends.json`,
 deleted on Sign Out), so they survive the app being closed. When the
-connection comes up, the chat sends its own if it is open; otherwise the app
-resumes the chat and sends them in the order they were typed. A message
-that may already have reached Hermes (the connection dropped mid-send) is
-left for its chat, which checks the transcript before sending it again.
+connection comes up, an open chat sends its own. For a chat no screen has
+open, the app resumes it and sends its plain messages in the order they were
+typed, only to the dashboard they were written for; each stays saved until
+its send returns. Steer, queue and interrupt messages, and one that may
+already have reached Hermes (a timeout or a dropped answer), wait for their
+chat, which checks the transcript before sending again. A chat opened while
+the app is sending its messages waits for it, so order holds.
 
 ### Thinking orbs (activity-mapped working states)
 

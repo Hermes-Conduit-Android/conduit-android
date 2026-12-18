@@ -894,6 +894,7 @@ class ConduitApp : Application() {
                     if (state == SocketState.Open) {
                         appScope.launch {
                             HeldSends.sendWaiting(
+                                dashboard = { (connection.savedCredentials() ?: credentialStore.load())?.baseUrl },
                                 resume = { stored, profile -> connection.resume(stored, profile).ids.live },
                                 send = { live, text -> connection.send(live, text) },
                             )

@@ -72,6 +72,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -1711,6 +1712,7 @@ class ChatViewModel(
             draftText = draftText,
             replyQuote = reference?.text,
             profile = activeProfile,
+            dashboard = connection.savedCredentials()?.baseUrl,
         )
         HeldSends.add(heldKey, held)
         // A message that waits says why: a reconnect kept quiet after coming
@@ -2922,7 +2924,16 @@ class ChatViewModel(
      */
     private suspend fun deliverHeld(batch: List<HeldSends.Held>, target: String) {
         val key = heldKey
+        // The app may be sending this chat's older messages: they go first.
+        HeldSends.awaitIdle(key)
         for (held in batch) {
+            val current = HeldSends.all(key).firstOrNull { it.id == held.id }
+            if (current == null) {
+                markHeldDelivered(held.id)   // the app sent it
+                continue
+            }
+            // The app's send may have reached Hermes: the next resume checks the transcript first.
+            if (current.possiblySent && !held.possiblySent) return
             try {
                 deliver(target, held.mode, held.text)
                 HeldSends.remove(key, held.id)
@@ -3261,6 +3272,8 @@ object HeldSends {
         val replyQuote: String? = null,
         /** The profile the chat is resumed in (a bot's chat lives in its own). */
         val profile: String? = null,
+        /** The dashboard (its address) the message was written for; only that one is sent it. */
+        val dashboard: String? = null,
     )
 
     private val bySession = mutableMapOf<String, MutableList<Held>>()
@@ -3268,15 +3281,22 @@ object HeldSends {
     /** The chat each open chat screen shows; that screen sends its own held messages. */
     private val screens = mutableMapOf<Any, String>()
 
+    /** The chats [sendWaiting] is sending now; a screen opened on one waits, so order holds. */
+    private val sending = MutableStateFlow<Set<String>>(emptySet())
+
     /** Where the held messages are saved; null keeps them in memory only. */
     private var file: File? = null
 
-    /** Saves to [to] from now on, after reading what an earlier run left there. */
+    /** Saves to [to] from now on, after merging in what an earlier run left there. */
     @Synchronized
     fun persistTo(to: File?) {
         file = to
         val saved = runCatching { Json.decodeFromString<Map<String, List<Held>>>(to!!.readText()) }.getOrNull() ?: return
-        saved.forEach { (key, list) -> list.forEach { held -> add(key, held) } }
+        saved.forEach { (key, list) ->
+            val dest = bySession.getOrPut(key) { mutableListOf() }
+            list.forEach { held -> if (dest.none { it.id == held.id }) dest += held }
+        }
+        save()
     }
 
     private fun save() {
@@ -3327,50 +3347,76 @@ object HeldSends {
         if (sessionKey.isNullOrBlank()) screens.remove(screen) else screens[screen] = sessionKey
     }
 
+    /** Returns once [sendWaiting] is not sending [sessionKey]'s held messages. */
+    suspend fun awaitIdle(sessionKey: String) {
+        sending.first { sessionKey !in it }
+    }
+
     /**
-     * Sends the held messages of every chat no screen has open, in the order
-     * they were typed. A message that may already have reached Hermes is left
-     * for its chat, which checks the transcript before sending it again.
+     * Sends the held messages of every chat of the current dashboard that no
+     * screen has open, in the order they were typed. Each stays saved until
+     * its send returns. A chat stops at the first message the app can't
+     * safely send by itself (a steer, queue or interrupt, or one that may
+     * already have reached Hermes); its chat handles the rest when opened.
      */
     suspend fun sendWaiting(
+        dashboard: () -> String?,
         resume: suspend (stored: String, profile: String?) -> String?,
         send: suspend (live: String, text: String) -> Unit,
     ) {
-        for ((key, batch) in take()) {
-            var left = batch
+        val origin = dashboard() ?: return
+        val tried = mutableSetOf<String>()
+        while (true) {
+            val key = claim(origin, tried) ?: return
+            tried += key
             try {
-                val live = resume(key, batch.first().profile) ?: throw IllegalStateException("The gateway named no session")
-                while (left.isNotEmpty()) {
-                    send(live, left.first().text)
-                    left = left.drop(1)
+                deliverChat(key, resume, send) { held ->
+                    held.dashboard == origin && held.mode == HeldSendMode.Send && !held.possiblySent && dashboard() == origin
                 }
-            } catch (e: CancellationException) {
-                putBack(key, left)
-                throw e
-            } catch (t: Throwable) {
-                // A failed resume sent nothing; a failed send may have reached Hermes.
-                val unsure = left !== batch || !certainlyNotSent(t)
-                putBack(key, left.mapIndexed { i, held -> if (i == 0 && unsure) held.copy(possiblySent = true) else held })
+            } finally {
+                sending.update { it - key }
             }
         }
     }
 
-    /** Removes and returns the held sends [sendWaiting] may send now. */
-    @Synchronized
-    private fun take(): Map<String, List<Held>> {
-        val ready = bySession.filter { (key, list) -> key !in screens.values && list.none { it.possiblySent } }
-            .mapValues { it.value.toList() }
-        ready.keys.forEach { bySession.remove(it) }
-        if (ready.isNotEmpty()) save()
-        return ready
+    /** Sends [key]'s held messages in order while the next one is [ready]. */
+    private suspend fun deliverChat(
+        key: String,
+        resume: suspend (stored: String, profile: String?) -> String?,
+        send: suspend (live: String, text: String) -> Unit,
+        ready: (Held) -> Boolean,
+    ) {
+        fun next() = all(key).firstOrNull()?.takeIf(ready)
+        val first = next() ?: return
+        // A resume that fails sent nothing: the messages wait for the next connect.
+        val live = try {
+            resume(key, first.profile)
+        } catch (t: Throwable) {
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            null
+        } ?: return
+        while (true) {
+            val held = next() ?: return
+            try {
+                send(live, held.text)
+                remove(key, held.id)
+            } catch (t: Throwable) {
+                // A timeout or a dropped answer may follow a written frame: its chat checks the transcript.
+                if (!certainlyNotSent(t)) markPossiblySent(key, held.id)
+                if (t is CancellationException && t !is TimeoutCancellationException) throw t
+                return
+            }
+        }
     }
 
-    /** Puts [held] back in front of anything typed for [sessionKey] since it was taken. */
+    /** Marks the next chat [sendWaiting] may send as being sent; null when none is left. */
     @Synchronized
-    private fun putBack(sessionKey: String, held: List<Held>) {
-        if (held.isEmpty()) return
-        bySession[sessionKey] = (held + bySession[sessionKey].orEmpty()).toMutableList()
-        save()
+    private fun claim(origin: String, tried: Set<String>): String? {
+        val key = bySession.entries.firstOrNull { (key, list) ->
+            key !in tried && key !in screens.values && key !in sending.value && list.any { it.dashboard == origin }
+        }?.key ?: return null
+        sending.update { it + key }
+        return key
     }
 
     /** Sign Out wipes them as iOS does on an account change (and tests start clean). */
