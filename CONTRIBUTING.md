@@ -202,6 +202,21 @@ Having an AI agent review your PR does not count as "someone other
 than the author" because you are entirely responsible for the code
 submitted to the project by an AI agent under your control.
 
+Please use GitHub's built-in milestones feature to indicate which version of
+the app your PR will land on. A PR for a new feature shouldn't use the
+milestone for a version of the app that is outside of the merge window,
+instead, use the milestone for the next (unreleased) version of the app.
+
+E.g. If you are working on a new feature, but v0.5.0 is about to release
+and it's merge window has closed, mark your PR with the v0.5.1 milestone.
+If you are unsure of which milestone to use, leave it blank, and a maintainer
+will assign one.
+
+If your PR specifically relates to a project, such as the iOS feature parity
+project, please link that project to your PR, and ensure someone with permission
+to edit the project marks your task's card as in-progress while you work on it,
+and as done after it has completed.
+
 ## Writing commit messages
 
 Use the conventional `type(scope): summary` shape. Examples from this
