@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -386,5 +387,33 @@ class DashboardHttpTest {
         assertEquals("/api/status", first.path)
         assertTrue((first.getHeader("Cookie") ?: "").contains("session=old"))
         assertTrue((second.getHeader("Cookie") ?: "").contains("session=rotated"))
+    }
+
+    @Test
+    fun `cookie session ignores foreign-domain and path-scoped set-cookie`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=rotated; Path=/")
+                .addHeader("Set-Cookie", "evil=1; Domain=evil.example; Path=/")
+                .addHeader("Set-Cookie", "scoped=1; Path=/api/status")
+                .setBody("""{"ok":true}"""),
+        )
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        var rotated: AuthMode.CookieSession? = null
+        val http = DashboardHttp(
+            baseUrl(),
+            AuthMode.CookieSession("session=old; theme=dark"),
+            client,
+            onCookiesRotated = { rotated = it },
+        )
+
+        http.json("GET", "/api/status")
+        http.json("GET", "/api/status")
+
+        val updated = rotated?.cookieHeader.orEmpty()
+        assertTrue(updated.contains("session=rotated"))
+        assertTrue(updated.contains("theme=dark"))
+        assertFalse(updated.contains("evil"))
+        assertFalse(updated.contains("scoped"))
     }
 }

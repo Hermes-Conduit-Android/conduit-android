@@ -340,6 +340,10 @@ class DashboardHttp(
         var changed = false
         for (header in setCookies) {
             val cookie = Cookie.parse(root, header) ?: continue
+            // Only fold cookies that belong to the dashboard origin and apply
+            // to its whole site; a foreign Domain or a path-scoped cookie must
+            // not leak into the shared header sent to every request.
+            if (!originCookieFor(cookie, root.host)) continue
             if (cookie.expiresAt <= System.currentTimeMillis()) {
                 if (pairs.remove(cookie.name) != null) changed = true
             } else if (pairs[cookie.name] != cookie.value) {
@@ -550,4 +554,15 @@ class DashboardHttp(
             return trimmed.toLongOrNull()?.coerceAtLeast(0L)
         }
     }
+}
+
+/** True when [cookie] is a host/parent-domain cookie whose path covers the whole dashboard origin. */
+private fun originCookieFor(cookie: Cookie, host: String): Boolean {
+    val path = cookie.path
+    if (path.isNotEmpty() && path != "/") return false
+    val domain = cookie.domain?.trim()?.trimStart('.').orEmpty()
+    if (domain.isEmpty()) return true
+    val normalizedHost = host.trimEnd('.').lowercase()
+    val normalizedDomain = domain.trimEnd('.').lowercase()
+    return normalizedHost == normalizedDomain || normalizedHost.endsWith(".$normalizedDomain")
 }
