@@ -393,6 +393,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Wystąpił problem z Hermesem na serwerze. Sprawdź dzienniki Hermesa i spróbuj ponownie."</string>
     <string name="l_29c5ff60169d" formatted="false">"Dodaj miejsce"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit łączy się z panelem Hermes, który uruchamiasz samodzielnie (lub robi to Twój asystent). Panel musi działać, zanim Conduit będzie mógł się z nim połączyć."</string>
+    <string name="l_2a20c7503389" formatted="false">"Rozmowa"</string>
     <string name="l_2a343badeac3" formatted="false">"Ciągła rozmowa"</string>
     <string name="l_2a37335eebda" formatted="false">"Serce"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Połączenia na dzień: %s"</string>
@@ -1288,6 +1289,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nazwa wyświetlana"</string>
     <string name="l_8dbe80503c12" formatted="false">"Zainstalowany silnik zarządzania kontekstem."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Wtyczka"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Zacznij od"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Nie udało się odczytać pliku %s."</string>
     <string name="l_8e1381665797" formatted="false">"W Twoich kontaktach"</string>
     <string name="l_8e3df45a49db" formatted="false">"Skopiowano"</string>

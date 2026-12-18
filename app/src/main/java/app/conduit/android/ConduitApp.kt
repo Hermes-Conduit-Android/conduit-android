@@ -31,6 +31,8 @@ import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
+import app.conduit.android.assistant.AssistantContextStore
+import app.conduit.android.assistant.AssistantPrefs
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ChatIndexContext
@@ -115,6 +117,13 @@ class ConduitApp : Application() {
 
     /** Ask Hermes About Screen state: pending screenshots, parked capture, foreground tracking, last-used. */
     lateinit var screenQuestions: ScreenQuestionStore
+        private set
+
+    /** Single-slot RAM handoff from the default-assistant session to its overlay. */
+    val assistantContext = AssistantContextStore()
+
+    /** Default-assistant choices (Settings > Voice > Digital assistant). */
+    lateinit var assistantPrefs: AssistantPrefs
         private set
 
     /** Encrypted credential persistence (the active dashboard's sign-in). */
@@ -432,6 +441,7 @@ class ConduitApp : Application() {
         PinnedReplies.init(this)
         CronPins.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
+        assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
         appUpdater = app.conduit.android.update.AppUpdateController(
@@ -781,6 +791,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            assistantContext.clear()
+            assistantPrefs.conversationProfile = null
             DiagLog.beginChat()
             chatShortcuts.clear()
             screenQuestions.discardAll()
@@ -797,6 +809,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            assistantContext.clear()
+            assistantPrefs.conversationProfile = null
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()

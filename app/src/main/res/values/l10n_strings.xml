@@ -526,6 +526,7 @@
     <string name="l_29c4ebb45106" formatted="false">"Disband group chat"</string>
     <string name="l_29c5ff60169d" formatted="false">"Add a place"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit connects to a Hermes dashboard you (or your assistant) run yourself. The dashboard has to be up before Conduit can reach it."</string>
+    <string name="l_2a20c7503389" formatted="false">"Conversation"</string>
     <string name="l_2a343badeac3" formatted="false">"Continuous Conversation"</string>
     <string name="l_2a37335eebda" formatted="false">"Heart"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Calls per day: %s"</string>
@@ -1727,6 +1728,7 @@
     <string name="l_8da2959d3753" formatted="false">"socket is not open"</string>
     <string name="l_8dbe80503c12" formatted="false">"Installed context-management engine."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Start with"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Could not read %s."</string>
     <string name="l_8e1381665797" formatted="false">"In your contacts"</string>
     <string name="l_8e3df45a49db" formatted="false">"Copied"</string>

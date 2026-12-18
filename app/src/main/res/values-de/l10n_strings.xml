@@ -377,6 +377,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Bei Hermes ist auf dem Server ein Problem aufgetreten. Prüfe die Hermes-Logs und versuche es dann erneut."</string>
     <string name="l_29c5ff60169d" formatted="false">"Ort hinzufügen"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit verbindet sich mit einem Hermes-Dashboard, das du (oder dein Assistent) selbst betreibst. Das Dashboard muss laufen, bevor Conduit es erreichen kann."</string>
+    <string name="l_2a20c7503389" formatted="false">"Unterhaltung"</string>
     <string name="l_2a343badeac3" formatted="false">"Fortlaufende Unterhaltung"</string>
     <string name="l_2a37335eebda" formatted="false">"Herz"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Anrufe pro Tag: %s"</string>
@@ -1246,6 +1247,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Anzeigename"</string>
     <string name="l_8dbe80503c12" formatted="false">"Installierte Engine für das Kontextmanagement."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Beginnen mit"</string>
     <string name="l_8dcfd206afe1" formatted="false">"%s konnte nicht gelesen werden."</string>
     <string name="l_8e1381665797" formatted="false">"In deinen Kontakten"</string>
     <string name="l_8e3df45a49db" formatted="false">"Kopiert"</string>

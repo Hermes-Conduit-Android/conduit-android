@@ -18,6 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), translucent overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionService.kt`, `ConduitVoiceInteractionSession.kt`, `ConduitVoiceInteractionSessionService.kt`, `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantSheet.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -47,7 +48,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`, with `LocalChatNoteStore` scoped alongside it), `BotPictureStore`,
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
-  `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
+  `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), default-assistant state
+  (`AssistantContextStore`, cleared on sign-out and dashboard switch, and device-local `AssistantPrefs`, whose profile pointer
+  resets with the dashboard), sealed sharing
   (`LocationController`, `HealthController`, `PhoneSyncController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
   and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
   dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported
@@ -321,6 +324,35 @@ falls back to its full-screen ringing notification (and rings as a plain notific
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
 `ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
 `MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.
+
+## Default digital assistant (Android)
+
+`assistant/` makes Conduit selectable as Android's Digital assistant app on API 26–36. The manifest registers
+`ConduitVoiceInteractionService` (permission-gated by `BIND_VOICE_INTERACTION`, metadata `res/xml/voice_interaction_service.xml`),
+the headless `ConduitVoiceInteractionSessionService`, and `ConduitRecognitionService` (metadata `res/xml/recognition_service.xml`),
+plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`, `excludeFromRecents`,
+`Theme.Conduit.AssistantOverlay`). All components share the app's single process, so they reuse the one `OkHttpClient`,
+`Connection`, `AppLock`, `CredentialStore`, `VoicePrefs`, and `ChatViewModel` stack.
+
+- **Hybrid session → activity.** `ConduitVoiceInteractionSession` calls `setUiEnabled(false)` in `onPrepareShow`, starts a
+  one-slot token in `AssistantContextStore` (30 s TTL, no Intent extras), and launches `AssistantActivity` immediately via
+  `startAssistantActivity`. It stays alive briefly (1.5 s ceiling) to receive `onHandleAssist(AssistState)` /
+  `onHandleScreenshot(Bitmap?)`, extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password,
+  PIN, OTP/card autofill fields; `http`/`https` URLs only; 8,000-char cap), then finishes. `AssistantContextStore` recycles held
+  Bitmaps on replacement/expiry/dismiss and is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and
+  `ACTION_SCREEN_OFF` stop voice capture immediately and dismiss the overlay.
+- **Delegate recognition service.** AOSP requires a `recognitionService` in the voice-interaction metadata. `ConduitRecognitionService`
+  forwards one listening session to the highest-priority *other* installed `RecognitionService` (same ordering and self-exclusion
+  as `SpeechRecognizers.makers()`, which also skips `"system default"` when `Settings.Secure.voice_recognition_service` names
+  Conduit) and fails cleanly with `ERROR_CLIENT` when none exists, preventing recursion and keeping system dictation working.
+- **Overlay and gating.** `AssistantActivity` enforces sign-in, App Lock, and Keyguard policy before creating a `ChatViewModel`:
+  signed-out shows an Open Conduit card; biometric-app-locked shows an Unlock card; Keyguard is dismissed unless *Allow on lock
+  screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
+  chat with no history, profile switcher, or screen context. The Compose sheet (`AssistantSheet.kt`) shares `createVoiceCall`
+  (all five voice modes over `ChatVoicePort`), `MarkdownContent`, `ConduitOrb`/`LiquidOrb`, and `AssistantPrefs` (`ui/AssistantSettingsScreen.kt`
+  under Settings > Voice > Digital assistant). Opt-in screen text wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots
+  are JPEG-compressed (quality 85, 1920 px long edge) into `AttachmentStaging` only on submit. **Open in Conduit** deep-links
+  `conduit://session/<id>?profile=<profile>` (or `conduit://new`) and dismisses Keyguard first on the lock screen.
 
 ## Rendering, BotWork, and sealed phone data
 

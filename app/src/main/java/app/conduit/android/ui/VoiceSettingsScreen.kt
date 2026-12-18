@@ -135,7 +135,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
     var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
+    var openAssistant by rememberSaveable { mutableStateOf(false) }
 
+    if (openAssistant) {
+        BackHandler { openAssistant = false }
+        AssistantSettingsScreen(onBack = { openAssistant = false })
+        return
+    }
     if (openScreenQuestion) {
         BackHandler { openScreenQuestion = false }
         ScreenQuestionSettingsScreen(onBack = { openScreenQuestion = false })
@@ -513,6 +519,20 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                     icon = Icons.Rounded.PhotoCamera,
                     iconTint = ConduitColors.Accent,
                     onClick = { openScreenQuestion = true },
+                )
+            }
+        }
+
+        // 10. Digital assistant
+        item(key = "digital-assistant") {
+            ConduitSectionHeader(title = tr("Digital assistant"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsBadgeRow(
+                    title = tr("Digital assistant"),
+                    subtitle = tr("Set Conduit as your phone's assistant and choose its defaults"),
+                    icon = Icons.Rounded.SmartToy,
+                    iconTint = ConduitColors.Accent,
+                    onClick = { openAssistant = true },
                 )
             }
         }

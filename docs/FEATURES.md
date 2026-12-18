@@ -648,6 +648,47 @@ The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings.
 
+### Default digital assistant (Android)
+
+Conduit can be Android's **Digital assistant app** (API 26–36, no root or
+system privileges). Open **Settings > Voice > Digital assistant** to see
+whether it is **Active**, tap **Set as default assistant** (or **Open
+assistant settings** for the universal voice-input/default-apps screen), and
+**Try assistant overlay**. The same overlay opens from the power-button long
+press, Home long press, corner swipe, hardware `KEYCODE_ASSIST`, Bluetooth
+headset `ACTION_VOICE_COMMAND`, or `ACTION_ASSIST`.
+
+The overlay is a translucent bottom sheet over the current app, excluded from
+recents, that opens a conversation in a new chat by default (or a bot's Bot
+Chat, configurable with the bot/profile picker) and reuses Conduit's shared
+connection, `ChatViewModel`, five voice modes (`Classic`, `GeminiLive`,
+`QwenLive`, `GrokLive`, `LocalLive`), markdown rendering, and attachments.
+
+- **Voice or keyboard.** Start in voice or with the keyboard up. Voice shows
+  the compact call orb, status, captions, and Mute/Listen, Interrupt, Keyboard,
+  End, Close controls. Keyboard view streams the reply with an inline working
+  orb, a **Speak replies** toggle, and **Open in Conduit** handoff to the live
+  chat (or **Conduit new chat**).
+- **Ask about the screen (opt-in per turn).** When **Offer screen context** is
+  on, the keyboard view offers **Screenshot** and **Screen text** chips for
+  content delivered by the system assist framework. Nothing is captured to
+  disk or sent until you enable a chip for that turn and submit. Passwords,
+  PINs, OTP/card autofill fields, and hidden views are skipped; only
+  `http`/`https` URLs are kept; text is capped at 8,000 characters. Screen text
+  is sent only to your Hermes server with your prompt, and `FLAG_SECURE`
+  windows return no screenshot.
+- **App Lock and lock screen.** Biometric App Lock blocks the overlay behind a
+  compact **Unlock Conduit** card with no chat history, connection, or screen
+  context until unlocked. Signed-out installs show **Conduit isn't signed in**
+  with **Open Conduit**. With **Allow on lock screen** on and App Lock off, the
+  overlay may open from the lock screen as a voice-only new chat with no history,
+  profile switcher, or screen context; otherwise Keyguard is dismissed before
+  UI appears. **Open in Conduit** dismisses Keyguard first, and screen-off /
+  lockscreen events stop voice capture and dismiss the overlay.
+- **Platform limits.** There is no screen-off hardware hotword (privileged
+  `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and
+  `RoleManager` role prompts vary by OEM.
+
 ### Wake phrase
 
 While Conduit is on screen, a wake phrase opens the voice conversation in

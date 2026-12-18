@@ -214,6 +214,59 @@
             </intent-filter>
         </activity>
 
+        <!-- Conduit as Android's default digital assistant (VoiceInteractionService). Single process
+             so the session shares the app's connection, credential and voice state. -->
+        <service
+            android:name=".assistant.ConduitVoiceInteractionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+        </service>
+        <service
+            android:name=".assistant.ConduitVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- Required by voice_interaction_service.xml; proxies to another installed recognizer
+             so system dictation keeps working and never recurses into Conduit. AOSP's
+             RecognitionService is bound by the system/speech manager without a manifest permission. -->
+        <service
+            android:name=".assistant.ConduitRecognitionService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/recognition_service" />
+        </service>
+        <!-- Translucent assistant overlay; sets show-when-locked dynamically only when the
+             lock-screen preference allows it and App Lock is off. -->
+        <activity
+            android:name=".assistant.AssistantActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Conduit.AssistantOverlay"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

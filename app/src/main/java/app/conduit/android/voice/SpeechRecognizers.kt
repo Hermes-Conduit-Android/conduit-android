@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
+import android.provider.Settings
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -282,37 +283,91 @@ object SpeechRecognizers {
         }
     }
 
+    /** One installed recognition service, as needed by the makers chain and the proxy guard. */
+    data class RecognizerService(val packageName: String, val className: String)
+
+    /** True when the system default recognition service is Conduit's own proxy (never recurse). */
+    fun isOwnRecognitionSetting(voiceRecognitionSetting: String?, ownPackage: String): Boolean =
+        voiceRecognitionSetting?.trim()?.substringBefore('/')?.trim()
+            ?.equals(ownPackage, ignoreCase = true) == true
+
+    /** The system default is skipped when `voice_recognition_service` names this package. */
+    fun shouldOfferSystemDefault(voiceRecognitionSetting: String?, ownPackage: String): Boolean =
+        !isOwnRecognitionSetting(voiceRecognitionSetting, ownPackage)
+
+    private fun parseSettingComponent(value: String?): RecognizerService? {
+        val trimmed = value?.trim().orEmpty()
+        val slash = trimmed.indexOf('/')
+        if (slash <= 0) return null
+        val pkg = trimmed.substring(0, slash).trim()
+        val cls = trimmed.substring(slash + 1).trim().let { if (it.startsWith('.')) pkg + it else it }
+        return if (pkg.isEmpty() || cls.isEmpty()) null else RecognizerService(pkg, cls)
+    }
+
+    /**
+     * Explicit recognition services in priority order: the configured default (when it is
+     * not Conduit), Google App, other services, then Android System Intelligence and Google TTS
+     * (whose default routes are often broken). Never includes [ownPackage].
+     */
+    fun otherRecognitionServices(
+        installed: List<RecognizerService>,
+        ownPackage: String,
+        voiceRecognitionSetting: String? = null,
+    ): List<RecognizerService> {
+        val configured = parseSettingComponent(voiceRecognitionSetting)
+        return installed
+            .filter { it.packageName != ownPackage }
+            .sortedBy { service ->
+                when {
+                    configured != null && service.packageName == configured.packageName &&
+                        service.className == configured.className -> 0
+                    service.packageName == "com.google.android.googlequicksearchbox" -> 1
+                    service.packageName == "com.google.android.as" -> 3
+                    service.packageName == "com.google.android.tts" -> 4
+                    else -> 2
+                }
+            }
+    }
+
+    private fun voiceRecognitionSetting(context: Context): String? =
+        runCatching {
+            Settings.Secure.getString(context.applicationContext.contentResolver, "voice_recognition_service")
+        }.getOrNull()
+
+    private fun otherInstalled(app: Context, setting: String? = voiceRecognitionSetting(app)): List<RecognizerService> {
+        val installed = runCatching {
+            app.packageManager
+                .queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+                .mapNotNull { it.serviceInfo }
+                .map { RecognizerService(it.packageName, it.name) }
+                .distinct()
+        }.getOrDefault(emptyList())
+        return otherRecognitionServices(installed, app.packageName, setting)
+    }
+
     fun makers(context: Context): List<RecognizerMaker> {
         val app = context.applicationContext
         val list = mutableListOf<RecognizerMaker>()
+        val setting = voiceRecognitionSetting(app)
         val hasRecognition = runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)
-        if (hasRecognition) list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
+        if (hasRecognition && shouldOfferSystemDefault(setting, app.packageName)) {
+            list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
         ) {
             list += RecognizerMaker("on-device") { SpeechRecognizer.createOnDeviceSpeechRecognizer(app) }
         }
-        if (hasRecognition) {
-            val others = app.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
-                .mapNotNull { it.serviceInfo }
-                .filter { it.packageName != app.packageName }
-                // Prefer Google App first; Android System Intelligence duplicates on-device
-                // (already tried above) and Google TTS is where a broken default often points.
-                .sortedBy {
-                    when (it.packageName) {
-                        "com.google.android.googlequicksearchbox" -> 0
-                        "com.google.android.as" -> 2
-                        "com.google.android.tts" -> 3
-                        else -> 1
-                    }
-                }
-            for (info in others) {
-                val component = ComponentName(info.packageName, info.name)
-                list += RecognizerMaker(component.flattenToShortString()) {
-                    SpeechRecognizer.createSpeechRecognizer(app, component)
-                }
+        for (service in otherInstalled(app, setting)) {
+            val component = ComponentName(service.packageName, service.className)
+            list += RecognizerMaker(component.flattenToShortString()) {
+                SpeechRecognizer.createSpeechRecognizer(app, component)
             }
         }
         return list
     }
+
+    /** The highest-priority other recognition service for [ConduitRecognitionService] to proxy, or null. */
+    internal fun delegateTarget(context: Context): RecognizerService? =
+        otherInstalled(context.applicationContext).firstOrNull()
 }

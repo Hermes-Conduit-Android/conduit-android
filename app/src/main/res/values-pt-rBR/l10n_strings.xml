@@ -385,6 +385,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"O Hermes encontrou um problema no servidor. Verifique os logs do Hermes e tente novamente."</string>
     <string name="l_29c5ff60169d" formatted="false">"Adicionar um lugar"</string>
     <string name="l_29fbf39c8c62" formatted="false">"O Hermes Conduit se conecta a um painel do Hermes que você (ou seu assistente) executa. O painel precisa estar no ar para que o Conduit consiga acessá-lo."</string>
+    <string name="l_2a20c7503389" formatted="false">"Conversa"</string>
     <string name="l_2a343badeac3" formatted="false">"Conversa Contínua"</string>
     <string name="l_2a37335eebda" formatted="false">"Coração"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Chamadas por dia: %s"</string>
@@ -1267,6 +1268,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nome de Exibição"</string>
     <string name="l_8dbe80503c12" formatted="false">"Mecanismo de gerenciamento de contexto instalado."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Começar com"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Não foi possível ler %s."</string>
     <string name="l_8e1381665797" formatted="false">"Nos seus contatos"</string>
     <string name="l_8e3df45a49db" formatted="false">"Copiado"</string>

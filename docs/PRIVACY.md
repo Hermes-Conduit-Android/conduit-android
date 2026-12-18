@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-13. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
+*DRAFT, last updated: 2026-12-17. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -23,7 +23,8 @@ or crash-reporting service.
   and warns you when an `http://` address is not on a private network.
 - **Models and providers.** Anything you send is passed on by your Hermes server to the model providers it is configured to use, under their policies.
 - **Speech.** Dictation uses your phone's own speech recognition service (which
-  may be provided by Google or another vendor under their policy) or, if you pick it, your Hermes server. Read Aloud uses your phone's text-to-speech or your Hermes server.
+  may be provided by Google or another vendor under their policy) or, if you pick it, your Hermes server. Read Aloud uses your phone's text-to-speech or your Hermes server. If you set Conduit as your default digital assistant, its recognition service delegates to another installed speech recognizer rather than recording on its own; microphone access is still only used when you start a voice conversation.
+- **Assistant screen context (only if you turn it on and opt in for a turn).** When Conduit is your default digital assistant, Android may pass the current app's visible text and a screenshot to the assistant overlay. They stay in memory only; nothing is written to disk or sent until you turn on **Screenshot** or **Screen text** for that turn and submit. Password/PIN/OTP and payment fields and hidden views are skipped, only `http`/`https` URLs are kept, and text is capped at 8,000 characters. Opted-in screen text and screenshots go only to your Hermes server like any other message (and to the model providers it uses). Screen context is never offered on the lock screen, and the overlay is disabled by App Lock until you unlock and by the lock-screen policy unless you enable **Allow on lock screen** with App Lock off.
 
 - **Location (only if you turn it on in Settings > Location).** While you talk to Hermes, or when you open the app, Conduit can send your phone's position, at the detail you choose (saved places only, your area, or precise), to the Hermes profile you picked. It is encrypted on your phone before it is sent and goes only to your Hermes server (never to the developer or the notification relay). If you also turn on background sharing at Precise, or Walking past in Pulse, the app asks Android for background location so it can notice when you walk past a kind of shop Pulse asked it to watch while the app is closed; those entries are reported to your Hermes server the same way. You can pause it, choose how long the server keeps it, and delete it from the server in the same screen. Saved places' coordinates stay on your phone.
 - **Health data (only if you turn it on in Settings > Health).** Conduit reads the groups you choose (such as steps, heart rate, sleep, workouts, weight — including older history when you choose a history window in that screen) from Health Connect, with your permission in Health Connect, and sends them, encrypted on your phone, to your Hermes server only. It is never sent to the developer, never used for advertising and never sold. Turn it off in the same screen, optionally deleting what the server holds.
@@ -32,9 +33,11 @@ or crash-reporting service.
 ## Stored on your device
 
 Your sign-in credentials (in Android Keystore-protected storage), saved chat
-lists and copies of recent conversations, your settings, and pictures you chose
+lists and copies of recent conversations, your settings (including the
+device-local default-assistant choices), and pictures you chose
 for bots. This is kept so the app opens quickly and is excluded from cloud
-backup. You can erase saved chats under **Settings > Help & privacy > Delete
+backup. Assistant screen context and screenshots are kept only in memory and
+are not part of this stored data. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything.
 
@@ -51,7 +54,8 @@ The default, **Automatic**, uses FCM only when Firebase is present on the phone 
 ## Permissions
 
 - **Internet / network state:** to reach your server.
-- **Microphone:** only when you use dictation or voice conversation.
+- **Microphone:** only when you use dictation, voice conversation, or the default assistant's voice overlay.
+- **Default digital assistant (`BIND_VOICE_INTERACTION`):** declared on Conduit's assistant services so Android's digital-assistant role can bind them; selected only when you choose Conduit as the Digital assistant app. This is not a device permission the user grants and does not grant Conduit access to your screen or microphone by itself. On the lock screen the overlay appears only if you turn on **Allow on lock screen** and App Lock is off; otherwise Keyguard is dismissed first.
 - **Notifications:** to show alerts if you enable them.
 - **Background service (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING`):** declared for all installs; used only for Direct Connection when you enable it, so the app can keep its direct connection to your Hermes server alive in the background (with a persistent notification) and show replies and calls promptly, without a relay or Google services.
 - **Restart after reboot (`RECEIVE_BOOT_COMPLETED`):** declared for all installs; used only to restore Direct Connection notifications after the phone restarts or the app is updated.

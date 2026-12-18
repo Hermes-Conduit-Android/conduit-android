@@ -393,6 +393,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"На сервере Hermes возникла проблема. Проверьте журналы Hermes и повторите попытку."</string>
     <string name="l_29c5ff60169d" formatted="false">"Добавить место"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit подключается к дашборду Hermes, который вы (или ваш ассистент) запускаете сами. Дашборд должен работать, чтобы Conduit мог к нему подключиться."</string>
+    <string name="l_2a20c7503389" formatted="false">"Разговор"</string>
     <string name="l_2a343badeac3" formatted="false">"Непрерывный разговор"</string>
     <string name="l_2a37335eebda" formatted="false">"Сердце"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Звонков в день: %s"</string>
@@ -1288,6 +1289,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Отображаемое имя"</string>
     <string name="l_8dbe80503c12" formatted="false">"Установленный движок управления контекстом."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Плагин"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Способ ввода"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Не удалось прочитать файл %s."</string>
     <string name="l_8e1381665797" formatted="false">"В ваших контактах"</string>
     <string name="l_8e3df45a49db" formatted="false">"Скопировано"</string>

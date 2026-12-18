@@ -502,6 +502,7 @@
     <string name="l_29c4ebb45106" formatted="false">"解散群组聊天"</string>
     <string name="l_29c5ff60169d" formatted="false">"添加地点"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit 连接的是你自己（或你的智能体）运行的 Hermes 仪表盘。仪表盘必须先启动，Conduit 才能访问它。"</string>
+    <string name="l_2a20c7503389" formatted="false">"对话"</string>
     <string name="l_2a343badeac3" formatted="false">"连续对话"</string>
     <string name="l_2a37335eebda" formatted="false">"心脏"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"每天来电次数：%s"</string>
@@ -1664,6 +1665,7 @@
     <string name="l_8da2959d3753" formatted="false">"连接尚未打开"</string>
     <string name="l_8dbe80503c12" formatted="false">"已安装的上下文管理引擎。"</string>
     <string name="l_8dc208f8ebe8" formatted="false">"插件"</string>
+    <string name="l_8dc3261b7747" formatted="false">"开始方式"</string>
     <string name="l_8dcfd206afe1" formatted="false">"无法读取 %s。"</string>
     <string name="l_8e1381665797" formatted="false">"在你的通讯录中"</string>
     <string name="l_8e3df45a49db" formatted="false">"已复制"</string>

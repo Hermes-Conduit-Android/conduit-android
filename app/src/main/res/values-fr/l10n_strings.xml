@@ -385,6 +385,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Hermes a rencontré un problème sur le serveur. Consultez les journaux d'Hermes, puis réessayez."</string>
     <string name="l_29c5ff60169d" formatted="false">"Ajouter un lieu"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit se connecte à un tableau de bord Hermes que vous (ou votre assistant) exécutez vous-même. Le tableau de bord doit être actif pour que Conduit puisse le joindre."</string>
+    <string name="l_2a20c7503389" formatted="false">"Conversation"</string>
     <string name="l_2a343badeac3" formatted="false">"Conversation continue"</string>
     <string name="l_2a37335eebda" formatted="false">"Cœur"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Appels par jour : %s"</string>
@@ -1267,6 +1268,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nom affiché"</string>
     <string name="l_8dbe80503c12" formatted="false">"Moteur de gestion du contexte installé."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Commencer par"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Impossible de lire %s."</string>
     <string name="l_8e1381665797" formatted="false">"Dans vos contacts"</string>
     <string name="l_8e3df45a49db" formatted="false">"Copié"</string>
