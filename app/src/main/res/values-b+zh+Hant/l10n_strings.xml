@@ -2746,6 +2746,7 @@
     <string name="l_e49812477192" formatted="false">"此聊天室依較新的 App 中設定的方式回答。除非你選擇其他方式，否則維持不變。"</string>
     <string name="l_e4c6097e1ae4" formatted="false">"寫下你的訊息…"</string>
     <string name="l_e4e7bf3058f3" formatted="false">"無法儲存。請再試一次。"</string>
+    <string name="l_e4fb25be04fe" formatted="false">"加入「%s」"</string>
     <string name="l_e53c1be43323" formatted="false">"程式碼執行模式"</string>
     <string name="l_e53d42daa22f" formatted="false">"用 Cloudflare Tunnel 連到 Hermes"</string>
     <string name="l_e55df441e895" formatted="false">"指派"</string>

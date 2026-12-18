@@ -375,6 +375,7 @@ class Connection(
      *   [AuthError.Network], [AuthError.Server]) on failure.
      */
     suspend fun signIn(c: Credentials) {
+        val previous = credentials ?: store.load()
         log("signIn")
         val sameDashboard = credentials != null &&
             credentials?.baseUrl == c.baseUrl &&
@@ -412,8 +413,10 @@ class Connection(
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
         val previousProfile = credentials?.profile
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
+        dockGeneration.incrementAndGet()
         credentials = c
         store.save(c)
+        onDockSessionChanged?.invoke(previous?.copy(profile = c.profile) != c)
         reconnectAttempts = 0
         val connectedGen = socket.openedGeneration
         synchronized(reconnectLock) {
@@ -458,9 +461,11 @@ class Connection(
             log("switchProfile (keep socket)")
             val previousProfile = credentials?.profile
             applyCloudflareAccess(c)
+            dockGeneration.incrementAndGet()
             socket.profile = c.profile
             credentials = c
             store.save(c)
+            onDockSessionChanged?.invoke(false)
             _lastError.value = null
             if (previousProfile != c.profile) {
                 onProfileChanged?.invoke(c.profile)
@@ -488,9 +493,11 @@ class Connection(
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
         signedIn = true
+        dockGeneration.incrementAndGet()
         credentials = c
         applyCloudflareAccess(c)
         store.save(c)
+        onDockSessionChanged?.invoke(false)
         reconnectAttempts = 0
         synchronized(reconnectLock) {
             retryNowGen = -1
@@ -505,6 +512,7 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        dockGeneration.incrementAndGet()
         manualClose = true
         signedIn = false
         credentials = null
@@ -530,6 +538,7 @@ class Connection(
         BotScreenModel.clearAllForSignOut()
         endQuietReturn()
         publishStatus()
+        onDockSessionChanged?.invoke(true)
         onSignedOut?.invoke()
     }
 
@@ -654,6 +663,19 @@ class Connection(
         store.save(updated)
         if (credentials != null) credentials = updated
         applyCloudflareAccess(updated)
+    }
+
+    /**
+     * Settings > Connection > Use biometrics: saves the choice and updates the
+     * open sign-in, so the lock (and the Agent Dock behind it) follows at once
+     * instead of at the next launch.
+     */
+    fun updateRequireBiometric(on: Boolean) {
+        val current = credentials ?: store.load() ?: return
+        if (current.requireBiometric == on) return
+        val updated = current.copy(requireBiometric = on)
+        store.save(updated)
+        if (credentials != null) credentials = updated
     }
 
     /** Settings > Connection > Cloudflare Access > Clear: the token goes and the next reconnect runs without it. */
@@ -842,10 +864,32 @@ class Connection(
      * `profiles.list` read as the bot roster. Gateway-wide, so it is sent
      * unscoped. Null when the answer isn't a profiles envelope.
      */
-    suspend fun botRoster(): BotRosterSnapshot? =
-        BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
-            onBotRosterLoaded?.invoke(snapshot)
+    internal val dockGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val dockRosterRequest = java.util.concurrent.atomic.AtomicLong()
+    var onDockAvatar: ((Long, String, ByteArray) -> Unit)? = null
+    var onDockSessionChanged: ((Boolean) -> Unit)? = null
+    var onDockRoster: ((Long, List<app.conduit.android.proto.BotProfile>?) -> Unit)? = null
+
+    internal fun activeDockCredentials(): Credentials? =
+        credentials.takeIf { signedIn && !manualClose && !connectingInSignIn.get() }
+
+    suspend fun botRoster(): BotRosterSnapshot? {
+        val request = dockRosterRequest.incrementAndGet()
+        val owner = activeDockCredentials()
+        val generation = socket.openedGeneration
+        val dockSession = dockGeneration.get()
+        fun current() = owner != null && activeDockCredentials() == owner &&
+            socket.openedGeneration == generation && dockGeneration.get() == dockSession && dockRosterRequest.get() == request
+        val snapshot = try {
+            BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))
+        } catch (e: Exception) {
+            if (e !is CancellationException && current()) onDockRoster?.invoke(dockSession, null)
+            throw e
         }
+        if (current()) onDockRoster?.invoke(dockSession, snapshot?.bots)
+        snapshot?.let { onBotRosterLoaded?.invoke(it) }
+        return snapshot
+    }
 
     /**
      * The bot's canonical-chat registry lookup: the profile's session titled
@@ -2663,8 +2707,13 @@ class Connection(
     )
 
     /** `profiles.get_asset` for a bot's picture; null when it has none. */
-    suspend fun botAvatar(name: String): ByteArray? = botProfilesApi().avatar(name)?.also { bytes ->
-        onBotAvatarLoaded?.invoke(name, bytes)
+    suspend fun botAvatar(name: String): ByteArray? {
+        val owner = activeDockCredentials()
+        val dockSession = dockGeneration.get()
+        return botProfilesApi().avatar(name)?.also { bytes ->
+            if (owner != null && activeDockCredentials() == owner) onBotAvatarLoaded?.invoke(name, bytes)
+            if (owner != null && activeDockCredentials() == owner) onDockAvatar?.invoke(dockSession, name, bytes)
+        }
     }
 
     /** Create, edit, duplicate, pin, hide and delete bots; reasoning is written to the bot's own config. */

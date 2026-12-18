@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact launcher widget, one row: the mark opens Conduit, then New Chat and Talk.
+     Same view ids as widget_launcher. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/widget_open"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/widget_launcher_label"
+            android:scaleType="fitCenter" />
+
+        <FrameLayout
+            android:id="@+id/widget_new_chat"
+            style="@style/WidgetLauncherAction"
+            android:layout_marginStart="6dp">
+
+            <TextView
+                android:id="@+id/widget_new_chat_text"
+                style="@style/WidgetLauncherActionText" />
+
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_talk"
+            style="@style/WidgetLauncherAction"
+            android:layout_marginStart="6dp">
+
+            <TextView
+                android:id="@+id/widget_talk_text"
+                style="@style/WidgetLauncherActionText" />
+
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

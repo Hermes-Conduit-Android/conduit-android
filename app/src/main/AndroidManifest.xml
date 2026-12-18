@@ -239,6 +239,37 @@
                 android:resource="@xml/launcher_widget_info" />
         </receiver>
 
+        <!-- Per-widget settings. Exported because the launcher starts it; it checks the widget id itself. -->
+        <activity
+            android:name=".launch.LauncherWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_launcher_label"
+            android:theme="@style/Theme.Conduit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".launch.AgentDockWidget"
+            android:exported="false"
+            android:label="@string/widget_agent_dock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/agent_dock_info" />
+        </receiver>
+
+        <activity
+            android:name=".launch.AgentDockConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_agent_dock_label"
+            android:theme="@style/Theme.Conduit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick Settings tile: one tap opens Conduit on a new chat. -->
         <service
             android:name=".launch.ConduitTileService"

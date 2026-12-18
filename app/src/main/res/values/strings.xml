@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_agent_dock_label">Agent Dock</string>
+    <string name="widget_agent_dock_settings">Agent Dock settings</string>
     <string name="app_name">Conduit</string>
     <string name="widget_launcher_label">Conduit</string>
     <string name="widget_launcher_description">Open Conduit, start a new chat, or talk.</string>

@@ -14,9 +14,13 @@ object ConduitColors {
     private val dark: Boolean get() = AppearanceSettings.isDark
 
     // Backgrounds
-    val Background: Color get() = if (dark) Color(0xFF0B0D12) else Color(0xFFF0F2FA)   // Theme.swift canvas base
-    val Surface: Color get() = if (dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)      // secondarySystemBackground
-    val SurfaceVariant: Color get() = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    /** Dark or light canvas base for callers outside Compose composition. */
+    fun background(dark: Boolean): Color = if (dark) Color(0xFF0B0D12) else Color(0xFFF0F2FA)   // Theme.swift canvas base
+    val Background: Color get() = background(dark)
+    fun surface(dark: Boolean): Color = if (dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)      // secondarySystemBackground
+    val Surface: Color get() = surface(dark)
+    fun surfaceVariant(dark: Boolean): Color = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val SurfaceVariant: Color get() = surfaceVariant(dark)
 
     // Frosted glass & quiet tonal card tokens (layered surface hierarchy)
     val GlassFill: Color get() = if (dark) Color(0xC7161A25) else Color(0xCCFFFFFF)
@@ -71,8 +75,10 @@ object ConduitColors {
     val WorkingOrb: Color get() = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
 
     // Text
-    val TextPrimary: Color get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF000000)
-    val TextSecondary: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    fun textPrimary(dark: Boolean): Color = if (dark) Color(0xFFF5F5F7) else Color(0xFF000000)
+    val TextPrimary: Color get() = textPrimary(dark)
+    fun textSecondary(dark: Boolean): Color = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    val TextSecondary: Color get() = textSecondary(dark)
     val TextTertiary: Color
         get() = if (AppearanceSettings.highContrast) TextSecondary
         else if (dark) Color(0xFF48484A) else Color(0xFFC7C7CC)

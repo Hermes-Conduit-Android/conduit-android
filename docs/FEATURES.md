@@ -216,13 +216,55 @@ cancelling leaves the active profile untouched. Pending requests wait behind
 the lock screen and sign-in and expire after 30 seconds; intents carry only
 the bot's profile name, never message content.
 
-The home-screen widget has three buttons (**Open Conduit**, **New Chat**,
-and **Talk**) that open the `conduit://widget/v1/…` links above. The Quick
-Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot launcher,
-not an on/off toggle: tapping it unlocks the phone if needed and opens a
-new chat through the same `newChat` link. Current limits: the widget shows
-no workspace or profile labels, no resume-last-chat title, and no chats
-list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
+The launcher home-screen widget has three buttons (**Open Conduit**, **New
+Chat**, and **Talk**) that open the `conduit://widget/v1/…` links above. A
+compact widget (under 110 dp tall) shows the Conduit mark beside the two
+actions; taller ones add an **Open Conduit** title row above the buttons.
+The Quick Settings tile (**Conduit**, subtitle **New Chat**) is a one-shot
+launcher, not an on/off toggle: tapping it unlocks the phone if needed and
+opens a new chat through the same `newChat` link.
+
+Each placed widget has its own settings, shown when it is
+added and, on launchers that support reconfiguring (Android 9 and later), from
+the launcher's widget menu. A live preview at the top shows the widget at
+compact, standard or expanded size, and every change appears in it at once.
+Widgets use Conduit's own light and dark design tokens, never Android's
+wallpaper colours, so they match the app. Choose **Follow app**, **Light** or
+**Dark**; an accent colour (Conduit's default or a custom swatch, nudged for
+readable contrast); background opacity (30–100%); picture size and shape;
+and a decorative border; plus **Show private content** (off by default).
+**Reset appearance** returns the look choices to their defaults while keeping
+the appearance and privacy choices. The launcher widget (Open Conduit, New
+Chat, Talk) and the Agent Dock share the same look. Backing out of the first
+setup removes the new widget. Where a launcher cannot reconfigure, remove
+the widget and add it again.
+
+**Agent Dock** is a separate picker entry. Open Bots in Conduit to load the
+roster **before** adding or reconfiguring a dock (the picker lists only
+loaded agents, and Save needs a signed-in, unlocked account), then select and order up to six agents in the widget settings.
+Its layout is **Automatic** or one of **Horizontal** (one row), **Grid** (up to
+two rows) and **List** (picture, name, chat icon), chosen from the widget's real
+size in dp: compact is 180–280 × 80–140, standard 280–400 × 140–220, and
+expanded 280–400 × 220–360; the header needs 150 dp of height, or shows when
+the dock has a message. Picture size (automatic, small, medium, large),
+header and names can be hidden or changed per widget; the header carries the
+settings shortcut, and a new dock is placed three cells tall (160 dp) so it
+has both at once. Names follow the system font size up to 130%, and automatic
+picture sizes are capped at 56, 88 and 120 dp for compact, standard and
+expanded. A locked or signed-out dock shows a lock glyph and a tap opens
+Conduit. It offers generic labels by default. **Show private content** puts
+agent names and pictures on the home screen for anyone who can see or unlock
+the phone; it does not depend on app lock, which still guards opening a chat.
+The last loaded roster stays on screen while Conduit is briefly disconnected
+(kept in memory only, cleared on sign-out, account change and app lock, and
+never used as authorization). Agents without a picture show their initials;
+with private content off they show the slot number. Pictures come from the
+ones Conduit already keeps on this device. Tapping a tile opens its existing
+Bot Chat after checking access. If the chat is unavailable, open it first
+from Bots in Conduit. Restored docks need their agents selected again.
+Every control keeps a 48 dp touch target.
+
+Current limits: the widget shows no workspace or profile labels, no resume-last-chat title, and no chats list; Pulse, Usage, and Conduit-chan widgets are unavailable.
 
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.

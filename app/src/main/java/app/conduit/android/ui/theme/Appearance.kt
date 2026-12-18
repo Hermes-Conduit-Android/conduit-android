@@ -187,6 +187,8 @@ object AppearanceSettings {
     fun setPreference(context: Context, value: ThemePreference) {
         preference = value
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_THEME, value.key).apply()
+        app.conduit.android.launch.LauncherWidget.refreshAll(context)
+        app.conduit.android.launch.AgentDockWidget.refreshAll(context)
     }
 
     fun setAccent(context: Context, value: Accent) {

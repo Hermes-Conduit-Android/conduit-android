@@ -181,6 +181,11 @@ class MainActivity : FragmentActivity() {
         if (intent == null) return
         val dataUri = intent.data?.toString()
         if (dataUri != null) {
+            app.conduit.android.launch.DockTap.parse(intent.data!!)?.let { tap ->
+                (application as ConduitApp).agentDock.taps.value = tap
+                setIntent(Intent(intent).setData(null))
+                return
+            }
             if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(dataUri) == true) {
                 intent.data = null
                 return
