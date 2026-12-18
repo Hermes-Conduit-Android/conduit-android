@@ -131,8 +131,8 @@ class KanbanBoardEditorSheetUiTest {
         composeRule.waitUntil(10_000) { saved != null }
         assertEquals("beta", saved)
 
-        assertEquals(2, server.requestCount)
         val requests = List(2) { takeRequest() }
+        assertEquals(2, server.requestCount)
         assertRequest(requests.single { it.method == "GET" }, "GET", "/api/plugins/kanban/projects")
         assertRequest(
             requests.single { it.method == "POST" }, "POST", "/api/plugins/kanban/boards",
@@ -178,6 +178,7 @@ class KanbanBoardEditorSheetUiTest {
 
     @Test
     fun `editing the draft turns Save on and restoring the baseline turns it off`() {
+        route()
         val board = KanbanBoardInfo(
             slug = "gamma", name = "Gamma", total = null, isCurrent = false, archived = false,
             description = "", defaultWorkdir = null, projectId = null,
