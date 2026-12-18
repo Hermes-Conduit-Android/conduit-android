@@ -1,5 +1,7 @@
 package app.conduit.android.data
 
+import app.conduit.android.proto.BotRosterParse
+import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.Parse
@@ -143,6 +145,26 @@ class ChatCache(
     }
 
     // ------------------------------------------------------------------
+    // Bots
+    // ------------------------------------------------------------------
+
+    /** The dashboard's last bot roster, or null when none is saved (or it is unreadable). */
+    @Synchronized
+    fun loadBots(dashboard: String): BotRosterSnapshot? {
+        ensureMigrated()
+        val file = botsFile(dashboard) ?: return null
+        return readObject(file)?.let(BotRosterParse::roster)
+    }
+
+    /** Saves the roster Hermes sent, so a cold launch shows the bots before the socket opens. */
+    @Synchronized
+    fun saveBots(dashboard: String, roster: BotRosterSnapshot) {
+        ensureMigrated()
+        val raw = roster.raw ?: return
+        writeAtomically(botsFile(dashboard) ?: return, raw.toString())
+    }
+
+    // ------------------------------------------------------------------
     // Transcripts
     // ------------------------------------------------------------------
 
@@ -278,6 +300,9 @@ class ChatCache(
 
     private fun listFile(dashboard: String, profile: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, LIST_FILE)
+
+    private fun botsFile(dashboard: String): File? =
+        if (dashboard.isBlank()) null else File(File(effectiveRoot ?: return null, scopeKey(dashboard)), BOTS_FILE)
 
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")
@@ -537,6 +562,7 @@ class ChatCache(
         const val TIMESTAMP_SLACK = 0.5
 
         private const val LIST_FILE = "list.json"
+        private const val BOTS_FILE = "bots.json"
 
         /** A filesystem-safe, collision-resistant name for a dashboard, profile or chat id. */
         internal fun scopeKey(value: String): String =

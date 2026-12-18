@@ -503,6 +503,15 @@ through Hermes' file route (`/api/fs/read-data-url`, bounded by the
 gateway's 16 MB read). **Saved artifacts** (on-device pins that keep a copy
 of each file) and **Live Pages** are **not ported**.
 
+### Bots before the connection is up
+
+The bot roster is saved on the phone (`bots.json` in the offline chat copy,
+one per dashboard; Sign Out and Remove Dashboard delete it). A cold launch
+shows the saved bots at once, and the live roster replaces them once the
+socket opens. Tapping a bot before then opens the chat the roster names for
+it, so a message typed there waits ("Sends when connected") and goes out
+as soon as the connection is up.
+
 ### BotWork: workstreams beside the Bot Chat
 
 A bot's Bot Chat can coordinate its own workstreams instead of doing

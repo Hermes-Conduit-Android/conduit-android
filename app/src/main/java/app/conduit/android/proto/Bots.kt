@@ -119,6 +119,8 @@ data class BotProfile(
 data class BotRosterSnapshot(
     val bots: List<BotProfile>,
     val supportsBotProtocol: Boolean = false,
+    /** The `profiles.list` answer as Hermes sent it, kept so the phone can save it. */
+    val raw: JsonObject? = null,
 )
 
 object BotRosterParse {
@@ -131,6 +133,7 @@ object BotRosterParse {
         return BotRosterSnapshot(
             bots = StarterFaces.assign(bots),
             supportsBotProtocol = bool(obj["bot_mode_protocol"]) ?: false,
+            raw = obj,
         )
     }
 

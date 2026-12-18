@@ -442,6 +442,8 @@ fun SessionsScreen(
                     dashboardIdProvider = { app.activeWorkDashboardScope() },
                     servesBotWorkstreamsProvider = { servesBotWorkstreams ?: connection.servesBotWorkstreams },
                     onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
+                    rosterCache = app.chatCache,
+                    rosterDashboard = { (connection.savedCredentials() ?: app.credentialStore.load())?.baseUrl },
                 )
             }
         },
