@@ -58,6 +58,18 @@ object BotLinkBus {
     fun consume() { _pending.value = null }
 }
 
+/** A `conduit://new?profile=<name>` handoff, keeping the requested profile without switching shared credentials. */
+object NewChatLinkBus {
+    private val _pending = MutableStateFlow<String?>(null)
+    val pending: StateFlow<String?> = _pending.asStateFlow()
+
+    fun set(profile: String) {
+        profile.trim().takeIf { it.isNotEmpty() }?.let { _pending.value = it }
+    }
+
+    fun consume() { _pending.value = null }
+}
+
 /** A Call a Bot request with a 30-second TTL ([PendingVoiceLaunch.DEFAULT_TTL_MS]), taken once by AppNav. */
 object CallBotBus {
     private val _pending = MutableStateFlow<CallBotRequest?>(null)

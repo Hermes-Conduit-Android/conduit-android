@@ -736,15 +736,22 @@ for background turns.
   when **Offer screen context** is off, when signed out, when App Lock is
   locked, or on the lock screen. Unsent captures stay in memory only, and
   nothing is written to disk or sent until you enable a chip for that turn and
-  submit (a failed screenshot upload deletes the staged file and never carries
-  over to the next prompt). Password, PIN, OTP/payment autofill fields, and
-  hidden views are skipped in **extracted screen text** when apps mark their
-  input type or autofill hints; **screenshots are not redacted** and may
-  contain anything visible on screen. Only `http`/`https` URLs are kept, and
-  screen text is capped at 8,000 characters. Submitted screen text and
-  screenshots go only to your Hermes server with your prompt (and submitted
-  screen text becomes part of the saved conversation and transcript cache).
-  `FLAG_SECURE` windows return no screenshot.
+  submit (a failed screenshot upload deletes the local staged file; on
+  current gateways it never carries over to the next prompt because each
+  submit names its attached paths, and when a server returns a path whose
+  `image.detach` fails Conduit blocks later prompts in that chat until the
+  detach succeeds; on older gateways that hold staged images implicitly, an
+  upload that fails before returning a path cannot be detached remotely and
+  may remain staged for the next prompt in that chat). Password, PIN,
+  OTP/payment autofill fields, and hidden views are skipped in **extracted
+  screen text** when apps mark their input type or autofill hints;
+  **screenshots are not redacted** and may contain anything visible on screen.
+  Only `http`/`https` URLs are kept, and screen text is capped at 8,000
+  characters. Submitted screen text and screenshots go to your Hermes server
+  with your prompt, and your server may pass them on to its configured model
+  providers under their policies (submitted screen text also becomes part of
+  the saved conversation and transcript cache). `FLAG_SECURE` windows return
+  no screenshot.
 - **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
   **Unlock Conduit** gate with no chat history, connection, or screen context
   until unlocked. Signed-out installs show **Conduit isn't signed in** with

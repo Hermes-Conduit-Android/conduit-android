@@ -93,7 +93,7 @@ optionally their own notification relay).
 | Health data (per groups above) | No | Yes — user's Hermes server only, sealed end to end | Yes | Yes — per-group opt-in, off by default |
 | Messages / user-generated content | No | Yes — the user's Hermes server; model providers it is configured with (its own policies apply) | Yes for HTTPS dashboards; `http://` only for private/LAN/Tailscale addresses with an in-app warning | Yes — only when the user sends |
 | Voice recordings | No | Yes — user's Hermes server speech service or phone recognizer, only when the user uses dictation/voice | Yes (same rule) | Yes |
-| Screen context (screen text / screenshot from Android assist) | No | Yes — only to the user's Hermes server, only after the user enables **Offer screen context** and opts in per turn; unsent captures stay in RAM only, submitted screen text enters normal conversation history/cache | Yes (same rule) | Yes — off by default, opt-in per turn |
+| Screen context (screen text / screenshot from Android assist) | No | Yes — the user's Hermes server (and model providers it is configured with; its own policies apply), only after the user enables **Offer screen context** and opts in per turn; unsent captures stay in RAM only, submitted screen text enters normal conversation history/cache | Yes (same rule) | Yes — off by default, opt-in per turn |
 | Device or other IDs (FCM token) | No | Yes — Google Firebase and the notification relay **the user pairs** (their own instance), only when notifications are turned on | Yes | Yes |
 | Personal info / account | No | Dashboard username/password are sent only to the user's own dashboard for sign-in | Yes (same rule) | Yes |
 

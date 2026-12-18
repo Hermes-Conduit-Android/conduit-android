@@ -143,6 +143,20 @@ class AssistantActivityTest {
         }
     }
 
+    @Test fun openLiveCallInConduitPreservesExplicitProfileForEmptyChat() {
+        allowReady()
+        val conn = FakeConnection().apply { saved = Credentials("https://example.com", AuthMode.Token("token"), profile = "default") }
+        val chat = ChatViewModel(conn, ChatIds("live-empty-work", ""), source = ChatSource.New(profile = "work"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-live-empty-work") { activity ->
+            activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false
+            activity.openLiveCallInConduit(); idle()
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started); assertEquals("conduit://new?profile=work", started.dataString)
+            assertEquals("default", conn.savedCredentials()?.profile)
+            assertTrue(VoiceLaunch.take(profile = "work")); assertTrue(activity.isFinishing)
+        }
+    }
+
     @Test fun onNewIntentIncrementsLaunchGenerationForFreshTriggerReplay() {
         allowReady()
         withController("token-gen-1") { controller, activity ->

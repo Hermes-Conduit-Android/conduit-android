@@ -22,6 +22,7 @@ import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -284,28 +285,45 @@ class AssistantActivity : FragmentActivity() {
 
         sendingPrompt = true
         lifecycleScope.launch {
+            val owned = AtomicReference<Attachment?>(null)
             try {
                 val shot = contextStore?.copyScreenshot(token.orEmpty())
                 if (shot == null) { errorMessage = tr("Conduit couldn't prepare that screenshot."); onError(); return@launch }
-                val staged = try { withContext(Dispatchers.IO) { stageScreenshot(shot) } } finally { if (!shot.isRecycled) shot.recycle() }
+                val staged = try {
+                    withContext(Dispatchers.IO) {
+                        val result = stageScreenshot(shot)
+                        if (result is StageResult.Staged) {
+                            // Capture ownership before crossing back through cancellation-sensitive withContext.
+                            owned.set(result.attachment)
+                            if (!isActive && owned.compareAndSet(result.attachment, null)) {
+                                AttachmentStaging.delete(result.attachment)
+                            }
+                        }
+                        result
+                    }
+                } finally { if (!shot.isRecycled) shot.recycle() }
                 if (staged !is StageResult.Staged) {
                     errorMessage = if (staged is StageResult.TooLarge) staged.message else (staged as StageResult.Failed).message
                     onError(); return@launch
                 }
                 val opened = current.chat.awaitOpen()
-                if (session !== current || isFinishing || isDestroyed) { AttachmentStaging.delete(staged.attachment); return@launch }
+                if (session !== current || isFinishing || isDestroyed) return@launch
                 if (!opened || !current.chat.canSendAttachmentsNow()) {
-                    AttachmentStaging.delete(staged.attachment); errorMessage = tr("Gateway connection is unavailable."); onError(); return@launch
+                    errorMessage = tr("Gateway connection is unavailable."); onError(); return@launch
                 }
+                val attachment = owned.getAndSet(null) ?: return@launch
                 val delivered = CompletableDeferred<Boolean>()
-                current.chat.sendWithOneShotAttachment(outbound, staged.attachment) { delivered.complete(it) }
+                current.chat.sendWithOneShotAttachment(outbound, attachment) { delivered.complete(it) }
                 if (delivered.await()) {
                     onSent()
                 } else {
                     errorMessage = current.chat.state.value.error ?: tr("Conduit couldn't prepare that screenshot.")
                     onError()
                 }
-            } finally { sendingPrompt = false }
+            } finally {
+                owned.getAndSet(null)?.let(AttachmentStaging::delete)
+                sendingPrompt = false
+            }
         }
     }
 
@@ -338,12 +356,18 @@ class AssistantActivity : FragmentActivity() {
         val sent = chat?.state?.value?.messages?.any { it.role == Role.User } == true
         val isBotChat = assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode
         val profile = chat?.activeProfile ?: activeProfile()
+        val profilesMatch = profile.equals(activeProfile(), ignoreCase = true)
         val targetSessionId = if (chat != null && (sent || isBotChat) && sessionId.isNotBlank()) sessionId else null
-        val uri = if (targetSessionId != null) {
-            Uri.Builder().scheme("conduit").authority("session").appendPath(targetSessionId).apply {
-                if (profile.matches(PROFILE_TOKEN)) appendQueryParameter("profile", profile)
-            }.build().toString()
-        } else "conduit://new"
+        val uri = when {
+            targetSessionId != null ->
+                Uri.Builder().scheme("conduit").authority("session").appendPath(targetSessionId).apply {
+                    if (profile.matches(PROFILE_TOKEN)) appendQueryParameter("profile", profile)
+                }.build().toString()
+            !profilesMatch && profile.matches(PROFILE_TOKEN) ->
+                Uri.Builder().scheme("conduit").authority("new")
+                    .appendQueryParameter("profile", profile).build().toString()
+            else -> "conduit://new"
+        }
         stopVoiceForDismiss()
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {

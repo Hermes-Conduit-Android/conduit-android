@@ -422,21 +422,21 @@ fun ChatScreen(
     var voiceOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val dashboardId = (context.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId()
-        fun currentSessionId(): String? = viewModel.ids.let { it.stored.ifBlank { it.live.orEmpty() } }.ifBlank { null }
         // Subscribed before the waiting request is read, so none falls between the two.
         launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
         launch(start = CoroutineStart.UNDISPATCHED) {
             VoiceLaunch.sessionRequests.collect { targetSessionId ->
-                if (targetSessionId == currentSessionId() &&
+                if (targetSessionId in viewModel.trackedSessionIds() &&
                     VoiceLaunch.take(profile = viewModel.activeProfile, dashboardId = dashboardId, sessionId = targetSessionId)
                 ) voiceOpen = true
             }
         }
+        // Match against original route, resolved, live, and alternate ids so a renamed resume keeps voice handoff.
         if (
-            VoiceLaunch.take(
+            VoiceLaunch.takeMatching(
                 profile = viewModel.activeProfile,
                 dashboardId = dashboardId,
-                sessionId = currentSessionId(),
+                sessionIds = viewModel.trackedSessionIds(),
             )
         ) voiceOpen = true
     }

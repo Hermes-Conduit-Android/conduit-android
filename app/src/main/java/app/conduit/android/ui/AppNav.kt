@@ -43,6 +43,7 @@ import app.conduit.android.launch.ActiveChatSnapshot
 import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.NewChatLinkBus
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
@@ -314,6 +315,7 @@ fun AppNav(
                 currentChatProfile = when (route) {
                     ROUTE_CHAT_STORED -> ChatStoredRoute.profile(currentRoute?.arguments?.getString(ARG_PROFILE))
                     ROUTE_CHAT_IN_FOLDER -> currentRoute?.arguments?.getString(ARG_PROFILE)?.ifBlank { null }
+                    ROUTE_CHAT_NEW_PROFILED -> ChatStoredRoute.profile(currentRoute?.arguments?.getString(ARG_PROFILE))
                     else -> null
                 },
             )
@@ -439,6 +441,20 @@ fun AppNav(
             }
         }
         BotLinkBus.consume()
+    }
+
+    // A conduit://new?profile=<name> handoff keeps the requested profile local
+    // to the new chat route without switching shared connection credentials.
+    val newChatProfile by NewChatLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(newChatProfile, currentRoute?.destination?.route) {
+        val targetProfile = newChatProfile ?: return@LaunchedEffect
+        val route = currentRoute?.destination?.route
+        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        nav.navigate(chatNewRoute(targetProfile)) {
+            if (route == ROUTE_CHAT_NEW_PROFILED) popUpTo(ROUTE_CHAT_NEW_PROFILED) { inclusive = true }
+            else launchSingleTop = true
+        }
+        NewChatLinkBus.consume()
     }
 
     // Something shared from another app waits in a new chat's composer; nothing
@@ -979,6 +995,41 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+            )
+        }
+
+        // --- Chat: new chat scoped to an explicit profile "chat/new?profile={profile}" ---
+        composable(
+            route = ROUTE_CHAT_NEW_PROFILED,
+            arguments = listOf(
+                navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            val newProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+            val vm: ChatViewModel = viewModel(
+                key = "$ROUTE_CHAT_NEW:${newProfile.orEmpty()}",
+                factory = chatViewModelFactory {
+                    ChatViewModel.forNew(
+                        connection = connection,
+                        profile = newProfile,
+                        cache = app.chatCache,
+                        onNotificationEvent = { handleChatNotification(app, it) },
+                        screenQuestions = app.screenQuestions,
+                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
+                        hermesInboxStore = app.hermesInboxStore,
+                    )
+                },
+            )
+            ChatRoute(
+                viewModel = vm,
+                connection = connection,
+                nav = nav,
+                app = app,
+                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
+                botChatOpensWithWork = botChatOpensWithWork,
+                onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
+                onOpenBotChat = openBotChat,
+                takesShare = true,
             )
         }
 
@@ -1670,7 +1721,7 @@ internal sealed interface WakeVoiceTarget {
 internal fun wakeVoiceTarget(route: String, startsFresh: Boolean, lastChat: Pair<String, String?>?): WakeVoiceTarget = when {
     route.isEmpty() || route == ROUTE_SIGNIN -> WakeVoiceTarget.Ignore
     // The new-chat route, which stays the same after messages are sent in it.
-    route == ROUTE_CHAT_NEW -> WakeVoiceTarget.OnScreen
+    route == ROUTE_CHAT_NEW || route == ROUTE_CHAT_NEW_PROFILED -> WakeVoiceTarget.OnScreen
     startsFresh -> WakeVoiceTarget.NewChat
     isChatRoute(route) -> WakeVoiceTarget.OnScreen
     lastChat != null -> WakeVoiceTarget.Chat(lastChat.first, lastChat.second)
@@ -1767,6 +1818,9 @@ private fun artifactsRoute(sessionIds: List<String>, folder: String?, profile: S
 private fun projectChatRoute(cwd: String, profile: String?): String =
     "project-chat?$ARG_CWD=${Uri.encode(cwd)}&$ARG_PROFILE=${Uri.encode(profile.orEmpty())}"
 
+private fun chatNewRoute(profile: String): String =
+    "$ROUTE_CHAT_NEW?$ARG_PROFILE=${Uri.encode(profile)}"
+
 private fun botEditorRoute(profile: String): String =
     "bot-editor/${Uri.encode(profile)}"
 
@@ -1823,6 +1877,7 @@ private const val ROUTE_CHAT_NEW = "chat/new"
 private const val ARG_STORED = ChatStoredRoute.ARG_STORED
 private const val ARG_CWD = "cwd"
 private const val ARG_PROFILE = ChatStoredRoute.ARG_PROFILE
+private const val ROUTE_CHAT_NEW_PROFILED = "chat/new?$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_WORKSPACE = "workspace?$ARG_PATH={$ARG_PATH}&$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_ARTIFACTS = "artifacts?$ARG_SESSIONS={$ARG_SESSIONS}&$ARG_FOLDER={$ARG_FOLDER}&$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_CHAT_IN_FOLDER = "project-chat?$ARG_CWD={$ARG_CWD}&$ARG_PROFILE={$ARG_PROFILE}"

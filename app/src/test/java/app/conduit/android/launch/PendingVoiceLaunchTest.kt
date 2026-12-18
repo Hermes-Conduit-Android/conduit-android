@@ -84,9 +84,26 @@ class PendingVoiceLaunchTest {
         launch.request(profile = "work", dashboardId = "dash-1", sessionId = "stored-7")
         assertFalse(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = "stored-9"))
         assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-9"))
+        assertFalse(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = null))
+        assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = null))
+        assertFalse(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = "   "))
+        assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = "   "))
 
         assertTrue(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = "stored-7"))
         assertEquals("stored-7", launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-7")?.sessionId)
         assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-7"))
+    }
+
+    @Test
+    fun takeMatchingAcceptsOriginalOrResolvedSessionIdAndKeepsUnrelatedRequests() {
+        launch.request(profile = "work", dashboardId = "dash-1", sessionId = "orig-7")
+        assertNull(launch.takeMatching(profile = "work", dashboardId = "dash-1", sessionIds = setOf("other-1", "other-2")))
+        assertEquals(
+            "orig-7",
+            launch.takeMatching(profile = "work", dashboardId = "dash-1", sessionIds = setOf("resolved-7", "live-7", "orig-7"))?.sessionId,
+        )
+
+        launch.request(profile = "work", dashboardId = "dash-1")
+        assertEquals("work", launch.take(profile = "work", dashboardId = "dash-1", sessionId = null)?.profile)
     }
 }

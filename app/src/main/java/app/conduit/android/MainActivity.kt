@@ -17,7 +17,9 @@ import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.ConduitBotLink
+import app.conduit.android.launch.ConduitNewLink
 import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.NewChatLinkBus
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.ShareIntentReader
@@ -172,13 +174,16 @@ class MainActivity : FragmentActivity() {
         ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
         // A bot's canonical chat (conduit://bot/<profile>), held until signed in.
         ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
-        // The plain new-chat link (conduit://new), held until signed in like the widget's.
-        runCatching { java.net.URI(uri) }.getOrNull()
-            ?.takeIf { it.scheme.equals("conduit", true) && it.host.equals("new", true) }
-            ?.let {
+        // The new-chat link (conduit://new, with optional ?profile=<name> kept local to the route).
+        ConduitNewLink.parse(uri)?.let { newLink ->
+            val scoped = newLink.profile
+            if (scoped != null) {
+                NewChatLinkBus.set(scoped)
+            } else {
                 WidgetLaunchLink.create(app.conduit.android.launch.WidgetLaunchAction.NewChat)
                     ?.let { link -> WidgetLaunchBus.set(link) }
             }
+        }
     }
 
     private fun handleIntent(intent: Intent?) {

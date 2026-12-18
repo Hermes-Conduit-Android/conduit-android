@@ -16,6 +16,16 @@ class ConduitSessionLinkTest {
     }
 
     @Test
+    fun newChatLinkParsesOptionalProfileAndRejectsInvalidTokens() {
+        assertEquals(ConduitNewLink(null), ConduitNewLink.parse("conduit://new"))
+        assertEquals(ConduitNewLink("work"), ConduitNewLink.parse("conduit://new?profile=work"))
+        assertEquals(ConduitNewLink(null), ConduitNewLink.parse("conduit://new?profile="))
+        assertNull(ConduitNewLink.parse("conduit://new?profile=a%20b"))
+        assertNull(ConduitNewLink.parse("conduit://new/extra?profile=work"))
+        assertNull(ConduitNewLink.parse("conduit://other?profile=work"))
+    }
+
+    @Test
     fun schemeAndHostIgnoreCase() {
         assertEquals(ConduitSessionLink(id, null), ConduitSessionLink.parse("CONDUIT://Session/$id"))
     }

@@ -284,7 +284,7 @@ transports. `VisibleChat` tracks the active chat (including canonical Bot Chat a
 overlay slot that shadows the base chat while the overlay is active (suppressing only non-waiting reply pushes since the
 overlay cannot answer approval/input cards), and any open `GroupRoomScreen` independently (with
 dashboard and owner guards) so incoming pushes never interrupt the surface currently on screen. `ChatOnScreenSync` layers the
-same overlay claim over the base host hold and restores or releases the base hold when the overlay clears.
+same overlay claim over the base host hold, queues every superseded claim for sequential `hold_s = 0` release before renewing the next hold, and restores or releases the base hold when the overlay clears.
 
 **Ongoing turn-progress notifications:** `LiveTurnController` (`push/LiveTurnController.kt`) paired with the pure JVM reducer,
 17-category tool classifier, 2-second urgent-bypass throttle, and two-strike `session.active_list` absence reconciler
@@ -365,7 +365,7 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
   `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
   capture while the activity is stopped). Swiping up
-  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new`); tapping **Live** adds a `VoiceLaunch.request`
+  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials); tapping **Live** adds a `VoiceLaunch.request`
   handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
   wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,
   1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,

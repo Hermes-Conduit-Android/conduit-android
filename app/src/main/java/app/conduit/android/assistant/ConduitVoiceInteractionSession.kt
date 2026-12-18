@@ -44,15 +44,17 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        val store = contextStore ?: return
+        // Android's assist/screenshot callbacks carry no invocation id, so overlapping reuse cannot separate them safely.
+        val overlapping = !finished && token?.let { prev -> store.forToken(prev)?.complete == false } == true
         handler.removeCallbacks(finishRunnable)
         finished = false
         receivedFocusedAssist = false
         receivedWindowIndices.clear()
         expectedWindowCount = 0
-        val store = contextStore ?: return
         val sessionToken = UUID.randomUUID().toString()
         token = sessionToken
-        val allowContext = canCollectScreenContext()
+        val allowContext = !overlapping && canCollectScreenContext()
         val expectAssist = allowContext && (showFlags and SHOW_WITH_ASSIST != 0)
         val expectScreenshot = allowContext && (showFlags and SHOW_WITH_SCREENSHOT != 0)
         store.beginSession(sessionToken, expectAssist, expectScreenshot)
@@ -88,7 +90,7 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     ) = deliverAssistWindow(index, count, isFocused = false, structure, content?.webUri?.toString())
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
-        val current = token?.let { contextStore?.forToken(it) }
+        val current = if (finished) null else token?.let { contextStore?.forToken(it) }
         if (current == null || !current.expectScreenshot || !canCollectScreenContext()) {
             screenshot?.recycle()
             return

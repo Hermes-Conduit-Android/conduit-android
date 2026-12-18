@@ -331,4 +331,140 @@ class AssistantScreenContextDeliveryTest {
         val started = events.filterIsInstance<ChatNotificationEvent.TurnStarted>().single()
         assertEquals("work", started.profile)
     }
+
+    @Test fun `reconnect after failed initial resume restores awaitOpen and screenshot sending`() {
+        var shouldFail = true
+        val base = FakeConnection().apply { state.value = SocketState.Closed }
+        val conn = object : ConduitConnection by base {
+            override suspend fun resume(stored: String, profile: String?): Resumed {
+                if (shouldFail) throw IllegalStateException("offline")
+                return Resumed(ids = ChatIds("live-bot", "stored-bot"), messages = emptyList(), running = false)
+            }
+        }
+        val chat = ChatViewModel.forStored(conn, "stored-bot", cache = null, profile = "work")
+        awaitUntil { !chat.loading.value }
+        var initialOpen = true
+        kotlinx.coroutines.runBlocking { initialOpen = chat.awaitOpen() }
+        assertFalse(initialOpen)
+        assertFalse(chat.canSendAttachmentsNow())
+
+        shouldFail = false
+        base.state.value = SocketState.Open
+        base.reconnected.tryEmit(Unit)
+        awaitUntil { chat.canSendAttachmentsNow() }
+        var afterReconnect = false
+        kotlinx.coroutines.runBlocking { afterReconnect = chat.awaitOpen() }
+        assertTrue(afterReconnect)
+        assertTrue(chat.canSendAttachmentsNow())
+    }
+
+    @Test fun `failed send with failed remote detach blocks next plain prompt until detach succeeds`() {
+        var failSend = true
+        var failDetach = true
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun send(id: String, text: String, images: List<String>) {
+                if (failSend) throw IllegalStateException("send failed")
+                base.send(id, text, images)
+            }
+            override suspend fun detachImage(id: String, path: String) {
+                base.detachImage(id, path)
+                if (failDetach) throw IllegalStateException("detach failed")
+            }
+        }
+        val chat = ChatViewModel(conn, ChatIds("live-detach", "stored-detach"), ioDispatcher = Dispatchers.Unconfined)
+        store.beginSession("tok-detach", expectAssist = false, expectScreenshot = true)
+        store.deliverScreenshot("tok-detach", Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888))
+
+        val errorLatch = CountDownLatch(1)
+        withReadyActivity("tok-detach", chat) { activity ->
+            activity.sendPrompt("Shot", attachScreenText = false, attachScreenshot = true, onSent = {}, onError = { errorLatch.countDown() })
+            awaitUntil { errorLatch.count == 0L }
+            assertTrue(errorLatch.await(2, TimeUnit.SECONDS))
+            assertTrue(activity.errorMessage.orEmpty().contains("paused until it clears"))
+            assertEquals(1, base.detachImageCalls.size)
+            assertTrue(base.sendCalls.isEmpty())
+
+            // Next plain prompt must be blocked while detach still fails.
+            failSend = false
+            chat.send("Plain blocked")
+            awaitUntil { base.detachImageCalls.size == 2 }
+            assertTrue(base.sendCalls.isEmpty())
+
+            // Once remote detach succeeds, the plain prompt can proceed without the image.
+            failDetach = false
+            chat.send("Plain allowed")
+            awaitUntil { base.sendCalls.isNotEmpty() }
+            assertEquals(3, base.detachImageCalls.size)
+            assertEquals(listOf("live-detach" to "Plain allowed"), base.sendCalls)
+            assertEquals(listOf(emptyList<String>()), base.sendImages)
+        }
+    }
+
+    @Test fun `missing attachImage path fails instead of sending prompt without screenshot`() {
+        val base = FakeConnection().apply { attachImagePath = "  " }
+        val chat = ChatViewModel(base, ChatIds("live-nopath", "stored-nopath"), ioDispatcher = Dispatchers.Unconfined)
+        store.beginSession("tok-nopath", expectAssist = false, expectScreenshot = true)
+        store.deliverScreenshot("tok-nopath", Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888))
+
+        val errorLatch = CountDownLatch(1); var sentCalled = false
+        withReadyActivity("tok-nopath", chat) { activity ->
+            val beforeFiles = AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet()
+            activity.sendPrompt("Describe screen", attachScreenText = false, attachScreenshot = true, onSent = { sentCalled = true }, onError = { errorLatch.countDown() })
+            awaitUntil { errorLatch.count == 0L }
+            assertTrue(errorLatch.await(2, TimeUnit.SECONDS))
+            assertFalse(sentCalled)
+            assertTrue(base.sendCalls.isEmpty())
+            assertTrue(activity.errorMessage.orEmpty().contains("didn't return an image path"))
+            assertEquals(beforeFiles, AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet())
+        }
+    }
+
+    @Test fun `destroying activity while awaiting open deletes staged screenshot file`() {
+        val sessionGate = CompletableDeferred<ChatIds>()
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base { override suspend fun createSession() = sessionGate.await() }
+        val chat = ChatViewModel.forNew(conn)
+        store.beginSession("tok-cancel-stage", expectAssist = false, expectScreenshot = true)
+        store.deliverScreenshot("tok-cancel-stage", Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888))
+
+        val intent = Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST).putExtra(AssistantActivity.EXTRA_TOKEN, "tok-cancel-stage")
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, intent).setup()
+        idle()
+        val activity = controller.get().apply { session = AssistantSession(chat, "default"); loadingConversation = false }
+        val beforeFiles = AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet()
+        activity.sendPrompt("Wait and cancel", attachScreenText = false, attachScreenshot = true, onSent = {})
+        awaitUntil { AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet().size > beforeFiles.size }
+
+        controller.pause().stop().destroy()
+        idle()
+        assertEquals(beforeFiles, AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet())
+        sessionGate.cancel()
+    }
+
+    @Test fun `overlapping voice interaction session reuse disables context and recycles stale screenshot`() {
+        val session = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { true }
+        }
+        val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+        session.onShow(Bundle(), flags)
+        val firstToken = store.current()!!.token
+        assertTrue(store.forToken(firstToken)!!.expectAssist)
+
+        // Second onShow arrives before first invocation delivered callbacks.
+        session.onShow(Bundle(), flags)
+        val secondToken = store.current()!!.token
+        assertNotEquals(firstToken, secondToken)
+        assertFalse(store.forToken(secondToken)!!.expectAssist)
+        assertFalse(store.forToken(secondToken)!!.expectScreenshot)
+
+        session.deliverAssistWindow(0, 1, isFocused = true, null, "https://stale.example/secret")
+        assertNull(store.forToken(secondToken)!!.screen)
+        val staleShot = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        session.onHandleScreenshot(staleShot)
+        assertTrue(staleShot.isRecycled)
+        assertNull(store.forToken(secondToken)!!.screenshot)
+    }
 }

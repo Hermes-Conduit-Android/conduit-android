@@ -220,6 +220,12 @@ object VoiceLaunch {
     fun take(profile: String? = null, dashboardId: String? = null, sessionId: String? = null): Boolean =
         pending.take(profile, dashboardId, sessionId) != null
 
+    fun takeMatching(
+        profile: String? = null,
+        dashboardId: String? = null,
+        sessionIds: Collection<String>,
+    ): Boolean = pending.takeMatching(profile, dashboardId, sessionIds) != null
+
     fun clear() = pending.clear()
 }
 
