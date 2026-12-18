@@ -283,6 +283,9 @@ class DashboardAuth(
      * @throws AuthError on transport failure, a non-Hermes answer, or no
      *   usable sign-in method ([AuthError.NoSignInMethod]).
      */
+    @Volatile var discoveredPasswordProvider: String? = null
+        private set
+
     suspend fun discovery(): DashboardSignInDecision = withContext(Dispatchers.IO) {
         when (val answer = fetchProvidersAnswer()) {
             is ProvidersAnswer.InteractiveRequired -> DashboardSignInDecision.InteractiveRequired
@@ -291,6 +294,13 @@ class DashboardAuth(
                 val providers = answer.providers
                 if (providers.isEmpty()) return@withContext sessionTokenDecision()
                 val supportsPassword = DashboardProviderCheck.supportsPassword(providers)
+                discoveredPasswordProvider = if (supportsPassword) {
+                    providers.firstOrNull { p ->
+                        (p["supports_password"] as? JsonPrimitive)?.booleanOrNull == true
+                    }?.let { p -> (p["name"] as? JsonPrimitive)?.contentOrNull }
+                } else {
+                    null
+                }
                 val nativeNames = DashboardProviderCheck.nativeProviderNames(providers)
                 val pinned = DashboardProviderCheck.pinnedNativeProvider(providers)
                 when {

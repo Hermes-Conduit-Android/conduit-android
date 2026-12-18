@@ -141,6 +141,55 @@ class ConnectionSetupFlowTest {
     }
 
     @Test
+    fun `back from review skips the auto running test step`() {
+        val flow = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN)
+            .confirmDetailsReady()
+            .updateDraft(ConnectionSetupDraft(accessMethod = AccessMethod.LAN, lan = ConnectionSetupEndpoint("10.0.0.5", "9119")))
+            .submitDetails()
+        val running = flow.beginTest()
+        val gen = running.testGeneration
+        val reviewed = running
+            .applyTestEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER), gen)
+            .applyTestEvent(ConnectionSetupTestEvent.Succeeded(ConnectionSetupTestStage.SERVER), gen)
+            .applyTestEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.DASHBOARD), gen)
+            .applyTestEvent(ConnectionSetupTestEvent.Succeeded(ConnectionSetupTestStage.DASHBOARD), gen)
+            .applyTestEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.AUTHENTICATION), gen)
+            .applyTestEvent(ConnectionSetupTestEvent.RequiresInteractiveSignIn(ConnectionSetupTestStage.AUTHENTICATION, null, legacy = false), gen)
+        assertEquals(SetupStep.REVIEW, reviewed.step)
+        // Back lands on the form (not the auto-running test), with the test reset.
+        val back = reviewed.back()
+        assertEquals(SetupStep.CONNECTION_DETAILS, back.step)
+        assertFalse(back.testValidated)
+        assertEquals(ConnectionSetupTestState(), back.testState)
+        // Edit from Review also truncates to the owning step.
+        assertEquals(SetupStep.CONNECTION_DETAILS, reviewed.editAfterReview(SetupStep.CONNECTION_DETAILS).step)
+    }
+
+    @Test
+    fun `clearing both credential fields allows a credential-less test`() {
+        val form = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN)
+            .confirmDetailsReady()
+            .updateDraft(
+                ConnectionSetupDraft(
+                    accessMethod = AccessMethod.LAN,
+                    lan = ConnectionSetupEndpoint("10.0.0.5", "9119"),
+                    username = "ana",
+                    password = "x",
+                ),
+            )
+        val credentials = form.submitDetails()
+        assertEquals(SetupStep.LOGIN_CREDENTIALS, credentials.step)
+        // Half-filled still errors.
+        val half = credentials.updateCredentials("ana", "").submitCredentials()
+        assertEquals(SetupStep.LOGIN_CREDENTIALS, half.step)
+        assertEquals(ConnectionSetupValidationError.CREDENTIALS_REQUIRED, half.validationError)
+        // Both cleared: a deliberate credential-less test is allowed.
+        val cleared = credentials.updateCredentials("", "").submitCredentials()
+        assertEquals(SetupStep.CONNECTION_TEST, cleared.step)
+        assertEquals("", cleared.draft.username)
+    }
+
+    @Test
     fun `credentials required stays on the test screen and offers the credentials step`() {
         val flow = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN)
             .confirmDetailsReady()

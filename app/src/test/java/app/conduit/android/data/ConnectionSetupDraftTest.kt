@@ -130,9 +130,12 @@ class ConnectionSetupDraftTest {
     }
 
     @Test
-    fun `the handoff address is consumed once`() {
-        ConnectionSetupHandoff.pendingAddress = "http://10.0.0.5:9119"
-        assertEquals("http://10.0.0.5:9119", ConnectionSetupHandoff.take())
+    fun `the handoff carries address and credentials once and redacts the password`() {
+        val result = ConnectionSetupResult("http://10.0.0.5:9119", "ana", "s3cret")
+        assertEquals(false, result.toString().contains("s3cret"))
+        ConnectionSetupHandoff.pending = result
+        assertEquals(result, ConnectionSetupHandoff.take())
         assertNull(ConnectionSetupHandoff.take())
+        assertEquals(false, ConnectionSetupDraft(password = "s3cret").toString().contains("s3cret"))
     }
 }

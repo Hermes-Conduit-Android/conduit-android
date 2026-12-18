@@ -184,8 +184,8 @@ fun SignInScreen(
     // guided Connection Setup assistant, handing back to the address field.
     if (showSetup) {
         ConnectionSetupAssistant(
-            onUseAddress = { address ->
-                viewModel.applySetupAddress(address)
+            onUseAddress = { result ->
+                viewModel.applySetupAddress(result.serverURL, result.username, result.password)
                 showSetup = false
             },
             onClose = { showSetup = false },
