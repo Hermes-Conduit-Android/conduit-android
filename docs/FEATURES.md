@@ -323,6 +323,13 @@ dismissed only when you view or act on the specific thread they belong to:
   delivered reply, failure, and missed-call notifications for that chat while
   leaving pending approvals and questions active until answered. Archiving or
   deleting a chat clears all notifications for that chat.
+- **Assistant overlay:** the chat open in the assistant overlay counts as on
+  screen, including a new chat whose session resolves after the first send. Its
+  exact session, profile, and dashboard clear delivered reply notifications and
+  suppress new reply/failure notifications while the overlay is active; other
+  chats still notify. Dismissing the overlay, opening the chat or a live call in
+  Conduit, turning the screen off, or a new assistant launch releases that hold,
+  so background chats notify normally again.
 - **Approvals and questions:** answering an approval, finishing a clarify
   prompt, or answering/dismissing an **Asked you** coordination question
   dismisses that waiting notification (and any failed-answer retry notice).
@@ -665,7 +672,10 @@ ignition rings that collapse to a gentle fade under Reduce Motion). It starts a
 conversation in a new chat by default (or a
 bot's Bot Chat, configurable with the bot/profile picker) and reuses Conduit's
 shared connection, `ChatViewModel`, dictation/TTS stack, markdown rendering,
-and attachments.
+and attachments. While the overlay is open its chat is treated as on screen for
+notifications, so a reply to the assistant conversation does not also post a
+"Hermes finished responding" notification; closing the overlay or opening the
+chat in Conduit lifts that hold for future turns.
 
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom

@@ -6,10 +6,15 @@ import android.os.Looper
 import app.conduit.android.MainActivity
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
+import app.conduit.android.data.Credentials
+import app.conduit.android.net.AuthMode
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.ChatSource
 import app.conduit.android.ui.ChatViewModel
+import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.FakeConnection
 import app.conduit.android.ui.VoiceLaunch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,6 +49,10 @@ class AssistantActivityTest {
     fun tearDown() {
         VoiceLaunch.clear()
         AssistantActivityTestHooks.reset()
+        VisibleChat.clear()
+        VisibleChat.clearOverlay()
+        VisibleChat.clearBeside()
+        VisibleChat.clearRoom()
         AppStrings.resolver = null
     }
 
@@ -162,6 +171,8 @@ class AssistantActivityTest {
         withActivity("token-live") { activity ->
             activity.session = AssistantSession(chat, "work")
             activity.loadingConversation = false
+            idle()
+            assertTrue(VisibleChat.matches("stored-new", null, "work"))
             activity.openLiveCallInConduit()
             idle()
 
@@ -172,6 +183,7 @@ class AssistantActivityTest {
             assertTrue(VoiceLaunch.take(profile = "work"))
             assertTrue(activity.isFinishing)
             assertNull(store.current())
+            assertFalse(VisibleChat.matches("stored-new", null, "work"))
         }
     }
 
@@ -220,6 +232,126 @@ class AssistantActivityTest {
             idle()
             assertEquals(1, activity.launchGeneration)
             assertEquals("token-gen-2", activity.token)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun assistantOverlayRegistersItsActiveChatAndClearsOnDismiss() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        screenContext("token-visible")
+        val conn = FakeConnection().apply {
+            saved = Credentials(
+                baseUrl = "https://example.com",
+                mode = AuthMode.Token("token"),
+                profile = "work",
+            )
+        }
+        val chat = ChatViewModel(
+            conn,
+            ChatIds(live = "live-7", stored = "stored-7"),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        val shown = mutableListOf<Pair<String, Set<String>>>()
+        var cleared = 0
+        AssistantActivityTestHooks.onVisibleChat = { profile, ids -> shown += profile to ids }
+        AssistantActivityTestHooks.onVisibleChatCleared = { cleared++ }
+        withActivity("token-visible") { activity ->
+            activity.session = AssistantSession(chat, "work")
+            activity.loadingConversation = false
+            idle()
+
+            assertTrue(VisibleChat.matches("stored-7", null, "work"))
+            assertTrue(VisibleChat.matches("live-7", null, "work", isWaiting = true))
+            assertFalse(VisibleChat.matches("stored-7", null, "other"))
+            assertFalse(VisibleChat.matches("other-chat", null, "work"))
+            assertEquals("work" to setOf("live-7", "stored-7"), shown.last())
+
+            activity.closeOverlay()
+            idle()
+            assertFalse(VisibleChat.matches("stored-7", null, "work"))
+            assertEquals(1, cleared)
+        }
+    }
+
+    @Test
+    fun assistantOverlayRegistersTheNewChatSessionOnceResolved() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        screenContext("token-new-chat")
+        val sessionGate = CompletableDeferred<ChatIds>()
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun createSession(): ChatIds = sessionGate.await()
+        }
+        val chat = ChatViewModel(
+            conn,
+            ChatIds(live = null, stored = ""),
+            source = ChatSource.New(profile = "work"),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        val shown = mutableListOf<Pair<String, Set<String>>>()
+        AssistantActivityTestHooks.onVisibleChat = { profile, ids -> shown += profile to ids }
+        withActivity("token-new-chat") { activity ->
+            activity.session = AssistantSession(chat, "work")
+            activity.loadingConversation = false
+            idle()
+            assertFalse(VisibleChat.matches("stored-42", null, "work"))
+            assertTrue(shown.isEmpty())
+
+            sessionGate.complete(ChatIds(live = "live-42", stored = "stored-42"))
+            idle()
+            assertTrue(VisibleChat.matches("stored-42", null, "work"))
+            assertTrue(VisibleChat.matches("live-42", null, "work"))
+            assertEquals("work" to setOf("live-42", "stored-42"), shown.last())
+
+            activity.closeOverlay()
+            idle()
+            assertFalse(VisibleChat.matches("stored-42", null, "work"))
+        }
+    }
+
+    @Test
+    fun assistantOverlayClearsVisibilityOnScreenOffAndNewIntent() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        screenContext("token-screen-off-chat")
+        val conn = FakeConnection()
+        val chat = ChatViewModel(conn, ChatIds(live = "live-9", stored = "stored-9"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-screen-off-chat") { activity ->
+            activity.session = AssistantSession(chat, "default")
+            activity.loadingConversation = false
+            idle()
+            assertTrue(VisibleChat.matches("stored-9", null, "default"))
+
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            idle()
+            assertTrue(activity.isFinishing)
+            assertFalse(VisibleChat.matches("stored-9", null, "default"))
+        }
+
+        val chat2 = ChatViewModel(FakeConnection(), ChatIds(live = "live-10", stored = "stored-10"), ioDispatcher = Dispatchers.Unconfined)
+        val intent = Intent(app, AssistantActivity::class.java)
+            .setAction(Intent.ACTION_ASSIST)
+            .putExtra(AssistantActivity.EXTRA_TOKEN, "token-new-intent")
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, intent).setup()
+        idle()
+        try {
+            val activity = controller.get()
+            activity.session = AssistantSession(chat2, "default")
+            activity.loadingConversation = false
+            idle()
+            assertTrue(VisibleChat.matches("stored-10", null, "default"))
+
+            controller.newIntent(
+                Intent(app, AssistantActivity::class.java)
+                    .setAction(Intent.ACTION_ASSIST)
+                    .putExtra(AssistantActivity.EXTRA_TOKEN, "token-new-intent-2"),
+            )
+            idle()
+            assertFalse(VisibleChat.matches("stored-10", null, "default"))
         } finally {
             controller.pause().stop().destroy()
         }

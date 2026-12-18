@@ -9,10 +9,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -303,5 +305,41 @@ class NotificationParityTest {
         // The stale clear (0) was superseded by generation bump before it could send; final hold is 90.
         assertTrue(sentHolds.isNotEmpty())
         assertEquals(90, sentHolds.last())
+    }
+
+    @Test
+    fun `ChatOnScreenSync overlay temporarily replaces base hold and restores it on clear`() = runBlocking {
+        data class Sent(val profile: String, val ids: List<String>, val hold: Int)
+        val sent = mutableListOf<Sent>()
+        val dashboard = DashboardRequest { _, _, profile, _, body ->
+            val hold = (body?.get("hold_s") as? JsonPrimitive)?.intOrNull ?: -1
+            val ids = (body?.get("session_ids") as? JsonArray)
+                .orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            sent += Sent(profile, ids, hold)
+            JsonObject(emptyMap())
+        }
+        val sync = ChatOnScreenSync(dashboard = dashboard, isSignedIn = { true }, scope = this)
+        sync.show("main", listOf("a-1"))
+        delay(30)
+        assertEquals(Sent("main", listOf("a-1"), 90), sent.last())
+
+        val owner = Any()
+        sync.showOverlay(owner, "work", listOf("b-1"))
+        delay(30)
+        assertEquals(Sent("work", listOf("b-1"), 90), sent.last())
+
+        sync.clearOverlay(Any())
+        delay(30)
+        assertEquals(Sent("work", listOf("b-1"), 90), sent.last())
+
+        sync.clearOverlay(owner)
+        delay(30)
+        assertEquals(Sent("main", listOf("a-1"), 90), sent.last())
+
+        sync.clear()
+        delay(30)
+        assertEquals(Sent("main", listOf("a-1"), 0), sent.last())
+        sync.resetForDashboardChange()
     }
 }

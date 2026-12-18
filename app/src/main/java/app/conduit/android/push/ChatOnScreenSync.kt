@@ -28,11 +28,14 @@ class ChatOnScreenSync(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private data class Claim(val profile: String, val sessionIds: List<String>, val owner: Any? = null)
+
     private val lock = Any()
     private val sendMutex = Mutex()
     private var holdJob: Job? = null
-    private var currentProfile: String? = null
-    private var currentSessionIds: List<String> = emptyList()
+    private var base: Claim? = null
+    private var overlay: Claim? = null
+    private var active: Claim? = null
     private var generation: Long = 0L
 
     @Volatile
@@ -40,49 +43,34 @@ class ChatOnScreenSync(
 
     /** Starts/updates the on-screen hold for [sessionIds] in [profile]. */
     fun show(profile: String?, sessionIds: Collection<String>) {
-        val clean = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SESSION_IDS)
-        if (clean.isEmpty()) {
-            clear()
-            return
-        }
-        val targetProfile = profile?.trim()?.ifEmpty { null } ?: DirectHostPushWatcher.DEFAULT_PROFILE
         synchronized(lock) {
-            if (currentProfile == targetProfile && currentSessionIds == clean && holdJob?.isActive == true) {
-                return
-            }
-            holdJob?.cancel()
-            generation += 1L
-            val gen = generation
-            currentProfile = targetProfile
-            currentSessionIds = clean
-            holdJob = scope.launch {
-                while (isActive) {
-                    sendHold(targetProfile, clean, HOLD_SECONDS, expectedGeneration = gen)
-                    delay(RENEW_INTERVAL_MS)
-                }
-            }
+            base = claim(profile, sessionIds)
+            applyActiveLocked()
         }
     }
 
-    /** Releases the current on-screen hold (`hold_s = 0`). */
-    fun clear() {
-        val releaseProfile: String
-        val releaseIds: List<String>
-        val gen: Long
+    /** A full-screen overlay chat (the assistant) above [show]; it shadows [show] until cleared. */
+    fun showOverlay(owner: Any?, profile: String?, sessionIds: Collection<String>) {
         synchronized(lock) {
-            holdJob?.cancel()
-            holdJob = null
-            releaseProfile = currentProfile ?: return
-            releaseIds = currentSessionIds
-            currentProfile = null
-            currentSessionIds = emptyList()
-            generation += 1L
-            gen = generation
+            val next = claim(profile, sessionIds)
+            if (next != null) overlay = next.copy(owner = owner)
+            else if (overlay?.owner === owner) overlay = null
+            applyActiveLocked()
         }
-        if (releaseIds.isNotEmpty()) {
-            scope.launch {
-                sendHold(releaseProfile, releaseIds, 0, expectedGeneration = gen)
-            }
+    }
+
+    fun clearOverlay(owner: Any? = null) {
+        synchronized(lock) {
+            if (owner == null || overlay?.owner === owner) overlay = null
+            applyActiveLocked()
+        }
+    }
+
+    /** Releases the base on-screen hold (`hold_s = 0`) when no overlay is active. */
+    fun clear() {
+        synchronized(lock) {
+            base = null
+            applyActiveLocked()
         }
     }
 
@@ -92,9 +80,41 @@ class ChatOnScreenSync(
         synchronized(lock) {
             holdJob?.cancel()
             holdJob = null
-            currentProfile = null
-            currentSessionIds = emptyList()
+            base = null
+            overlay = null
+            active = null
             generation += 1L
+        }
+    }
+
+    private fun claim(profile: String?, sessionIds: Collection<String>): Claim? {
+        val clean = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SESSION_IDS)
+        if (clean.isEmpty()) return null
+        val targetProfile = profile?.trim()?.ifEmpty { null } ?: DirectHostPushWatcher.DEFAULT_PROFILE
+        return Claim(targetProfile, clean)
+    }
+
+    private fun applyActiveLocked() {
+        val next = overlay ?: base
+        if (next == active && (next == null || holdJob?.isActive == true)) return
+        val previous = active
+        holdJob?.cancel()
+        holdJob = null
+        active = next
+        if (next == null) {
+            if (previous == null) return
+            generation += 1L
+            val gen = generation
+            scope.launch { sendHold(previous.profile, previous.sessionIds, 0, expectedGeneration = gen) }
+            return
+        }
+        generation += 1L
+        val gen = generation
+        holdJob = scope.launch {
+            while (isActive) {
+                sendHold(next.profile, next.sessionIds, HOLD_SECONDS, expectedGeneration = gen)
+                delay(RENEW_INTERVAL_MS)
+            }
         }
     }
 

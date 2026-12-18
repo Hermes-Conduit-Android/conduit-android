@@ -66,6 +66,7 @@ class NotificationAutoDismissTest {
     @After
     fun tearDown() {
         VisibleChat.clear()
+        VisibleChat.clearOverlay()
         VisibleChat.clearBeside()
         VisibleChat.clearRoom()
     }
@@ -220,6 +221,44 @@ class NotificationAutoDismissTest {
         assertTrue(VisibleChat.matches("next-stored", null, "mira", dashboardId = "dash-a"))
         VisibleChat.clear(owner = ownerB)
         assertFalse(VisibleChat.matches("next-stored", null, "mira", dashboardId = "dash-a"))
+    }
+
+    @Test
+    fun visibleChatOverlaySuppressesOnlyItsChatAndRestoresUnderlyingChat() {
+        val mainOwner = Any()
+        val assistantOwner = Any()
+        VisibleChat.show(live = "main-live", stored = "main-stored", profile = "mira", dashboardId = "dash-a", owner = mainOwner)
+        VisibleChat.showOverlay(live = "assistant-live", stored = "assistant-stored", profile = "work", dashboardId = "dash-a", owner = assistantOwner)
+
+        assertTrue(VisibleChat.matches("assistant-stored", null, "WORK", dashboardId = "dash-a", isWaiting = false))
+        assertTrue(VisibleChat.matches("assistant-stored", null, "work", dashboardId = "dash-a", isWaiting = true))
+        assertFalse(VisibleChat.matches("assistant-stored", null, "work", dashboardId = "dash-b"))
+        // The overlay covers the chat behind it, and never suppresses unrelated chats.
+        assertFalse(VisibleChat.matches("main-stored", null, "mira", dashboardId = "dash-a"))
+        assertFalse(VisibleChat.matches("other-chat", null, "work", dashboardId = "dash-a"))
+
+        // A stale clear from another owner must not drop the overlay; clearing it restores the base chat.
+        VisibleChat.clearOverlay(owner = mainOwner)
+        assertTrue(VisibleChat.matches("assistant-stored", null, "work", dashboardId = "dash-a"))
+        VisibleChat.clearOverlay(owner = assistantOwner)
+        assertTrue(VisibleChat.matches("main-stored", null, "mira", dashboardId = "dash-a"))
+        assertFalse(VisibleChat.matches("assistant-stored", null, "work", dashboardId = "dash-a"))
+    }
+
+    @Test
+    fun visibleChatOverlayDropsReplyAlertsForItsChatButNotBackgroundChats() {
+        VisibleChat.showOverlay(
+            live = "assistant-live",
+            stored = "assistant-stored",
+            profile = "work",
+            owner = Any(),
+        )
+        val notifier = newNotifier()
+        val suppressed = notifier.postAlert("response.ready", "assistant-reply", profile = "work", sessionId = "assistant-stored")
+        val background = notifier.postAlert("response.ready", "background-reply", profile = "work", sessionId = "background-chat")
+
+        assertFalse(suppressed in activeIds())
+        assertTrue(background in activeIds())
     }
 
     @Test

@@ -12,6 +12,7 @@ import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.StageResult
 import app.conduit.android.net.SocketState
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.FakeConnection
@@ -56,6 +57,8 @@ class AssistantScreenContextDeliveryTest {
     fun tearDown() {
         store.clear()
         AssistantActivityTestHooks.reset()
+        VisibleChat.clear()
+        VisibleChat.clearOverlay()
         AppStrings.resolver = null
     }
 

@@ -280,9 +280,10 @@ records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, 
 `clearForRoom`, `clearForPulse`) scopes to the active dashboard and reconciles/hydrates surviving entries from Android's
 `NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
 transports. `VisibleChat` tracks the active chat (including canonical Bot Chat aliases and `workRef`), the wide-screen
-`BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), and any open
-`GroupRoomScreen` independently (with dashboard and owner guards) so incoming pushes never interrupt the surface currently on
-screen.
+`BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), an assistant
+overlay slot that shadows the base chat while the overlay is active, and any open `GroupRoomScreen` independently (with
+dashboard and owner guards) so incoming pushes never interrupt the surface currently on screen. `ChatOnScreenSync` layers the
+same overlay claim over the base host hold and restores or releases the base hold when the overlay clears.
 
 **Ongoing turn-progress notifications:** `LiveTurnController` (`push/LiveTurnController.kt`) paired with the pure JVM reducer,
 17-category tool classifier, 2-second urgent-bypass throttle, and two-strike `session.active_list` absence reconciler
@@ -362,7 +363,11 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   adds a `VoiceLaunch.request` handoff so the conversation opens directly into `VoiceConversationSheet` (all five voice modes),
   and both dismiss Keyguard first on the lock screen. Opt-in screen text wraps prompts via `ScreenContextPromptBuilder`; opt-in
   screenshots are copied safely from RAM, JPEG-compressed (quality 85, 1920 px long edge) into `AttachmentStaging` only on
-  submit, and await initial session creation (`ChatViewModel.awaitOpen`) before upload. Settings live in
+  submit, and await initial session creation (`ChatViewModel.awaitOpen`) before upload. While started with an open chat,
+  `AssistantActivity` collects the chat's resolved session IDs and roster aliases, registers an overlay claim in
+  `VisibleChat` and `ChatOnScreenSync`, clears delivered non-waiting notifications for that chat, and marks the chat on
+  screen; dismissing, screen-off, a new assistant launch, or opening in Conduit/live call clears the claim and its job.
+  Settings live in
   `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which also surfaces Android's
   `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
 

@@ -28,6 +28,7 @@ import app.conduit.android.data.StageResult
 import app.conduit.android.data.tr
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Role
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.AppLanguageController
 import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.ChatViewModel
@@ -42,6 +43,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -69,8 +72,13 @@ internal object AssistantActivityTestHooks {
     @Volatile var keyguardLocked: Boolean? = null
     @Volatile var contextStore: AssistantContextStore? = null
     @Volatile var biometric: (suspend (FragmentActivity, String) -> Boolean)? = null
+    @Volatile var onVisibleChat: ((profile: String, sessionIds: Set<String>) -> Unit)? = null
+    @Volatile var onVisibleChatCleared: (() -> Unit)? = null
 
-    fun reset() { signedIn = null; locked = null; appLockEnabled = null; keyguardLocked = null; contextStore = null; biometric = null }
+    fun reset() {
+        signedIn = null; locked = null; appLockEnabled = null; keyguardLocked = null
+        contextStore = null; biometric = null; onVisibleChat = null; onVisibleChatCleared = null
+    }
 }
 
 /**
@@ -84,7 +92,13 @@ class AssistantActivity : FragmentActivity() {
     internal val contextStore: AssistantContextStore? get() = AssistantActivityTestHooks.contextStore ?: app?.assistantContext
 
     internal var gate: AssistantGate by mutableStateOf(AssistantGate.Checking)
-    internal var session: AssistantSession? by mutableStateOf(null)
+    private var _session by mutableStateOf<AssistantSession?>(null)
+    internal var session: AssistantSession?
+        get() = _session
+        set(value) {
+            _session = value
+            syncVisibleChat()
+        }
     internal var loadingConversation: Boolean by mutableStateOf(false)
     internal var errorMessage: String? by mutableStateOf(null)
     internal var profiles: List<String> by mutableStateOf(emptyList())
@@ -95,6 +109,9 @@ class AssistantActivity : FragmentActivity() {
     internal var launchGeneration: Int by mutableIntStateOf(0)
 
     private var prepareJob: Job? = null
+    private var visibleOwner: ChatViewModel? = null
+    private var visibleChatJob: Job? = null
+    private var visibleChatStarted = false
     private var voiceHeld = false
     private var receiverRegistered = false
     private var launchId: String = UUID.randomUUID().toString()
@@ -124,7 +141,7 @@ class AssistantActivity : FragmentActivity() {
         if (newToken == null) contextStore?.clear()
         launchId = UUID.randomUUID().toString()
         launchGeneration++
-        activeDictation?.close(); setVoiceActive(false); session = null
+        activeDictation?.close(); setVoiceActive(false); clearVisibleChat(); session = null
         errorMessage = null; beginLaunch()
     }
 
@@ -134,11 +151,27 @@ class AssistantActivity : FragmentActivity() {
         outState.putString(EXTRA_LAUNCH_ID, launchId)
     }
 
+    override fun onStart() {
+        super.onStart()
+        visibleChatStarted = true
+        syncVisibleChat()
+    }
+
     override fun onResume() { super.onResume(); app?.connection?.foregrounded() }
 
-    override fun onStop() { super.onStop(); app?.takeIf { !it.hasForegroundActivity() }?.connection?.enteredBackground() }
+    override fun onStop() {
+        visibleChatStarted = false
+        visibleChatJob?.cancel()
+        visibleChatJob = null
+        clearVisibleChat()
+        super.onStop()
+        app?.takeIf { !it.hasForegroundActivity() }?.connection?.enteredBackground()
+    }
 
     override fun onDestroy() {
+        visibleChatJob?.cancel()
+        visibleChatJob = null
+        clearVisibleChat()
         prepareJob?.cancel()
         if (receiverRegistered) { runCatching { unregisterReceiver(screenOffReceiver) }; receiverRegistered = false }
         activeDictation = null
@@ -439,9 +472,64 @@ class AssistantActivity : FragmentActivity() {
 
     internal fun closeOverlay() {
         if (isFinishing) return
+        clearVisibleChat()
         stopVoiceForDismiss()
         contextStore?.clear()
         finish()
+    }
+
+    private fun syncVisibleChat() {
+        visibleChatJob?.cancel()
+        visibleChatJob = null
+        val chat = session?.chat
+        if (!visibleChatStarted || gate != AssistantGate.Ready || chat == null) {
+            clearVisibleChat()
+            return
+        }
+        visibleChatJob = lifecycleScope.launch {
+            combine(chat.resolvedIds, chat.botRoster) { _, _ -> chat.trackedSessionIds().toList() }
+                .distinctUntilChanged()
+                .collect { ids -> showVisibleChat(chat, ids) }
+        }
+    }
+
+    /** Marks [chat] as the chat currently on screen while the assistant overlay is open. */
+    private fun showVisibleChat(chat: ChatViewModel, sessionIds: Collection<String>) {
+        val app = app
+        val profile = chat.activeProfile
+        val ids = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (visibleOwner !== chat) {
+            clearVisibleChat()
+            visibleOwner = chat
+            chat.setOnScreen(true)
+        }
+        val resolved = chat.resolvedIds.value
+        VisibleChat.showOverlay(
+            live = resolved.live,
+            stored = resolved.stored,
+            profile = profile,
+            extraSessionIds = ids,
+            dashboardId = app?.pushService?.signedInDashboardId(),
+            owner = chat,
+        )
+        if (ids.isEmpty()) {
+            app?.chatOnScreenSync?.clearOverlay(owner = chat)
+            return
+        }
+        app?.chatOnScreenSync?.showOverlay(chat, profile, ids)
+        app?.pushNotifier?.clearForChat(profile, ids)
+        app?.liveTurnController?.clearFinishedForChat(ids)
+        if (app == null) AssistantActivityTestHooks.onVisibleChat?.invoke(profile, ids.toSet())
+    }
+
+    /** Releases the assistant overlay's on-screen chat hold. */
+    private fun clearVisibleChat() {
+        val current = visibleOwner ?: return
+        visibleOwner = null
+        current.setOnScreen(false)
+        VisibleChat.clearOverlay(owner = current)
+        app?.chatOnScreenSync?.clearOverlay(owner = current)
+        if (app == null) AssistantActivityTestHooks.onVisibleChatCleared?.invoke()
     }
 
     internal fun setVoiceActive(active: Boolean) {
