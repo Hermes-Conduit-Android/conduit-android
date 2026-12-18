@@ -63,6 +63,56 @@ class DictationModelsTest {
         assertEquals("What time is it?", t.text)
     }
 
+    @Test fun transcriptReceiveSegmentCommitsPunctuatedSentencesAndRepeatedShortWords() {
+        val t = DictationTranscript()
+        t.receive("hello how are", false)
+        t.receiveSegment("Hello, how are you?")
+        assertEquals("Hello, how are you?", t.text)
+
+        t.receive("I am", false)
+        assertEquals("Hello, how are you? I am", t.text)
+        t.receiveSegment("I am good.")
+        assertEquals("Hello, how are you? I am good.", t.text)
+
+        // Repeated opening word in a new segment must not overwrite the prior short segment.
+        val repeated = DictationTranscript()
+        repeated.receiveSegment("Yes.")
+        repeated.receive("Yes I agree", false)
+        assertEquals("Yes. Yes I agree", repeated.text)
+        repeated.receiveSegment("Yes, I agree.")
+        assertEquals("Yes. Yes, I agree.", repeated.text)
+
+        // Same-word unpunctuated update must not erase existing punctuation; formatCurrent cleans trailing partials.
+        val preserved = DictationTranscript()
+        preserved.receive("Hello, world?", false)
+        preserved.receive("hello world", true)
+        assertEquals("Hello, world?", preserved.text)
+
+        val unpunctuated = DictationTranscript()
+        unpunctuated.receive("check my email", false)
+        assertTrue(unpunctuated.formatCurrent { "$it." })
+        assertEquals("check my email.", unpunctuated.text)
+
+        // Revised shorter segment supersedes noisy partial without duplicating.
+        val revised = DictationTranscript()
+        revised.receive("um uh like go now", false)
+        revised.receiveSegment("Go now.")
+        assertEquals("Go now.", revised.text)
+
+        // Cumulative segment does not duplicate already-committed prefix.
+        val cumulative = DictationTranscript()
+        cumulative.receiveSegment("Hello there.")
+        cumulative.receiveSegment("Hello there. How are you?")
+        assertEquals("Hello there. How are you?", cumulative.text)
+
+        // Revising a partial in segment 2 to the same 1-word opener does not wipe segment 1.
+        val shortCommitted = DictationTranscript()
+        shortCommitted.receiveSegment("Okay.")
+        shortCommitted.receive("Um", false)
+        shortCommitted.receive("Okay", false)
+        assertEquals("Okay. Okay", shortCommitted.text)
+    }
+
     @Test fun draftSessionSurvivesRapidPartialsBeforeRecomposition() {
         val session = DictationDraftSession(prefix = "")
         // Simulates Android SpeechRecognizer firing partials faster than Compose recomposes:

@@ -1,6 +1,11 @@
 package app.conduit.android.voice
 
+import app.conduit.android.data.VoiceBackend
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -88,7 +93,12 @@ class HermesLiveTranscription(
         // One caller per session; a second waits for nothing.
         if (!first) return null
         socket.send("""{"eos":true}""")
-        val outcome = withTimeoutOrNull(finishTimeoutMs) { result.await() } ?: Outcome.Failed.also { resolve(it) }
+        val outcome = try {
+            withTimeoutOrNull(finishTimeoutMs) { result.await() } ?: Outcome.Failed.also { resolve(it) }
+        } catch (e: CancellationException) {
+            cancel()
+            throw e
+        }
         return transcript(outcome)
     }
 
@@ -114,5 +124,47 @@ class HermesLiveTranscription(
     companion object {
         const val FINISH_TIMEOUT_MS = 10_000L
         const val PATH = "/api/audio/transcribe-stream"
+    }
+}
+
+/** Buffers PCM16 slices while Hermes' live transcription socket opens, then streams them in order. */
+internal class HermesLiveFeed(
+    scope: CoroutineScope,
+    hermes: VoiceBackend,
+    sampleRate: Int,
+    onPartial: (String) -> Unit,
+) {
+    private val held = mutableListOf<ByteArray>()
+    private var live: HermesLiveTranscription? = null
+    private var openDone = false
+    private var cancelled = false
+    private val opening: Job = scope.launch {
+        val opened = try { hermes.openLiveTranscription(sampleRate, onPartial) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        synchronized(this@HermesLiveFeed) {
+            openDone = true
+            if (cancelled) { opened?.cancel(); return@launch }
+            live = opened
+            held.forEach { opened?.push(it) }
+            held.clear()
+        }
+    }
+
+    fun push(chunk: ByteArray) = synchronized(this) {
+        live?.push(chunk) ?: if (!cancelled && !openDone) held += chunk else Unit
+    }
+
+    suspend fun finish(): String? = try {
+        opening.join()
+        synchronized(this) { live }?.finish()
+    } catch (e: CancellationException) {
+        cancel()
+        throw e
+    }
+
+    fun cancel() {
+        synchronized(this) { cancelled = true; openDone = true; held.clear(); live?.cancel(); live = null }
+        opening.cancel()
     }
 }

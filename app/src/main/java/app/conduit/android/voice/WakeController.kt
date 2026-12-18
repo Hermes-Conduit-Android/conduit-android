@@ -318,10 +318,6 @@ class WakeController internal constructor(
             r.startListening(
                 SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.Wake, phrases()).apply {
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    // Continuous segmented session (API 33+) avoids 5 s timeout beeps and mic blinks.
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS)
-                    }
                 },
             )
         }.onFailure { if (gen == generation) fail("not started", nextMaker, switchNow = true) }
@@ -367,7 +363,7 @@ class WakeController internal constructor(
 
     private fun candidates(bundle: Bundle?): List<String> = wakeCandidates(
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty(),
-        bundle?.getStringArrayList("android.speech.extra.UNSTABLE_TEXT").orEmpty(),
+        bundle?.getStringArrayList(SpeechRecognizers.EXTRA_UNSTABLE_TEXT).orEmpty(),
     )
 
     private fun heard(candidates: List<String>): Boolean {

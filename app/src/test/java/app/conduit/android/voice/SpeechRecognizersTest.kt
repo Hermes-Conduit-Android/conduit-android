@@ -1,6 +1,7 @@
 package app.conduit.android.voice
 
 import android.media.AudioManager
+import android.speech.RecognizerIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,27 +43,60 @@ class SpeechRecognizersTest {
     @Test fun recognizerProfilesConfigureGenerousSilenceAndPartials() {
         val dictation = SpeechRecognizerProfile.Dictation
         assertTrue(dictation.partialResults)
-        assertTrue(dictation.completeSilenceMillis >= 3_000L)
-        assertTrue(dictation.possiblyCompleteSilenceMillis >= 2_000L)
-        assertTrue(dictation.minimumLengthMillis >= 4_500L)
+        assertTrue(dictation.completeSilenceMillis >= 10_000L)
+        assertTrue(dictation.possiblyCompleteSilenceMillis >= 5_000L)
+        assertTrue(dictation.minimumLengthMillis >= 10_000L)
+        assertTrue(dictation.enableFormatting)
+        assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, dictation.segmentedSessionExtra)
 
         val voiceTurn = SpeechRecognizerProfile.VoiceTurn
         assertTrue(voiceTurn.partialResults)
-        assertTrue(voiceTurn.completeSilenceMillis >= 1_500L)
-        assertTrue(voiceTurn.possiblyCompleteSilenceMillis >= 1_200L)
-        assertTrue(voiceTurn.minimumLengthMillis >= 5_000L)
+        assertEquals(2_200L, voiceTurn.completeSilenceMillis)
+        assertEquals(1_800L, voiceTurn.possiblyCompleteSilenceMillis)
+        assertTrue(voiceTurn.minimumLengthMillis >= 6_000L)
+        assertTrue(voiceTurn.enableFormatting)
+        assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, voiceTurn.segmentedSessionExtra)
 
         val manual = SpeechRecognizerProfile.VoiceTurnManual
         assertTrue(manual.partialResults)
         assertEquals(60_000L, manual.completeSilenceMillis)
         assertEquals(60_000L, manual.possiblyCompleteSilenceMillis)
         assertEquals(60_000L, manual.minimumLengthMillis)
+        assertTrue(manual.enableFormatting)
+        assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, manual.segmentedSessionExtra)
 
         val wake = SpeechRecognizerProfile.Wake
         assertTrue(wake.partialResults)
         assertEquals(25_000L, wake.completeSilenceMillis)
         assertEquals(25_000L, wake.possiblyCompleteSilenceMillis)
         assertEquals(25_000L, wake.minimumLengthMillis)
+        assertFalse(wake.enableFormatting)
+        assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, wake.segmentedSessionExtra)
+    }
+
+    @Test fun mergePartialTextCombinesStableAndUnstableWithoutDuplicating() {
+        assertEquals("", SpeechRecognizers.mergePartialText("", ""))
+        assertEquals("hello", SpeechRecognizers.mergePartialText("", " hello "))
+        assertEquals("hello", SpeechRecognizers.mergePartialText(" hello ", ""))
+        assertEquals("What time is it", SpeechRecognizers.mergePartialText("What time", "is it"))
+        assertEquals("Hello, world", SpeechRecognizers.mergePartialText("Hello", ", world"))
+        assertEquals("can't", SpeechRecognizers.mergePartialText("can", "'t"))
+        assertEquals("Hello world today", SpeechRecognizers.mergePartialText("Hello world", "Hello world today"))
+        assertEquals("Hello world", SpeechRecognizers.mergePartialText("Hello world", "world"))
+        assertEquals("going in", SpeechRecognizers.mergePartialText("going", "in"))
+        assertEquals("你好世界", SpeechRecognizers.mergePartialText("你好", "世界"))
+    }
+
+    @Test fun pickFormattedHypothesisPrefersSameWordPunctuatedTwin() {
+        assertEquals(
+            "Hello, are you there?",
+            SpeechRecognizers.pickFormattedHypothesis(listOf("hello are you there", "Hello, are you there?")),
+        )
+        // Never swap to a lower-ranked candidate whose words differ.
+        assertEquals(
+            "check my calendar",
+            SpeechRecognizers.pickFormattedHypothesis(listOf("check my calendar", "Check, my colander!")),
+        )
     }
 
     @Test fun cueSuppressorMutesActiveStreamsAndRestoresIdempotently() {

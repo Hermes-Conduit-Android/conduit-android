@@ -306,9 +306,14 @@ phone (`ConduitApp`).
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
-- **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/WakeController.kt`): `SpeechRecognizers.buildIntent` passes
-  `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation`, `VoiceTurn`, `VoiceTurnManual`, `Wake`) so
-  Google's `RecognitionService` honors them. `WakeController` enables `EXTRA_SEGMENTED_SESSION` on API 33+, holds
+- **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.buildIntent` passes
+  `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation` 10 s, `VoiceTurn` 2.2 s, `VoiceTurnManual` 60 s, `Wake` 25 s) so
+  Google's `RecognitionService` honors them, enables `EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_QUALITY`) for dictation and voice turns on API 33+,
+  and configures `EXTRA_SEGMENTED_SESSION` across all profiles on API 33+ (with `DictationTranscript.receiveSegment` accumulating segments,
+  `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
+  and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
+  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
+  Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` holds
   `SpeechCueSuppressor` across the active listening loop (releasing only when wake stops or runs out of makers), proactively
   stops each 25 s segment 600 ms before expiry (`stopListening`), and derives its stall watchdog from the profile (re-armed on
   `onBeginningOfSpeech`).
