@@ -13,6 +13,7 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -91,6 +92,7 @@ class AssistantActivity : FragmentActivity() {
     internal var unlocking: Boolean by mutableStateOf(false)
     internal var sendingPrompt: Boolean by mutableStateOf(false)
     internal var token: String? by mutableStateOf(null)
+    internal var launchGeneration: Int by mutableIntStateOf(0)
 
     private var prepareJob: Job? = null
     private var voiceHeld = false
@@ -121,6 +123,7 @@ class AssistantActivity : FragmentActivity() {
         token = newToken
         if (newToken == null) contextStore?.clear()
         launchId = UUID.randomUUID().toString()
+        launchGeneration++
         activeVoice?.close(); setVoiceActive(false); session = null
         errorMessage = null; beginLaunch()
     }
@@ -418,10 +421,14 @@ class AssistantActivity : FragmentActivity() {
         closeOverlay()
     }
 
-    internal fun closeOverlay() {
-        if (isFinishing) return
+    internal fun stopVoiceForDismiss() {
         activeVoice?.close()
         setVoiceActive(false)
+    }
+
+    internal fun closeOverlay() {
+        if (isFinishing) return
+        stopVoiceForDismiss()
         contextStore?.clear()
         finish()
     }
