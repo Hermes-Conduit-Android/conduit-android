@@ -13,6 +13,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.StreamEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -376,6 +377,162 @@ class SignInViewModelTest {
         assertFalse(vm.state.value.busy)
         assertEquals("Browser sign-in timed out. Try again.", vm.state.value.error)
         assertEquals(0, conn.signInCalls)
+    }
+
+    @Test
+    fun `cancelling legacy sign in cancels the in-flight connect`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection().apply { signInGate = gate }
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithLegacyBrowser(); runCurrent()
+
+        vm.onLegacyBrowserFinished("session=abc")
+        runCurrent()
+        assertTrue(vm.state.value.busy)
+        assertEquals(1, conn.signInCalls)
+        assertNull(conn.lastCredentials)
+
+        vm.cancelLegacyBrowserSignIn()
+        runCurrent()
+
+        assertFalse(vm.state.value.busy)
+        assertFalse(vm.state.value.signedIn)
+        assertEquals("Browser sign-in was cancelled.", vm.state.value.error)
+        assertNull(vm.state.value.legacyBrowserUrl)
+        assertNull(conn.lastCredentials)
+    }
+
+    @Test
+    fun `legacy exits restore the saved cloudflare access token`() = runTest {
+        val saved = Credentials(
+            "https://dash.example",
+            AuthMode.Password("owner", "pw"),
+            cfClientId = "saved-id",
+            cfClientSecret = "saved-secret",
+            cfCookieHeader = "CF_Authorization=saved-jwt",
+        )
+        val expected = CloudflareAccessToken.ofAny(
+            "https://dash.example",
+            "saved-id",
+            "saved-secret",
+            "CF_Authorization=saved-jwt",
+        )
+        val typed = CloudflareAccessToken.ofAny(
+            "https://dash.example",
+            "typed-id",
+            "typed-secret",
+            "CF_Authorization=saved-jwt",
+        )
+
+        suspend fun openSheet(): SignInViewModel {
+            val store = InMemoryCredentialStore().apply { save(saved) }
+            val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+            val vm = SignInViewModel(FakeConnection(), auth, store)
+            vm.onUrlChange("https://dash.example")
+            vm.onCfClientIdChange("typed-id"); vm.onCfClientSecretChange("typed-secret")
+            vm.checkUrl(); advanceUntilIdle()
+            vm.signInWithLegacyBrowser(); runCurrent()
+            assertEquals(typed, CloudflareAccessHolder.current)
+            return vm
+        }
+
+        openSheet().cancelLegacyBrowserSignIn()
+        assertEquals(expected, CloudflareAccessHolder.current)
+
+        openSheet().onLegacyBrowserFinished("broken; bad name=1")
+        assertEquals(expected, CloudflareAccessHolder.current)
+
+        openSheet().onLegacyWebViewUnavailable()
+        assertEquals(expected, CloudflareAccessHolder.current)
+
+        openSheet().let {
+            advanceUntilIdle()
+            assertEquals(expected, CloudflareAccessHolder.current)
+        }
+    }
+
+    @Test
+    fun `combined cloudflare access and legacy cookie session keeps cf cookie out of cookie session`() = runTest {
+        val saved = Credentials(
+            "https://dash.example",
+            AuthMode.Password("owner", "pw"),
+            cfClientId = "cf-id",
+            cfClientSecret = "cf-secret",
+            cfCookieHeader = "CF_Authorization=edge-jwt",
+        )
+        val store = InMemoryCredentialStore().apply { save(saved) }
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.LegacyBrowser)
+        val vm = SignInViewModel(conn, auth, store)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        assertEquals("CF_Authorization=edge-jwt", vm.state.value.cfCookieHeader)
+
+        vm.signInWithLegacyBrowser(); runCurrent()
+        assertEquals("CF_Authorization=edge-jwt", CloudflareAccessHolder.current?.cfCookieHeader)
+
+        vm.onLegacyBrowserFinished("session=abc; CF_Authorization=webview-jwt; theme=dark")
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.signedIn)
+        assertEquals(AuthMode.CookieSession("session=abc; theme=dark"), conn.lastCredentials?.mode)
+        assertEquals("CF_Authorization=edge-jwt", conn.lastCredentials?.cfCookieHeader)
+        assertEquals("CF_Authorization=edge-jwt", CloudflareAccessHolder.current?.cfCookieHeader)
+    }
+
+    @Test
+    fun `cancelling password or browser legacy fallback returns to password step`() = runTest {
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(
+            authRequired = true,
+            decision = DashboardSignInDecision.PasswordOrBrowser("self-hosted"),
+            nativeOAuth = false,
+        )
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        assertEquals(SignInStep.Password, vm.state.value.step)
+        assertTrue(vm.state.value.browserOffer)
+
+        vm.signInWithBrowser(); runCurrent()
+        assertEquals(SignInStep.Browser, vm.state.value.step)
+        assertTrue(vm.state.value.browserLegacy)
+
+        vm.cancelLegacyBrowserSignIn()
+
+        assertEquals(SignInStep.Password, vm.state.value.step)
+        assertTrue(vm.state.value.browserOffer)
+        assertEquals("self-hosted", vm.state.value.browserProvider)
+        assertFalse(vm.state.value.browserLegacy)
+        assertNull(vm.state.value.legacyBrowserUrl)
+    }
+
+    @Test
+    fun `password or browser probe shows busy and ignores double taps`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection()
+        val auth = FakeAuthSource(
+            authRequired = true,
+            decision = DashboardSignInDecision.PasswordOrBrowser("self-hosted"),
+            nativeOAuth = false,
+        ).apply { supportsNativeOAuthGate = gate }
+        val vm = SignInViewModel(conn, auth)
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+
+        vm.signInWithBrowser()
+        runCurrent()
+        assertTrue(vm.state.value.busy)
+        assertEquals(1, auth.supportsNativeOAuthCalls)
+
+        vm.signInWithBrowser()
+        runCurrent()
+        assertEquals(1, auth.supportsNativeOAuthCalls)
+
+        gate.complete(Unit)
+        runCurrent()
+
+        assertFalse(vm.state.value.busy)
+        assertEquals("https://dash.example", vm.state.value.legacyBrowserUrl)
     }
 
     // --- Cloudflare edge browser sign-in (#124) ---
@@ -1311,6 +1468,7 @@ class SignInViewModelTest {
         var needsPasswordCalls = 0
         var exchangeCalls = 0
         var supportsNativeOAuthCalls = 0
+        var supportsNativeOAuthGate: CompletableDeferred<Unit>? = null
         var lastExchangeCode: String? = null
         var lastExchangeVerifier: String? = null
         /** Decisions handed out in order before [decision]; an edge harvest re-runs discovery. */
@@ -1352,6 +1510,7 @@ class SignInViewModelTest {
         }
         override suspend fun supportsNativeOAuth(baseUrl: String): Boolean {
             supportsNativeOAuthCalls++
+            supportsNativeOAuthGate?.await()
             return nativeOAuth
         }
     }

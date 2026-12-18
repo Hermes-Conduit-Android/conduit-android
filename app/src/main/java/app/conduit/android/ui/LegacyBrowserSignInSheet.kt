@@ -6,7 +6,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -47,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -60,15 +57,18 @@ import androidx.webkit.WebViewFeature
 import app.conduit.android.data.tr
 import app.conduit.android.net.AuthWebViewNavigationPolicy
 import app.conduit.android.net.CloudflareAccessCookies
+import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.PasskeyDetectorScript
+import app.conduit.android.net.originOf
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSheetHeader
-import kotlinx.coroutines.delay
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Best-effort clearing of the single process-wide WebView cookie store. Never crashes without a WebView. */
 internal object LegacyWebViewCookies {
@@ -79,11 +79,50 @@ internal object LegacyWebViewCookies {
             manager.flush()
         }
     }
+
+    /** Runs [onCleared] after the asynchronous clear completes (or immediately if it cannot start). */
+    fun clearAll(onCleared: () -> Unit) {
+        val started = runCatching {
+            val manager = CookieManager.getInstance()
+            manager.removeAllCookies {
+                runCatching { manager.flush() }
+                onCleared()
+            }
+        }.isSuccess
+        if (!started) onCleared()
+    }
 }
 
 private const val PASSKEY_BRIDGE_NAME = "conduitPasskeyBridge"
 private val SHEET_WEBVIEW_CAP = 560.dp
 private val PASSKEY_NOTICE_MAX_HEIGHT = (SHEET_WEBVIEW_CAP * 0.35f).coerceAtLeast(80.dp)
+
+private class WebViewCleanup {
+    var action: (() -> Unit)? = null
+}
+
+private fun heldCloudflareCookieFor(baseUrl: String): String {
+    val access = CloudflareAccessHolder.current ?: return ""
+    if (access.origin != originOf(baseUrl)) return ""
+    return CloudflareAccessCookies.sanitize(access.cfCookieHeader)
+}
+
+private fun seedCloudflareCookies(baseUrl: String, cookieHeader: String) {
+    if (cookieHeader.isEmpty()) return
+    val originUrl = runCatching {
+        DashboardUrl.normalize(baseUrl).toHttpUrl().newBuilder()
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
+    }.getOrNull() ?: return
+    val manager = CookieManager.getInstance()
+    for ((name, value) in CloudflareAccessCookies.parse(cookieHeader)) {
+        manager.setCookie(originUrl, "$name=$value; Path=/")
+    }
+    manager.flush()
+}
 
 /**
  * Embedded sign-in for dashboards whose interactive providers predate
@@ -101,7 +140,6 @@ fun LegacyBrowserSignInSheet(
     onUnavailable: () -> Unit,
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val latestOnSignedIn by rememberUpdatedState(onSignedIn)
     var progress by remember(baseUrl) { mutableIntStateOf(0) }
     var loadFailed by remember(baseUrl) { mutableStateOf(false) }
@@ -109,7 +147,7 @@ fun LegacyBrowserSignInSheet(
     var hasPinnedOrigin by remember(baseUrl) { mutableStateOf(false) }
     var showPasskeyNotice by rememberSaveable(baseUrl) { mutableStateOf(false) }
     var manualHarvestError by rememberSaveable(baseUrl) { mutableStateOf<String?>(null) }
-    val webViewCleanup = remember(baseUrl) { arrayOfNulls<(() -> Unit)?>(1) }
+    val webViewCleanup = remember(baseUrl) { WebViewCleanup() }
 
     val loginUrl = remember(baseUrl) {
         val normalized = runCatching { DashboardUrl.normalize(baseUrl) }.getOrDefault(baseUrl)
@@ -127,8 +165,8 @@ fun LegacyBrowserSignInSheet(
         if (!webViewAvailable) onUnavailable()
     }
 
-    fun harvestAndFinish(manual: Boolean) {
-        if (finished) return
+    fun harvestAndFinish(manual: Boolean): Boolean {
+        if (finished) return false
         val cookieUrl = CloudflareAccessCookies.cookieUrlFor(baseUrl)
         val raw = runCatching {
             val manager = CookieManager.getInstance()
@@ -140,30 +178,24 @@ fun LegacyBrowserSignInSheet(
             if (manual) {
                 manualHarvestError = tr("Sign-in did not complete. Try again.")
             }
-            return
+            return false
         }
+        hasPinnedOrigin = true
         finished = true
         manualHarvestError = null
         latestOnSignedIn(sanitized)
+        return true
     }
 
     fun checkSignedInPage(url: String?) {
         if (finished) return
-        if (AuthWebViewNavigationPolicy.isSignedInDashboardPage(url, baseUrl)) {
-            hasPinnedOrigin = true
-            harvestAndFinish(manual = false)
-        }
+        if (!AuthWebViewNavigationPolicy.isSignedInDashboardPage(url, baseUrl)) return
+        harvestAndFinish(manual = false)
     }
 
     val passkeyTitle = tr("Passkeys don't work here")
     val passkeyBody = tr("Android doesn't let apps use passkeys on an embedded sign-in page like this one. Choose another way to sign in on this page, such as with another device or a code. You can approve that sign-in in your browser on this phone, where your passkeys work.")
     val passkeyVisible = showPasskeyNotice && !WindowInsets.isImeVisible
-    LaunchedEffect(passkeyVisible) {
-        if (passkeyVisible) {
-            delay(600)
-            runCatching { view.announceForAccessibility("$passkeyTitle\n$passkeyBody") }
-        }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onCancel,
@@ -185,6 +217,7 @@ fun LegacyBrowserSignInSheet(
                 key(baseUrl) {
                     AndroidView(
                         factory = { ctx ->
+                            var released = false
                             val webView = WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
@@ -204,8 +237,13 @@ fun LegacyBrowserSignInSheet(
                                         webView,
                                         PASSKEY_BRIDGE_NAME,
                                         setOf("*"),
-                                    ) { _, message, _, _, _ ->
-                                        if (message.data == "passkey") showPasskeyNotice = true
+                                    ) { _, message, sourceOrigin, _, _ ->
+                                        val scheme = sourceOrigin.scheme?.lowercase()
+                                        if ((scheme == "http" || scheme == "https") &&
+                                            message.data == "passkey"
+                                        ) {
+                                            showPasskeyNotice = true
+                                        }
                                     }
                                     listenerAttached = true
                                 }
@@ -234,22 +272,14 @@ fun LegacyBrowserSignInSheet(
                                     expectedDashboardUrl = baseUrl,
                                 ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel
 
-                                @Deprecated("Deprecated in Java")
-                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
-                                    AuthWebViewNavigationPolicy.decide(
-                                        url = url,
-                                        isMainFrame = true,
-                                        hasPinnedDashboardOrigin = hasPinnedOrigin,
-                                        expectedDashboardUrl = baseUrl,
-                                    ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel
-
                                 override fun onPageStarted(
                                     view: WebView?,
                                     url: String?,
                                     favicon: android.graphics.Bitmap?,
                                 ) {
                                     super.onPageStarted(view, url, favicon)
-                                    if (fallbackPasskeyScript) {
+                                    loadFailed = false
+                                    if (fallbackPasskeyScript && listenerAttached) {
                                         runCatching {
                                             view?.evaluateJavascript(PasskeyDetectorScript.PAGE_SCRIPT, null)
                                         }
@@ -258,6 +288,7 @@ fun LegacyBrowserSignInSheet(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     progress = 100
+                                    loadFailed = false
                                     checkSignedInPage(url)
                                 }
 
@@ -278,27 +309,34 @@ fun LegacyBrowserSignInSheet(
                                     if (request?.isForMainFrame == true) loadFailed = true
                                 }
                             }
-                            webViewCleanup[0] = {
+                            webViewCleanup.action = {
+                                released = true
                                 runCatching { scriptHandler?.remove() }
-                                if (listenerAttached) {
+                                if (listenerAttached &&
+                                    WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                                ) {
                                     runCatching {
                                         WebViewCompat.removeWebMessageListener(webView, PASSKEY_BRIDGE_NAME)
                                     }
                                 }
                             }
                             // Isolate this dashboard's sign-in from any cookies a
-                            // previous dashboard's WebView session left behind.
-                            runCatching {
-                                val manager = CookieManager.getInstance()
-                                manager.removeAllCookies(null)
-                                manager.flush()
+                            // previous dashboard's WebView session left behind,
+                            // keeping a held Cloudflare Access cookie for this origin.
+                            val heldCf = heldCloudflareCookieFor(baseUrl)
+                            LegacyWebViewCookies.clearAll {
+                                if (!released) {
+                                    runCatching {
+                                        if (heldCf.isNotEmpty()) seedCloudflareCookies(baseUrl, heldCf)
+                                    }
+                                    webView.loadUrl(loginUrl)
+                                }
                             }
-                            webView.loadUrl(loginUrl)
                             webView
                         },
                         onRelease = { webView ->
-                            webViewCleanup[0]?.invoke()
-                            webViewCleanup[0] = null
+                            webViewCleanup.action?.invoke()
+                            webViewCleanup.action = null
                             webView.stopLoading()
                             webView.destroy()
                         },
@@ -365,16 +403,11 @@ private fun AuthWebPasskeyNoticeCard(
 ) {
     ConduitSettingsCard(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        cornerRadius = 20.dp,
+        cornerRadius = ConduitRadius.SettingsCard,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = ConduitColors.Accent.copy(alpha = 0.28f),
-                    shape = RoundedCornerShape(20.dp),
-                )
                 .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

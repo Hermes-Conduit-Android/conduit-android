@@ -18,7 +18,7 @@ object DashboardSignInRedirect {
      */
     fun isSignInPath(path: String): Boolean {
         val pathOnly = path.substringBefore('?').substringBefore('#')
-        val segments = pathOnly.split('/').map { it.lowercase() }
+        val segments = pathOnly.split('/').filter { it.isNotEmpty() }.map { it.lowercase() }
         if (segments.any { it in SIGN_IN_SEGMENTS }) return true
         return segments.zipWithNext().any { (first, second) -> first == "oauth2" && second == "start" }
     }
@@ -74,7 +74,9 @@ object AuthWebViewNavigationPolicy {
         ) {
             return false
         }
-        return !DashboardSignInRedirect.isSignInPath(target.encodedPath)
+        val path = target.encodedPath
+        if (path.contains("/callback", ignoreCase = true)) return false
+        return !DashboardSignInRedirect.isSignInPath(path)
     }
 
     /** `scheme://host:port` for an HTTP(S) URL, or null when it isn't one. */
@@ -102,7 +104,7 @@ object AuthWebViewNavigationPolicy {
 object LegacySessionCookies {
 
     fun sanitize(rawCookieHeader: String?): String =
-        CloudflareAccessCookies.headerValue(CloudflareAccessCookies.parse(rawCookieHeader))
+        CloudflareAccessCookies.sanitizeSession(rawCookieHeader)
 }
 
 /**
@@ -115,9 +117,11 @@ object PasskeyDetectorScript {
 
     val PAGE_SCRIPT: String = """
         (function () {
+            if (window.__conduitPasskeyInstalled) return;
             if (typeof navigator === 'undefined' || !navigator.credentials) return;
             var proto = Object.getPrototypeOf(navigator.credentials);
             if (!proto || typeof proto.get !== 'function') return;
+            window.__conduitPasskeyInstalled = true;
             var originalGet = proto.get;
             var originalToString = Function.prototype.toString;
             var disguised = new WeakMap();
@@ -125,7 +129,9 @@ object PasskeyDetectorScript {
                 try {
                     var options = arguments[0];
                     if (options && typeof options === 'object' && options.publicKey && options.mediation !== 'conditional') {
-                        window.dispatchEvent(new Event('conduit-passkey-request'));
+                        if (window.conduitPasskeyBridge && typeof window.conduitPasskeyBridge.postMessage === 'function') {
+                            window.conduitPasskeyBridge.postMessage('passkey');
+                        }
                     }
                 } catch (e) {}
                 return originalGet.apply(this, arguments);
@@ -141,13 +147,6 @@ object PasskeyDetectorScript {
                 if (disguised.has(this)) return disguised.get(this);
                 return originalToString.apply(this, arguments);
             };
-            window.addEventListener('conduit-passkey-request', function () {
-                try {
-                    if (window.conduitPasskeyBridge && typeof window.conduitPasskeyBridge.postMessage === 'function') {
-                        window.conduitPasskeyBridge.postMessage('passkey');
-                    }
-                } catch (e) {}
-            });
             Object.defineProperty(proto, 'get', {
                 value: wrapper,
                 writable: true,

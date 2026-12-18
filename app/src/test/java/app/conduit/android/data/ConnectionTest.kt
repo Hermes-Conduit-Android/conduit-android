@@ -217,6 +217,117 @@ class ConnectionTest {
         assertEquals(creds, store.load())
     }
 
+    @Test
+    fun `cookie session sign-in persists rotated cookies from the initial ticket mint`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") ->
+                        MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Set-Cookie", "session=rotated; Path=/")
+                            .setBody("""{"ticket":"T"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection()
+        val creds = Credentials(
+            baseUrl = baseUrl(),
+            mode = AuthMode.CookieSession("session=old; theme=dark"),
+            profile = "default",
+        )
+
+        conn.signIn(creds)
+
+        assertEquals(SocketState.Open, conn.state.value)
+        assertEquals(AuthMode.CookieSession("session=rotated; theme=dark"), store.load()?.mode)
+        assertEquals(store.load(), conn.savedCredentials())
+        val ticketReq = server.takeRequest()
+        assertEquals("/api/auth/ws-ticket", ticketReq.path)
+        assertEquals("session=old; theme=dark", ticketReq.getHeader("Cookie"))
+    }
+
+    @Test
+    fun `cookie session rotation on reconnect is persisted`() = runBlocking {
+        val first = FakeServer(respond = autoRespond())
+        val second = FakeServer(respond = autoRespond())
+        var ticketCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") -> {
+                        ticketCalls++
+                        val response = MockResponse().setBody("""{"ticket":"T$ticketCalls"}""")
+                        if (ticketCalls > 1) {
+                            response.addHeader("Set-Cookie", "session=reconnect-rotated; Path=/")
+                        }
+                        response
+                    }
+                    path.startsWith("/api/ws") ->
+                        MockResponse().withWebSocketUpgrade(if (ticketCalls > 1) second else first)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl(), AuthMode.CookieSession("session=old")))
+        assertEquals(AuthMode.CookieSession("session=old"), store.load()?.mode)
+
+        first.closeServerSocket()
+
+        withTimeout(5_000) {
+            while (store.load()?.mode != AuthMode.CookieSession("session=reconnect-rotated")) {
+                delay(10)
+            }
+        }
+        assertEquals(AuthMode.CookieSession("session=reconnect-rotated"), store.load()?.mode)
+    }
+
+    @Test
+    fun `rest cookie session rotation is persisted and resets the rest client`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val cookies = CopyOnWriteArrayList<Pair<String, String>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") ->
+                        MockResponse().setBody("""{"ticket":"T"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    path.startsWith("/api/sessions/") -> {
+                        cookies += path to request.getHeader("Cookie").orEmpty()
+                        val response = MockResponse().setBody("""{"messages":[]}""")
+                        if (path.startsWith("/api/sessions/s1/messages")) {
+                            response.addHeader("Set-Cookie", "session=rest-rotated; Path=/")
+                        }
+                        if (path.startsWith("/api/sessions/s2/messages") &&
+                            request.getHeader("Cookie") != "session=rest-rotated"
+                        ) {
+                            MockResponse().setResponseCode(401)
+                        } else {
+                            response
+                        }
+                    }
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(Credentials(baseUrl(), AuthMode.CookieSession("session=old")))
+
+        conn.sessionMessages("s1")
+        assertEquals(AuthMode.CookieSession("session=rest-rotated"), store.load()?.mode)
+        conn.sessionMessages("s2")
+
+        assertEquals("session=old", cookies.first { it.first.contains("s1") }.second)
+        assertEquals("session=rest-rotated", cookies.first { it.first.contains("s2") }.second)
+    }
+
     // --- events mapping (CHANGE D) ---
 
     @Test
