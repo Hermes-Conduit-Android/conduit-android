@@ -37,6 +37,10 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 - **Live-call tools.** A live call offers only `ask_thread` and `end_conversation`. Missing: jobs (`start_job`, `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions by voice, find/open/read chat, recall memory, and the Hermes web search tool. See `voice/live/GeminiLiveInstructions.kt:40-43`.
 - **Photos on a call.** The still-photo input is not ported (`voice/live/QwenLiveProtocol.kt:56`; also listed in `voice/live/GeminiLiveConversationController.kt:34`).
 
+**Tasks**
+
+- **Kanban board-menu extras: bulk selection / bulk task actions, board archive, Orchestration Settings, Profiles and Nudge.** The board editor sheet covers Board Settings and New Board only (`ui/KanbanBoardEditorSheet.kt` KDoc); the rest of the iOS board ellipsis menu is not ported and `data/KanbanApi.kt` has no route for it yet.
+
 **Connectors (Skills & tools)**
 
 - **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.
