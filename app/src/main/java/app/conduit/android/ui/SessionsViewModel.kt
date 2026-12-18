@@ -721,6 +721,7 @@ class SessionsViewModel(
         address?.takeIf { it.isNotBlank() }?.let {
             cache?.wipeDashboard(it)
             botWorkCache?.wipeDashboard(it)
+            HeldSends.clearDashboard(it)
         }
         activeId?.takeIf { it.isNotBlank() }?.let { botWorkCache?.wipeDashboard(it) }
         botWorkStore?.clear()
@@ -818,6 +819,7 @@ class SessionsViewModel(
         entry?.baseUrl?.takeIf { it.isNotBlank() }?.let {
             cache?.wipeDashboard(it)
             botWorkCache?.wipeDashboard(it)
+            HeldSends.clearDashboard(it)
         }
         botWorkCache?.wipeDashboard(id)
         LegacyWebViewCookies.clearAll()

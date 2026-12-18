@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.conduit.android.ConduitApp
+import app.conduit.android.ui.HeldSends
 
 /**
  * Restores Direct Connection notifications and Conduit-owned alarms after device reboot,
@@ -17,6 +18,9 @@ class DirectBootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ConduitApp ?: return
         app.phoneSyncController.alarmSource.rescheduleAll()
         if (action !in BOOT_ACTIONS) return
+        if (HeldSends.hasPending()) {
+            OutboxDrainJobService.schedule(context)
+        }
         if (!app.pushService.shouldRunDirectWatcher()) return
         DirectPushJobService.schedule(context)
         DirectNotificationService.startIfEligible(app)

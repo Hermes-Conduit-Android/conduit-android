@@ -310,6 +310,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Persisted encrypted outbox background drainer (JobScheduler, API 26+). -->
+        <service
+            android:name=".push.OutboxDrainJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Direct Connection live foreground service for instant background notifications and calls. -->
         <service
             android:name=".push.DirectNotificationService"
@@ -346,6 +352,11 @@
         <!-- Approve/Reject on approval notifications and Quiet for today on Pulse notifications. -->
         <receiver
             android:name=".push.ApprovalActionReceiver"
+            android:exported="false" />
+
+        <!-- Retry action on background outbox send-failure notifications. -->
+        <receiver
+            android:name=".push.OutboxRetryReceiver"
             android:exported="false" />
 
         <!-- Decline, the unanswered timeout and Answer automatically on a ringing call from Hermes. -->

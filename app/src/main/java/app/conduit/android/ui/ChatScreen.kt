@@ -1472,6 +1472,8 @@ fun ChatScreen(
                                                     if (chatKey.isNotBlank()) PinnedReplies.toggle(context, chatKey, id)
                                                 },
                                                 onEditAndResend = viewModel::editAndResend,
+                                                onRetryFailedSend = viewModel::retryFailedOutbox,
+                                                onDismissFailedSend = viewModel::dismissFailedOutbox,
                                                 canRetry = msg.id == latestAssistantId,
                                                 canRemove = socketState == SocketState.Open,
                                                 onRemoveLocalNote = viewModel::removeLocalNote,

@@ -220,7 +220,9 @@ class ChatCache(
     ): Boolean {
         ensureMigrated()
         if (sessionId.isBlank()) return false
-        val storable = messages.filter { it.role != Role.Clarify && it.role != Role.InputPrompt && !it.pending }
+        val storable = messages.filter {
+            it.role != Role.Clarify && it.role != Role.InputPrompt && !it.pending && it.sendFailedError == null
+        }
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
         val existing = loadTranscript(dashboard, profile, sessionId)

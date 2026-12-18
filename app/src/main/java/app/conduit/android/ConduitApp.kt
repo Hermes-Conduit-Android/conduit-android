@@ -7,6 +7,7 @@ import android.net.Network
 import android.os.PowerManager
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
+import app.conduit.android.data.AndroidOutboxStorage
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
 import app.conduit.android.data.BotWorkAction
@@ -14,6 +15,7 @@ import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkManageAction
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatOutboxConstants
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
@@ -26,11 +28,13 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.OutboxDrainController
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
+import app.conduit.android.data.normalizeDashboardScope
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ChatIndexContext
@@ -55,6 +59,7 @@ import app.conduit.android.push.FirebaseMessagingToken
 import app.conduit.android.push.FirebaseRuntime
 import app.conduit.android.push.LiveTurnController
 import app.conduit.android.push.NotificationAvatarCache
+import app.conduit.android.push.OutboxDrainJobService
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushPairingClient
 import app.conduit.android.push.PushService
@@ -62,6 +67,7 @@ import app.conduit.android.push.PushStore
 import app.conduit.android.push.RelayClient
 import app.conduit.android.push.SeenStore
 import app.conduit.android.push.UnifiedPushConnector
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.push.directPollIntervalMs
 import app.conduit.android.push.directRingsPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
@@ -73,6 +79,8 @@ import app.conduit.android.launch.ShortcutInboxUnavailable
 import app.conduit.android.update.UpdateNotifier
 import app.conduit.android.ui.ConduitConnection
 import app.conduit.android.ui.ConnectionAdapter
+import app.conduit.android.net.AuthError
+import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -80,8 +88,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.net.URLDecoder
@@ -131,6 +143,10 @@ class ConduitApp : Application() {
 
     /** Offline copy of the Chats list and opened chats, kept in `filesDir` so the OS cannot evict it. */
     lateinit var chatCache: ChatCache
+        private set
+
+    /** Serialized background drainer for persisted encrypted outbox sends. */
+    lateinit var outboxDrainController: OutboxDrainController
         private set
 
     /** Bot pictures kept on this device (`filesDir/bot-pictures`), shared by every face. */
@@ -496,7 +512,10 @@ class ConduitApp : Application() {
             root = File(filesDir, "chat-cache"),
             legacyRoot = File(cacheDir, "chat-cache"),
         )
-        HeldSends.persistTo(File(filesDir, "held-sends.json"))
+        HeldSends.useStorage(
+            to = AndroidOutboxStorage(this),
+            legacyFile = File(filesDir, ChatOutboxConstants.LEGACY_FILE_NAME),
+        )
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
         workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
 
@@ -536,11 +555,7 @@ class ConduitApp : Application() {
         pushSeen = FileSeenStore(File(filesDir, "e2e-seen.json"))
         notificationAvatarCache = NotificationAvatarCache(this)
         val currentDashboardScope = {
-            (connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
-                ?.trim()
-                ?.trimEnd('/')
-                ?.lowercase()
-                .orEmpty()
+            normalizeDashboardScope((connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl))
         }
         val scopedProfileKey = { profile: String ->
             val p = profile.trim().lowercase()
@@ -573,6 +588,55 @@ class ConduitApp : Application() {
             dashboardScopeProvider = currentDashboardScope,
             onPhoneChangesPush = { if (!appLock.locked.value) phoneSyncController.onPhoneChangesPush() },
         )
+        outboxDrainController = OutboxDrainController(
+            activeDashboardScope = currentDashboardScope,
+            isLocked = { appLock.locked.value },
+            isSocketOpen = { connection.state.value == SocketState.Open },
+            ensureConnecting = { connection.ensureConnecting(credentialStore.load()) },
+            awaitSocketOpen = { timeoutMs ->
+                withTimeoutOrNull(timeoutMs) {
+                    combine(connection.state, connection.lastError) { state, error -> state to error }
+                        .first { (state, error) ->
+                            state == SocketState.Open ||
+                                error is AuthError.BadCredentials ||
+                                error is AuthError.SessionExpired
+                        }
+                        .first == SocketState.Open
+                } ?: false
+            },
+            resumeSession = { stored, profile -> connection.resume(stored, profile) },
+            sendMessage = { live, text, submissionId ->
+                connection.send(live, text, submissionId = submissionId)
+            },
+            onEntryFailed = { sessionKey, entry, errorMessage ->
+                pushNotifier.postOutboxFailure(sessionKey, entry, errorMessage)
+            },
+            isChatVisible = { sessionKey, profile, dashboardId ->
+                VisibleChat.matches(
+                    sessionId = sessionKey,
+                    storedSessionId = sessionKey,
+                    profile = profile,
+                    dashboardId = dashboardId,
+                )
+            },
+            onScheduleChanged = { hasPending ->
+                if (hasPending) OutboxDrainJobService.schedule(this) else OutboxDrainJobService.cancel(this)
+            },
+            sanitizeMessages = ChatViewModel::sanitizeSilenceMarkers,
+            drainScope = appScope,
+        )
+        if (HeldSends.hasPending()) {
+            OutboxDrainJobService.schedule(this)
+        }
+        appScope.launch {
+            HeldSends.revision.drop(1).collect {
+                if (HeldSends.hasPending()) {
+                    OutboxDrainJobService.schedule(this@ConduitApp)
+                } else {
+                    OutboxDrainJobService.cancel(this@ConduitApp)
+                }
+            }
+        }
         // Every notification category exists from the first launch, not only
         // once its first notification posts: Android Settings lists a channel
         // only after creation, and a channel's settings lock at creation, so
@@ -856,6 +920,7 @@ class ConduitApp : Application() {
                 if (skipInitialAvailable.compareAndSet(true, false)) return
                 connection.networkChanged(available = true)
                 appUpdater.refreshNetworkState()
+                outboxDrainController.drainNow()
                 if (pushService.shouldRunDirectWatcher()) {
                     if (directPushWatcher.isRunning) directPushWatcher.wake() else directPushWatcher.checkNow(appScope)
                 }
@@ -892,13 +957,7 @@ class ConduitApp : Application() {
                     DiagLog.record("conn", "state=${state.name}")
                     // Messages held for a chat no screen has open go out now.
                     if (state == SocketState.Open) {
-                        appScope.launch {
-                            HeldSends.sendWaiting(
-                                dashboard = { (connection.savedCredentials() ?: credentialStore.load())?.baseUrl },
-                                resume = { stored, profile -> connection.resume(stored, profile).ids.live },
-                                send = { live, text -> connection.send(live, text) },
-                            )
-                        }
+                        outboxDrainController.drainNow()
                     }
                 }
             }

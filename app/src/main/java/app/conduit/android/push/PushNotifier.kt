@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import app.conduit.android.data.tr
+import app.conduit.android.ui.HeldSends
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -656,6 +657,72 @@ class PushNotifier(
         )
     }
 
+    /**
+     * Posts a local notification when a background outbox send fails permanently.
+     * Intentionally not gated on remote/direct push preferences so offline users
+     * still learn a queued message needs attention.
+     */
+    fun postOutboxFailure(
+        sessionKey: String,
+        entry: HeldSends.Held,
+        errorMessage: String,
+    ): Boolean {
+        val notificationId = outboxFailureId(entry.id)
+        val detail = store.notificationDetail
+        val copy = formatOutboxFailure(entry, errorMessage, detail)
+        val tap = PushTap(sessionId = sessionKey, profile = entry.profile)
+        val tracked = NotificationTracker.ActiveEntry(
+            notificationId = notificationId,
+            type = TYPE_OUTBOX_FAILED,
+            profile = entry.profile,
+            sessionIds = setOf(sessionKey),
+            dashboardId = entry.dashboardId ?: dashboardIdProvider(),
+        )
+        ensureChannels()
+        tracker.record(tracked)
+        val pendingIntent = context.notificationTapIntent(notificationId, tap)
+        val retryIntent = Intent(context, OutboxRetryReceiver::class.java).apply {
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(OutboxRetryReceiver.EXTRA_SESSION_KEY, sessionKey)
+            putExtra(OutboxRetryReceiver.EXTRA_ENTRY_ID, entry.id)
+            (entry.dashboardId ?: dashboardIdProvider())?.let {
+                putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_ID, it)
+            }
+            entry.dashboard?.let {
+                putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_SCOPE, it)
+            }
+        }
+        val retryPending = PendingIntent.getBroadcast(
+            context,
+            actionRequestCode(notificationId, 5),
+            retryIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_REPLIES)
+            .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
+            .setLargeIcon(largeIcon)
+            .setContentTitle(copy.title.orEmpty())
+            .setContentText(copy.body.orEmpty())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body.orEmpty()))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .addExtras(buildTrackingExtras(tracked))
+            .setWhen(System.currentTimeMillis())
+            .addAction(
+                NotificationCompat.Action.Builder(
+                    app.conduit.android.R.drawable.ic_stat_conduit,
+                    tr("Retry"),
+                    retryPending,
+                ).build(),
+            )
+        return try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     private fun postSimpleNotification(
         notificationId: Int,
         channel: String,
@@ -1082,7 +1149,44 @@ class PushNotifier(
         private const val CHANNEL_REPLIES = "replies"
         private const val CHANNEL_PASSIVE = "passive"
         const val CHANNEL_TURN_PROGRESS = "turn_progress"
+        const val TYPE_OUTBOX_FAILED = "outbox.failed"
         private const val LOCAL_TEST_NOTIFICATION_ID = 42199
+        private const val OUTBOX_FAILURE_ID_BASE = 43000
+
+        /** Stable per-entry notification id for background outbox failures. */
+        internal fun outboxFailureId(entryId: String): Int =
+            OUTBOX_FAILURE_ID_BASE + ((entryId.hashCode() and 0x7fffffff) % 10_000)
+
+        /**
+         * Formats an outbox send-failure notification honoring [NotificationDetail]
+         * lock-screen privacy. Pure Kotlin so privacy rules are JVM-testable.
+         */
+        internal fun formatOutboxFailure(
+            entry: HeldSends.Held,
+            errorMessage: String,
+            detail: NotificationDetail,
+        ): NotificationCopy.Preview {
+            val chatLabel = entry.chatTitle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: entry.botDisplayName?.trim()?.takeIf { it.isNotEmpty() }
+            val fallbackTitle = tr("Message not sent")
+            return when (detail) {
+                NotificationDetail.Generic -> NotificationCopy.Preview(
+                    title = fallbackTitle,
+                    body = tr("Open Conduit to review and retry."),
+                )
+                NotificationDetail.ChatNames -> NotificationCopy.Preview(
+                    title = chatLabel ?: fallbackTitle,
+                    body = tr("Message failed to send. Tap to review or retry."),
+                )
+                NotificationDetail.Previews -> {
+                    val concise = errorMessage.trim().ifEmpty { tr("Message failed to send.") }.take(140)
+                    NotificationCopy.Preview(
+                        title = chatLabel ?: fallbackTitle,
+                        body = concise,
+                    )
+                }
+            }
+        }
 
         /**
          * Formats a [DirectAlert] for the given [NotificationDetail] lock-screen

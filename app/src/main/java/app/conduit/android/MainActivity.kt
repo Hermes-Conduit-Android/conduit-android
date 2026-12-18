@@ -26,6 +26,7 @@ import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushTap
+import app.conduit.android.push.OutboxDrainJobService
 import app.conduit.android.push.PushTapBus
 import app.conduit.android.push.TapChat
 import app.conduit.android.data.tr
@@ -94,6 +95,7 @@ class MainActivity : FragmentActivity() {
             if (ok) {
                 app.appLock.unlocked()
                 app.credentialStore.load()?.let { app.connection.resumeSaved(it) }
+                app.outboxDrainController.drainNow()
                 app.phoneSyncController.onAppOpened()
             }
         }
@@ -104,6 +106,7 @@ class MainActivity : FragmentActivity() {
         val app = application as ConduitApp
         LegacyWebViewCookies.clearAll()
         HeldSends.clear()
+        OutboxDrainJobService.cancel(this)
         app.connection.signOut()
         app.chatShortcuts.clear()
         app.screenQuestions.discardAll()

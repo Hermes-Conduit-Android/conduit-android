@@ -244,15 +244,20 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return Resumed(ChatIds(live = "live-$stored", stored = stored), resumeMessages, resumeRunning)
     }
 
-    override suspend fun send(id: String, text: String, images: List<String>) {
+    val sendSubmissionIds = mutableListOf<String?>()
+    val queuedSendSubmissionIds = mutableListOf<String?>()
+
+    override suspend fun send(id: String, text: String, images: List<String>, submissionId: String?) {
         sendCalls += id to text
         sendImages += images
+        sendSubmissionIds += submissionId
         sendError?.let { throw it }
     }
 
-    override suspend fun sendQueued(id: String, text: String, images: List<String>) {
+    override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) {
         queuedSendCalls += id to text
         queuedSendImages += images
+        queuedSendSubmissionIds += submissionId
         if (queuedSendErrors.isNotEmpty()) queuedSendErrors.removeAt(0)?.let { throw it }
         queuedSendError?.let { throw it }
     }

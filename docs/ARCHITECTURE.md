@@ -112,7 +112,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`push/`**. Pairing, transport resolution, notification drawing, E2E envelopes (`NotificationE2E`, sealed `conduit_e2e`). All
   transports converge on `PushNotifier.handle` (`push/PushNotifier.kt`); entry points are `ConduitMessagingService` (FCM),
   `UnifiedPushReceiver`/`UnifiedPushRaiseService`/`UnifiedPushConnector` (UnifiedPush), and the Direct pieces
-  (`DirectHostPushWatcher`, `DirectNotificationService`, `DirectPushJobService`, `DirectBootReceiver`). See "Push transports" below
+  (`DirectHostPushWatcher`, `DirectNotificationService`, `DirectPushJobService`, `DirectBootReceiver`), plus background
+  outbox delivery (`OutboxDrainJobService`, `OutboxRetryReceiver`). See "Push transports" below
   and [`relay/README.md`](../relay/README.md) for the relay side.
 - **`voice/`** + **`voice/live/`**. Classic turn-based loop, dictation, read-aloud, wake phrase; `VoiceMode` (`voice/VoiceMode.kt`)
   names Classic, Gemini Live, Qwen Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider
@@ -256,6 +257,17 @@ The transport in between sees routing fields only.
 - **Direct Connection**: no relay or Google services; `DirectHostPushWatcher` (`push/DirectHostPushWatcher.kt`) polls the signed-in
   dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
+- **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
+  `HeldSends` persists waiting messages in `AndroidOutboxStorage` (`SharingStorage("conduit_chat_outbox")`, migrating and deleting
+  legacy plaintext `held-sends.json` on startup) with stable `submission_id` values, `OutboxStatus` (`Pending`, `Sending`, `Failed`),
+  crash recovery (`Sending` → `Pending` with `possiblySent = true`), a 7-day TTL, and a 200-entry cap. `OutboxDrainController`
+  serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`, biometric unlock, `OutboxDrainJobService`
+  (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`), and `OutboxRetryReceiver`, failing closed when
+  signed out, deferring under App Lock, waking reconnects non-destructively via `Connection.ensureConnecting`, reconciling
+  `possiblySent` entries against the resumed transcript, skipping open chats, and posting lock-screen-privacy-aware failure
+  notifications via `PushNotifier.postOutboxFailure` on permanent refusals. `connection.onSignedOut` intentionally leaves held
+  entries intact so `switchDashboard()` preserves other dashboards' queues; explicit Sign Out calls `HeldSends.clear()`, and
+  removing a dashboard calls `HeldSends.clearDashboard(url)`.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport

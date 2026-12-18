@@ -564,6 +564,22 @@ class Connection(
         publishStatus()
     }
 
+    /** Whether this connection currently has an active sign-in (even while reconnecting). */
+    val isSignedIn: Boolean get() = signedIn
+
+    /**
+     * Ensures a reconnect is underway without resetting live session state
+     * (`sessionProfiles`, `rest`, `configApi`, `pluginCapabilities`) when
+     * already signed in. Calls [resumeSaved] only when not yet signed in.
+     */
+    fun ensureConnecting(saved: Credentials?) {
+        if (signedIn) {
+            foregrounded()
+        } else if (saved != null) {
+            resumeSaved(saved)
+        }
+    }
+
     /**
      * Called when the app returns to the foreground: retry at once instead of
      * waiting out the backoff, as iOS cancels its scheduled reconnect and
@@ -1271,10 +1287,16 @@ class Connection(
 
     /**
      * `prompt.submit {session_id (LIVE), text[, attachments]}`. [images] are
-     * the paths `image.attach_bytes` returned for this send.
+     * the paths `image.attach_bytes` returned for this send. [submissionId]
+     * lets retries reuse the same admission key for Hermes 0.23+ dedupe.
      */
-    suspend fun send(id: String, text: String, images: List<String> = emptyList()) {
-        promptSubmit(id, text, queued = false, images = images)
+    suspend fun send(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+    ) {
+        promptSubmit(id, text, queued = false, images = images, submissionId = submissionId)
     }
 
     /**
@@ -1288,14 +1310,19 @@ class Connection(
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
      * keeps the message as the next turn instead of steering the running one.
      */
-    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList()) {
-        promptSubmit(id, text, queued = true, images = images)
+    suspend fun sendQueued(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+    ) {
+        promptSubmit(id, text, queued = true, images = images, submissionId = submissionId)
     }
 
     /**
      * `prompt.submit {session_id, text[, queued][, profile], submission_id[, attachments]}`:
      * Hermes 0.23+ refuses a send with no `submission_id` (hermes-agent#151715), so
-     * each one mints a UUID. Gateways older than that reject the unknown
+     * each one mints a UUID unless [submissionId] supplies a stable retry id. Gateways older than that reject the unknown
      * field as extra input, so they get the same send once more without it.
      *
      * A current gateway only stages `image.attach_bytes`; a picture reaches
@@ -1309,15 +1336,17 @@ class Connection(
         queued: Boolean,
         profile: String? = null,
         images: List<String> = emptyList(),
+        submissionId: String? = null,
     ): JsonElement {
         val live = liveIdFor(id)
+        val submitId = submissionId?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val params = buildJsonObject {
             put("session_id", live)
             put("text", text)
             if (queued) put("queued", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
-            put("submission_id", UUID.randomUUID().toString())
+            put("submission_id", submitId)
             val staged = images.mapNotNull { path -> imageMimeOf(path)?.let { path to it } }
             if (staged.isNotEmpty()) {
                 putJsonArray(ATTACHMENTS) {
