@@ -217,6 +217,31 @@ class InlineMarkdownParserTest {
             darkPalette,
         )
         assertEquals("Started. Open W3 now.", s.text)
+
+        val nextLine = InlineMarkdownParser.parse(
+            "Started. [Open W3](conduit://session/20261009_160855_d213a4?profile=bot)\n@session:bot/20261009_160855_d213a4",
+            darkPalette,
+        )
+        assertEquals("Started. Open W3", nextLine.text)
+
+        val crlfNextLine = InlineMarkdownParser.parse(
+            "Started. [Open W3](conduit://session/20261009_160855_d213a4?profile=bot)\r\n@session:bot/20261009_160855_d213a4   \r\nDone.",
+            darkPalette,
+        )
+        assertEquals("Started. Open W3\r\nDone.", crlfNextLine.text)
+
+        // Next-line prose or an unrelated session ref stays intact.
+        val nextLineProse = InlineMarkdownParser.parse(
+            "Started [Open W3](conduit://session/20261009_160855_d213a4?profile=bot)\n@session:bot/20261009_160855_d213a4 has the logs.",
+            darkPalette,
+        )
+        assertEquals("Started Open W3\n@session:bot/20261009_160855_d213a4 has the logs.", nextLineProse.text)
+
+        val unrelatedNextLine = InlineMarkdownParser.parse(
+            "See [Open W3](conduit://session/20261009_160855_d213a4)\n@session:20261009_160855_f99999",
+            darkPalette,
+        )
+        assertEquals("See Open W3\n@session:20261009_160855_f99999", unrelatedNextLine.text)
     }
 
     @Test

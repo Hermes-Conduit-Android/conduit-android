@@ -489,6 +489,33 @@ class ChatWorkstreamsTest {
         )
         assertEquals(reply, ordinary.prose)
         assertTrue(ordinary.links.isEmpty())
+
+        // Truncated @session: ref on a separate line is stripped while bare W5 auto-links and card stays.
+        val fullW5 = "local-0fdd274d05cab31cf7a0b69e42dc143766be4c9114639f1723aabbccddeeff00"
+        val truncW5 = "local-0fdd274d05cab31cf7a0b69e42dc143766be4c9114639f1723"
+        val preparedW5 = ChatWorkMessageLogic.prepareAssistantReply(
+            text = "W5 is checking in the background.\n\n[Open W5](conduit://session/$fullW5)\n@session:$truncW5",
+            isBotChat = true,
+            profile = "centurion",
+            knownRefsToSessionIds = mapOf("W5" to fullW5),
+            listDashboardId = "dash-1",
+        )
+        assertEquals(1, preparedW5.links.size)
+        assertEquals("W5", preparedW5.links.single().ref)
+        assertEquals(
+            "[W5](conduit://session/$fullW5?profile=centurion&dashboard=dash-1) is checking in the background.",
+            preparedW5.prose,
+        )
+
+        // Cross-dashboard link does not strip a local dashboard's @session: ref.
+        val crossDash = ChatWorkMessageLogic.prepareAssistantReply(
+            text = "Compare [Open W5](conduit://session/remote-w5?profile=centurion&dashboard=dash-remote) with:\n\n@session:$fullW5",
+            isBotChat = true,
+            profile = "centurion",
+            knownRefsToSessionIds = mapOf("W5" to fullW5),
+            listDashboardId = "dash-1",
+        )
+        assertTrue(crossDash.prose.contains("@session:$fullW5"))
     }
 
     // --- BotWorkBesideLogic ---
