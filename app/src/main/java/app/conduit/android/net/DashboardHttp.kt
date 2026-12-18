@@ -174,7 +174,11 @@ class DashboardHttp(
         val normalizedMethod = method.uppercase()
         when (normalizedMethod) {
             "GET" -> builder.get()
-            "DELETE" -> builder.delete()
+            "DELETE" -> if (body != null) {
+                builder.delete(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            } else {
+                builder.delete()
+            }
             else -> builder.method(
                 normalizedMethod,
                 (body?.toString() ?: "").toRequestBody(JSON_MEDIA_TYPE),
