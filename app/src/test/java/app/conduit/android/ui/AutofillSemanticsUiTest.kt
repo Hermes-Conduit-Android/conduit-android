@@ -50,6 +50,13 @@ class AutofillSemanticsUiTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentType))
     }
 
+    // Compose Foundation auto-populates ContentType.Password on PasswordVisualTransformation
+    // fields, so opting a masked field out of autofill relies on ContentDataType.None.
+    private fun assertMaskedNoAutofill(vararg labels: String) = labels.forEach { label ->
+        composeRule.onNode(hasSetTextAction() and hasText(label))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, ContentDataType.None))
+    }
+
     @Composable
     private fun PasswordForm(showPassword: Boolean = false) = PasswordFormCard(
         "", "", showPassword, busy = false, canUseBiometrics = false, useBiometrics = false,
@@ -90,7 +97,8 @@ class AutofillSemanticsUiTest {
                 CloudflareAccessSignInCard("", "", onCfClientIdChange = {}, onCfClientSecretChange = {})
             }
         }
-        assertNoAutofill("Dashboard address", "Cloudflare Client ID", "Cloudflare Client Secret")
+        assertNoAutofill("Dashboard address", "Cloudflare Client ID")
+        assertMaskedNoAutofill("Cloudflare Client Secret")
     }
 
     @Test
@@ -101,7 +109,7 @@ class AutofillSemanticsUiTest {
                 onTokenChange = {}, onToggleShowToken = {}, onUseBiometricsChange = {}, onSubmit = {}, onBack = {},
             )
         }
-        assertNoAutofill("Session token")
+        assertMaskedNoAutofill("Session token")
     }
 
     @Test
@@ -120,7 +128,7 @@ class AutofillSemanticsUiTest {
     @Test
     fun `in-chat sudo secret and unlock prompts opt out of autofill`() {
         setCard { Column { for (k in listOf(InputPromptKind.Sudo, InputPromptKind.Secret, InputPromptKind.VaultUnlock)) PromptCard(k) } }
-        assertNoAutofill("sudo password", "Secret value", "Master password")
+        assertMaskedNoAutofill("sudo password", "Secret value", "Master password")
     }
 
     @Test
