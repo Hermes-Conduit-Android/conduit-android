@@ -654,7 +654,17 @@ chat uses the same choice):
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
   stop the reply. Works with any Hermes server; speech-to-text and voice
-  come from your Hermes setup.
+  come from your Hermes setup. Settings > Voice > **Speaks with** offers
+  **This phone**, **Hermes**, and **Speech server** (for a speech
+  server set up under Local Live). Classic voice and Read Aloud stream
+  replies as they arrive: Hermes speech over `/api/audio/speak-stream`,
+  your speech server over `/api/plugins/conduit_push/local-live/socket?mode=speak`,
+  or Android's own text-to-speech. Hermes speech that fails before any
+  audio falls back to one-shot `/api/audio/speak` and then the phone's
+  voice; the speech server falls back directly to the phone's voice (and
+  is cancelled when its transcript doesn't read back the reply), without
+  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  pings, and a 20-second post-finish idle window detects a stalled reply.
 - **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
   that hand work to Hermes. All three run over one Gemini-shaped live
   session with a per-provider adapter, using short-lived tokens your
@@ -749,9 +759,6 @@ shortcuts to Android's own call-delivery settings.
 
 ### Not yet ported (voice and calls)
 
-- **`speak-stream`.** Hermes' streaming speech socket is not ported: a
-  reply is spoken only once it has been made whole. (Live transcription
-  above is a different socket and is built.)
 - **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
   dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
   decision on Android.

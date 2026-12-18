@@ -1,0 +1,83 @@
+package app.conduit.android.voice
+
+import android.app.Application
+import app.conduit.android.data.VoiceBackend
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ReadAloudControllerTest {
+    private class RecordingStream(
+        private val appended: MutableList<String>,
+        private val finishes: MutableList<Boolean>,
+    ) : VoiceSpeechStream {
+        override suspend fun append(text: String) { appended += text }
+        override suspend fun finish(): Boolean { finishes += true; return true }
+        override fun cancel() {}
+    }
+
+    private fun controller(
+        app: Application,
+        appended: MutableList<String>,
+        finishes: MutableList<Boolean>,
+    ): ReadAloudController {
+        val prefs = VoicePrefs(app)
+        prefs.readRepliesAloud = true
+        prefs.speechOutput = VoiceSpeechOutput.Hermes
+        return ReadAloudController(app, prefs) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf()
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                ) = RecordingStream(appended, finishes)
+            }
+        }
+    }
+
+    @Test fun `streaming reply appends text deltas and finishes once`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello", complete = false)
+            controller.readReplyUpdate("m1", "Hello world", complete = false)
+            controller.readReplyUpdate("m1", "Hello world!", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello", " world", "!"), appended)
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `auto read ignores media only replies and held microphone`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        controller.microphoneIsHeld = { true }
+        try {
+            controller.readReplyUpdate("media", "MEDIA:/tmp/photo.png", complete = false)
+            controller.readReplyUpdate("held", "Hello", complete = false)
+            ShadowLooper.idleMainLooper()
+            assertEquals(emptyList<String>(), appended)
+            assertFalse(finishes.isNotEmpty())
+        } finally {
+            controller.release()
+        }
+    }
+}

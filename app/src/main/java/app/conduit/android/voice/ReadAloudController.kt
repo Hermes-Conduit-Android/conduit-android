@@ -14,10 +14,10 @@ import app.conduit.android.data.tr
  * has speech output without transcription. Tapping the speaker under the
  * reply being read stops it; tapping another reply takes over.
  *
- * With Read replies aloud on (iOS notifier issue 674) a reply that finishes
- * in the open chat is read as well ([readFinishedReply]); this port reads it
- * once complete, not word by word as it streams, and a group room's queue of
- * new messages is not ported.
+ * With Read replies aloud on (iOS notifier issue 674) replies in the open
+ * chat are read as they stream ([readReplyUpdate]), and a finished reply can
+ * be read from its button or [readFinishedReply]; a group room's queue of new
+ * messages is not ported.
  *
  * Playback is a plain [ReplySpeaker]: it carries on with the screen off for
  * as long as the process lives, but there is no media-session or lock-screen
@@ -48,6 +48,13 @@ class ReadAloudController(
         private set
 
     private val speaker = ReplySpeaker(context, backend)
+    private var activeStream: ReplySpeaker.Stream? = null
+
+    // The reply followed automatically as it streams (Read replies aloud).
+    private var autoId: String? = null
+    private var autoForwarded = ""
+    private var autoDone = false
+    private var autoStoppedId: String? = null
 
     /** Another voice holds the audio (a voice call, dictation): reading yields. */
     var microphoneIsHeld: () -> Boolean = { false }
@@ -75,6 +82,10 @@ class ReadAloudController(
             state = State.Failed(messageId, tr("Dictation or a call is using the microphone. Read Aloud will work once it ends."))
             return
         }
+        if (autoId != null && autoId != messageId) {
+            autoStoppedId = autoId
+            autoId = null; autoForwarded = ""; autoDone = false
+        }
         start(messageId, readable)
     }
 
@@ -84,20 +95,69 @@ class ReadAloudController(
         toggle(messageId, content)
     }
 
-    private fun start(messageId: String, content: String) {
+    /**
+     * One update of a reply as it streams (Read replies aloud): first words
+     * open the stream, later words are appended, and [complete] finishes it.
+     */
+    fun readReplyUpdate(messageId: String, content: String, complete: Boolean) {
+        if (!prefs.readRepliesAloud) return
+        if (autoStoppedId != null && autoStoppedId != messageId) autoStoppedId = null
+        if (autoStoppedId == messageId) return
+        if (autoId != null && autoId != messageId) {
+            if (state is State.Preparing || state is State.Playing) return
+            autoId = null; autoForwarded = ""; autoDone = false
+        }
+        val readable = SpokenText.dropMediaTags(content)
+        if (autoId == null) {
+            if (readable.isBlank()) return
+            if (complete) {
+                if (microphoneIsHeld()) return
+                readFinishedReply(messageId, content)
+                return
+            }
+            if (microphoneIsHeld()) return
+            autoId = messageId
+            autoForwarded = content
+            autoDone = false
+            start(messageId, readable, finish = false)
+            return
+        }
+        activeStream?.let { stream ->
+            if (content.startsWith(autoForwarded)) {
+                val delta = content.substring(autoForwarded.length)
+                if (delta.isNotEmpty()) {
+                    autoForwarded = content
+                    stream.append(delta)
+                }
+            } else if (autoForwarded.isEmpty() && content.isNotEmpty()) {
+                autoForwarded = content
+                stream.append(content)
+            }
+            if (complete && !autoDone) {
+                autoDone = true
+                stream.finish()
+            }
+        }
+    }
+
+    private fun start(messageId: String, content: String, finish: Boolean = true) {
         speaker.stop()
         isPaused = false
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
         state = State.Preparing(messageId)
         nowReading = NowReading(messageId, SpokenText.title(content))
-        speaker.speak(
-            text = content,
-            useHermes = prefs.speaksWithHermes,
+        val stream = speaker.beginStream(
+            output = prefs.speechOutput,
             rate = speed.rate,
             onStart = { if (state is State.Preparing && nowReading?.messageId == messageId) state = State.Playing(messageId) },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
                 if (nowReading?.messageId == messageId) {
+                    activeStream = null
+                    if (autoId == messageId) {
+                        if (outcome is ReplySpeaker.Outcome.Failed) autoStoppedId = messageId
+                        autoId = null; autoForwarded = ""; autoDone = false
+                    }
                     nowReading = null
                     isPaused = false
                     state = when (outcome) {
@@ -107,9 +167,15 @@ class ReadAloudController(
                 }
             },
         )
+        activeStream = stream
+        stream.append(content)
+        if (finish) stream.finish()
     }
 
     fun stop() {
+        if (autoId != null) autoStoppedId = autoId
+        autoId = null; autoForwarded = ""; autoDone = false
+        activeStream = null
         speaker.stop()
         if (nowReading != null) {
             nowReading = null

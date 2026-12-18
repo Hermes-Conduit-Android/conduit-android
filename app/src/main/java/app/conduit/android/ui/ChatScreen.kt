@@ -541,6 +541,32 @@ fun ChatScreen(
         allPendingScreenshots.lastOrNull { it.dashboardId == activeDashboardId && it.sessionId in ids }
     }
     val pendingScreenshot = pendingScreenshotEntry?.attachment
+    // The open chat's newest reply follows the turn as it streams, for Read replies aloud.
+    val replyAfterLastUser = remember(state.messages) {
+        val lastUser = state.messages.indexOfLast { it.role == Role.User }
+        if (lastUser < 0) null else {
+            val assistant = state.messages.drop(lastUser + 1)
+                .filter { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
+            assistant.lastOrNull()?.let { tail ->
+                tail.id to assistant.joinToString("\n\n") { it.text.trim() }
+            }
+        }
+    }
+    val turnStreaming = state.busy || state.streaming
+    var autoReadId by remember(chatKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(replyAfterLastUser?.first, replyAfterLastUser?.second, turnStreaming) {
+        val controller = conduitApp?.readAloud ?: return@LaunchedEffect
+        val reply = replyAfterLastUser
+        if (turnStreaming) {
+            if (reply == null) return@LaunchedEffect
+            if (autoReadId == null) autoReadId = reply.first
+            controller.readReplyUpdate(autoReadId!!, reply.second, complete = false)
+        } else {
+            val id = autoReadId ?: return@LaunchedEffect
+            controller.readReplyUpdate(id, reply?.second.orEmpty(), complete = true)
+            autoReadId = null
+        }
+    }
     var focusComposerNonce by remember { mutableIntStateOf(0) }
     val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(screenQuestionHandoff, resolvedIds) {

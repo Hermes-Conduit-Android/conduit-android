@@ -259,6 +259,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Image yang dipakai saat backend terminal adalah Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Tenggat dari Pintasan"</string>
     <string name="l_1b207649d626" formatted="false">"Aturan tempat"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Koneksi ke server suara Anda terputus."</string>
     <string name="l_1b48d3f01424" formatted="false">"Keuangan"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Memuat pratinjau…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Tidak dapat menyimpan model cadangan: %s"</string>
@@ -1261,6 +1262,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Baca cache"</string>
     <string name="l_91e490478662" formatted="false">"Semua bot"</string>
     <string name="l_92020dc477cd" formatted="false">"Menggunakan browser"</string>
+    <string name="l_92038f97bef5" formatted="false">"Server suaramu menjawab sendiri, bukan membacakan balasan. Atur alamat modelnya ke alamat di pengaturan suara Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Hanya tambah"</string>
     <string name="l_92185dc52f71" formatted="false">"Hilang"</string>
     <string name="l_922f2408f356" formatted="false">"Batas panjang baris"</string>
@@ -1398,6 +1400,7 @@
     <string name="l_9f95be10e354" formatted="false">"Mode suara"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s mengundang Anda ke %s"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Gagal mengirim: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Tidak dapat membuka aliran ucapan."</string>
     <string name="l_a0cd77418402" formatted="false">"Batas keluaran terminal"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Tujuan"</string>
     <string name="l_a0fe89f445e4" formatted="false">"PERLU INPUT"</string>
@@ -1483,6 +1486,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Kirim pesan ke ruang"</string>
     <string name="l_a9b59783a976" formatted="false">"Percakapan suara"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Sama seperti bot lain"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Waktu streaming ucapan Hermes habis."</string>
     <string name="l_aa635ccc5316" formatted="false">"Klien native yang mengutamakan sentuhan untuk gateway Hermes Anda."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Pengaruh sedang"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes boleh menelepon saya"</string>
@@ -1507,6 +1511,7 @@
     <string name="l_ac16243638e5" formatted="false">"Tanpa notifikasi di siang hari"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Jeda mikrofon kapan pun Anda perlu istirahat."</string>
     <string name="l_ac60fda7090f" formatted="false">"Resmi"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Server suaramu berhenti berbicara."</string>
     <string name="l_ac7f958cc028" formatted="false">"Selesaikan"</string>
     <string name="l_ac9041e76816" formatted="false">"Otomatis"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Bekerja dengan file"</string>
@@ -1660,6 +1665,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Ditugaskan ke"</string>
     <string name="l_bb335b57677e" formatted="false">"30 hari ke depan"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"JAWABAN ANDA"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Membalas dengan suara server suaramu sendiri, jadi satu server mendengar dan berbicara. Perlu plugin 0.42 atau lebih baru."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Setiap anggota mendapat giliran untuk pesan yang tidak menyebut siapa pun."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Tutup"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Belum ada jawaban"</string>
@@ -2004,6 +2010,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Penalaran"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Tinjauan"</string>
     <string name="l_e2a595c2a822" formatted="false">"Bot yang kamu pilih."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Koneksi ke ucapan Hermes terputus."</string>
     <string name="l_e3170917c018" formatted="false">"Pintasan dibatalkan."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Salin Cabang"</string>
     <string name="l_e3427c887eca" formatted="false">"Tidak ada teks untuk dikirim. Berikan pesan ke Kirim ke Hermes."</string>
@@ -2130,6 +2137,7 @@
     <string name="l_f25178a76077" formatted="false">"Dijeda: perbarui plugin Conduit di host ini untuk membagikan kalender dan status iPhone Anda."</string>
     <string name="l_f264604373df" formatted="false">"Di latar belakang"</string>
     <string name="l_f27a59a10c21" formatted="false">"Tidak bisa memilih siapa yang menjawab, jadi semua akan menjawab."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Server suaramu tidak dapat membacakan balasan."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Gambar tidak tersedia"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Pertanyaan ini sudah tidak aktif."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Sekolah"</string>
@@ -2248,4 +2256,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Menambahkan…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Profil lain"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Pemadatan"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Tidak dapat mengodekan permintaan ucapan."</string>
 </resources>

@@ -382,10 +382,16 @@ class DashboardHttp(
 
     /**
      * Opens a dashboard WebSocket on [path] (the audio streams), signed in
-     * like a REST call. OkHttp pings every [SOCKET_PING_SECONDS] seconds so a
-     * path that died without a close is found (iOS `VoiceSocketKeepalive`).
+     * like a REST call. OkHttp pings every [pingIntervalMs] (or
+     * [SOCKET_PING_SECONDS] when 0) so a path that died without a close is
+     * found (iOS `VoiceSocketKeepalive`).
      */
-    suspend fun openSocket(path: String, query: List<Pair<String, String>>, listener: WebSocketListener): WebSocket {
+    suspend fun openSocket(
+        path: String,
+        query: List<Pair<String, String>>,
+        listener: WebSocketListener,
+        pingIntervalMs: Long = 0L,
+    ): WebSocket {
         val active = mode?.let {
             if (it is AuthMode.CookieSession) {
                 if (cookieSessionHeader.isBlank()) throw DashboardHttpException(401, "")
@@ -400,7 +406,8 @@ class DashboardHttp(
         )
         val url = auth.socketUrlFor(m, path, query)
         val request = Request.Builder().url(url).header("X-Conduit-Client", "conduit").build()
-        return client.newBuilder().pingInterval(SOCKET_PING_SECONDS, java.util.concurrent.TimeUnit.SECONDS).build()
+        val pingMs = if (pingIntervalMs > 0L) pingIntervalMs else SOCKET_PING_SECONDS * 1_000L
+        return client.newBuilder().pingInterval(pingMs, java.util.concurrent.TimeUnit.MILLISECONDS).build()
             .newWebSocket(request, listener)
     }
 

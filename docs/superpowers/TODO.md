@@ -7,7 +7,6 @@ Older notes were removed as stale. They described unbuilt cloud-sandbox copies a
 ## Still to do
 
 - **GPT-Live voice.** Not built. iOS speaks WebRTC to OpenAI, so Android needs a WebRTC library first. Classic, Gemini Live, Qwen Live, Grok Live, and Local Live are built. See `voice/VoiceMode.kt`.
-- **Hermes speech streaming (`speak-stream`).** Replies are spoken once a piece is complete. The streaming speech socket is not ported. Live transcription (`transcribe-stream`) is built in `voice/HermesLiveTranscription.kt`.
 - **Outgoing calls.** Hermes calls ring through Telecom (`calls/ConduitConnectionService.kt`). The app does not place outgoing Telecom calls. Call a Bot starts an in-app voice conversation instead.
 - **On-device checks.** Recent slices still need phone verification passes. The README "Project status" section says the same.
 
@@ -17,7 +16,6 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 
 ### Voice (Plan 4)
 
-- **`speak-stream` speech streaming.** Hermes' own speech socket, so speech starts after a piece is made. Replies are still spoken once made whole (`speak()` in `data/HermesVoiceApi.kt`). The generic `openAudioSocket` helper exists in `data/Connection.kt`, but no caller opens `speak-stream` (checked 2026-12-13).
 - **Live-call tools beyond `ask_thread` and `end_conversation`.** Jobs (`start_job`, `list_jobs`, `interrupt_job`, ask first), `show_on_screen`, approvals and questions by voice, `find_chat` / `open_chat` / `read_chat`, `recall_memory`, and the Hermes web search tool.
 - **Photos on a call.** Mid-call still-photo input is not ported.
 - **Provider consent screen.** Each live provider's consent flow and keys are not ported as an iOS-style consent screen.

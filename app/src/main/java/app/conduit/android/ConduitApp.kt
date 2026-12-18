@@ -231,7 +231,9 @@ class ConduitApp : Application() {
                 connection.dashboardPluginRequest(method, path, profile, query, body)
             },
             profile = { connection.savedCredentials()?.profile ?: "default" },
-            openSocket = { path, profile, listener -> connection.openAudioSocket(path, profile, listener) },
+            openSocket = { path, profile, extraQuery, pingIntervalMs, listener ->
+                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, listener)
+            },
         )
     }
 

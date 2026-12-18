@@ -10,82 +10,208 @@ import android.speech.tts.UtteranceProgressListener
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.net.dashboardErrorMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
- * Speaks text, in Hermes' voice or this phone's: the playback side of iOS'
- * `MessageReadAloudController` and `VoiceConversationController`, which both
- * open `HermesVoiceGateway.openSpeechStream` (HermesVoiceGateway.swift:104-160).
- *
- * Port notes: iOS streams Hermes' audio over a socket and falls back to its
- * own voices when Hermes fails before any audio; this does the same with the
- * request/response route (`/api/audio/speak`), one piece of the reply at a
- * time, the next fetched while the last plays. Pause stops the phone's voice
- * at the sentence it is on and carries on from it; Hermes' audio pauses
- * where it is. A change of speed takes effect on the next sentence or piece
- * (the phone's voice) or at once (Hermes' audio).
- *
- * Main thread only. **Not built or run:** written without an Android SDK.
+ * Speaks replies through iOS' layered speech pipeline: a [VoiceSpeechStream]
+ * (Hermes `speak-stream`, the user's speech server, or on-device Android
+ * `TextToSpeech`), with streamed PCM played by [PcmStreamPlayer], one-shot
+ * encoded fallback played by [MediaPlayer], and on-device `TextToSpeech`
+ * render-tail pauses and speed changes supported. Main thread only, except
+ * the stream callbacks from sockets.
  */
-class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
+class ReplySpeaker(
+    context: Context,
+    private val backend: () -> VoiceBackend?,
+    private val audioUsage: Int = AudioAttributes.USAGE_MEDIA,
+) {
+    constructor(context: Context, backend: () -> VoiceBackend?) : this(context, backend, AudioAttributes.USAGE_MEDIA)
+
     private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** What happened to one [speak]. */
+    /** What happened to one [speak] or [beginStream]. */
     sealed class Outcome {
         data object Finished : Outcome()
         data object Stopped : Outcome()
         data class Failed(val message: String) : Outcome()
     }
 
-    var rate: Float = 1f
+    @Volatile var rate: Float = 1f
         private set
-    var isPaused = false
+    @Volatile var isPaused = false
         private set
     var isSpeaking = false
         private set
 
-    private var generation = 0L
+    /** 0..1, the streamed PCM voice level while playing; 0 for other audio paths. */
+    val outputLevel: Float get() = synchronized(playerLock) { pcm?.outputLevel ?: 0f }
+
+    @Volatile private var generation = 0L
     private var onStart: (() -> Unit)? = null
     private var onEnd: ((Outcome) -> Unit)? = null
-    private var job: Job? = null
+    private var current: Stream? = null
+    private var activeVoiceStream: VoiceSpeechStream? = null
+    private val playerLock = Any()
+    @Volatile private var pcm: PcmStreamPlayer? = null
+    private var player: MediaPlayer? = null
+    private var playerFile: File? = null
+    private var startedSpeaking = false
 
     // The phone's voice.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private val ttsWaiting = ArrayList<() -> Unit>()
-    private var sentences: List<String> = emptyList()
-    private var sentenceIndex = 0
-    private var startedSpeaking = false
+    private val ttsWaiting = ArrayList<(Throwable?) -> Unit>()
+    private var deviceToken = 0L
+    @Volatile private var deviceStream: DeviceStream? = null
 
-    // Hermes' voice.
-    private var player: MediaPlayer? = null
-    private var playerFile: File? = null
-    private var pieces: List<String> = emptyList()
-    private var pieceIndex = 0
-    private var fetched = HashMap<Int, ByteArray>()
-    private var usingHermes = false
+    private sealed interface Command {
+        data class Append(val text: String) : Command
+        data object Finish : Command
+    }
+
+    /** One streaming reply's handle: [append] text as it arrives, then [finish] or [cancel]. */
+    inner class Stream internal constructor(
+        private val gen: Long,
+        private val output: VoiceSpeechOutput,
+    ) {
+        private val commands = Channel<Command>(Channel.UNLIMITED)
+        @Volatile private var closed = false
+        @Volatile private var finishSent = false
+        internal var job: Job? = null
+
+        /** Adds a piece of the reply; the stream speaks sentences as they finish. */
+        fun append(text: String) {
+            if (closed || finishSent) return
+            commands.trySend(Command.Append(text))
+        }
+
+        /** Ends the reply and waits for the speech to finish. */
+        fun finish() {
+            if (closed || finishSent) return
+            finishSent = true
+            commands.trySend(Command.Finish)
+        }
+
+        /** Stops this reply (and only this reply). */
+        fun cancel() {
+            if (gen == generation) stopInternal() else closeInternal()
+        }
+
+        internal fun start() {
+            job = scope.launch { run() }
+        }
+
+        internal fun closeInternal() {
+            if (closed) return
+            closed = true
+            commands.close()
+        }
+
+        private suspend fun run() {
+            val stream = try {
+                openStream(
+                    gen = gen,
+                    output = output,
+                    onStartAudio = { sampleRate ->
+                        ensurePcmPlayer(gen, sampleRate)
+                        handler.post { started(gen) }
+                    },
+                    onPcm = { bytes, sampleRate ->
+                        ensurePcmPlayer(gen, sampleRate)?.enqueue(bytes)
+                        handler.post { started(gen) }
+                    },
+                    onEncoded = { bytes -> playEncoded(gen, bytes) },
+                    openOnDevice = { openDeviceStream(gen) },
+                )
+            } catch (e: CancellationException) {
+                if (gen == generation) end(gen, Outcome.Stopped)
+                return
+            } catch (e: Throwable) {
+                if (gen == generation) end(gen, Outcome.Failed(dashboardErrorMessage(e)))
+                return
+            }
+            if (gen != generation) {
+                runCatching { stream.cancel() }
+                return
+            }
+            activeVoiceStream = stream
+            for (command in commands) {
+                if (gen != generation) {
+                    runCatching { stream.cancel() }
+                    return
+                }
+                when (command) {
+                    is Command.Append -> {
+                        val spoken = if (command.text.isBlank()) command.text else SpokenText.filter(command.text)
+                        if (spoken.isEmpty()) continue
+                        try {
+                            stream.append(spoken)
+                        } catch (e: CancellationException) {
+                            runCatching { stream.cancel() }
+                            finishAfterCancelledStream(gen)
+                            return
+                        } catch (e: Throwable) {
+                            runCatching { stream.cancel() }
+                            if (gen == generation) end(gen, Outcome.Failed(dashboardErrorMessage(e)))
+                            return
+                        }
+                    }
+                    Command.Finish -> {
+                        try {
+                            stream.finish()
+                            if (gen == generation) drainPcm()
+                            if (gen == generation) end(gen, Outcome.Finished)
+                        } catch (e: CancellationException) {
+                            runCatching { stream.cancel() }
+                            finishAfterCancelledStream(gen)
+                        } catch (e: Throwable) {
+                            runCatching { stream.cancel() }
+                            if (gen == generation) end(gen, Outcome.Failed(dashboardErrorMessage(e)))
+                        }
+                        return
+                    }
+                }
+            }
+        }
+
+        private suspend fun finishAfterCancelledStream(gen: Long) {
+            if (gen != generation) return
+            try {
+                drainPcm()
+            } catch (_: Throwable) {
+                // Still end the reply below so callers are never left speaking.
+            }
+            if (gen == generation) end(gen, Outcome.Finished)
+        }
+    }
 
     /**
-     * Speaks [text] ([SpokenText.filter]ed by the caller as it wishes).
-     * [onStart] runs when sound begins; [onEnd] once, when it finishes, is
-     * stopped, or fails. A speak while one runs ends that one first.
+     * Starts one streaming reply. [onStart] runs when sound begins; [onEnd]
+     * once, when it finishes, is stopped, or fails.
      */
-    fun speak(
-        text: String,
-        useHermes: Boolean,
+    fun beginStream(
+        output: VoiceSpeechOutput,
         rate: Float,
         onStart: () -> Unit = {},
         onEnd: (Outcome) -> Unit,
-    ) {
+    ): Stream {
         stop()
         this.rate = rate
         this.onStart = onStart
@@ -94,31 +220,49 @@ class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
         isPaused = false
         startedSpeaking = false
         val gen = ++generation
-        val hermes = if (useHermes) backend() else null
-        if (hermes != null) {
-            usingHermes = true
-            pieces = SpokenText.chunks(SpokenText.filter(text).ifBlank { text })
-            pieceIndex = 0
-            fetched = HashMap()
-            if (pieces.isEmpty()) { end(gen, Outcome.Finished); return }
-            fetch(gen, hermes, 0) { ok ->
-                if (!ok) fallBackToDevice(gen, text) else playPiece(gen, hermes)
-            }
-        } else {
-            startDevice(gen, text)
-        }
+        val stream = Stream(gen, output)
+        current = stream
+        stream.start()
+        return stream
+    }
+
+    /**
+     * Speaks [text] in one go through the streaming pipeline. [onStart] runs
+     * when sound begins; [onEnd] once, when it finishes, is stopped, or fails.
+     * A speak while one runs ends that one first.
+     */
+    fun speak(
+        text: String,
+        output: VoiceSpeechOutput,
+        rate: Float,
+        onStart: () -> Unit = {},
+        onEnd: (Outcome) -> Unit,
+    ) {
+        val stream = beginStream(output, rate, onStart, onEnd)
+        stream.append(text)
+        stream.finish()
+    }
+
+    /** Compatibility overload for callers that only switch between Hermes and this phone. */
+    fun speak(
+        text: String,
+        useHermes: Boolean,
+        rate: Float,
+        onStart: () -> Unit = {},
+        onEnd: (Outcome) -> Unit,
+    ) {
+        speak(text, if (useHermes) VoiceSpeechOutput.Hermes else VoiceSpeechOutput.OnDevice, rate, onStart, onEnd)
     }
 
     fun setRate(rate: Float) {
         this.rate = rate
-        if (usingHermes) runCatching {
-            player?.let { p ->
+        synchronized(playerLock) { pcm?.setRate(rate) }
+        player?.let { p ->
+            runCatching {
                 val params = p.playbackParams.setSpeed(rate)
-                if (p.isPlaying) p.playbackParams = params else {
-                    // A paused MediaPlayer starts if given a speed on some releases: keep it paused.
-                    p.playbackParams = params
-                    if (isPaused) p.pause()
-                }
+                p.playbackParams = params
+                // A paused MediaPlayer starts if given a speed on some releases: keep it paused.
+                if (isPaused) p.pause()
             }
         }
     }
@@ -126,49 +270,80 @@ class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
     fun pause() {
         if (!isSpeaking || isPaused) return
         isPaused = true
-        if (usingHermes) runCatching { player?.pause() } else {
-            // The phone's voice has no pause: stop at this sentence, keep the place.
-            generation++
-            tts?.stop()
+        val device = deviceStream
+        if (device != null) {
+            device.pause()
+            return
         }
+        val p = synchronized(playerLock) { pcm }
+        if (p != null) {
+            p.pause()
+            return
+        }
+        runCatching { player?.pause() }
     }
 
     fun resume() {
         if (!isSpeaking || !isPaused) return
         isPaused = false
-        if (usingHermes) runCatching { player?.start() } else {
-            val gen = ++generation
-            speakSentences(gen)
+        val device = deviceStream
+        if (device != null) {
+            device.resume()
+            return
         }
+        val p = synchronized(playerLock) { pcm }
+        if (p != null) {
+            p.resume()
+            return
+        }
+        runCatching { player?.start() }
     }
 
     fun stop() {
-        if (!isSpeaking && job == null && player == null) return
-        generation++
-        job?.cancel(); job = null
-        tts?.stop()
-        releasePlayer()
-        val done = onEnd
-        clear()
-        done?.invoke(Outcome.Stopped)
+        if (!isSpeaking && current == null && player == null && pcm == null && deviceStream == null) return
+        stopInternal()
     }
 
     fun shutdown() {
         stop()
-        tts?.shutdown(); tts = null; ttsReady = false
+        tts?.shutdown(); tts = null; ttsReady = false; ttsWaiting.clear()
         scope.cancel()
+    }
+
+    private fun stopInternal() {
+        generation++
+        val done = onEnd
+        val stream = current
+        current = null
+        stream?.closeInternal()
+        stream?.job?.cancel(); stream?.job = null
+        activeVoiceStream?.let { runCatching { it.cancel() } }
+        activeVoiceStream = null
+        deviceStream?.let { runCatching { it.cancelInternal() } }
+        deviceStream = null
+        runCatching { tts?.stop() }
+        releasePlayer()
+        releasePcm()
+        clear()
+        done?.invoke(Outcome.Stopped)
     }
 
     private fun clear() {
         onStart = null; onEnd = null
         isSpeaking = false; isPaused = false
-        sentences = emptyList(); pieces = emptyList(); fetched = HashMap()
+        startedSpeaking = false
     }
 
     private fun end(gen: Long, outcome: Outcome) {
         if (gen != generation) return
-        releasePlayer()
+        generation++
         val done = onEnd
+        current = null
+        activeVoiceStream = null
+        deviceStream?.let { runCatching { it.cancelInternal() } }
+        deviceStream = null
+        releasePlayer()
+        releasePcm()
         clear()
         done?.invoke(outcome)
     }
@@ -179,21 +354,230 @@ class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
         onStart?.invoke()
     }
 
-    // --- the phone's voice ---
-
-    private fun startDevice(gen: Long, text: String) {
-        usingHermes = false
-        val spoken = SpokenText.forDevice(text).ifBlank { SpokenText.plainMarkdown(text) }
-        val taken = SpokenText.sentences(spoken)
-        sentences = taken.finished + listOfNotNull(taken.rest.trim().ifEmpty { null })
-        sentenceIndex = 0
-        if (sentences.isEmpty()) { end(gen, Outcome.Finished); return }
-        withTts(gen) { speakSentences(gen) }
+    private suspend fun openStream(
+        gen: Long,
+        output: VoiceSpeechOutput,
+        onStartAudio: (Int) -> Unit,
+        onPcm: (ByteArray, Int) -> Unit,
+        onEncoded: suspend (ByteArray) -> Unit,
+        openOnDevice: () -> VoiceSpeechStream,
+    ): VoiceSpeechStream {
+        val hermes = backend()
+        if (output == VoiceSpeechOutput.OnDevice || hermes == null) return openOnDevice()
+        return hermes.openSpeechStream(
+            output = output,
+            fallsBackToOnDevice = true,
+            onStart = onStartAudio,
+            onPcm16 = onPcm,
+            onEncodedAudio = onEncoded,
+            openOnDevice = openOnDevice,
+        )
     }
 
-    private fun withTts(gen: Long, then: () -> Unit) {
-        if (ttsReady) { then(); return }
-        ttsWaiting.add { if (gen == generation) then() }
+    private fun ensurePcmPlayer(gen: Long, sampleRate: Int): PcmStreamPlayer? = synchronized(playerLock) {
+        if (gen != generation) return null
+        pcm?.let { return it }
+        val player = PcmStreamPlayer(audioUsage)
+        player.start(sampleRate, rate)
+        if (isPaused) player.pause()
+        pcm = player
+        player
+    }
+
+    private fun releasePcm() {
+        val p = synchronized(playerLock) {
+            val old = pcm
+            pcm = null
+            old
+        }
+        runCatching { p?.stopNow() }
+    }
+
+    private suspend fun drainPcm() {
+        val p = synchronized(playerLock) { pcm } ?: return
+        try {
+            p.drainAndFinish()
+        } catch (e: CancellationException) {
+            throw e
+        }
+        synchronized(playerLock) { if (pcm === p) pcm = null }
+        runCatching { p.stopNow() }
+    }
+
+    // --- on-device voice stream ---
+
+    private fun openDeviceStream(gen: Long): VoiceSpeechStream {
+        releasePcm()
+        val stream = DeviceStream(gen)
+        deviceStream = stream
+        return stream
+    }
+
+    private inner class DeviceStream(private val gen: Long) : VoiceSpeechStream {
+        private val token = ++deviceToken
+        private val pending = StringBuilder()
+        private val sentences = ArrayList<String>()
+        private var index = 0
+        private var finishRequested = false
+        @Volatile private var terminal = false
+        @Volatile private var error: Throwable? = null
+        @Volatile private var activeUtterance: String? = null
+        private var serial = 0
+        @Volatile private var spoken = false
+        private val done = CompletableDeferred<Boolean>()
+
+        private fun isActive(): Boolean = !terminal && gen == generation
+
+        override suspend fun append(text: String) {
+            if (!isActive()) {
+                error?.let { throw it }
+                throw CancellationException()
+            }
+            val ready = ArrayList<String>()
+            synchronized(this) {
+                pending.append(text)
+                val split = SpokenText.sentences(pending.toString())
+                pending.setLength(0)
+                pending.append(split.rest)
+                for (sentence in split.finished) {
+                    val words = SpokenText.plainMarkdown(sentence).trim()
+                    if (words.isNotEmpty()) ready += words
+                }
+                sentences += ready
+            }
+            if (ready.isNotEmpty()) speakNext()
+        }
+
+        override suspend fun finish(): Boolean {
+            var alreadyRequested = false
+            var rest = ""
+            synchronized(this) {
+                if (terminal) {
+                    error?.let { throw it }
+                    return spoken
+                }
+                if (finishRequested) {
+                    alreadyRequested = true
+                } else {
+                    finishRequested = true
+                    rest = pending.toString().trim()
+                    pending.setLength(0)
+                }
+            }
+            if (!alreadyRequested) {
+                if (rest.isNotEmpty()) {
+                    val words = SpokenText.plainMarkdown(rest).trim()
+                    if (words.isNotEmpty()) synchronized(this) { sentences += words }
+                }
+                speakNext()
+            }
+            return done.await()
+        }
+
+        override fun cancel() {
+            cancelInternal()
+        }
+
+        internal fun cancelInternal() {
+            if (terminal) return
+            terminal = true
+            activeUtterance = null
+            synchronized(this) {
+                pending.setLength(0)
+                sentences.clear()
+            }
+            if (deviceStream === this) runCatching { tts?.stop() }
+            done.completeExceptionally(CancellationException())
+        }
+
+        internal fun pause() {
+            activeUtterance = null
+            if (deviceStream === this) runCatching { tts?.stop() }
+        }
+
+        internal fun resume() {
+            speakNext()
+        }
+
+        internal fun onUtteranceStart(id: String?) {
+            if (!isActive() || isPaused || id == null || id != activeUtterance) return
+            started(gen)
+        }
+
+        internal fun onUtteranceDone(id: String?) {
+            if (!isActive() || isPaused || id == null || id != activeUtterance) return
+            activeUtterance = null
+            index++
+            speakNext()
+        }
+
+        internal fun onUtteranceError(id: String?) {
+            if (!isActive() || id == null || id != activeUtterance) return
+            fail(IOException(tr("This phone's voice couldn't read that.")))
+        }
+
+        internal fun onTtsReady() {
+            if (isActive()) speakNext()
+        }
+
+        internal fun fail(error: Throwable) {
+            if (terminal) return
+            terminal = true
+            this.error = error
+            activeUtterance = null
+            if (deviceStream === this) runCatching { tts?.stop() }
+            done.completeExceptionally(error)
+        }
+
+        private fun completeSuccess() {
+            if (terminal) return
+            terminal = true
+            activeUtterance = null
+            done.complete(spoken)
+        }
+
+        private fun speakNext() {
+            if (!isActive() || isPaused) return
+            if (activeUtterance != null) return
+            var finishNow = false
+            var next: String? = null
+            synchronized(this) {
+                if (finishRequested && index >= sentences.size) {
+                    finishNow = true
+                } else {
+                    next = sentences.getOrNull(index)
+                }
+            }
+            if (finishNow) {
+                completeSuccess()
+                return
+            }
+            val sentence = next ?: return
+            if (!ttsReady) {
+                ensureTts(this)
+                return
+            }
+            val engine = tts ?: return
+            serial++
+            val id = "$token:$index:$serial"
+            activeUtterance = id
+            engine.setSpeechRate(rate)
+            // The reply's own language when the voice has it; else the phone's.
+            engine.language = Locale.getDefault()
+            spoken = true
+            val result = engine.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, id)
+            if (result == TextToSpeech.ERROR) fail(IOException(tr("This phone's voice couldn't read that.")))
+        }
+    }
+
+    private fun ensureTts(stream: DeviceStream) {
+        if (ttsReady) {
+            stream.onTtsReady()
+            return
+        }
+        ttsWaiting.add { err ->
+            if (err != null) stream.fail(err) else stream.onTtsReady()
+        }
         if (tts != null) return
         tts = TextToSpeech(appContext) { status ->
             handler.post {
@@ -201,120 +585,114 @@ class ReplySpeaker(context: Context, private val backend: () -> VoiceBackend?) {
                     ttsReady = true
                     tts?.setOnUtteranceProgressListener(utteranceListener)
                     val waiting = ArrayList(ttsWaiting); ttsWaiting.clear()
-                    waiting.forEach { it() }
+                    waiting.forEach { it(null) }
                 } else {
-                    ttsWaiting.clear()
-                    tts?.shutdown(); tts = null
-                    end(generation, Outcome.Failed(tr("This phone has no voice to read with. Install a text to speech engine in Android's settings.")))
+                    val error = IOException(tr("This phone has no voice to read with. Install a text to speech engine in Android's settings."))
+                    val waiting = ArrayList(ttsWaiting); ttsWaiting.clear()
+                    tts?.shutdown(); tts = null; ttsReady = false
+                    waiting.forEach { it(error) }
                 }
             }
         }
-    }
-
-    private fun speakSentences(gen: Long) {
-        val engine = tts ?: return
-        if (gen != generation) return
-        if (sentenceIndex >= sentences.size) { end(gen, Outcome.Finished); return }
-        engine.setSpeechRate(rate)
-        // The reply's own language when the voice has it; else the phone's.
-        engine.language = Locale.getDefault()
-        engine.speak(sentences[sentenceIndex], TextToSpeech.QUEUE_FLUSH, null, "$gen:$sentenceIndex")
     }
 
     private val utteranceListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
-            val gen = utteranceId?.substringBefore(':')?.toLongOrNull() ?: return
-            handler.post { started(gen) }
+            handler.post { deviceStream?.onUtteranceStart(utteranceId) }
         }
 
         override fun onDone(utteranceId: String?) {
-            val gen = utteranceId?.substringBefore(':')?.toLongOrNull() ?: return
-            handler.post {
-                if (gen != generation || isPaused) return@post
-                sentenceIndex++
-                speakSentences(gen)
-            }
+            handler.post { deviceStream?.onUtteranceDone(utteranceId) }
         }
 
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
-            val gen = utteranceId?.substringBefore(':')?.toLongOrNull() ?: return
-            handler.post { end(gen, Outcome.Failed(tr("This phone's voice couldn't read that."))) }
+            handler.post { deviceStream?.onUtteranceError(utteranceId) }
         }
     }
 
-    // --- Hermes' voice ---
+    // --- encoded fallback audio ---
 
-    private fun fetch(gen: Long, hermes: VoiceBackend, index: Int, done: (Boolean) -> Unit = {}) {
-        if (index >= pieces.size || fetched.containsKey(index)) { done(true); return }
-        job = scope.launch {
-            val audio = try {
-                hermes.speak(pieces[index])
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (gen == generation) {
-                    if (startedSpeaking) end(gen, Outcome.Failed(dashboardErrorMessage(e))) else done(false)
+    private suspend fun playEncoded(gen: Long, audio: ByteArray) {
+        if (gen != generation) throw CancellationException()
+        withContext(Dispatchers.Main.immediate) {
+            releasePcm()
+            suspendCancellableCoroutine<Unit> { continuation ->
+                if (gen != generation) {
+                    continuation.resumeWithException(CancellationException())
+                    return@suspendCancellableCoroutine
                 }
-                return@launch
-            }
-            if (gen != generation) return@launch
-            fetched[index] = audio
-            done(true)
-        }
-    }
-
-    private fun playPiece(gen: Long, hermes: VoiceBackend) {
-        if (gen != generation) return
-        if (pieceIndex >= pieces.size) { end(gen, Outcome.Finished); return }
-        val audio = fetched.remove(pieceIndex) ?: return
-        // The next piece is fetched while this one plays.
-        fetch(gen, hermes, pieceIndex + 1)
-        releasePlayer()
-        try {
-            val file = File.createTempFile("conduit-speech", ".audio", appContext.cacheDir)
-            playerFile = file
-            file.writeBytes(audio)
-            val p = MediaPlayer()
-            player = p
-            p.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build(),
-            )
-            p.setDataSource(file.absolutePath)
-            p.setOnPreparedListener { mp ->
-                if (gen != generation) return@setOnPreparedListener
-                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(rate) }
-                started(gen)
-                if (isPaused) return@setOnPreparedListener
-                mp.start()
-            }
-            p.setOnCompletionListener {
-                file.delete()
-                if (gen != generation) return@setOnCompletionListener
-                pieceIndex++
-                if (pieceIndex >= pieces.size) { end(gen, Outcome.Finished); return@setOnCompletionListener }
-                if (fetched.containsKey(pieceIndex)) playPiece(gen, hermes) else {
-                    job?.invokeOnCompletion { handler.post { if (gen == generation) playPiece(gen, hermes) } }
+                val file = try {
+                    File.createTempFile("conduit-speech", ".audio", appContext.cacheDir).also { it.writeBytes(audio) }
+                } catch (e: Exception) {
+                    continuation.resumeWithException(IOException(tr("Hermes returned invalid fallback audio.")))
+                    return@suspendCancellableCoroutine
+                }
+                val p = MediaPlayer()
+                player = p
+                playerFile = file
+                var settled = false
+                fun deleteFile() {
+                    file.delete()
+                    if (playerFile === file) playerFile = null
+                }
+                fun release() {
+                    if (player === p) player = null
+                    runCatching { p.setOnPreparedListener(null); p.setOnCompletionListener(null); p.setOnErrorListener(null) }
+                    runCatching { p.stop() }
+                    runCatching { p.release() }
+                }
+                fun finishOk() {
+                    if (settled) return
+                    settled = true
+                    deleteFile()
+                    release()
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+                fun finishError(e: Throwable) {
+                    if (settled) return
+                    settled = true
+                    deleteFile()
+                    release()
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+                continuation.invokeOnCancellation {
+                    if (settled) return@invokeOnCancellation
+                    settled = true
+                    deleteFile()
+                    release()
+                }
+                try {
+                    p.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(audioUsage)
+                            .build(),
+                    )
+                    p.setDataSource(file.absolutePath)
+                    p.setOnPreparedListener { mp ->
+                        if (gen != generation || !continuation.isActive) return@setOnPreparedListener
+                        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(rate) }
+                        started(gen)
+                        if (isPaused) return@setOnPreparedListener
+                        mp.start()
+                    }
+                    p.setOnCompletionListener {
+                        if (gen == generation) finishOk() else {
+                            deleteFile()
+                            release()
+                        }
+                    }
+                    p.setOnErrorListener { _, _, _ ->
+                        finishError(IOException(tr("Hermes returned invalid fallback audio.")))
+                        true
+                    }
+                    p.prepareAsync()
+                } catch (e: Exception) {
+                    finishError(IOException(tr("Hermes returned invalid fallback audio.")))
                 }
             }
-            p.setOnErrorListener { _, _, _ ->
-                file.delete()
-                end(gen, Outcome.Failed(tr("Hermes returned invalid fallback audio.")))
-                true
-            }
-            p.prepareAsync()
-        } catch (e: Exception) {
-            end(gen, Outcome.Failed(tr("Hermes returned invalid fallback audio.")))
         }
-    }
-
-    /** Hermes could not speak this reply before any audio: the phone does, reply by reply. */
-    private fun fallBackToDevice(gen: Long, text: String) {
-        if (gen != generation) return
-        startDevice(gen, text)
     }
 
     private fun releasePlayer() {

@@ -2112,8 +2112,17 @@ class Connection(
      * or there is no sign-in (the caller then uses the upload route, as iOS
      * does when a ticket or URL fails).
      */
-    suspend fun openAudioSocket(path: String, profile: String, listener: okhttp3.WebSocketListener): okhttp3.WebSocket? = try {
-        restClient().openSocket(path, listOf("profile" to profile), listener)
+    suspend fun openAudioSocket(path: String, profile: String, listener: okhttp3.WebSocketListener): okhttp3.WebSocket? =
+        openAudioSocket(path, profile, emptyList(), 0L, listener)
+
+    suspend fun openAudioSocket(
+        path: String,
+        profile: String,
+        extraQuery: List<Pair<String, String>> = emptyList(),
+        pingIntervalMs: Long = 0L,
+        listener: okhttp3.WebSocketListener,
+    ): okhttp3.WebSocket? = try {
+        restClient().openSocket(path, listOf("profile" to profile) + extraQuery, listener, pingIntervalMs)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {

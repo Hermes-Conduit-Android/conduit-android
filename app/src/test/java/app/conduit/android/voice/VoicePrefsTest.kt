@@ -1,0 +1,36 @@
+package app.conduit.android.voice
+
+import android.app.Application
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class VoicePrefsTest {
+    @Test fun `speech output migrates from the legacy boolean and keeps the three choices`() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val raw = context.getSharedPreferences("conduit_voice", Context.MODE_PRIVATE)
+        raw.edit().clear().putBoolean("speaksWithHermes", true).apply()
+        val prefs = VoicePrefs(context)
+        assertEquals(VoiceSpeechOutput.Hermes, prefs.speechOutput)
+        assertTrue(prefs.speaksWithHermes)
+
+        prefs.speechOutput = VoiceSpeechOutput.SpeechServer
+        assertEquals(VoiceSpeechOutput.SpeechServer, prefs.speechOutput)
+        assertFalse(prefs.speaksWithHermes)
+        assertEquals("speechServer", raw.getString("speechOutput", null))
+        assertFalse(raw.contains("speaksWithHermes"))
+
+        raw.edit().clear().putBoolean("speaksWithHermes", false).apply()
+        assertEquals(VoiceSpeechOutput.OnDevice, VoicePrefs(context).speechOutput)
+        raw.edit().clear().apply()
+        assertEquals(VoiceSpeechOutput.OnDevice, VoicePrefs(context).speechOutput)
+    }
+}
