@@ -239,6 +239,8 @@ class Connection(
     private val connectingInSignIn = AtomicBoolean(false)
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
+    @Volatile private var pendingSignIn: Credentials? = null
+    @Volatile private var pendingSignInRotation: AuthMode.CookieSession? = null
 
     /** The running loop's backoff wait, guarded by [reconnectLock]. */
     private var backoffWake: CompletableDeferred<Unit>? = null
@@ -387,9 +389,15 @@ class Connection(
         // Before the probe, login and ticket of this very attempt: a dashboard
         // behind Cloudflare Access refuses them otherwise.
         applyCloudflareAccess(c)
+        var latest = c
         connectingInSignIn.set(true)
+        pendingSignIn = c
+        pendingSignInRotation = null
         try {
             connect(c)
+            pendingSignInRotation?.let { rotated ->
+                if (c.mode is AuthMode.CookieSession) latest = c.copy(mode = rotated)
+            }
         } catch (e: AuthError) {
             log("signIn failed: ${e::class.simpleName}")
             // The attempt failed: the saved dashboard's own token (if any) is
@@ -399,6 +407,8 @@ class Connection(
             throw e
         } finally {
             connectingInSignIn.set(false)
+            pendingSignIn = null
+            pendingSignInRotation = null
         }
         sessionProfiles.clear()
         if (!sameDashboard) {
@@ -407,13 +417,16 @@ class Connection(
             _pluginCapabilities.value = NotifierPluginCapabilities()
             pendingDisplaySudo.clear()
             BotScreenModel.clearAllForSignOut()
+        } else if (latest != c) {
+            rest = null
+            configApi = null
         }
         signedIn = true
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
         val previousProfile = credentials?.profile
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
-        credentials = c
-        store.save(c)
+        credentials = latest
+        store.save(latest)
         reconnectAttempts = 0
         val connectedGen = socket.openedGeneration
         synchronized(reconnectLock) {
@@ -2439,11 +2452,19 @@ class Connection(
         rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
-        return DashboardHttp(c.baseUrl, c.mode, http, onTokensRotated = { rotated ->
-            val updated = c.copy(mode = rotated)
-            credentials = updated
-            store.save(updated)
-        }).also { rest = it }
+        return DashboardHttp(
+            c.baseUrl,
+            c.mode,
+            http,
+            onTokensRotated = { rotated ->
+                val updated = c.copy(mode = rotated)
+                credentials = updated
+                store.save(updated)
+            },
+            onCookiesRotated = { rotated ->
+                onCookieSessionRotated(c, rotated, resetClient = true)
+            },
+        ).also { rest = it }
     }
 
     /** The profile settings API over the current dashboard; one instance per sign-in. */
@@ -2707,7 +2728,42 @@ class Connection(
             rest = null
             configApi = null
         }
+        auth.onCookiesRotated = { rotated ->
+            onCookieSessionRotated(c, rotated, resetClient = true)
+        }
         return auth
+    }
+
+    /**
+     * Persist a rotated [AuthMode.CookieSession], but only while the same
+     * dashboard/profile is still on a cookie session. During `signIn`'s
+     * initial connect the rotation is held for `signIn` to save on success,
+     * so a failed attempt never replaces the saved dashboard.
+     */
+    private suspend fun onCookieSessionRotated(
+        source: Credentials,
+        rotated: AuthMode.CookieSession,
+        resetClient: Boolean,
+    ) {
+        if (connectingInSignIn.get()) {
+            if (pendingSignIn?.baseUrl == source.baseUrl &&
+                pendingSignIn?.profile == source.profile &&
+                source.mode is AuthMode.CookieSession
+            ) {
+                pendingSignInRotation = rotated
+            }
+            return
+        }
+        val current = credentials ?: return
+        if (current.baseUrl != source.baseUrl || current.profile != source.profile) return
+        if (current.mode !is AuthMode.CookieSession) return
+        val updated = current.copy(mode = rotated)
+        credentials = updated
+        store.save(updated)
+        if (resetClient) {
+            rest = null
+            configApi = null
+        }
     }
 
     /**

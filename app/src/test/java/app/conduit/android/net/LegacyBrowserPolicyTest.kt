@@ -19,6 +19,7 @@ class LegacyBrowserPolicyTest {
         assertTrue(DashboardSignInRedirect.isSignInPath("/sign-in"))
         assertTrue(DashboardSignInRedirect.isSignInPath("/oauth2/start"))
         assertTrue(DashboardSignInRedirect.isSignInPath("/oauth2/sign_in"))
+        assertTrue(DashboardSignInRedirect.isSignInPath("/oauth2//start"))
     }
 
     @Test
@@ -190,6 +191,12 @@ class LegacyBrowserPolicyTest {
                 dashboard,
             ),
         )
+        assertFalse(
+            AuthWebViewNavigationPolicy.isSignedInDashboardPage(
+                "https://dash.example.com/oauth2/callback",
+                dashboard,
+            ),
+        )
     }
 
     @Test
@@ -262,6 +269,16 @@ class LegacyBrowserPolicyTest {
         )
     }
 
+    @Test
+    fun `sanitize excludes cloudflare authorization cookies`() {
+        assertEquals(
+            "session=abc; theme=dark",
+            LegacySessionCookies.sanitize(
+                "session=abc; CF_Authorization=jwt; CF_Authorization_001=chunk; theme=dark",
+            ),
+        )
+    }
+
     // --- PasskeyDetectorScript.PAGE_SCRIPT ---
 
     @Test
@@ -270,7 +287,8 @@ class LegacyBrowserPolicyTest {
         assertTrue(script.contains("Object.getPrototypeOf(navigator.credentials)"))
         assertTrue(script.contains("options.publicKey"))
         assertTrue(script.contains("options.mediation !== 'conditional'"))
-        assertTrue(script.contains("conduit-passkey-request"))
+        assertTrue(script.contains("window.__conduitPasskeyInstalled"))
+        assertFalse(script.contains("conduit-passkey-request"))
         assertTrue(script.contains("window.conduitPasskeyBridge.postMessage('passkey')"))
         assertTrue(script.contains("new WeakMap()"))
         assertTrue(script.contains("[native code]"))

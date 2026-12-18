@@ -3,6 +3,7 @@ package app.conduit.android.net
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -416,6 +417,88 @@ class DashboardAuthTest {
     }
 
     @Test
+    fun `socketUrl cookie session drops a max-age zero deleted cookie`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Set-Cookie", "session=gone; Max-Age=0; Path=/")
+                .setBody("""{"ticket":"T"}"""),
+        )
+        val a = auth()
+        var rotated: AuthMode.CookieSession? = null
+        a.onCookiesRotated = { rotated = it }
+
+        a.socketUrl(AuthMode.CookieSession("session=old; theme=dark"))
+
+        assertEquals("theme=dark", rotated?.cookieHeader)
+    }
+
+    @Test
+    fun `socketUrl cookie session ignores a path-scoped set-cookie`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Set-Cookie", "session=rotated; Path=/api/auth")
+                .setBody("""{"ticket":"T"}"""),
+        )
+        val a = auth()
+        var rotated: AuthMode.CookieSession? = null
+        a.onCookiesRotated = { rotated = it }
+
+        a.socketUrl(AuthMode.CookieSession("session=old"))
+
+        assertEquals(null, rotated)
+    }
+
+    @Test
+    fun `mergeRotatedSessionCookies folds a parent-domain cookie by name`() {
+        val merged = mergeRotatedSessionCookies(
+            "session=old; theme=dark",
+            listOf("session=new; Domain=.example.com; Path=/"),
+            "https://dash.example.com/api/status".toHttpUrl(),
+            "https://dash.example.com",
+        )
+        assertEquals("session=new; theme=dark", merged)
+    }
+
+    @Test
+    fun `mergeRotatedSessionCookies deletes a max-age zero cookie by name`() {
+        val merged = mergeRotatedSessionCookies(
+            "session=old; theme=dark",
+            listOf("session=gone; Max-Age=0; Path=/"),
+            "https://dash.example.com/api/status".toHttpUrl(),
+            "https://dash.example.com",
+        )
+        assertEquals("theme=dark", merged)
+    }
+
+    @Test
+    fun `mergeRotatedSessionCookies rejects a path outside the dashboard base path`() {
+        val merged = mergeRotatedSessionCookies(
+            "session=old",
+            listOf(
+                "scoped=1; Path=/api/auth",
+                "session=new; Path=/hermes",
+                "other=2; Path=/hermes/sub",
+            ),
+            "https://dash.example.com/hermes/api/status".toHttpUrl(),
+            "https://dash.example.com/hermes",
+        )
+        assertEquals("session=new", merged)
+    }
+
+    @Test
+    fun `mergeRotatedSessionCookies excludes cloudflare authorization cookies`() {
+        val merged = mergeRotatedSessionCookies(
+            "session=old; CF_Authorization=stale",
+            listOf("CF_Authorization=fresh; Path=/", "session=new; Path=/"),
+            "https://dash.example.com/api/status".toHttpUrl(),
+            "https://dash.example.com",
+        )
+        assertEquals("session=new", merged)
+    }
+
+    @Test
     fun `socketUrlFor cookie session mints a ticket for the stream route`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T2"}"""))
 
@@ -462,6 +545,19 @@ class DashboardAuthTest {
         assertFalse(auth().supportsNativeOAuth())
         val req = server.takeRequest()
         assertEquals("/api/status", req.path)
+    }
+
+    @Test
+    fun `supportsNativeOAuth treats a cross-origin edge redirect as not native`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(302)
+                .setHeader(
+                    "Location",
+                    "https://your-team.cloudflareaccess.com/cdn-cgi/access/login/app-uuid?redirect_url=%2Fapi%2Fstatus",
+                ),
+        )
+        assertFalse(auth().supportsNativeOAuth())
+        assertEquals(1, server.requestCount)
     }
 
     // --- cross-origin redirect ---

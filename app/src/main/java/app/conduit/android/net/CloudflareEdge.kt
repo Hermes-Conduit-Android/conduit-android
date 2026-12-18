@@ -1,6 +1,8 @@
 package app.conduit.android.net
 
+import okhttp3.Cookie
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -59,6 +61,13 @@ object CloudflareAccessCookies {
     fun sanitize(raw: String?): String = headerValue(authorizationPairs(raw))
 
     /**
+     * The sanitized dashboard session cookie header in [raw]: malformed pairs
+     * and `CF_Authorization*` pairs are dropped. Never logs values.
+     */
+    fun sanitizeSession(raw: String?): String =
+        headerValue(parse(raw).filterNot { isAuthorizationName(it.first) })
+
+    /**
      * [existing] (a request's Cookie header, possibly "") with the stored
      * Access cookies merged in: the caller's own cookies are preserved, any
      * stale `CF_Authorization` pair of theirs is replaced by the stored one,
@@ -73,10 +82,12 @@ object CloudflareAccessCookies {
 
     /**
      * The URL whose CookieManager cookies are the harvest source: the
-     * dashboard's exact origin (scheme/host/effective port), path prefix left
-     * out. Querying it can only ever return cookies for that host.
+     * normalized dashboard base URL with a trailing `/`, so a subpath-hosted
+     * dashboard still receives its path-scoped cookies.
      */
-    fun cookieUrlFor(baseUrl: String): String? = originOf(baseUrl)?.let { "$it/" }
+    fun cookieUrlFor(baseUrl: String): String? = runCatching {
+        DashboardUrl.normalize(baseUrl).trimEnd('/') + "/"
+    }.getOrNull()
 
     /**
      * True when a WebView navigation landing on [url] means the Access login
@@ -97,4 +108,50 @@ object CloudflareAccessCookies {
     private fun dashboardUrl(baseUrl: String): HttpUrl? = runCatching {
         DashboardUrl.normalize(baseUrl).toHttpUrlOrNull()
     }.getOrNull()
+}
+
+/**
+ * Merges [setCookies] into the session cookie [existingHeader], keyed by
+ * cookie name so a parent-domain or differently scoped replacement folds
+ * into one pair. Expired / `Max-Age=0` deletions remove the name, cookies
+ * whose path does not cover [baseUrl]'s path prefix are ignored, and
+ * Cloudflare `CF_Authorization*` cookies never enter a session header.
+ */
+internal fun mergeRotatedSessionCookies(
+    existingHeader: String?,
+    setCookies: List<String>,
+    requestUrl: HttpUrl,
+    baseUrl: String,
+): String {
+    val pairs = LinkedHashMap<String, String>()
+    for ((name, value) in CloudflareAccessCookies.parse(existingHeader)) {
+        if (!CloudflareAccessCookies.isAuthorizationName(name)) pairs[name] = value
+    }
+    val root = requestUrl.newBuilder()
+        .encodedPath("/")
+        .query(null)
+        .fragment(null)
+        .build()
+    val basePath = runCatching {
+        DashboardUrl.normalize(baseUrl).toHttpUrl().encodedPath
+    }.getOrDefault(requestUrl.encodedPath)
+    val now = System.currentTimeMillis()
+    for (header in setCookies) {
+        val cookie = Cookie.parse(root, header) ?: continue
+        if (CloudflareAccessCookies.isAuthorizationName(cookie.name)) continue
+        if (!cookiePathCovers(cookie.path, basePath)) continue
+        if (cookie.expiresAt <= now) {
+            pairs.remove(cookie.name)
+        } else {
+            pairs[cookie.name] = cookie.value
+        }
+    }
+    return CloudflareAccessCookies.headerValue(pairs.entries.map { it.key to it.value })
+}
+
+private fun cookiePathCovers(cookiePath: String, basePath: String): Boolean {
+    val path = cookiePath.trimEnd('/').ifEmpty { "/" }
+    if (path == "/") return true
+    val base = basePath.trimEnd('/').ifEmpty { "/" }
+    return base == path || base.startsWith("$path/")
 }

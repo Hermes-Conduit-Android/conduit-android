@@ -151,8 +151,12 @@ class SignInViewModel(
     /** The in-flight edge WebView sign-in's timeout watch (#124). */
     private var edgeJob: Job? = null
 
-    /** The in-flight legacy embedded-browser sign-in's timeout watch. */
+    /** The in-flight legacy embedded-browser sign-in's timeout watch or post-harvest connect. */
     private var legacyJob: Job? = null
+
+    /** True when the legacy sheet was opened from a PasswordOrBrowser lazy fallback. */
+    private var legacyStartedFromPassword = false
+    private var legacyFallbackProvider: String? = null
 
     /** True between an edge harvest and the discovery re-run it triggers. */
     private var edgeJustHarvested = false
@@ -291,7 +295,7 @@ class SignInViewModel(
         val baseUrl = normalizeOrNull(s.url) ?: run {
             _state.update { it.copy(error = tr("Enter a valid dashboard URL.")) }; return
         }
-        _state.update { it.copy(url = baseUrl, busy = true, error = null) }
+        _state.update { it.copy(url = baseUrl, busy = true, error = null, legacyBrowserUrl = null) }
         viewModelScope.launch {
             try {
                 applyCloudflareAccess(baseUrl, s.cfClientId, s.cfClientSecret)
@@ -381,7 +385,12 @@ class SignInViewModel(
             _state.update { it.copy(error = tr("Enter a valid dashboard URL."), insecureWarning = insecureWarning(s.url)) }
             return
         }
-        _state.update { it.copy(url = baseUrl, insecureWarning = insecureWarning(baseUrl), busy = true, error = null) }
+        _state.update {
+            it.copy(
+                url = baseUrl, insecureWarning = insecureWarning(baseUrl), busy = true, error = null,
+                legacyBrowserUrl = null,
+            )
+        }
         viewModelScope.launch {
             try {
                 // The probe of a dashboard behind Cloudflare Access needs the
@@ -519,35 +528,23 @@ class SignInViewModel(
     }
 
     private fun doSignInWithBrowser(s: SignInUiState) {
+        if (s.busy || _state.value.busy) return
         val baseUrl = normalizeOrNull(s.url) ?: run {
             _state.update { it.copy(error = tr("Enter a valid dashboard URL.")) }; return
         }
         abortBrowserSignIn(error = null)
+        _state.update {
+            it.copy(url = baseUrl, busy = true, error = null, browserEdge = false, edgeBrowserUrl = null)
+        }
         browserJob = viewModelScope.launch {
             applyCloudflareAccess(baseUrl, s.cfClientId, s.cfClientSecret)
-            if (s.browserOffer) {
-                val native = try {
-                    authSource.supportsNativeOAuth(baseUrl)
-                } catch (e: AuthError) {
-                    restoreCloudflareAccess()
-                    _state.update { it.copy(busy = false, error = messageFor(e)) }
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    restoreCloudflareAccess()
-                    _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes)) }
-                    return@launch
-                }
-                if (!native) {
-                    startLegacyBrowserSignIn(baseUrl, s)
-                    return@launch
-                }
-            }
-            _state.update {
-                it.copy(url = baseUrl, busy = true, error = null, browserEdge = false, edgeBrowserUrl = null)
-            }
             try {
+                if (s.browserOffer) {
+                    if (!authSource.supportsNativeOAuth(baseUrl)) {
+                        startLegacyBrowserSignIn(baseUrl, s)
+                        return@launch
+                    }
+                }
                 val pkce = NativeOAuthFlow.generatePkce()
                 val state = NativeOAuthFlow.randomState()
                 val server = LoopbackCallbackServer(expectedState = state)
@@ -842,6 +839,9 @@ class SignInViewModel(
     }
 
     private fun startLegacyBrowserSignIn(baseUrl: String, s: SignInUiState) {
+        val fromPassword = s.step == SignInStep.Password
+        legacyStartedFromPassword = fromPassword
+        legacyFallbackProvider = if (fromPassword) s.browserProvider else null
         _state.update {
             it.copy(
                 url = baseUrl, step = SignInStep.Browser, busy = false, error = null,
@@ -854,13 +854,30 @@ class SignInViewModel(
         legacyJob = viewModelScope.launch {
             delay(BROWSER_SIGN_IN_TIMEOUT_MS)
             if (_state.value.legacyBrowserUrl != null) {
-                _state.update {
-                    it.copy(
-                        legacyBrowserUrl = null, busy = false,
-                        error = tr("Browser sign-in timed out. Try again."),
-                    )
-                }
+                legacyJob = null
+                dismissLegacyBrowser(tr("Browser sign-in timed out. Try again."))
             }
+        }
+    }
+
+    /** Leave the legacy sheet with [errorText]: clean up cookies and the held Access token. */
+    private fun dismissLegacyBrowser(errorText: String) {
+        legacyJob?.cancel()
+        legacyJob = null
+        LegacyWebViewCookies.clearAll()
+        restoreCloudflareAccess()
+        val returnToPassword = legacyStartedFromPassword
+        val provider = legacyFallbackProvider
+        legacyStartedFromPassword = false
+        legacyFallbackProvider = null
+        _state.update { s ->
+            s.copy(
+                legacyBrowserUrl = null, busy = false, error = errorText,
+                step = if (returnToPassword) SignInStep.Password else s.step,
+                browserOffer = if (returnToPassword) true else s.browserOffer,
+                browserProvider = if (returnToPassword) provider else s.browserProvider,
+                browserLegacy = if (returnToPassword) false else s.browserLegacy,
+            )
         }
     }
 
@@ -875,12 +892,7 @@ class SignInViewModel(
         legacyJob = null
         val sanitized = LegacySessionCookies.sanitize(rawCookieHeader)
         if (sanitized.isEmpty()) {
-            _state.update {
-                it.copy(
-                    legacyBrowserUrl = null, busy = false,
-                    error = tr("Unable to start the Hermes session."),
-                )
-            }
+            dismissLegacyBrowser(tr("Unable to start the Hermes session."))
             return
         }
         val s = _state.value
@@ -892,44 +904,32 @@ class SignInViewModel(
                 legacyBrowserUrl = null, busy = true, error = null,
             )
         }
-        viewModelScope.launch {
+        legacyJob = viewModelScope.launch {
             connect(baseUrl, AuthMode.CookieSession(sanitized), s.cfClientId, s.cfClientSecret)
         }
     }
 
     /** The legacy WebView sheet was dismissed before sign-in finished. */
     fun cancelLegacyBrowserSignIn() {
-        legacyJob?.cancel()
-        legacyJob = null
-        LegacyWebViewCookies.clearAll()
-        _state.update {
-            it.copy(
-                legacyBrowserUrl = null, busy = false,
-                error = tr("Browser sign-in was cancelled."),
-            )
-        }
+        dismissLegacyBrowser(tr("Browser sign-in was cancelled."))
     }
 
     /** No WebView is available for the embedded legacy sign-in on this device. */
     fun onLegacyWebViewUnavailable() {
-        legacyJob?.cancel()
-        legacyJob = null
-        _state.update {
-            it.copy(
-                legacyBrowserUrl = null, busy = false,
-                error = tr("This device has no WebView available for embedded sign-in."),
-            )
-        }
+        dismissLegacyBrowser(tr("This device has no WebView available for embedded sign-in."))
     }
 
     /** Back to URL entry. */
     fun backToUrl() {
         clearPendingInsecure()
         abortBrowserSignIn(error = null)
+        legacyStartedFromPassword = false
+        legacyFallbackProvider = null
         _state.update {
             it.copy(
                 step = SignInStep.Url, error = null, busy = false,
                 browserEdge = false, edgeBrowserUrl = null, legacyBrowserUrl = null,
+                browserLegacy = false,
             )
         }
     }
@@ -962,6 +962,8 @@ class SignInViewModel(
         credentialStore?.forgetDashboard()
         LegacyWebViewCookies.clearAll()
         pendingInsecureAction = null
+        legacyStartedFromPassword = false
+        legacyFallbackProvider = null
         abortBrowserSignIn(error = null)
         _state.update {
             it.copy(
@@ -1018,6 +1020,8 @@ class SignInViewModel(
         } catch (e: AuthError) {
             restoreCloudflareAccess()
             _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
             _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false) }

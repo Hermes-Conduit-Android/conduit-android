@@ -722,7 +722,8 @@ fun AppNav(
                 previousRoute = nav.previousBackStackEntry?.destination?.route,
                 hasSavedCredentials = connection.savedCredentials() != null ||
                     app.credentialStore.load() != null,
-                isBadCredentials = lastError == AuthError.BadCredentials,
+                isBadCredentials = lastError == AuthError.BadCredentials ||
+                    lastError == AuthError.SessionExpired,
             )
             val vm: SignInViewModel = viewModel(
                 key = "signin",
@@ -816,9 +817,9 @@ fun AppNav(
             val socketState by connection.state.collectAsStateWithLifecycle()
             val lastError by connection.lastError.collectAsStateWithLifecycle()
 
-            // BadCredentials -> navigate to Sign-in
+            // BadCredentials / SessionExpired -> navigate to Sign-in
             LaunchedEffect(lastError) {
-                if (lastError is AuthError.BadCredentials) {
+                if (lastError is AuthError.BadCredentials || lastError is AuthError.SessionExpired) {
                     nav.navigate(ROUTE_SIGNIN) { popUpTo(0); launchSingleTop = true }
                 }
             }

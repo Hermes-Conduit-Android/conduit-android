@@ -262,7 +262,14 @@ class DashboardAuth(
      * choice between Custom Tabs and the legacy embedded browser.
      */
     suspend fun supportsNativeOAuth(): Boolean = withContext(Dispatchers.IO) {
-        DashboardProviderCheck.advertisesNativeSignIn(statusAuthFlows())
+        try {
+            DashboardProviderCheck.advertisesNativeSignIn(statusAuthFlows())
+        } catch (e: AuthError.Server) {
+            // An edge redirect hides /api/status: treat it as no native flow
+            // (the legacy embedded browser can pass the edge), matching
+            // discovery's InteractiveRequired classification.
+            if (e.isRedirectStatus()) false else throw e
+        }
     }
 
     /**
@@ -552,13 +559,19 @@ class DashboardAuth(
      *
      * A 2xx body lacking a `ticket` → [AuthError.Server] with that status.
      */
-    suspend fun mintTicket(cookies: List<Cookie>): Pair<String, List<Cookie>> = withContext(Dispatchers.IO) {
+    suspend fun mintTicket(cookies: List<Cookie>): Pair<String, List<Cookie>> {
+        val existingHeader = cookieHeaderOf(cookies)
+        val (ticket, mergedHeader) = mintTicketHeader(existingHeader)
+        return ticket to cookieList(mergedHeader)
+    }
+
+    private suspend fun mintTicketHeader(existingHeader: String): Pair<String, String> = withContext(Dispatchers.IO) {
         val url = DashboardUrl.endpoint(baseUrl, "/api/auth/ws-ticket")
         val builder = Request.Builder().url(url).post(EMPTY_BODY)
-        if (cookies.isNotEmpty()) {
+        if (existingHeader.isNotEmpty()) {
             // Same-origin dashboard; send the supplied cookies (OkHttp would
             // restrict by inferred Path, but login + ticket share an origin).
-            builder.header("Cookie", cookies.joinToString("; ") { "${it.name}=${it.value}" })
+            builder.header("Cookie", existingHeader)
         }
         val response = call(builder.build())
         response.use {
@@ -566,26 +579,29 @@ class DashboardAuth(
             val body = (it.body?.string().orEmpty())
             val ticket = tryParseJsonObject(body)?.get("ticket")?.jsonPrimitive?.contentOrNull
             if (ticket.isNullOrBlank()) throw AuthError.Server(it.code)
-            val merged = mergeCookies(cookies, collectCookies(it))
-            ticket to merged
+            val mergedHeader = mergeRotatedSessionCookies(
+                existingHeader,
+                it.headers(SET_COOKIE),
+                response.request.url,
+                baseUrl,
+            )
+            ticket to mergedHeader
         }
     }
 
     /**
-     * Mint a ws-ticket from persisted session cookies: parse the header into
-     * OkHttp cookies, call [mintTicket], and notify [onCookiesRotated] when a
-     * `Set-Cookie` changed the header. A 401 means the browser session
-     * expired (never a password retry): [AuthError.SessionExpired].
+     * Mint a ws-ticket from persisted session cookies and notify
+     * [onCookiesRotated] when a `Set-Cookie` changed the header. A 401 means
+     * the browser session expired (never a password retry):
+     * [AuthError.SessionExpired].
      */
     private suspend fun mintCookieSessionTicket(mode: AuthMode.CookieSession): String {
-        val cookies = cookieList(mode.cookieHeader)
-        val (ticket, merged) = try {
-            mintTicket(cookies)
+        val existingHeader = CloudflareAccessCookies.sanitizeSession(mode.cookieHeader)
+        val (ticket, mergedHeader) = try {
+            mintTicketHeader(existingHeader)
         } catch (e: AuthError.BadCredentials) {
             throw AuthError.SessionExpired
         }
-        val existingHeader = cookieHeaderOf(cookies)
-        val mergedHeader = cookieHeaderOf(merged)
         if (mergedHeader != existingHeader) {
             onCookiesRotated?.invoke(AuthMode.CookieSession(mergedHeader))
         }
@@ -594,18 +610,22 @@ class DashboardAuth(
 
     private fun cookieList(header: String?): List<Cookie> {
         val root = DashboardUrl.endpoint(baseUrl, "/")
-        return CloudflareAccessCookies.parse(header).map { (name, value) ->
-            Cookie.Builder()
-                .name(name)
-                .value(value)
-                .hostOnlyDomain(root.host)
-                .path("/")
-                .build()
-        }
+        return CloudflareAccessCookies.parse(header)
+            .filterNot { CloudflareAccessCookies.isAuthorizationName(it.first) }
+            .map { (name, value) ->
+                Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .hostOnlyDomain(root.host)
+                    .path("/")
+                    .build()
+            }
     }
 
     private fun cookieHeaderOf(cookies: List<Cookie>): String =
-        cookies.joinToString("; ") { "${it.name}=${it.value}" }
+        CloudflareAccessCookies.sanitizeSession(
+            cookies.joinToString("; ") { "${it.name}=${it.value}" },
+        )
 
     // --- internals ---
 
@@ -638,15 +658,6 @@ class DashboardAuth(
         val rootUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
         return response.headers(SET_COOKIE).mapNotNull { Cookie.parse(rootUrl, it) }
     }
-
-    private fun mergeCookies(existing: List<Cookie>, rotated: List<Cookie>): List<Cookie> {
-        val byKey = LinkedHashMap<Triple<String, String, String>, Cookie>()
-        for (cookie in existing) byKey[cookie.key()] = cookie
-        for (cookie in rotated) byKey[cookie.key()] = cookie
-        return byKey.values.toList()
-    }
-
-    private fun Cookie.key(): Triple<String, String, String> = Triple(name, domain, path)
 
     private fun parseJsonObject(body: String): JsonObject =
         tryParseJsonObject(body) ?: throw AuthError.NotHermes

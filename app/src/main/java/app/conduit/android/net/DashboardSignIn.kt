@@ -28,9 +28,9 @@ sealed interface DashboardSignInDecision {
 
     /**
      * The dashboard names an interactive provider but does not advertise
-     * native sign-in (older Hermes). Conduit has no embedded-browser
-     * sign-in yet, so this is decided here and reported honestly rather
-     * than silently routed to a password or token form that cannot work.
+     * native sign-in (older Hermes). Conduit opens its embedded-browser
+     * sign-in sheet for the dashboard's own `/login` page rather than
+     * silently routing to a password or token form that cannot work.
      */
     object LegacyBrowser : DashboardSignInDecision
 

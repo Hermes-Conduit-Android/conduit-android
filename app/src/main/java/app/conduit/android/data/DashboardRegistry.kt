@@ -48,6 +48,7 @@ data class SavedDashboardEntry(
     /** The saved sign-in to connect with, or null when Sign Out cleared it. */
     fun credentials(): Credentials? {
         if (!signedIn) return null
+        if (modeType == "cookie_session" && sessionCookieHeader.isBlank()) return null
         val mode: AuthMode? = when (modeType) {
             "token" -> AuthMode.Token(token)
             "password" -> AuthMode.Password(username, password)

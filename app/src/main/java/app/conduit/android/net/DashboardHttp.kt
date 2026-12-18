@@ -116,17 +116,19 @@ class DashboardHttp(
 
     /** Newest session cookie header for [AuthMode.CookieSession] (merged rotations). */
     @Volatile private var cookieSessionHeader: String =
-        (mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty()
+        CloudflareAccessCookies.sanitizeSession((mode as? AuthMode.CookieSession)?.cookieHeader)
+
+    private val authMutex = Mutex()
 
     private val auth = DashboardAuth(base, client).also {
         it.onTokensRotated = onTokensRotated
         it.onCookiesRotated = { rotated ->
-            cookieSessionHeader = rotated.cookieHeader
-            onCookiesRotated?.invoke(rotated)
+            authMutex.withLock {
+                cookieSessionHeader = rotated.cookieHeader
+                onCookiesRotated?.invoke(rotated)
+            }
         }
     }
-
-    private val authMutex = Mutex()
 
     @Volatile private var passwordProviderName: String? = null
 
@@ -308,7 +310,11 @@ class DashboardHttp(
             }
             "Cookie" to active.joinToString("; ") { "${it.name}=${it.value}" }
         }
-        is AuthMode.CookieSession -> "Cookie" to cookieSessionHeader
+        is AuthMode.CookieSession -> {
+            val header = cookieSessionHeader
+            if (header.isBlank()) throw DashboardHttpException(401, "")
+            "Cookie" to header
+        }
         null -> {
             val token = scrapedToken ?: authMutex.withLock {
                 scrapedToken ?: auth.loopbackToken()
@@ -328,40 +334,26 @@ class DashboardHttp(
     private suspend fun applyRotatedCookies(response: Response) {
         val setCookies = response.headers("Set-Cookie")
         if (setCookies.isEmpty()) return
-        val root = response.request.url.newBuilder()
-            .encodedPath("/")
-            .query(null)
-            .fragment(null)
-            .build()
-        val pairs = LinkedHashMap<String, String>()
-        for ((name, value) in CloudflareAccessCookies.parse(cookieSessionHeader)) {
-            pairs[name] = value
+        authMutex.withLock {
+            val before = cookieSessionHeader
+            val header = mergeRotatedSessionCookies(
+                before,
+                setCookies,
+                response.request.url,
+                base,
+            )
+            if (header == before) return@withLock
+            cookieSessionHeader = header
+            onCookiesRotated?.invoke(AuthMode.CookieSession(header))
         }
-        var changed = false
-        for (header in setCookies) {
-            val cookie = Cookie.parse(root, header) ?: continue
-            // Only fold cookies that belong to the dashboard origin and apply
-            // to its whole site; a foreign Domain or a path-scoped cookie must
-            // not leak into the shared header sent to every request.
-            if (!originCookieFor(cookie, root.host)) continue
-            if (cookie.expiresAt <= System.currentTimeMillis()) {
-                if (pairs.remove(cookie.name) != null) changed = true
-            } else if (pairs[cookie.name] != cookie.value) {
-                pairs[cookie.name] = cookie.value
-                changed = true
-            }
-        }
-        val header = CloudflareAccessCookies.headerValue(pairs.entries.map { it.key to it.value })
-        if (!changed || header == cookieSessionHeader) return
-        cookieSessionHeader = header
-        onCookiesRotated?.invoke(AuthMode.CookieSession(header))
     }
 
     /**
      * An OkHttp client that signs each request to the dashboard's own origin
      * and leaves other hosts alone, for a chat's pictures (coil). The
      * sign-in is read once, as a picture request cannot wait on a login
-     * inside OkHttp's interceptor.
+     * inside OkHttp's interceptor. A cookie session is read per request so a
+     * rotated header is picked up.
      */
     suspend fun pictureClient(): OkHttpClient {
         val header = authHeader() ?: throw DashboardHttpException(401, "")
@@ -370,7 +362,17 @@ class DashboardHttp(
             .addInterceptor { chain ->
                 val request = chain.request()
                 if (request.url.host == origin.host && request.url.port == origin.port) {
-                    chain.proceed(request.newBuilder().header(header.first, header.second).build())
+                    val activeHeader = if (mode is AuthMode.CookieSession) {
+                        cookieSessionHeader.takeIf { it.isNotBlank() }?.let { "Cookie" to it }
+                    } else {
+                        header
+                    }
+                    val signed = if (activeHeader != null) {
+                        request.newBuilder().header(activeHeader.first, activeHeader.second).build()
+                    } else {
+                        request
+                    }
+                    chain.proceed(signed)
                 } else {
                     chain.proceed(request)
                 }
@@ -385,7 +387,12 @@ class DashboardHttp(
      */
     suspend fun openSocket(path: String, query: List<Pair<String, String>>, listener: WebSocketListener): WebSocket {
         val active = mode?.let {
-            if (it is AuthMode.CookieSession) it.copy(cookieHeader = cookieSessionHeader) else it
+            if (it is AuthMode.CookieSession) {
+                if (cookieSessionHeader.isBlank()) throw DashboardHttpException(401, "")
+                it.copy(cookieHeader = cookieSessionHeader)
+            } else {
+                it
+            }
         }
         val m = active ?: AuthMode.Token(
             scrapedToken ?: auth.loopbackToken()?.takeIf { it.isNotBlank() }?.also { scrapedToken = it }
@@ -554,15 +561,4 @@ class DashboardHttp(
             return trimmed.toLongOrNull()?.coerceAtLeast(0L)
         }
     }
-}
-
-/** True when [cookie] is a host/parent-domain cookie whose path covers the whole dashboard origin. */
-private fun originCookieFor(cookie: Cookie, host: String): Boolean {
-    val path = cookie.path
-    if (path.isNotEmpty() && path != "/") return false
-    val domain = cookie.domain?.trim()?.trimStart('.').orEmpty()
-    if (domain.isEmpty()) return true
-    val normalizedHost = host.trimEnd('.').lowercase()
-    val normalizedDomain = domain.trimEnd('.').lowercase()
-    return normalizedHost == normalizedDomain || normalizedHost.endsWith(".$normalizedDomain")
 }

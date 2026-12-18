@@ -136,17 +136,21 @@ class CloudflareEdgeCookieTest {
         )
     }
 
-    // --- the harvest URL is the dashboard's exact origin ---
+    // --- the harvest URL is the normalized dashboard base URL ---
 
     @Test
-    fun `the cookie url is the dashboard origin with no path prefix`() {
+    fun `the cookie url keeps a subpath prefix with a trailing slash`() {
         assertEquals(
-            "https://dash.example.com:443/",
+            "https://dash.example.com/hermes/",
             CloudflareAccessCookies.cookieUrlFor("https://Dash.Example.com/hermes"),
         )
         assertEquals(
-            "https://dash.example.com:8443/",
+            "https://dash.example.com:8443/hermes/",
             CloudflareAccessCookies.cookieUrlFor("https://dash.example.com:8443/hermes"),
+        )
+        assertEquals(
+            "https://dash.example.com/",
+            CloudflareAccessCookies.cookieUrlFor("https://dash.example.com"),
         )
         assertNull(CloudflareAccessCookies.cookieUrlFor(""))
         assertNull(CloudflareAccessCookies.cookieUrlFor("ftp://dash.example.com"))

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -415,5 +416,92 @@ class DashboardHttpTest {
         assertTrue(updated.contains("theme=dark"))
         assertFalse(updated.contains("evil"))
         assertFalse(updated.contains("scoped"))
+    }
+
+    @Test
+    fun `cookie session max-age zero deletes the named cookie`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=gone; Max-Age=0; Path=/")
+                .setBody("""{"ok":true}"""),
+        )
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        var rotated: AuthMode.CookieSession? = null
+        val http = DashboardHttp(
+            baseUrl(),
+            AuthMode.CookieSession("session=old; theme=dark"),
+            client,
+            onCookiesRotated = { rotated = it },
+        )
+
+        http.json("GET", "/api/status")
+        http.json("GET", "/api/status")
+
+        assertEquals("theme=dark", rotated?.cookieHeader)
+        server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals("theme=dark", second.getHeader("Cookie"))
+    }
+
+    @Test
+    fun `cookie session deleted to empty reports 401 without sending an empty cookie`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=gone; Max-Age=0; Path=/")
+                .setBody("""{"ok":true}"""),
+        )
+        var rotated: AuthMode.CookieSession? = null
+        val http = DashboardHttp(
+            baseUrl(),
+            AuthMode.CookieSession("session=old"),
+            client,
+            onCookiesRotated = { rotated = it },
+        )
+
+        http.json("GET", "/api/status")
+        assertEquals("", rotated?.cookieHeader)
+        try {
+            http.json("GET", "/api/status")
+            fail("expected 401 refusal")
+        } catch (e: DashboardHttpException) {
+            assertEquals(401, e.status)
+        }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `open socket uses the latest rotated cookie header`() = runBlocking {
+        val wsListener = object : WebSocketListener() {}
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    path == "/api/status" && request.getHeader("Cookie") == "session=old" ->
+                        MockResponse()
+                            .setHeader("Set-Cookie", "session=rotated; Path=/")
+                            .setBody("""{"ok":true}""")
+                    path == "/api/auth/ws-ticket" && request.getHeader("Cookie") == "session=rotated" ->
+                        MockResponse()
+                            .setHeader("Set-Cookie", "session=socket-rotated; Path=/")
+                            .setBody("""{"ticket":"T"}""")
+                    path.startsWith("/api/audio/transcribe-stream") ->
+                        MockResponse().withWebSocketUpgrade(wsListener)
+                    else -> MockResponse().setResponseCode(401)
+                }
+            }
+        }
+        var rotated: AuthMode.CookieSession? = null
+        val http = DashboardHttp(
+            baseUrl(),
+            AuthMode.CookieSession("session=old"),
+            client,
+            onCookiesRotated = { rotated = it },
+        )
+
+        http.json("GET", "/api/status")
+        val socket = http.openSocket("/api/audio/transcribe-stream", emptyList(), wsListener)
+
+        assertEquals("session=socket-rotated", rotated?.cookieHeader)
+        assertTrue(socket.close(1000, null))
     }
 }

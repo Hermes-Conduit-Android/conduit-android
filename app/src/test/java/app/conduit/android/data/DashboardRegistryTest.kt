@@ -350,4 +350,19 @@ class DashboardRegistryTest {
             r.active()?.credentials()?.mode,
         )
     }
+
+    @Test
+    fun blankCookieSessionCredentialsAreNull() {
+        val r = registry()
+        r.upsert(
+            Credentials(
+                "https://legacy.example.com",
+                AuthMode.CookieSession("CF_Authorization=jwt"),
+            ),
+        )
+
+        assertEquals("", r.active()?.sessionCookieHeader)
+        assertEquals("cookie_session", r.active()?.modeType)
+        assertNull(r.active()?.credentials())
+    }
 }

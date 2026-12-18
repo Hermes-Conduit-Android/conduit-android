@@ -52,6 +52,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var saved: Credentials? = null
     /** How many times sign-in was attempted (issue #104 gate tests). */
     var signInCalls = 0
+    /** Holds signIn open until completed (cancellation tests). */
+    var signInGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     /** How many times a waiting message ended the quiet return window. */
     var endQuietReturnCalls = 0
@@ -189,6 +191,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun resumeSaved(c: Credentials) { saved = c }
     override suspend fun signIn(c: Credentials) {
         signInCalls++
+        signInGate?.await()
         signInError?.let { throw it }
         lastCredentials = c
         saved = c
