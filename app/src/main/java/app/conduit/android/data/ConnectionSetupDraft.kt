@@ -2,7 +2,6 @@ package app.conduit.android.data
 
 import app.conduit.android.net.DashboardUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.InetAddress
 
 /** The address form's error states (iOS `ConnectionSetupValidationError`). */
 sealed class ConnectionSetupValidationError : Exception() {
@@ -117,16 +116,43 @@ object ConnectionSetupAddressBuilder {
         if (address.isEmpty()) {
             throw if (requireHTTPS) ConnectionSetupValidationError.HTTPS_REQUIRED else ConnectionSetupValidationError.INVALID_URL
         }
-        // The typed port must survive as typed: reject one outside 1..65535
-        // (and one with a non-digit) before the URL parser could hide it.
-        PORT_PATTERN.find(address)?.groupValues?.get(1)?.let { raw ->
-            val port = raw.toIntOrNull() ?: throw ConnectionSetupValidationError.INVALID_PORT
-            if (port !in 1..65535) throw ConnectionSetupValidationError.INVALID_PORT
+        val schemeEnd = address.indexOf("://")
+        val scheme = if (schemeEnd >= 0) address.substring(0, schemeEnd).lowercase() else ""
+        // Check the scheme before the port: a bare host or http:// on a route
+        // that needs HTTPS is HTTPS_REQUIRED, not INVALID_PORT.
+        if (requireHTTPS && scheme != "https") {
+            throw if (scheme == "http" || scheme.isEmpty()) ConnectionSetupValidationError.HTTPS_REQUIRED
+            else ConnectionSetupValidationError.INVALID_URL
+        }
+        // Inspect only the authority (before [/?#]) so query values never look
+        // like ports, and reject embedded credentials: this URL becomes the
+        // dashboard base URL, not a place to carry a user:pass@.
+        val authority = (if (schemeEnd >= 0) address.substring(schemeEnd + 3) else address)
+            .substringBefore('/').substringBefore('?').substringBefore('#')
+        if ('@' in authority) throw ConnectionSetupValidationError.INVALID_URL
+        val port = authorityPort(authority)
+        if (port != null) {
+            if (port.isEmpty() || port.any { it !in '0'..'9' }) throw ConnectionSetupValidationError.INVALID_PORT
+            val number = port.toIntOrNull() ?: throw ConnectionSetupValidationError.INVALID_PORT
+            if (number !in 1..65535) throw ConnectionSetupValidationError.INVALID_PORT
         }
         val parsed = address.toHttpUrlOrNull()
             ?: throw if (requireHTTPS) ConnectionSetupValidationError.HTTPS_REQUIRED else ConnectionSetupValidationError.INVALID_URL
         if (requireHTTPS && parsed.scheme != "https") throw ConnectionSetupValidationError.HTTPS_REQUIRED
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) throw ConnectionSetupValidationError.INVALID_URL
         return permitted(address)
+    }
+
+    /** The port text after the host in an authority, or null when none was typed. */
+    private fun authorityPort(authority: String): String? {
+        if (authority.startsWith("[")) {
+            val close = authority.indexOf(']')
+            if (close < 0) return null
+            val rest = authority.substring(close + 1)
+            return if (rest.startsWith(":")) rest.drop(1) else null
+        }
+        val colon = authority.lastIndexOf(':')
+        return if (colon >= 0) authority.substring(colon + 1) else null
     }
 
     private fun permitted(address: String): String =
@@ -155,13 +181,11 @@ object ConnectionSetupAddressBuilder {
         if (host.startsWith("[") && host.endsWith("]")) host = host.drop(1).dropLast(1)
         if (!host.contains(":") || host.contains("%")) return null
         if (host.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' && it != ':' && it != '.' }) return null
-        return try {
-            // A string with ':' is parsed as an IPv6 literal — no DNS lookup.
-            InetAddress.getByName(host)
-            host.lowercase()
-        } catch (_: Exception) {
-            null
-        }
+        // Pure in-memory parse through OkHttp: never DNS, never a main-thread
+        // network call (InetAddress.getByName falls through to the resolver
+        // for incomplete literals like "fd00:").
+        val parsed = "http://[$host]".toHttpUrlOrNull() ?: return null
+        return parsed.host.takeIf { ':' in it }?.lowercase()
     }
 
     private fun validateHost(host: String) {
@@ -180,7 +204,6 @@ object ConnectionSetupAddressBuilder {
         }
     }
 
-    private val PORT_PATTERN = Regex("://(?:\\[[^\\]]*]|[^/?#]*?):([^:/?#\\[\\]]+)(?=[/?#]|$)")
 }
 
 /**

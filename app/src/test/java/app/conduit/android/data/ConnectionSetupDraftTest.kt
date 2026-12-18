@@ -76,6 +76,11 @@ class ConnectionSetupDraftTest {
         assertEquals("fd00::5", ConnectionSetupAddressBuilder.ipv6Literal("fd00::5"))
         assertNull(ConnectionSetupAddressBuilder.ipv6Literal("fd00::5%eth0"))
         assertNull(ConnectionSetupAddressBuilder.ipv6Literal("example.com"))
+        // Partial literals are rejected in memory — no DNS fallback.
+        assertNull(ConnectionSetupAddressBuilder.ipv6Literal("fd00:"))
+        assertNull(ConnectionSetupAddressBuilder.ipv6Literal("fe80:1"))
+        assertNull(ConnectionSetupAddressBuilder.ipv6Literal("10.0.0.5:9119"))
+        assertEquals("fd00::5", ConnectionSetupAddressBuilder.ipv6Literal("FD00:0:0::5"))
     }
 
     @Test
@@ -91,6 +96,17 @@ class ConnectionSetupDraftTest {
                 error(draft.copy(reverseProxyURL = "https://example.com:99999")),
             )
             assertEquals(ConnectionSetupValidationError.HTTPS_REQUIRED, error(draft.copy(reverseProxyURL = "https://bad host/x")))
+            // Scheme is checked before the port: http://:abc is an HTTPS problem.
+            assertEquals(ConnectionSetupValidationError.HTTPS_REQUIRED, error(draft.copy(reverseProxyURL = "http://example.com:abc")))
+            assertEquals(ConnectionSetupValidationError.INVALID_PORT, error(draft.copy(reverseProxyURL = "https://example.com:+80")))
+            // A colon in the query is not a port (and the query is stripped by DashboardUrl).
+            assertEquals(
+                "https://example.com/hermes",
+                ConnectionSetupAddressBuilder.build(draft.copy(reverseProxyURL = "https://example.com/hermes?next=https://foo:abc")),
+            )
+            // Userinfo would end up inside the dashboard base URL: rejected.
+            assertEquals(ConnectionSetupValidationError.INVALID_URL, error(draft.copy(reverseProxyURL = "https://user:pass@example.com")))
+            assertEquals(ConnectionSetupValidationError.INVALID_URL, error(draft.copy(reverseProxyURL = "https://user:pass@example.com:9443")))
         }
     }
 
