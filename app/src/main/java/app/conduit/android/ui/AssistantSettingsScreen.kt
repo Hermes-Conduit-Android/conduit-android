@@ -2,8 +2,6 @@ package app.conduit.android.ui
 
 import android.app.Activity
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,9 +63,6 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     val app = context.applicationContext as? ConduitApp
     val prefs = remember(context) { app?.assistantPrefs ?: AssistantPrefs(context) }
     var held by remember { mutableStateOf(AssistantRole.isHeld(context)) }
-    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        held = AssistantRole.isHeld(context)
-    }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
     var systemScreenAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
     LifecycleResumeEffect(Unit) {
@@ -111,13 +106,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ConduitAccentButton(
                             if (held) tr("Open assistant settings") else tr("Set as default assistant"),
-                            {
-                                if (held) AssistantRole.openSettings(context) else {
-                                    val role = AssistantRole.roleRequestIntent(context)
-                                    if (role != null) runCatching { roleLauncher.launch(role) }.onFailure { AssistantRole.openSettings(context) }
-                                    else AssistantRole.openSettings(context)
-                                }
-                            },
+                            { AssistantRole.openSettings(context) },
                             Modifier.fillMaxWidth().heightIn(min = 44.dp),
                         )
                         if (!held) {

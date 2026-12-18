@@ -163,12 +163,7 @@ internal class AssistantDictationController(
             AssistantDictationPhase.Thinking -> {
                 isManuallyMuted = !isManuallyMuted
             }
-            AssistantDictationPhase.Speaking -> {
-                isManuallyMuted = false
-                speaker.stop()
-                silences = 0
-                listen()
-            }
+            AssistantDictationPhase.Speaking -> interruptSpeech()
             AssistantDictationPhase.Idle,
             is AssistantDictationPhase.Failed,
             -> {
@@ -177,6 +172,15 @@ internal class AssistantDictationController(
                 listen()
             }
         }
+    }
+
+    /** Tapping the orb while Hermes speaks stops playback and starts listening right away. */
+    fun interruptSpeech() {
+        if (!isActive || phase != AssistantDictationPhase.Speaking) return
+        isManuallyMuted = false
+        speaker.stop()
+        silences = 0
+        listen()
     }
 
     /** Called when outbound prompt staging/sending fails before reaching Hermes. */

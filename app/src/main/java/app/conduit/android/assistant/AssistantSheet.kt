@@ -456,6 +456,7 @@ private fun AssistantReadyContent(
         waitingForContext = waitingForContext,
         onOpenAssistantSettings = { AssistantRole.openSettings(context) },
         onToggleMic = { controller?.toggleMic() },
+        onInterruptSpeech = { controller?.interruptSpeech() },
         onOpenLiveCall = activity::openLiveCallInConduit,
         onOpenInConduit = activity::openInConduit,
         onSwitchToKeyboard = { mode = AssistantMode.Keyboard },
@@ -515,6 +516,7 @@ internal fun AssistantReadyStage(
     onToggleMic: () -> Unit,
     onOpenLiveCall: () -> Unit,
     onOpenInConduit: () -> Unit,
+    onInterruptSpeech: () -> Unit = {},
     onSwitchToKeyboard: () -> Unit,
     onSwitchToVoice: () -> Unit,
     onClose: () -> Unit,
@@ -660,6 +662,7 @@ internal fun AssistantReadyStage(
                 animateOrb = animateOrb,
                 reduceMotion = reduceMotion,
                 onToggleMic = onToggleMic,
+                onInterruptSpeech = onInterruptSpeech,
                 onOpenLiveCall = onOpenLiveCall,
                 onOpenInConduit = onOpenInConduit,
             )
@@ -1023,10 +1026,12 @@ private fun DictationOrbDock(
     animateOrb: Boolean,
     reduceMotion: Boolean,
     onToggleMic: () -> Unit,
+    onInterruptSpeech: () -> Unit,
     onOpenLiveCall: () -> Unit,
     onOpenInConduit: () -> Unit,
 ) {
     val view = LocalView.current
+    val orbInteraction = remember { MutableInteractionSource() }
     val listeningLive = phase == AssistantDictationPhase.Listening && !isManuallyMuted
     val orbWarmingUp = listeningLive && !isListeningReady
     LaunchedEffect(listeningLive && isListeningReady) {
@@ -1126,14 +1131,33 @@ private fun DictationOrbDock(
                         onToggleMic()
                     },
                 )
-                LiquidOrb(
-                    state = orbState,
-                    modifier = Modifier.size(96.dp),
-                    audioLevel = orbAudioLevel,
-                    animates = animateOrb,
-                    failed = phase is AssistantDictationPhase.Failed,
-                    targetAlpha = orbOpacity,
-                )
+                val canInterrupt = phase == AssistantDictationPhase.Speaking
+                Box(
+                    Modifier.size(96.dp)
+                        .then(
+                            if (canInterrupt) {
+                                Modifier.clip(CircleShape)
+                                    .conduitPressable(interactionSource = orbInteraction, reduceMotion = reduceMotion)
+                                    .clickable(interactionSource = orbInteraction, indication = null, role = Role.Button) {
+                                        Haptics.tap(view)
+                                        onInterruptSpeech()
+                                    }
+                                    .semantics { contentDescription = tr("Interrupt") }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LiquidOrb(
+                        state = orbState,
+                        modifier = Modifier.fillMaxSize(),
+                        audioLevel = orbAudioLevel,
+                        animates = animateOrb,
+                        failed = phase is AssistantDictationPhase.Failed,
+                        targetAlpha = orbOpacity,
+                    )
+                }
                 OrbSideButton(
                     icon = Icons.Rounded.GraphicEq,
                     label = tr("Live"),

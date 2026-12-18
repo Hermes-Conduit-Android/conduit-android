@@ -127,6 +127,7 @@ class AssistantSheetUiTest {
     @Test
     fun `unbounded dictation stage shows conversation chips above chat orb controls and swipe up`() {
         var micToggles = 0
+        var interrupts = 0
         var liveClicks = 0
         var openConduitClicks = 0
         var attachShot by mutableStateOf(false)
@@ -171,6 +172,7 @@ class AssistantSheetUiTest {
                         waitingForContext = false,
                         onOpenAssistantSettings = {},
                         onToggleMic = { micToggles++ },
+                        onInterruptSpeech = { interrupts++ },
                         onOpenLiveCall = { liveClicks++ },
                         onOpenInConduit = { openConduitClicks++ },
                         onSwitchToKeyboard = {},
@@ -203,6 +205,8 @@ class AssistantSheetUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Hermes is speaking · Mic muted").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Unmute microphone").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Interrupt").assertIsDisplayed().performClick()
+        assertEquals(1, interrupts)
 
         // Accessible swipe-up hint opens Conduit.
         composeRule.onNodeWithText("Swipe up to open in Conduit").assertIsDisplayed().performClick()

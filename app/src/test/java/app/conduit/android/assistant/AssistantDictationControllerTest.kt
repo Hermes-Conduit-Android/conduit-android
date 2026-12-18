@@ -214,6 +214,32 @@ class AssistantDictationControllerTest {
     }
 
     @Test
+    fun `tapping the orb while Hermes is speaking interrupts playback and listens immediately`() {
+        val chat = FakeChatPort()
+        val listener = FakeListener()
+        val speaker = FakeSpeaker()
+        val controller = buildController(chat, listener, speaker)
+
+        controller.start()
+        listener.emit(VoiceListener.Result.Words("Tell me a story"))
+        val userMsg = ChatMessage(id = "u1", role = Role.User, text = "Tell me a story")
+        chat.state.value = listOf(userMsg) to true
+        chat.state.value = listOf(userMsg, ChatMessage(id = "a1", role = Role.Assistant, text = "Once upon a time...")) to false
+        assertEquals(AssistantDictationPhase.Speaking, controller.phase)
+        assertTrue(controller.isAutoMuted)
+
+        controller.interruptSpeech()
+        assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        assertFalse(controller.isAutoMuted)
+        assertFalse(controller.isManuallyMuted)
+        assertFalse(controller.isMicMuted)
+        assertEquals(2, listener.listenCount)
+        assertTrue(speaker.stopCount >= 1)
+
+        controller.release()
+    }
+
+    @Test
     fun `pre-muting while Hermes is thinking prevents auto-unmute after reply finishes`() {
         val chat = FakeChatPort()
         val listener = FakeListener()
