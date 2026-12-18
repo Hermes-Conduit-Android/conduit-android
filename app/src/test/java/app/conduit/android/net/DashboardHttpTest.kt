@@ -76,6 +76,33 @@ class DashboardHttpTest {
     }
 
     @Test
+    fun `delete sends a JSON body when one is given and no body otherwise`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+
+        http.json(
+            "DELETE",
+            "/api/env",
+            emptyList(),
+            buildJsonObject {
+                put("key", "KEY")
+                put("profile", "work")
+            },
+        )
+        val withBody = server.takeRequest()
+        assertEquals("DELETE", withBody.method)
+        assertEquals("""{"key":"KEY","profile":"work"}""", withBody.body.readUtf8())
+        assertTrue(withBody.getHeader("Content-Type")!!.startsWith("application/json"))
+
+        http.json("DELETE", "/api/sessions/abc")
+        val withoutBody = server.takeRequest()
+        assertEquals("DELETE", withoutBody.method)
+        assertEquals("", withoutBody.body.readUtf8())
+        assertEquals(null, withoutBody.getHeader("Content-Type"))
+    }
+
+    @Test
     fun `password sign-in sends the login cookies on the route`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(
