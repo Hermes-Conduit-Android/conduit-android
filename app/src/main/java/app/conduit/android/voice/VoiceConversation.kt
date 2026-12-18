@@ -58,6 +58,8 @@ class VoiceConversationController(
         private set
     override var isActive by mutableStateOf(false)
         private set
+    override var isListeningReady by mutableStateOf(false)
+        private set
 
     /** 0…1, the microphone's level while it is live. */
     override var level by mutableFloatStateOf(0f)
@@ -78,7 +80,8 @@ class VoiceConversationController(
         listener.onLevel = { level = it }
         listener.onTranscribing = { state = VoiceState.Transcribing }
         // Words heard live while Hermes transcribes (shown as what was heard so far).
-        listener.onPartial = { partial -> lastHeard = partial }
+        listener.onPartial = { partial -> if (!prefs.pushToTalk) lastHeard = partial }
+        listener.onReadyChanged = { ready -> isListeningReady = ready }
     }
 
     /** Opens the conversation and starts listening. */
@@ -114,7 +117,10 @@ class VoiceConversationController(
     override fun endPushToTalk(send: Boolean) {
         if (!isPushToTalkHeld) return
         isPushToTalkHeld = false
+        isListeningReady = false
         if (send && System.currentTimeMillis() - pressedAt >= MINIMUM_HOLD_MS) {
+            level = 0f
+            state = VoiceState.Transcribing
             listener.finishManual()
         } else {
             listener.cancel()
@@ -134,6 +140,7 @@ class VoiceConversationController(
     }
 
     private fun startListening(at: String, manual: Boolean) {
+        isListeningReady = false
         val engine = prefs.voiceMessageEngine()
         Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
         listener.listen(engine, words(), manual = manual) { result -> handle(result, manual = manual) }
@@ -142,6 +149,7 @@ class VoiceConversationController(
     private fun handle(result: VoiceListener.Result, manual: Boolean) {
         level = 0f
         isPushToTalkHeld = false
+        isListeningReady = false
         when (result) {
             is VoiceListener.Result.Words -> {
                 silences = 0
@@ -220,6 +228,7 @@ class VoiceConversationController(
     override fun pauseMicrophone() {
         listener.cancel()
         level = 0f
+        isListeningReady = false
         isMicrophonePaused = true
         if (state == VoiceState.Listening || state == VoiceState.Transcribing) state = VoiceState.Idle
     }
@@ -232,6 +241,7 @@ class VoiceConversationController(
     /** Ends the conversation (the sheet's Close). The chat keeps what was said. */
     override fun close() {
         isActive = false
+        isListeningReady = false
         watcherJob?.cancel()
         listener.cancel()
         speaker.stop()

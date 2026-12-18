@@ -801,7 +801,7 @@ private fun ClarifyTextField(
         keyboardActions = KeyboardActions(onSend = { onSubmit?.invoke() }),
         minLines = 1,
         maxLines = 4,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().noAutofill(),
     )
 }
 

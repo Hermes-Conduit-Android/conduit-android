@@ -1,7 +1,11 @@
 package app.conduit.android.voice
 
 import kotlinx.coroutines.async
+import app.conduit.android.data.VoiceBackend
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -99,5 +103,31 @@ class HermesLiveTranscriptionTest {
         assertTrue(socket.texts.contains("""{"eos":true}"""))
         // A second finish waits for nothing.
         assertNull(t.finish())
+    }
+
+    @Test fun liveFeedBuffersWhileOpeningAndCancelsSocketOnCoroutineCancel() = runBlocking {
+        val socket = FakeSocket()
+        val gate = CompletableDeferred<HermesLiveTranscription?>()
+        val backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun speak(text: String) = ByteArray(0)
+            override suspend fun openLiveTranscription(sampleRate: Int, onPartial: (String) -> Unit) = gate.await()
+        }
+        val feed = HermesLiveFeed(this, backend, 16_000) {}
+        feed.push(byteArrayOf(1, 2))
+        feed.push(byteArrayOf(3, 4))
+        val session = live(socket, timeout = 5_000)
+        gate.complete(session)
+        yield()
+        assertEquals(2, socket.binary.size)
+        assertEquals(1.toByte(), socket.binary[0][0])
+        assertEquals(3.toByte(), socket.binary[1][0])
+
+        // Cancelling the coroutine awaiting finish() must close the underlying socket.
+        val finisher = launch { feed.finish() }
+        yield()
+        finisher.cancel()
+        finisher.join()
+        assertTrue(socket.closed)
     }
 }

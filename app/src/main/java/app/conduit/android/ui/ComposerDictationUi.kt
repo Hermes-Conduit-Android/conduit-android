@@ -19,9 +19,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +44,7 @@ import app.conduit.android.voice.ComposerDictation
 import app.conduit.android.voice.ComposerDictationService
 import app.conduit.android.voice.DictationCustomWords
 import app.conduit.android.voice.DictationDraftSession
+import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.DictationException
 
 private class DraftSessionHolder(var active: DictationDraftSession? = null)
@@ -65,8 +70,8 @@ fun rememberComposerDictation(
     onError: (String) -> Unit,
 ): ComposerDictationController {
     val context = LocalContext.current
-    val app = context.applicationContext as app.conduit.android.ConduitApp
-    val service = remember { ComposerDictationService(context) { app.voiceBackend } }
+    val app = context.applicationContext as? app.conduit.android.ConduitApp
+    val service = remember { ComposerDictationService(context) { app?.voiceBackend } }
     val sessionHolder = remember(service) { DraftSessionHolder() }
     val latestText = rememberUpdatedState(text)
     val latestChange = rememberUpdatedState(onTextChange)
@@ -107,7 +112,11 @@ fun rememberComposerDictation(
         }
         service.onFailure = { message -> latestError.value(message) }
         try {
-            service.start(token, DictationCustomWords.load(context), app.voicePrefs.dictationEngine)
+            service.start(
+                token,
+                DictationCustomWords.load(context),
+                app?.voicePrefs?.dictationEngine ?: DictationEngine.Android,
+            )
         } catch (e: DictationException) {
             if (sessionHolder.active === session) sessionHolder.active = null
             latestError.value(e.message ?: tr("Dictation isn't available right now."))
@@ -145,6 +154,18 @@ fun rememberComposerDictation(
         }
     }
     val view = LocalView.current
+    // Tactile cue once an async recognizer opens the mic (skip when capture starts synchronously on tap).
+    var awaitedMicReady by remember { mutableStateOf(false) }
+    LaunchedEffect(service.isStarting, service.isCapturing) {
+        if (service.isStarting) {
+            awaitedMicReady = true
+        } else if (service.isCapturing && awaitedMicReady) {
+            awaitedMicReady = false
+            Haptics.selection(view)
+        } else if (!service.isDictating) {
+            awaitedMicReady = false
+        }
+    }
     DisposableEffect(service.isCapturing) {
         view.keepScreenOn = service.isCapturing
         onDispose { view.keepScreenOn = false }
@@ -169,6 +190,7 @@ private fun hasMicrophone(context: Context): Boolean =
 internal fun DictationStopButton(service: ComposerDictationService) {
     val face = service.slotFace
     val waits = face == ComposerDictation.SlotFace.Transcribing
+    val muted = waits || face == ComposerDictation.SlotFace.CancelStart
     val label = when (face) {
         ComposerDictation.SlotFace.Stop -> tr("Stop")
         ComposerDictation.SlotFace.CancelStart -> tr("Cancel")
@@ -181,13 +203,13 @@ internal fun DictationStopButton(service: ComposerDictationService) {
         ComposerDictation.SlotFace.Finishing -> tr("Done")
         ComposerDictation.SlotFace.Transcribing -> tr("Transcribing")
     }
-    val content = if (waits) ConduitColors.TextSecondary else Color.White
+    val content = if (muted) ConduitColors.TextSecondary else Color.White
     Row(
         modifier = Modifier
             .width(112.dp)
             .height(32.dp)
             .background(
-                if (waits) ConduitColors.overlay(0.04f) else ConduitColors.Destructive,
+                if (muted) ConduitColors.overlay(0.04f) else ConduitColors.Destructive,
                 RoundedCornerShape(16.dp),
             )
             // Its last words are on their way: stopping now would lose them.
@@ -199,13 +221,12 @@ internal fun DictationStopButton(service: ComposerDictationService) {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (waits) {
+        if (muted) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = content)
         } else {
             Icon(
                 when (face) {
                     ComposerDictation.SlotFace.Stop -> ConduitIcons.Stop
-                    ComposerDictation.SlotFace.CancelStart -> ConduitIcons.Xmark
                     else -> ConduitIcons.Checkmark
                 },
                 contentDescription = null,

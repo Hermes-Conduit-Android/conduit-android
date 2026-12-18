@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -86,12 +88,21 @@ fun InputPromptCard(
     var value by remember(prompt.requestId) { mutableStateOf("") }
     var identifier by remember(prompt.requestId) { mutableStateOf("") }
     val passwordFocus = remember(prompt.requestId) { FocusRequester() }
+    val autofillManager = LocalAutofillManager.current
+    val isAutofillPrompt = prompt.kind == InputPromptKind.VaultSaveLogin || prompt.kind == InputPromptKind.VaultCode
 
     // Wipe typed secrets once terminal; keep on Error so the user can retry.
     LaunchedEffect(prompt.status) {
         if (!prompt.isAnswerable && prompt.status != InputPromptStatus.Submitting) {
+            val hadInput = value.isNotEmpty() || identifier.isNotEmpty()
             value = ""
             identifier = ""
+            if (isAutofillPrompt && hadInput) autofillManager?.cancel()
+        }
+    }
+    DisposableEffect(prompt.requestId) {
+        onDispose {
+            if (isAutofillPrompt && (value.isNotEmpty() || identifier.isNotEmpty())) autofillManager?.cancel()
         }
     }
 
@@ -102,13 +113,16 @@ fun InputPromptCard(
 
     fun submit() {
         val answer = computedAnswer ?: return
-        if (canAnswer) onSubmit(answer)
+        if (!canAnswer) return
+        if (isAutofillPrompt) autofillManager?.cancel()
+        onSubmit(answer)
     }
 
     fun skip() {
         if (!canAnswer) return
         value = ""
         identifier = ""
+        if (isAutofillPrompt) autofillManager?.cancel()
         onSkip()
     }
 
@@ -163,14 +177,15 @@ fun InputPromptCard(
                         if (isLogin) {
                             PromptField(
                                 identifier, { identifier = it }, tr("Email or username"), canAnswer,
-                                KeyboardType.Email, ImeAction.Next, onAction = { passwordFocus.requestFocus() },
+                                KeyboardType.Email, ImeAction.Next, autofillContentType = LoginIdentifierContentType,
+                                onAction = { passwordFocus.requestFocus() },
                             )
                         }
                         PromptField(
                             value, { value = it }, ui.placeholder, canAnswer,
                             if (isCode) KeyboardType.Ascii else KeyboardType.Password, ImeAction.Send,
                             masked = !isCode,
-                            otpAutofill = isCode,
+                            autofillContentType = if (isLogin) ContentType.Password else if (isCode) ContentType.SmsOtpCode else null,
                             modifier = if (isLogin) Modifier.focusRequester(passwordFocus) else Modifier,
                             onAction = ::submit,
                         )
@@ -211,18 +226,11 @@ private fun PromptField(
     keyboardType: KeyboardType,
     imeAction: ImeAction,
     masked: Boolean = false,
-    otpAutofill: Boolean = false,
+    autofillContentType: ContentType? = null,
     modifier: Modifier = Modifier,
     onAction: () -> Unit,
 ) {
-    // Allow SMS/one-time-code suggestions for vault.code; opt every other field out of
-    // Android autofill so third-party site logins or sudo/vault secrets are never offered to
-    // save under Conduit's package.
-    val autofillModifier = if (otpAutofill) {
-        Modifier.semantics { contentType = ContentType.SmsOtpCode }
-    } else {
-        Modifier.semantics { contentDataType = ContentDataType.None }
-    }
+    // Tag vault login/OTP fields and opt other prompts out; submitting/dismissing cancels autofill.
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -245,7 +253,7 @@ private fun PromptField(
             disabledTextColor = ConduitColors.TextSecondary,
             unfocusedBorderColor = ConduitColors.CardStroke,
         ),
-        modifier = modifier.then(autofillModifier).fillMaxWidth(),
+        modifier = modifier.then(autofillContentType?.let { Modifier.semantics { contentType = it } } ?: Modifier.noAutofill()).fillMaxWidth(),
     )
 }
 
@@ -288,3 +296,7 @@ private fun kindUi(p: InputPromptActivity): KindUi = when (p.kind) {
         note = tr("The site is asking for a one-time code from a text message, email or authenticator app. Hermes types it into the page; the model never sees it."),
     )
 }
+
+internal val LoginIdentifierContentType: ContentType = ContentType.Username + ContentType.EmailAddress
+
+internal fun Modifier.noAutofill(): Modifier = semantics { contentDataType = ContentDataType.None }

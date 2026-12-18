@@ -73,6 +73,153 @@ class BotWorkLinksTest {
     }
 
     @Test
+    fun desktopSessionRefStrippingHandlesTruncationNewlinesParensAndStandaloneLines() {
+        val fullId = "local-0fdd274d05cab31cf7a0b69e42dc143766be4c9114639f1723aabbccddeeff00"
+        val truncId = "local-0fdd274d05cab31cf7a0b69e42dc143766be4c9114639f1723"
+        val corruptedTail = "local-0fdd274d99999999999999999999999999999999999999999999999999999999"
+
+        // Truncated @session: ref on same line as full URL (and vice versa).
+        val truncRef = BotWorkLinks.split(
+            "W5 is checking in the background.\n\n[Open W5](conduit://session/$fullId?profile=centurion) @session:$truncId",
+        )!!
+        assertEquals("W5 is checking in the background.", truncRef.text)
+        assertEquals(listOf("W5"), truncRef.links.map { it.ref })
+
+        val truncUrl = BotWorkLinks.split(
+            "W5 is checking.\n\n[Open W5](conduit://session/$truncId) @session:$fullId",
+        )!!
+        assertEquals("W5 is checking.", truncUrl.text)
+
+        // Tail-corrupted local- hash sharing the first 8 hex chars after local-.
+        val tailCorrupted = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/$fullId) @session:$corruptedTail",
+        )!!
+        assertEquals("W5 is checking.", tailCorrupted.text)
+
+        // Newline and blank line between work link and @session: ref.
+        val nextLine = BotWorkLinks.split(
+            "W5 is checking.\n\n[Open W5](conduit://session/$fullId)\n@session:$fullId",
+        )!!
+        assertEquals("W5 is checking.", nextLine.text)
+
+        val blankLine = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/$fullId)\n\n@session:$truncId",
+        )!!
+        assertEquals("W5 is checking.", blankLine.text)
+
+        // Closing paren around link before @session: ref.
+        val parenWrapped = BotWorkLinks.split(
+            "W5 is checking ([Open W5](conduit://session/$fullId)) @session:$fullId.",
+        )!!
+        assertEquals("W5 is checking.", parenWrapped.text)
+
+        // Percent-encoded URL id matches unencoded @session: id.
+        val encoded = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/agent%3Amain%3Alocal%3Adm%3Alocal-abc) @session:agent:main:local:dm:local-abc",
+        )!!
+        assertEquals("W5 is checking.", encoded.text)
+
+        // Detached standalone @session: line for an extracted work link is stripped cleanly.
+        val detached = BotWorkLinks.split(
+            "W5 is checking ([Open W5](conduit://session/$fullId)) and will report back.\n\n@session:$truncId",
+        )!!
+        assertEquals("W5 is checking and will report back.", detached.text)
+
+        // Detached standalone line between two paragraphs collapses cleanly without triple newlines.
+        val middleStandalone = BotWorkLinks.split(
+            "Started [Open W5](conduit://session/$fullId).\n\n@session:$fullId\n\nI will report back.",
+        )!!
+        assertEquals("Started [W5](conduit://session/$fullId).\n\nI will report back.", middleStandalone.text)
+
+        // Completely different URL id mended via knownRefsToSessionIds still strips matching @session:.
+        val viaKnown = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/bad-short-id)\n\n@session:$truncId",
+            knownRefsToSessionIds = mapOf("W5" to fullId),
+        )!!
+        assertEquals("W5 is checking.", viaKnown.text)
+
+        // Unrelated timestamp-prefix or different local- sessions are NOT stripped.
+        val sameSecond = BotWorkLinks.split(
+            "See [Open W3](conduit://session/20261009_160855_d213a4) @session:20261009_160855_f99999",
+        )!!
+        assertEquals(
+            "See [W3](conduit://session/20261009_160855_d213a4) @session:20261009_160855_f99999",
+            sameSecond.text,
+        )
+
+        val differentLocal = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/$fullId)\n\n@session:local-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )!!
+        assertTrue(differentLocal.text.contains("@session:local-aaaa"))
+
+        // Standalone @session: line inside a fenced code block stays untouched.
+        val fencedStandalone = BotWorkLinks.split(
+            "W5 is checking. [Open W5](conduit://session/$fullId)\n\n```\n@session:$fullId\n```",
+        )!!
+        assertTrue(fencedStandalone.text.contains("@session:$fullId"))
+
+        // Next-line prose starting with @session: is not eaten, and paragraph breaks survive.
+        val nextLineProse = BotWorkLinks.split(
+            "Started [Open W5](conduit://session/$fullId)\n@session:$fullId is checking the logs.",
+        )!!
+        assertEquals(
+            "Started [W5](conduit://session/$fullId)\n@session:$fullId is checking the logs.",
+            nextLineProse.text,
+        )
+        val keepsParagraphBreak = BotWorkLinks.split(
+            "Started [Open W5](conduit://session/$fullId)\n\n@session:$fullId\nI will report back.",
+        )!!
+        assertEquals("Started [W5](conduit://session/$fullId)\n\nI will report back.", keepsParagraphBreak.text)
+
+        // CRLF standalone line between paragraphs and consecutive standalone lines collapse cleanly.
+        val crlfMiddle = BotWorkLinks.split(
+            "Started [Open W5](conduit://session/$fullId).\r\n\r\n@session:$fullId\r\n\r\nDone.",
+        )!!
+        assertEquals("Started [W5](conduit://session/$fullId).\r\n\r\nDone.", crlfMiddle.text)
+
+        val multiStandalone = BotWorkLinks.split(
+            "Check [Open W5](conduit://session/sess-old) then [Open W5](conduit://session/sess-new).\n\n@session:sess-old\n@session:sess-new",
+        )!!
+        assertEquals(
+            "Check [W5](conduit://session/sess-old) then [W5](conduit://session/sess-new).",
+            multiStandalone.text,
+        )
+
+        // Cross-dashboard and already-listed IDs do not strip another dashboard/ref's @session:.
+        val crossDash = BotWorkLinks.split(
+            "Compare [Open W5](conduit://session/remote-w5?profile=furina&dashboard=dash-remote) with:\n\n@session:local-w5",
+            knownRefsToSessionIds = mapOf("W5" to "local-w5"),
+            listDashboard = "dash-local",
+        )!!
+        assertTrue(crossDash.text.contains("@session:local-w5"))
+
+        val listedOther = BotWorkLinks.split(
+            "See [Open W32](conduit://session/sess-w31) @session:sess-w32",
+            knownRefsToSessionIds = mapOf("W32" to "sess-w32", "W31" to "sess-w31"),
+        )!!
+        assertTrue(listedOther.text.contains("@session:sess-w32"))
+
+        // Non-hash local-* slugs, suffixed IDs, and slash-suffixed tokens stay untouched.
+        val nonHashLocal = BotWorkLinks.split(
+            "See [Open W1](conduit://session/local-workstream-1) @session:local-workstream-2",
+        )!!
+        assertTrue(nonHashLocal.text.contains("@session:local-workstream-2"))
+
+        val dateLocal = BotWorkLinks.split(
+            "See [Open W1](conduit://session/local-20261009-aaa) @session:local-20261009-bbb",
+        )!!
+        assertTrue(dateLocal.text.contains("@session:local-20261009-bbb"))
+
+        val slashSuffix = BotWorkLinks.split(
+            "See [Open W1](conduit://session/foo) @session:prof/foo/extra",
+        )!!
+        assertEquals(
+            "See [W1](conduit://session/foo) @session:prof/foo/extra",
+            slashSuffix.text,
+        )
+    }
+
+    @Test
     fun titledLinksAndCodeSpans() {
         val titled = BotWorkLinks.split(
             "The build is commissioned — [W7: Provision OmniRoute LXC on seele](conduit://session/20261107_w7?profile=zhongli) " +

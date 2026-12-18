@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -101,6 +102,7 @@ import app.conduit.android.voice.live.GeminiLiveInstructions
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlin.math.hypot
 
@@ -441,8 +443,17 @@ private fun VoiceCallScreen(
         }
     }
 
-    val orbState = state.toLiquidOrbState(paused = paused, connecting = connecting)
-    val orbOpacity = orbTargetOpacity(state = state, paused = paused, connecting = connecting)
+    val classicListening = !live && state == VoiceState.Listening && !paused
+    val view = LocalView.current
+    LaunchedEffect(classicListening) {
+        if (classicListening) {
+            snapshotFlow { controller.isListeningReady }.first { it }
+            Haptics.selection(view)
+        }
+    }
+    val orbConnecting = connecting || (classicListening && !controller.isListeningReady)
+    val orbState = state.toLiquidOrbState(paused = paused, connecting = orbConnecting)
+    val orbOpacity = orbTargetOpacity(state = state, paused = paused, connecting = orbConnecting)
     val orbAudioLevel = when {
         state == VoiceState.Speaking -> speakingLevel
         state == VoiceState.Listening && !paused -> controller.level

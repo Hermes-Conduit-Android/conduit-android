@@ -696,6 +696,7 @@ class SessionsViewModel(
         cache?.wipeAll()
         botWorkCache?.wipeAll()
         botWorkStore?.clear()
+        HeldSends.clear()
         LegacyWebViewCookies.clearAll()
         connection.signOut()
     }

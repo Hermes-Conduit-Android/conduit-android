@@ -176,7 +176,11 @@ internal class AssistantDictationController(
                     override var onLevel by vl::onLevel
                     override var onPartial by vl::onPartial
                     override var onTranscribing by vl::onTranscribing
-                    override var onReady by vl::onReady
+                    override var onReady: (() -> Unit)? = null
+                        set(value) {
+                            field = value
+                            vl.onReadyChanged = { ready -> if (ready) value?.invoke() }
+                        }
                     override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = vl.listen(engine, words, manual = false, onResult = onResult)
                     override fun restoreAudioNow() = vl.restoreAudioNow()
                     override fun cancel() = vl.cancel()

@@ -43,7 +43,7 @@ class SpeechDetector(
 
     val isSpeaking: Boolean get() = speaking
 
-    /** [level] is 0…1 (peak of the slice) and [millis] its length. */
+    /** [level] is 0…1 (RMS level of the slice) and [millis] its length. */
     fun feed(level: Float, millis: Long): Event {
         val start = maxOf(MINIMUM_START, floor * START_RATIO)
         val keep = maxOf(MINIMUM_KEEP, floor * KEEP_RATIO)

@@ -64,16 +64,19 @@ object BotWorkLinks {
     private val LINK_PATTERN = Regex("""\[($LABEL_PATTERN)\]\((conduit://session/[^)\s]+)\)""")
 
     /**
-     * Hermes Desktop's session reference the plugin puts right after each work
-     * link (`[Open W3](conduit://session/…) @session:<profile>/<id>`). Stripped
-     * with the spaces before it only when it names that link's own session and
-     * neither the link starts in code nor the reference is quoted.
-     * Group 1 is the work link, group 2 is its raw session id before `?`/`)`.
+     * Hermes Desktop's session reference (`@session:<profile>/<id>` or `@session:<id>`)
+     * that the conduit_push plugin emits alongside a work link. Group 1 is the session id.
      */
-    private val DESKTOP_REF_PATTERN = Regex(
-        """(\[(?:Open )?W\d+(?:(?::|\s+[—–-])[^\]\n]*)?\]\(conduit://session/([^)?\s]+)[^)\s]*\))[ \t]*""" +
-            """(?<![\w/`@])@session:(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63}/)?\2(?![A-Za-z0-9_]|[.:-][A-Za-z0-9_])""",
+    private const val DESKTOP_REF_BODY =
+        """@session:(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63}/)?([A-Za-z0-9_.:-]*[A-Za-z0-9_])"""
+
+    private val ADJACENT_DESKTOP_REF = Regex(
+        """[ \t]*$DESKTOP_REF_BODY(?![A-Za-z0-9_/]|[.:-][A-Za-z0-9_])""",
     )
+
+    private val STANDALONE_DESKTOP_REF_LINE = Regex("""(?m)^[ \t]*$DESKTOP_REF_BODY[ \t]*(?:\r?\n|$)""")
+
+    private val LOCAL_HEX_ID = Regex("""local-[0-9a-fA-F]{12,}""")
 
     /**
      * An inline code span closed by a run of as many backticks as opened it
@@ -110,28 +113,20 @@ object BotWorkLinks {
      */
     fun split(
         original: String,
+        knownRefsToSessionIds: Map<String, String> = emptyMap(),
+        listDashboard: String? = null,
         keptLink: ((BotWorkLink) -> String)? = null,
     ): SplitResult? {
         if (!original.contains("conduit://session/")) return null
 
         var text = original
         if (text.contains("@session:")) {
-            val quoted = codeRanges(text)
-            val sb = StringBuilder(text)
-            val matches = DESKTOP_REF_PATTERN.findAll(text).toList()
-            for (match in matches.asReversed()) {
-                val linkGroup = match.groups[1] ?: continue
-                val linkSpan = Span(linkGroup.range.first, linkGroup.range.last + 1)
-                val fullEnd = match.range.last + 1
-                val afterSpan = Span(linkSpan.end, fullEnd)
-                if (inCode(quoted, linkSpan) || quoted.any { it.intersects(afterSpan) }) continue
-                sb.replace(match.range.first, fullEnd, linkGroup.value)
-            }
-            text = sb.toString()
+            text = stripAdjacentDesktopRefs(text, knownRefsToSessionIds, listDashboard)
         }
 
         val quoted = codeRanges(text)
         val links = mutableListOf<BotWorkLink>()
+        val candidateIds = mutableSetOf<String>()
         val kept = StringBuilder(text)
         val matches = LINK_PATTERN.findAll(text).toList()
         for (match in matches.asReversed()) {
@@ -151,30 +146,83 @@ object BotWorkLinks {
                 dashboardId = parsed.dashboardId,
                 url = urlStr,
             )
+            candidateIds.add(link.sessionId)
+            candidateIds.add(resolveTarget(link, knownRefsToSessionIds, listDashboard).sessionId)
             if (links.none { it.ref == ref }) {
                 links.add(0, link)
             }
 
-            if (readsThrough(text, matchSpan.start, ref, wrapped(text, matchSpan.start, matchSpan.end))) {
+            if (readsThrough(text, matchSpan.start, ref, wrappedBounds(text, matchSpan.start, matchSpan.end) != null)) {
                 val opens = keptLink?.invoke(link) ?: urlStr
                 kept.replace(matchSpan.start, matchSpan.end, "[$ref]($opens)")
                 continue
             }
 
             // Strip spaces before the link and any "(…)" that becomes empty around it.
-            var lower = spacesBefore(matchSpan.start, kept)
-            var upper = matchSpan.end
-            var close = upper
-            while (close < kept.length && (kept[close] == ' ' || kept[close] == '\t')) close++
-            if (lower > 0 && kept[lower - 1] == '(' && close < kept.length && kept[close] == ')') {
-                lower = spacesBefore(lower - 1, kept)
-                upper = close + 1
-            }
-            kept.delete(lower, upper)
+            val outer = wrappedBounds(kept, matchSpan.start, matchSpan.end)
+            kept.delete(outer?.start ?: spacesBefore(matchSpan.start, kept), outer?.end ?: matchSpan.end)
         }
 
         if (links.isEmpty()) return null
-        return SplitResult(text = kept.toString().trim(), links = links)
+        val cleaned = kept.toString().let {
+            if (it.contains("@session:")) stripStandaloneDesktopRefLines(it, candidateIds) else it
+        }
+        return SplitResult(text = cleaned.trim(), links = links)
+    }
+
+    /** Strips same-line Desktop `@session:` refs immediately following a work link (or its closing `)`). */
+    private fun stripAdjacentDesktopRefs(
+        text: String,
+        knownRefsToSessionIds: Map<String, String>,
+        listDashboard: String?,
+    ): String {
+        val quoted = codeRanges(text)
+        val sb = StringBuilder(text)
+        for (match in LINK_PATTERN.findAll(text).toList().asReversed()) {
+            val linkSpan = Span(match.range.first, match.range.last + 1)
+            if (inCode(quoted, linkSpan)) continue
+            val urlStr = match.groupValues[3]
+            val parsed = parseSessionUrl(urlStr) ?: continue
+            val link = BotWorkLink(match.groupValues[2], match.groupValues[1], parsed.sessionId, parsed.profile, parsed.dashboardId, urlStr)
+            val resolvedId = resolveTarget(link, knownRefsToSessionIds, listDashboard).sessionId
+            val afterAnchor = wrappedBounds(text, linkSpan.start, linkSpan.end)?.end ?: linkSpan.end
+            val refMatch = ADJACENT_DESKTOP_REF.matchAt(text, afterAnchor) ?: continue
+            val refId = refMatch.groupValues[1]
+            if (!sessionIdsMatch(parsed.sessionId, refId) && !sessionIdsMatch(resolvedId, refId)) continue
+            val refEnd = refMatch.range.last + 1
+            if (quoted.none { it.intersects(Span(afterAnchor, refEnd)) }) sb.delete(afterAnchor, refEnd)
+        }
+        return sb.toString()
+    }
+
+    /** Strips standalone `@session:` lines (outside code) matching any extracted work link. */
+    private fun stripStandaloneDesktopRefLines(
+        text: String,
+        candidateIds: Set<String>,
+    ): String {
+        val quoted = codeRanges(text)
+        val sb = StringBuilder(text)
+        for (match in STANDALONE_DESKTOP_REF_LINE.findAll(text).toList().asReversed()) {
+            val start = match.range.first
+            val end = match.range.last + 1
+            if (quoted.any { it.intersects(Span(start, end)) }) continue
+            if (candidateIds.none { sessionIdsMatch(it, match.groupValues[1]) }) continue
+            sb.delete(start, end)
+            val blankBefore = (start >= 2 && sb.startsWith("\n\n", start - 2)) ||
+                (start >= 4 && sb.startsWith("\r\n\r\n", start - 4))
+            if (blankBefore) {
+                if (sb.startsWith("\r\n", start)) sb.delete(start, start + 2)
+                else if (sb.startsWith("\n", start)) sb.deleteCharAt(start)
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Exact match, or two `local-<hex>` hashes sharing at least 8 hex chars (covering LLM truncation/tail corruption). */
+    internal fun sessionIdsMatch(a: String?, b: String): Boolean {
+        if (a.isNullOrEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        return LOCAL_HEX_ID.matches(a) && LOCAL_HEX_ID.matches(b) && a.commonPrefixWith(b).length >= 14
     }
 
     /**
@@ -360,12 +408,15 @@ object BotWorkLinks {
         return last !in SENTENCE_ENDINGS
     }
 
-    private fun wrapped(text: String, start: Int, end: Int): Boolean {
-        var before = start
-        while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) before--
+    private fun wrappedBounds(text: CharSequence, start: Int, end: Int): Span? {
+        val before = spacesBefore(start, text)
         var after = end
         while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
-        return before > 0 && after < text.length && text[before - 1] == '(' && text[after] == ')'
+        return if (before > 0 && after < text.length && text[before - 1] == '(' && text[after] == ')') {
+            Span(spacesBefore(before - 1, text), after + 1)
+        } else {
+            null
+        }
     }
 
     private fun spacesBefore(index: Int, text: CharSequence): Int {

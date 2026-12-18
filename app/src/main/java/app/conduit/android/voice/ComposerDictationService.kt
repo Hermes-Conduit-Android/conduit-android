@@ -36,8 +36,9 @@ class DictationException(message: String) : Exception(message)
  *   `AndroidDeviceDictation`), rather than restarting in an infinite chime loop.
  * - [SpeechCueSuppressor] suppresses Android's start/stop earcons across the
  *   session and stop-earcon tail, and restores audio on every exit path.
- * - Hermes STT records 16 kHz mono WAV via [PcmRecorder] with [SpeechDetector]
- *   auto-stop (3 s trailing silence or 15 s idle) and uploads to `/api/audio/transcribe`.
+ * - Hermes STT records 16 kHz mono PCM via [PcmRecorder] with RMS [SpeechDetector]
+ *   auto-stop (10 s trailing silence or 15 s idle), streams live partials over
+ *   `/api/audio/transcribe-stream`, and falls back to uploading to `/api/audio/transcribe`.
  *
  * Everything runs on the main thread, as [SpeechRecognizer] requires.
  */
@@ -59,12 +60,13 @@ class ComposerDictationService(
     }
 
     private var hermesRecorder: PcmRecorder? = null
+    private var hermesLiveFeed: HermesLiveFeed? = null
     private var hermesJob: Job? = null
     private var hermesTranscript = DictationTranscript()
     private var hermesGeneration = 0L
     private var hermesProducedText = false
     private var hermesStopped = false
-    private var hermesMaxTimer: Runnable? = null
+    private var hermesTimer: Runnable? = null
 
     var isDictating by mutableStateOf(false)
         private set
@@ -95,24 +97,28 @@ class ComposerDictationService(
     var onFailure: ((String) -> Unit)? = null
 
     private var startToken = 0L
+    private var activeCustomWords: List<String> = emptyList()
 
-    private val androidDriver = AndroidDictationDriver(
+    private val androidDriver: AndroidDictationDriver = AndroidDictationDriver(
         cueSuppressor = cueSuppressor,
         scheduler = scheduler,
         onLogWarning = { message -> Log.w("ConduitDictation", message) },
         onTranscriptChanged = { text -> onTranscript?.invoke(text) },
         onStateChanged = { dictating, capturing, settle ->
+            val ready = androidDriver.isReadyForSpeech
             isDictating = dictating
-            isCapturing = capturing
+            isCapturing = capturing && ready
+            isStarting = dictating && capturing && !ready
             settleCanEnd = settle
         },
+        formatSegment = { segment -> DictationFormatter.format(segment, activeCustomWords) },
         onFinished = { produced ->
             val done = onFinish
             clearCallbacks()
             done?.invoke(produced)
         },
         onFailure = { message -> onFailure?.invoke(message) },
-        onFallbackToHermes = { takeOverWithHermes() },
+        onFallbackToHermes = { permissionFailed -> takeOverWithHermes(permissionFailed) },
         micUnavailableMessage = { tr("The microphone is not available right now.") },
         unavailableMessage = { tr("Dictation isn't available right now.") },
         permissionRequiredMessage = {
@@ -139,6 +145,7 @@ class ComposerDictationService(
     /** Starts listening for the start [reserveStart] returned. Throws a [DictationException] for the person. */
     fun start(token: Long, words: List<String>, engine: DictationEngine = DictationEngine.Android) {
         if (startToken != token || isDictating) return
+        activeCustomWords = words
         try {
             // Hermes when this phone's recognizer was found not to work here.
             val chosen = DictationFallback.engine(engine, backend() != null, SpeechRecognizers.androidUnusable())
@@ -151,18 +158,25 @@ class ComposerDictationService(
             val candidateMakers = SpeechRecognizers.makers(appContext).map { maker ->
                 DictationRecognizerMaker(maker.name) { callbacks ->
                     val created = maker.make()
+                    val startedAt = System.currentTimeMillis()
                     created.setRecognitionListener(
                         object : RecognitionListener {
-                            override fun onReadyForSpeech(params: Bundle?) = callbacks.onReadyForSpeech()
+                            override fun onReadyForSpeech(params: Bundle?) {
+                                Log.i("ConduitDictation", "onReadyForSpeech maker=${maker.name} bindMs=${(System.currentTimeMillis() - startedAt).coerceAtLeast(0L)}")
+                                callbacks.onReadyForSpeech()
+                            }
                             override fun onBeginningOfSpeech() = callbacks.onBeginningOfSpeech()
                             override fun onRmsChanged(rmsdB: Float) = Unit
                             override fun onBufferReceived(buffer: ByteArray?) = Unit
                             override fun onEndOfSpeech() = callbacks.onEndOfSpeech()
                             override fun onEvent(eventType: Int, params: Bundle?) = Unit
                             override fun onPartialResults(partialResults: Bundle?) =
-                                callbacks.onPartialResult(extractText(partialResults))
+                                callbacks.onPartialResult(SpeechRecognizers.extractPartialText(partialResults))
+                            override fun onSegmentResults(segmentResults: Bundle) =
+                                callbacks.onSegmentResult(SpeechRecognizers.extractFinalText(segmentResults))
+                            override fun onEndOfSegmentedSession() = callbacks.onEndOfSegmentedSession()
                             override fun onResults(results: Bundle?) =
-                                callbacks.onFinalResult(extractText(results))
+                                callbacks.onFinalResult(SpeechRecognizers.extractFinalText(results))
                             override fun onError(error: Int) = callbacks.onError(error)
                         },
                     )
@@ -177,8 +191,8 @@ class ComposerDictationService(
                     }
                 }
             }
-            if (!androidDriver.start(candidateMakers)) {
-                if (!takeOverWithHermes()) throw DictationException(tr("Dictation isn't available right now."))
+            if (!androidDriver.start(candidateMakers) && !takeOverWithHermes(permissionFailed = false)) {
+                throw DictationException(tr("Dictation isn't available right now."))
             }
         } catch (e: DictationException) {
             androidDriver.restoreAudioNow()
@@ -189,24 +203,33 @@ class ComposerDictationService(
             clearCallbacks()
             throw DictationException(tr("The microphone is not available right now."))
         } finally {
-            if (startToken == token) isStarting = false
+            if (startToken == token && !androidDriver.isDictating) isStarting = false
         }
     }
 
     /**
      * Hermes' own speech to text (iOS `HermesDictationRecognizer`): records
-     * 16 kHz mono WAV silently via [AudioRecord], auto-stopping after a pause
-     * or idle timeout via [SpeechDetector] (as Kyllene does), and uploads to
-     * Hermes' `/api/audio/transcribe`.
+     * 16 kHz mono PCM via [PcmRecorder] with [SpeechDetector] auto-stop (10 s
+     * trailing silence or 15 s idle), streams live partials over
+     * `/api/audio/transcribe-stream` when available, and falls back to uploading
+     * the recording to `/api/audio/transcribe`.
      */
     private fun startHermes() {
-        if (backend() == null) throw DictationException(tr("Connect to Hermes before dictating with Hermes."))
+        val hermes = backend() ?: throw DictationException(tr("Connect to Hermes before dictating with Hermes."))
         val gen = ++hermesGeneration
         val detector = SpeechDetector(
             trailingSilenceMillis = HERMES_TRAILING_SILENCE_MILLIS,
             noSpeechTimeoutMillis = HERMES_NO_SPEECH_TIMEOUT_MILLIS,
         )
         var lastLevelAt = System.currentTimeMillis()
+        val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
+            handler.post {
+                if (gen != hermesGeneration || !isDictating || hermesJob != null || partial.isEmpty()) return@post
+                hermesTranscript.receive(partial, endsUtterance = false)
+                hermesProducedText = true
+                onTranscript?.invoke(hermesTranscript.text)
+            }
+        }
         val recorder = PcmRecorder(
             onLevel = { level ->
                 handler.post {
@@ -215,12 +238,13 @@ class ComposerDictationService(
                     val elapsed = (now - lastLevelAt).coerceAtLeast(1L)
                     lastLevelAt = now
                     when (detector.feed(level, elapsed)) {
-                        SpeechDetector.Event.SpeechEnded -> stop()
+                        SpeechDetector.Event.SpeechEnded -> stopHermes(gen)
                         SpeechDetector.Event.NoSpeech -> finishHermes()
                         else -> Unit
                     }
                 }
             },
+            onChunk = { chunk -> feed.push(chunk) },
             // Every source opened but none carried audio: end dictation with
             // the reason rather than spinning in "listening" (#220).
             onDeadInput = {
@@ -232,20 +256,21 @@ class ComposerDictationService(
                 }
             },
         )
-        if (!recorder.start(onLimit = { handler.post { if (gen == hermesGeneration) stop() } })) {
+        if (!recorder.start(onLimit = { handler.post { stopHermes(gen) } })) {
+            feed.cancel()
             throw DictationException(tr("The microphone is not available right now."))
         }
         hermesRecorder = recorder
+        hermesLiveFeed = feed
         hermesTranscript = DictationTranscript()
         hermesProducedText = false
         hermesStopped = false
+        isStarting = false
         isCapturing = true
         isTranscribing = false
         settleCanEnd = false
         isDictating = true
-        val maxTimer = Runnable { if (hermesGeneration == gen && !hermesStopped) stop() }
-        hermesMaxTimer = maxTimer
-        handler.postDelayed(maxTimer, AndroidDictationDriver.MAXIMUM_MILLIS)
+        scheduleHermesTimer(AndroidDictationDriver.MAXIMUM_MILLIS) { stopHermes(gen) }
     }
 
     /**
@@ -253,26 +278,41 @@ class ComposerDictationService(
      * the next dictations start there. False when Hermes cannot take it (no
      * sign-in, or the microphone cannot be opened).
      */
-    private fun takeOverWithHermes(): Boolean {
-        SpeechRecognizers.rememberAndroidUnusable()
+    private fun takeOverWithHermes(permissionFailed: Boolean): Boolean {
+        if (backend() == null) return false
         return try {
             startHermes()
+            if (!permissionFailed) SpeechRecognizers.rememberAndroidUnusable()
             true
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun stopHermes(recorder: PcmRecorder) {
+    /** Stops Hermes recording immediately (auto-stop) or after a short manual-stop tail. */
+    private fun stopHermes(gen: Long, tailMillis: Long = 0L) {
+        if (gen != hermesGeneration || hermesStopped || hermesRecorder == null) return
         hermesStopped = true
-        clearHermesMaxTimer()
+        clearHermesTimer()
         isCapturing = false
+        if (tailMillis > 0L) {
+            isTranscribing = true
+            scheduleHermesTimer(tailMillis) { if (gen == hermesGeneration) transcribeHermes(gen) }
+        } else {
+            transcribeHermes(gen)
+        }
+    }
+
+    private fun transcribeHermes(gen: Long) {
+        val recorder = hermesRecorder ?: return
         hermesRecorder = null
-        val gen = hermesGeneration
+        val feed = hermesLiveFeed
+        hermesLiveFeed = null
         val audio = recorder.stop()
         val hermes = backend()
         // Under a third of a second is a mis-tap, not speech.
         if (hermes == null || audio.size < MINIMUM_CLIP_BYTES) {
+            feed?.cancel()
             finishHermes()
             return
         }
@@ -280,7 +320,8 @@ class ComposerDictationService(
         val dataUrl = HermesSpeech.wavDataUrl(audio, PcmRecorder.SAMPLE_RATE)
         hermesJob = scope.launch {
             try {
-                val text = withContext(Dispatchers.Default) { hermes.transcribe(dataUrl) }
+                val live = withContext(Dispatchers.Default) { feed?.finish() }
+                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(dataUrl) }
                 if (hermesGeneration != gen) return@launch
                 if (text.isNotEmpty()) {
                     hermesTranscript.receive(text, endsUtterance = true)
@@ -300,9 +341,11 @@ class ComposerDictationService(
 
     private fun finishHermes() {
         hermesGeneration++
-        clearHermesMaxTimer()
+        clearHermesTimer()
         hermesRecorder?.cancel()
         hermesRecorder = null
+        hermesLiveFeed?.cancel()
+        hermesLiveFeed = null
         hermesJob?.cancel()
         hermesJob = null
         hermesStopped = true
@@ -316,16 +359,23 @@ class ComposerDictationService(
         done?.invoke(produced)
     }
 
-    private fun clearHermesMaxTimer() {
-        hermesMaxTimer?.let(handler::removeCallbacks)
-        hermesMaxTimer = null
+    private fun scheduleHermesTimer(delayMillis: Long, action: () -> Unit) {
+        clearHermesTimer()
+        val runnable = Runnable { hermesTimer = null; action() }
+        hermesTimer = runnable
+        handler.postDelayed(runnable, delayMillis)
+    }
+
+    private fun clearHermesTimer() {
+        hermesTimer?.let(handler::removeCallbacks)
+        hermesTimer = null
     }
 
     /** The person tapped Stop: the words so far stay, and its last ones settle in. */
     fun stop() {
         if (!isDictating) return
-        hermesRecorder?.let {
-            if (!hermesStopped) stopHermes(it)
+        if (hermesRecorder != null) {
+            stopHermes(hermesGeneration, tailMillis = HERMES_STOP_TAIL_MILLIS)
             return
         }
         if (androidDriver.isDictating) {
@@ -343,7 +393,7 @@ class ComposerDictationService(
     fun cancel() {
         startToken++
         isStarting = false
-        if (hermesRecorder != null || hermesJob != null || isTranscribing) {
+        if (hermesRecorder != null || hermesLiveFeed != null || hermesTimer != null || hermesJob != null || isTranscribing) {
             finishHermes()
             androidDriver.restoreAudioNow()
             return
@@ -381,14 +431,13 @@ class ComposerDictationService(
     }
 
     private companion object {
-        /** Generous pause before Hermes composer dictation auto-stops and transcribes (matches Kyllene). */
-        const val HERMES_TRAILING_SILENCE_MILLIS = 3_000L
-        /** Idle timeout with no speech in Hermes composer dictation (matches Kyllene). */
+        /** Generous pause before Hermes composer dictation auto-stops, matching Android composer dictation. */
+        const val HERMES_TRAILING_SILENCE_MILLIS = 10_000L
+        /** Idle timeout with no speech in Hermes composer dictation. */
         const val HERMES_NO_SPEECH_TIMEOUT_MILLIS = 15_000L
+        /** Brief capture tail on manual Stop so trailing syllables aren't clipped. */
+        const val HERMES_STOP_TAIL_MILLIS = 300L
         /** 0.3 s of 16 kHz 16-bit mono. */
         const val MINIMUM_CLIP_BYTES = 16_000 * 2 * 3 / 10
-
-        fun extractText(results: Bundle?): String =
-            results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
     }
 }

@@ -9,8 +9,8 @@ import org.junit.Test
 class UpdateModelsTest {
 
     @Test
-    fun defaultRepoWatchesTwbluenaxela() {
-        assertEquals("twbluenaxela/conduit-android", UpdatePolicy.DEFAULT_REPO)
+    fun defaultRepoWatchesHermesConduitAndroid() {
+        assertEquals("Hermes-Conduit-Android/conduit-android", UpdatePolicy.DEFAULT_REPO)
     }
 
     @Test
@@ -134,10 +134,10 @@ class UpdateModelsTest {
 
     @Test
     fun urlPolicyAllowsOnlyHttpsGitHubHosts() {
-        assertTrue(UpdateUrlPolicy.isAllowedDownloadUrl("https://github.com/twbluenaxela/conduit-android/releases/download/v0.1.1/conduit-android-v0.1.1.apk"))
+        assertTrue(UpdateUrlPolicy.isAllowedDownloadUrl("https://github.com/Hermes-Conduit-Android/conduit-android/releases/download/v0.1.1/conduit-android-v0.1.1.apk"))
         assertTrue(UpdateUrlPolicy.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
         assertTrue(UpdateUrlPolicy.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/asset.apk"))
-        assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("http://github.com/twbluenaxela/conduit-android/releases/download/v0.1.1/app.apk"))
+        assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("http://github.com/Hermes-Conduit-Android/conduit-android/releases/download/v0.1.1/app.apk"))
         assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("https://evilgithub.com/app.apk"))
         assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("https://example.com/app.apk"))
     }
@@ -150,7 +150,7 @@ class UpdateModelsTest {
             version = SemanticVersion(0, 2, 0),
             title = "v0.2.0",
             notes = "",
-            htmlUrl = "https://github.com/twbluenaxela/conduit-android/releases/tag/v0.2.0",
+            htmlUrl = "https://github.com/Hermes-Conduit-Android/conduit-android/releases/tag/v0.2.0",
             isPrerelease = false,
             apkAsset = ReleaseAsset("conduit-android-v0.2.0.apk", "https://github.com/x.apk", 1024L),
         )

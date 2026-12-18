@@ -33,7 +33,7 @@ class GitHubReleaseClientTest {
         server.start()
         client = GitHubReleaseClient(
             http = OkHttpClient(),
-            repo = "twbluenaxela/conduit-android",
+            repo = "Hermes-Conduit-Android/conduit-android",
             apiBaseUrl = server.url("/").toString(),
             userAgent = "Conduit-Android/0.1.1",
             enforceGitHubHosts = false,
@@ -61,7 +61,7 @@ class GitHubReleaseClientTest {
                       "tag_name": "v0.2.0",
                       "name": "Conduit v0.2.0",
                       "body": "Bug fixes and auto-updates.",
-                      "html_url": "https://github.com/twbluenaxela/conduit-android/releases/tag/v0.2.0",
+                      "html_url": "https://github.com/Hermes-Conduit-Android/conduit-android/releases/tag/v0.2.0",
                       "draft": false,
                       "prerelease": false,
                       "assets": [
@@ -89,7 +89,7 @@ class GitHubReleaseClientTest {
 
         val result = client.fetchLatestRelease(UpdateChannel.STABLE, etag = "\"old-etag\"")
         val request = server.takeRequest()
-        assertEquals("/repos/twbluenaxela/conduit-android/releases/latest", request.path)
+        assertEquals("/repos/Hermes-Conduit-Android/conduit-android/releases/latest", request.path)
         assertEquals("\"old-etag\"", request.getHeader("If-None-Match"))
 
         val fetched = result as ReleaseFetchResult.Fetched
@@ -147,7 +147,7 @@ class GitHubReleaseClientTest {
 
         val result = client.fetchLatestRelease(UpdateChannel.PRERELEASE) as ReleaseFetchResult.Fetched
         val request = server.takeRequest()
-        assertEquals("/repos/twbluenaxela/conduit-android/releases?per_page=20", request.path)
+        assertEquals("/repos/Hermes-Conduit-Android/conduit-android/releases?per_page=20", request.path)
         assertEquals("0.2.0-rc.2", result.release?.versionName)
         assertTrue(result.release?.isPrerelease == true)
     }
@@ -176,7 +176,7 @@ class GitHubReleaseClientTest {
             version = SemanticVersion(0, 2, 0),
             title = "v0.2.0",
             notes = "",
-            htmlUrl = "https://github.com/twbluenaxela/conduit-android/releases/tag/v0.2.0",
+            htmlUrl = "https://github.com/Hermes-Conduit-Android/conduit-android/releases/tag/v0.2.0",
             isPrerelease = false,
             apkAsset = ReleaseAsset("conduit-android-v0.2.0.apk", apkUrl, payload.size.toLong(), expectedHash),
             checksumAsset = ReleaseAsset("checksums-sha256.txt", sumUrl, 100L),
@@ -214,7 +214,7 @@ class GitHubReleaseClientTest {
             version = SemanticVersion(0, 2, 0),
             title = "v0.2.0",
             notes = "",
-            htmlUrl = "https://github.com/twbluenaxela/conduit-android/releases/tag/v0.2.0",
+            htmlUrl = "https://github.com/Hermes-Conduit-Android/conduit-android/releases/tag/v0.2.0",
             isPrerelease = false,
             apkAsset = ReleaseAsset("conduit-android-v0.2.0.apk", apkUrl, payload.size.toLong(), wrongHash),
         )
@@ -235,7 +235,7 @@ class GitHubReleaseClientTest {
     fun productionHostEnforcementRejectsNonGitHubAssets() = runTest {
         val strictClient = GitHubReleaseClient(
             http = OkHttpClient(),
-            repo = "twbluenaxela/conduit-android",
+            repo = "Hermes-Conduit-Android/conduit-android",
             apiBaseUrl = server.url("/").toString(),
             enforceGitHubHosts = true,
         )

@@ -25,7 +25,9 @@ There are seven outcomes:
    interactive provider is in play. You sign in with username and password;
    Conduit logs in for session cookies, then mints a single-use WebSocket
    ticket (`POST /api/auth/ws-ticket`) for the chat socket. No password is
-   sent beyond login.
+   sent beyond login. The username and password fields carry Android autofill
+   hints, while the address, Cloudflare Access, and session-token fields opt
+   out so password managers fill the right inputs.
 2. **Password or browser.** Both a password provider and a native
    (non-password) provider exist. The password form is offered, with a
    browser sign-in choice beside it. If exactly one native provider exists,
@@ -298,6 +300,19 @@ device cannot scan, the sheet says to type or paste the address instead.
 
 ## Chat, workstreams, and rich rendering
 
+### Messages sent while offline
+
+A message sent while the connection is down waits in the chat ("Sends when
+connected"). Waiting messages are saved on the phone (`held-sends.json`,
+deleted on Sign Out), so they survive the app being closed. When the
+connection comes up, an open chat sends its own. For a chat no screen has
+open, the app resumes it and sends its plain messages in the order they were
+typed, only to the dashboard they were written for; each stays saved until
+its send returns. Steer, queue and interrupt messages, and one that may
+already have reached Hermes (a timeout or a dropped answer), wait for their
+chat, which checks the transcript before sending again. A chat opened while
+the app is sending its messages waits for it, so order holds.
+
 ### Thinking orbs (activity-mapped working states)
 
 Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.
@@ -383,6 +398,10 @@ renders an inline private-input card in the chat transcript matching iOS
 - Typed values live strictly in local card UI state, are cleared as soon as the
   card settles or expires, and are never written to the transcript cache or
   logs.
+- `vault.save_login` and `vault.code` carry Android autofill hints
+  (`username`/`emailAddress`, `password`, `smsOTPCode`), while the composer,
+  clarify, `sudo`, `secret`, and `vault.unlock_prompt` fields opt out;
+  submitting or dismissing cancels autofill so site logins aren't saved under Conduit.
 - Open requests are restored from `session.resume`'s `open_requests` when
   reopening or reconnecting to a chat, expired on `request.cancel`, and
   reachable via the chat's waiting jump button.
@@ -509,6 +528,15 @@ filter and text search). Opening an artifact reads its bytes from the host
 through Hermes' file route (`/api/fs/read-data-url`, bounded by the
 gateway's 16 MB read). **Saved artifacts** (on-device pins that keep a copy
 of each file) and **Live Pages** are **not ported**.
+
+### Bots before the connection is up
+
+The bot roster is saved on the phone (`bots.json` in the offline chat copy,
+one per dashboard; Sign Out and Remove Dashboard delete it). A cold launch
+shows the saved bots at once, and the live roster replaces them once the
+socket opens. Tapping a bot before then opens the chat the roster names for
+it, so a message typed there waits ("Sends when connected") and goes out
+as soon as the connection is up.
 
 ### BotWork: workstreams beside the Bot Chat
 
@@ -738,15 +766,23 @@ in a different workspace is discarded instead of opening Voice later.
 ### Dictation and live transcription
 
 The composer's dictate button fills the draft without sending anything.
-Two engines: the phone's speech recognizer (partial results stream into
-the draft; one utterance auto-stops cleanly when you pause) or Hermes
-speech-to-text (16 kHz WAV uploaded to `/api/audio/transcribe`, with
-silence-based auto-stop; on failure the phone recognizer takes over). In
-voice turns, Hermes **live transcription** (`/api/audio/transcribe-stream`)
-is built: partial text streams while you speak and a final lands at the
-end of the utterance. If the host answers that it has no live STT, that
-profile stops trying until the app restarts and uploads are used instead;
-a mere transport blip only sends that one utterance to the upload.
+Two engines: the phone's speech recognizer (live partials merge
+`RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
+quality formatting/punctuation and segmented sessions so multi-sentence
+dictation stays open across pauses, an on-device `DictationFormatter`
+pass restores capitalization, punctuation, and custom-word casing when
+Android returns raw text, and the button waits for `onReadyForSpeech`
+with a haptic cue before switching to Stop, falling back to Hermes on
+failure when connected) or Hermes speech-to-text (streams live partials
+over `/api/audio/transcribe-stream` when the host supports it, falls back
+to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
+speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+In Classic voice turns, both Android (`VoiceTurn`)
+and Hermes use a shorter 2.2 s trailing-silence cutoff so turns submit
+promptly after a pause, keep a 300 ms release tail on push-to-talk, and
+signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
+trying until the app restarts and uploads are used instead; a mere
+transport blip only sends that one utterance to the upload.
 
 ### Calls from Hermes (incoming only)
 
@@ -977,8 +1013,8 @@ inbox.
 
 ## In-App Updates
 
-**Settings > App > Updates** checks [GitHub Releases](https://github.com/twbluenaxela/conduit-android/releases)
-for `twbluenaxela/conduit-android` and can download and install the signed APK
+**Settings > App > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
+for `Hermes-Conduit-Android/conduit-android` and can download and install the signed APK
 for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
 non-prerelease release; **Pre-release** follows the highest SemVer among
