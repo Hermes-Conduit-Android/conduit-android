@@ -9,7 +9,7 @@ enum class AccessMethod { LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY }
 /** One screen of the guided Connection Setup (iOS `ConnectionSetupStep`, the first-run part). */
 enum class SetupStep {
     DASHBOARD, ACCESS_METHOD, LAN, TAILSCALE, CLOUDFLARE, REVERSE_PROXY, CONNECTION_DETAILS,
-    LOGIN_CREDENTIALS, CONNECTION_TEST, REVIEW, DONE,
+    LOGIN_CREDENTIALS, CONNECTION_TEST, REVIEW,
 }
 
 /**
@@ -75,7 +75,18 @@ data class SetupFlow(
     private fun advance(to: SetupStep) = copy(path = path + to)
 
     fun back(): SetupFlow =
-        if (canGoBack) copy(path = path.dropLast(1), validationError = null) else this
+        if (!canGoBack) this
+        else if (step == SetupStep.CONNECTION_TEST || step == SetupStep.REVIEW) {
+            copy(path = path.dropLast(1), validationError = null).resetTest()
+        } else {
+            copy(path = path.dropLast(1), validationError = null)
+        }
+
+    private fun resetTest(): SetupFlow = copy(
+        testState = ConnectionSetupTestState(),
+        testValidated = false,
+        testGeneration = testGeneration + 1,
+    )
 
     fun answerDashboard(answer: SetupAnswer): SetupFlow {
         val next = copy(dashboardAnswer = answer)
@@ -97,7 +108,7 @@ data class SetupFlow(
         return copy(
             method = method,
             draft = draft.copy(accessMethod = method, usesExistingAddress = false),
-        ).advance(to)
+        ).resetTest().advance(to)
     }
 
     /** "I have the connection details" on a branch screen: opens the address form. */
@@ -163,7 +174,9 @@ data class SetupFlow(
     fun submitCredentials(): SetupFlow {
         if (step != SetupStep.LOGIN_CREDENTIALS) return this
         return try {
-            draft.result()
+            // Clearing both fields is a deliberate credential-less test (the
+            // dashboard may be a browser/token one); half-filled still errors.
+            if (draft.hasCredentialInput) draft.result()
             enterConnectionTest()
         } catch (e: ConnectionSetupValidationError) {
             copy(validationError = e)
@@ -175,7 +188,7 @@ data class SetupFlow(
         validationError = null,
         testState = ConnectionSetupTestState(),
         testValidated = false,
-    )
+    ).resetTest()
 
     /** Starts a fresh test run on the test step; a running probe or another step is a no-op. */
     fun beginTest(): SetupFlow =

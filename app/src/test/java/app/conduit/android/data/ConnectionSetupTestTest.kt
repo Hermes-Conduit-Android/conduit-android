@@ -98,6 +98,8 @@ class ConnectionSetupTestTest {
     @Test
     fun `a password dashboard with credentials gets one login and one ticket mint`() = runTest {
         server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
+        // passwordProvider(): the login uses the discovered provider name.
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "conduit_session=abc; Path=/").setBody("{}"))
         server.enqueue(MockResponse().setBody("""{"ticket":"t1"}"""))
 
@@ -115,6 +117,7 @@ class ConnectionSetupTestTest {
             ),
             events,
         )
+        assertEquals("/api/auth/providers", server.takeRequest().path)
         assertEquals("/api/auth/providers", server.takeRequest().path)
         assertEquals("/auth/password-login", server.takeRequest().path)
         assertEquals("/api/auth/ws-ticket", server.takeRequest().path)
@@ -182,17 +185,19 @@ class ConnectionSetupTestTest {
     @Test
     fun `rejected credentials fail at authentication and leaked no cookie store`() = runTest {
         server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(MockResponse().setResponseCode(401).setBody("nope"))
 
         val state = fold(runProbe(ConnectionSetupResult(baseUrl(), "ana", "wrong")))
         assertEquals(ConnectionSetupTestStage.AUTHENTICATION, state.failedStage)
         assertEquals(ConnectionSetupTestFailure.BAD_CREDENTIALS, state.failedFailure)
         assertTrue(state.failedFailure!!.offersRetry)
-        assertEquals(2, server.requestCount)
+        assertEquals(3, server.requestCount)
     }
 
     @Test
     fun `too many attempts fails with rate limited and no retry`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}"""))
         server.enqueue(MockResponse().setResponseCode(429).setBody("slow down"))
 

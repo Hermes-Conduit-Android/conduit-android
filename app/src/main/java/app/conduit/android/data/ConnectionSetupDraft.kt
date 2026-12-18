@@ -56,6 +56,10 @@ data class ConnectionSetupDraft(
     val username: String = "",
     val password: String = "",
 ) {
+    /** Never print the password in logs, crash reports or test failures. */
+    override fun toString(): String =
+        "ConnectionSetupDraft(accessMethod=$accessMethod, lan=$lan, tailscale=$tailscale, tailscaleScheme=$tailscaleScheme, reverseProxyURL=$reverseProxyURL, existingServerURL=$existingServerURL, usesExistingAddress=$usesExistingAddress, username=$username, password=redacted)"
+
     /** Whether the operator typed any credential at all (iOS `hasCredentialInput`). */
     val hasCredentialInput: Boolean
         get() = username.isNotBlank() || password.isNotBlank()
