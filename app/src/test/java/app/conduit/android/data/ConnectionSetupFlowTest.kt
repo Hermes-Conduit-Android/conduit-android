@@ -123,6 +123,24 @@ class ConnectionSetupFlowTest {
     }
 
     @Test
+    fun `a terminal event cannot skip the earlier stages`() {
+        val flow = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN)
+            .confirmDetailsReady()
+            .updateDraft(ConnectionSetupDraft(accessMethod = AccessMethod.LAN, lan = ConnectionSetupEndpoint("10.0.0.5", "9119")))
+            .submitDetails()
+        val running = flow.beginTest()
+        val gen = running.testGeneration
+        val early = running.applyTestEvent(
+            ConnectionSetupTestEvent.RequiresInteractiveSignIn(ConnectionSetupTestStage.DASHBOARD, null, legacy = true),
+            gen,
+        )
+        assertEquals(SetupStep.CONNECTION_TEST, early.step)
+        assertFalse(early.testValidated)
+        assertFalse(early.canUseSettings)
+        assertFalse(early.testState.requiresInteractiveOrToken)
+    }
+
+    @Test
     fun `credentials required stays on the test screen and offers the credentials step`() {
         val flow = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN)
             .confirmDetailsReady()

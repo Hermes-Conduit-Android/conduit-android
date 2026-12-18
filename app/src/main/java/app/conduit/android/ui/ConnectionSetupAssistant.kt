@@ -34,6 +34,8 @@ import app.conduit.android.data.ConnectionSetupAddressBuilder
 import app.conduit.android.data.ConnectionSetupDraft
 import app.conduit.android.data.ConnectionSetupScheme
 import app.conduit.android.data.ConnectionSetupStageState
+import app.conduit.android.data.ConnectionSetupTestEvent
+import app.conduit.android.data.ConnectionSetupTestFailure
 import app.conduit.android.data.ConnectionSetupTestStage
 import app.conduit.android.data.ConnectionSetupTestState
 import app.conduit.android.data.ConnectionSetupValidationError
@@ -85,9 +87,28 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
             flow = flow.copy(validationError = e)
             return
         }
-        val current = probe ?: return
+        val current = probe
+        if (current == null) {
+            // No probe available: end the run explicitly instead of leaving
+            // the state Running, which would block beginTest() forever.
+            flow = flow.applyTestEvent(
+                ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.UNEXPECTED),
+                generation,
+            )
+            return
+        }
         scope.launch {
-            current.run(configuration) { event -> flow = flow.applyTestEvent(event, generation) }
+            try {
+                current.run(configuration) { event -> flow = flow.applyTestEvent(event, generation) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Anything the probe did not classify still has to end the run.
+                flow = flow.applyTestEvent(
+                    ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.UNEXPECTED),
+                    generation,
+                )
+            }
         }
     }
 
