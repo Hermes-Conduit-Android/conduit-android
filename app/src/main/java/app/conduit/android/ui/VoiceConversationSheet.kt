@@ -207,8 +207,19 @@ object VoiceLaunch {
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun request(profile: String? = null, dashboardId: String? = null) { pending.request(profile, dashboardId) }
-    fun take(profile: String? = null, dashboardId: String? = null): Boolean = pending.take(profile, dashboardId) != null
+    /** A live-call handoff targeting a specific stored session id; consumed on that chat only. */
+    val sessionRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    fun request(profile: String? = null, dashboardId: String? = null, sessionId: String? = null) {
+        pending.request(profile, dashboardId, sessionId)
+    }
+
+    fun matchesPending(profile: String? = null, dashboardId: String? = null, sessionId: String? = null): Boolean =
+        pending.matchesPending(profile, dashboardId, sessionId)
+
+    fun take(profile: String? = null, dashboardId: String? = null, sessionId: String? = null): Boolean =
+        pending.take(profile, dashboardId, sessionId) != null
+
     fun clear() = pending.clear()
 }
 

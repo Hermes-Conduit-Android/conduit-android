@@ -116,6 +116,9 @@ interface ConduitConnection {
     /** `session.create {}` -> ChatIds(live, stored). */
     suspend fun createSession(): ChatIds
 
+    /** `session.create {profile?}` -> ChatIds(live, stored) without switching active credentials. */
+    suspend fun createSession(profile: String?): ChatIds = createSession()
+
     /** Resolve a runtime or stored session id to its durable stored id when known. */
     fun durableIdFor(id: String): String? = null
 
@@ -478,6 +481,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         inner.findBotChatSession(profile)
     override suspend fun createBotChat(profile: String): String? = inner.createBotChat(profile)
     override suspend fun createSession(): ChatIds = inner.createSession()
+    override suspend fun createSession(profile: String?): ChatIds = inner.createSession(profile)
 
     override suspend fun createSessionIn(cwd: String, profile: String?): ChatIds =
         inner.createSessionIn(cwd, profile)

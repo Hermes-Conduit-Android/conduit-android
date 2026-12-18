@@ -631,10 +631,10 @@ class ChatViewModel(
                     is ChatSource.New -> {
                         // session.create -> ChatIds; empty transcript. From a project's page it
                         // starts in the project's folder (iOS `createNewSession(cwd:inProfile:)`).
-                        val newIds = if (src.cwd.isNullOrBlank()) {
-                            connection.createSession()
-                        } else {
-                            connection.createSessionIn(src.cwd, src.profile)
+                        val newIds = when {
+                            !src.cwd.isNullOrBlank() -> connection.createSessionIn(src.cwd, src.profile)
+                            !src.profile.isNullOrBlank() -> connection.createSession(src.profile)
+                            else -> connection.createSession()
                         }
                         applyResolvedIds(newIds)
                         hasResumed = true
@@ -1475,6 +1475,29 @@ class ChatViewModel(
      * takes back the pictures it staged, removes the row and puts the draft
      * and its files back in the composer.
      */
+    /**
+     * Sends [attachment] for a single submission owned by the caller (e.g. an opted-in assistant
+     * screenshot). Never mutates the composer draft or restores the file into composer attachments
+     * on failure; deletes the staged file if delivery fails and reports delivery via [onComplete].
+     */
+    internal fun sendWithOneShotAttachment(
+        text: String,
+        attachment: Attachment,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
+        sendWithAttachments(
+            draft = text,
+            outbound = mentioned,
+            mode = HeldSendMode.Send,
+            reference = null,
+            attachments = listOf(attachment),
+            restoreOnFailure = false,
+            deleteOnFailure = true,
+            onDelivered = onComplete,
+        )
+    }
+
     private fun sendWithAttachments(
         draft: String,
         outbound: String,
@@ -1483,6 +1506,9 @@ class ChatViewModel(
         attachments: List<Attachment>,
         pendingScreenshot: PendingScreenshot? = null,
         bypassRunningGuard: Boolean = false,
+        restoreOnFailure: Boolean = true,
+        deleteOnFailure: Boolean = false,
+        onDelivered: ((Boolean) -> Unit)? = null,
     ) {
         if (!bypassRunningGuard && guardRunningInboxSession(mode) {
                 val retryPending = if (pendingScreenshot != null) {
@@ -1490,7 +1516,13 @@ class ChatViewModel(
                 } else {
                     null
                 }
-                sendWithAttachments(draft, outbound, mode, reference, attachments, retryPending, bypassRunningGuard = true)
+                sendWithAttachments(
+                    draft, outbound, mode, reference, attachments, retryPending,
+                    bypassRunningGuard = true,
+                    restoreOnFailure = restoreOnFailure,
+                    deleteOnFailure = deleteOnFailure,
+                    onDelivered = onDelivered,
+                )
             }
         ) {
             pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
@@ -1499,9 +1531,11 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingScreenshot?.attachment) + attachments
         if (mustHold) {
             pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
+            if (deleteOnFailure) attachments.forEach { AttachmentStaging.delete(it) }
             applyImmediate {
                 it.copy(error = trf("Attachment failed: %s", tr("Gateway connection is unavailable.")))
             }
+            onDelivered?.invoke(false)
             return
         }
         val wasBusy = _source.value.busy
@@ -1509,11 +1543,17 @@ class ChatViewModel(
             ChatReducer.userSent(it, outbound, attachments = allAttachments)
         }
         val localId = _source.value.messages.last().id
-        _composer.value = ""
-        _replyReference.value = null
-        _attachments.value = emptyList()
-        refreshSuggestions("")
-        viewModelScope.launch {
+        if (restoreOnFailure) {
+            _composer.value = ""
+            _replyReference.value = null
+            _attachments.value = emptyList()
+            refreshSuggestions("")
+        }
+        val reported = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun report(ok: Boolean) {
+            if (reported.compareAndSet(false, true)) onDelivered?.invoke(ok)
+        }
+        val job = viewModelScope.launch {
             var stagedImages: List<String> = emptyList()
             var target = ids.live ?: ids.stored
             try {
@@ -1529,6 +1569,7 @@ class ChatViewModel(
                 val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
                 deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths)
+                report(true)
             } catch (t: Throwable) {
                 if (target.isNotBlank()) {
                     stagedImages.forEach { path -> runCatching { connection.detachImage(target, path) } }
@@ -1541,13 +1582,21 @@ class ChatViewModel(
                         busy = wasBusy,
                     )
                 }
-                _composer.value = draft
-                _replyReference.value = reference
-                _attachments.value = attachments
-                pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
-                refreshSuggestions(draft)
+                if (restoreOnFailure) {
+                    _composer.value = draft
+                    _replyReference.value = reference
+                    _attachments.value = attachments
+                    pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
+                    refreshSuggestions(draft)
+                } else if (deleteOnFailure) {
+                    attachments.forEach { AttachmentStaging.delete(it) }
+                }
+                report(false)
                 if (t is CancellationException) throw t
             }
+        }
+        if (onDelivered != null) {
+            job.invokeOnCompletion { cause -> if (cause != null) report(false) }
         }
     }
 
@@ -3177,11 +3226,11 @@ class ChatViewModel(
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
-            val dashboardProfile = credentials?.profile
+            val dashboardProfile = profile?.trim()?.ifEmpty { null } ?: credentials?.profile
             val initialMessages = if (cache != null && dashboard != null && dashboardProfile != null) {
                 val cached = cache.loadTranscript(dashboard, dashboardProfile, stored)?.messages.orEmpty()
                     .filterNot { HermesNotice.levelFromDisplayKind(it.displayKind) != null }
-                cache.localNotes.mergeInto(dashboard, profile?.ifBlank { null } ?: dashboardProfile, setOf(stored), cached)
+                cache.localNotes.mergeInto(dashboard, dashboardProfile, setOf(stored), cached)
             } else {
                 emptyList()
             }
@@ -3226,7 +3275,7 @@ class ChatViewModel(
                 source = ChatSource.New(cwd = cwd, profile = profile),
                 cache = cache,
                 cacheDashboard = credentials?.baseUrl,
-                cacheProfile = credentials?.profile,
+                cacheProfile = profile?.trim()?.ifEmpty { null } ?: credentials?.profile,
                 onNotificationEvent = onNotificationEvent,
                 screenQuestions = screenQuestions,
                 dashboardIdProvider = dashboardIdProvider,

@@ -71,7 +71,11 @@ class AssistantScreenContextDeliveryTest {
 
     @Test fun `voice interaction session keeps unfocused fallback and upgrades when focused window arrives`() {
         var launched: Intent? = null
-        val session = ConduitVoiceInteractionSession(app).apply { testStore = store; startOverlay = { launched = it } }
+        val session = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = { launched = it }
+            offerScreenContext = { true }
+        }
         val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
         session.onShow(Bundle(), flags)
         val token = store.current()?.token
@@ -86,7 +90,11 @@ class AssistantScreenContextDeliveryTest {
         session.onHandleScreenshot(null)
         assertTrue(store.forToken(token)!!.screenshotDone); assertNull(store.forToken(token)!!.screenshot)
 
-        val session2 = ConduitVoiceInteractionSession(app).apply { testStore = store; startOverlay = {} }
+        val session2 = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { true }
+        }
         session2.onShow(Bundle(), flags)
         val token2 = store.current()?.token!!
         session2.onHandleScreenshot(null); assertNull(store.forToken(token2)!!.screenshot)
@@ -168,5 +176,159 @@ class AssistantScreenContextDeliveryTest {
                 AttachmentStaging.delete(attachment)
             } finally { big.recycle() }
         }
+    }
+
+    @Test fun `voice interaction session handles out-of-order windows and replaces fallback while screenshot pending`() {
+        val session = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { true }
+        }
+        val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+        session.onShow(Bundle(), flags)
+        val token = store.current()!!.token
+
+        // Highest index arrives first, unfocused, with fallback content: must NOT mark assist done.
+        session.deliverAssistWindow(index = 1, count = 2, isFocused = false, structure = null, webUri = "https://fallback.example/a")
+        assertFalse(store.forToken(token)!!.assistDone)
+        assertEquals("https://fallback.example/a", store.forToken(token)!!.screen?.url)
+
+        // Focused window arrives out of order at index 0 with real content: replaces fallback and marks assist done.
+        session.deliverAssistWindow(index = 0, count = 2, isFocused = true, structure = null, webUri = "https://focused.example/b")
+        assertTrue(store.forToken(token)!!.assistDone)
+        assertEquals("https://focused.example/b", store.forToken(token)!!.screen?.url)
+
+        // Later unfocused window cannot overwrite focused content.
+        session.deliverAssistWindow(index = 1, count = 2, isFocused = false, structure = null, webUri = "https://late.example/c")
+        assertEquals("https://focused.example/b", store.forToken(token)!!.screen?.url)
+
+        // Also verify all-empty out-of-order windows finish only after all expected indices arrive.
+        val session2 = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { true }
+        }
+        session2.onShow(Bundle(), flags)
+        val token2 = store.current()!!.token
+        session2.deliverAssistWindow(index = 1, count = 2, isFocused = false, structure = null, webUri = null)
+        assertFalse(store.forToken(token2)!!.assistDone)
+        session2.deliverAssistWindow(index = 0, count = 2, isFocused = true, structure = null, webUri = null)
+        assertTrue(store.forToken(token2)!!.assistDone)
+    }
+
+    @Test @Config(sdk = [28], application = Application::class)
+    fun `api 28 empty focused onHandleAssist waits for onHandleAssistSecondary content`() {
+        val session = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { true }
+        }
+        val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+        session.onShow(Bundle(), flags)
+        val token = store.current()!!.token
+
+        @Suppress("DEPRECATION")
+        session.onHandleAssist(null, null, null)
+        assertFalse("Empty pre-Q focused callback must not complete assist early", store.forToken(token)!!.assistDone)
+
+        @Suppress("DEPRECATION")
+        session.onHandleAssistSecondary(null, null, null, 1, 2)
+        assertTrue(store.forToken(token)!!.assistDone)
+    }
+
+    @Test fun `voice interaction session enforces offerScreenContext opt-in at capture boundary`() {
+        val session = ConduitVoiceInteractionSession(app).apply {
+            testStore = store
+            startOverlay = {}
+            offerScreenContext = { false }
+        }
+        val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+        session.onShow(Bundle(), flags)
+        val token = store.current()!!.token
+        assertFalse(store.forToken(token)!!.expectAssist)
+        assertFalse(store.forToken(token)!!.expectScreenshot)
+
+        session.deliverAssistWindow(index = 0, count = 1, isFocused = true, structure = null, webUri = "https://secret.example")
+        assertNull(store.forToken(token)!!.screen)
+
+        val shot = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        session.onHandleScreenshot(shot)
+        assertTrue("Disallowed screenshot must be recycled immediately", shot.isRecycled)
+        assertNull(store.forToken(token)!!.screenshot)
+    }
+
+    @Test fun `failed one-shot screenshot upload deletes file and never attaches to next plain prompt`() {
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun attachImage(id: String, base64: String, filename: String): String? {
+                throw IllegalStateException("Upload rejected")
+            }
+        }
+        val chat = ChatViewModel(conn, ChatIds("live-fail", "stored-fail"), ioDispatcher = Dispatchers.Unconfined)
+        store.beginSession("tok-upload-fail", expectAssist = false, expectScreenshot = true)
+        store.deliverScreenshot("tok-upload-fail", Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888))
+
+        val errorLatch = CountDownLatch(1); var sentCalled = false
+        withReadyActivity("tok-upload-fail", chat) { activity ->
+            val beforeFiles = AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet()
+            activity.sendPrompt("First with screenshot", attachScreenText = false, attachScreenshot = true, onSent = { sentCalled = true }, onError = { errorLatch.countDown() })
+            awaitUntil { errorLatch.count == 0L }
+            assertTrue(errorLatch.await(2, TimeUnit.SECONDS))
+            assertFalse(sentCalled)
+            assertTrue(chat.attachments.value.isEmpty())
+            assertEquals(beforeFiles, AttachmentStaging.directory(app).listFiles().orEmpty().map { it.name }.toSet())
+            assertTrue(base.sendCalls.isEmpty())
+
+            // Next plain prompt must send WITHOUT the previously failed screenshot.
+            var plainSent = false
+            activity.sendPrompt("Plain follow-up", attachScreenText = false, attachScreenshot = false, onSent = { plainSent = true })
+            awaitUntil { base.sendCalls.isNotEmpty() }
+            assertTrue(plainSent)
+            assertEquals(listOf("live-fail" to "Plain follow-up"), base.sendCalls)
+            assertEquals(listOf(emptyList<String>()), base.sendImages)
+        }
+    }
+
+    @Test fun `main composer send restores attachment on upload failure`() {
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun attachImage(id: String, base64: String, filename: String): String? {
+                throw IllegalStateException("Upload rejected")
+            }
+        }
+        val chat = ChatViewModel(conn, ChatIds("live-main", "stored-main"), ioDispatcher = Dispatchers.Unconfined)
+        val png = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 85, it)
+        }.toByteArray()
+        val staged = AttachmentStaging.stageScreenshot(app, png, "main.png") as StageResult.Staged
+        try {
+            chat.addAttachment(staged.attachment)
+            chat.send("With attachment")
+            awaitUntil { chat.state.value.error != null }
+            assertEquals(listOf(staged.attachment), chat.attachments.value)
+            assertEquals("With attachment", chat.composer.value)
+        } finally {
+            AttachmentStaging.delete(staged.attachment)
+        }
+    }
+
+    @Test fun `forNew passes explicit profile to createSession and emits TurnStarted`() {
+        val createdProfiles = mutableListOf<String?>()
+        val events = mutableListOf<ChatNotificationEvent>()
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun createSession(profile: String?): ChatIds {
+                createdProfiles += profile
+                return ChatIds("live-work", "stored-work")
+            }
+        }
+        val chat = ChatViewModel.forNew(conn, profile = "work", onNotificationEvent = { events += it })
+        awaitUntil { chat.resolvedIds.value.live == "live-work" }
+        assertEquals(listOf("work"), createdProfiles)
+        assertEquals("default", base.savedCredentials()?.profile ?: "default")
+        chat.send("Hello work")
+        awaitUntil { events.any { it is ChatNotificationEvent.TurnStarted } }
+        val started = events.filterIsInstance<ChatNotificationEvent.TurnStarted>().single()
+        assertEquals("work", started.profile)
     }
 }

@@ -78,4 +78,15 @@ class PendingVoiceLaunchTest {
         launch.request()
         assertEquals(null, launch.take(profile = "atlas", dashboardId = "dash-2")!!.profile)
     }
+
+    @Test
+    fun sessionIdBindingLeavesRequestPendingForOtherChats() {
+        launch.request(profile = "work", dashboardId = "dash-1", sessionId = "stored-7")
+        assertFalse(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = "stored-9"))
+        assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-9"))
+
+        assertTrue(launch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = "stored-7"))
+        assertEquals("stored-7", launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-7")?.sessionId)
+        assertNull(launch.take(profile = "work", dashboardId = "dash-1", sessionId = "stored-7"))
+    }
 }

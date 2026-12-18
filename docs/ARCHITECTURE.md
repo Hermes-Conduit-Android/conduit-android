@@ -281,7 +281,8 @@ records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, 
 `NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
 transports. `VisibleChat` tracks the active chat (including canonical Bot Chat aliases and `workRef`), the wide-screen
 `BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), an assistant
-overlay slot that shadows the base chat while the overlay is active, and any open `GroupRoomScreen` independently (with
+overlay slot that shadows the base chat while the overlay is active (suppressing only non-waiting reply pushes since the
+overlay cannot answer approval/input cards), and any open `GroupRoomScreen` independently (with
 dashboard and owner guards) so incoming pushes never interrupt the surface currently on screen. `ChatOnScreenSync` layers the
 same overlay claim over the base host hold and restores or releases the base hold when the overlay clears.
 

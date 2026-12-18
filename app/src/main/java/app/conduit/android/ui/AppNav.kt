@@ -418,9 +418,7 @@ fun AppNav(
             onScreenStored = onScreen,
             botWorkStore = app.botWorkStore,
             onAlreadyOnScreen = { link ->
-                if (VoiceLaunch.take(profile = link.profile, dashboardId = app.dashboardRegistry.activeId())) {
-                    VoiceLaunch.requests.tryEmit(Unit)
-                }
+                dispatchAlreadyOnScreenVoiceLaunch(link, app.dashboardRegistry.activeId())
             },
         ) { nav.navigate(it) }
     }
@@ -1365,7 +1363,7 @@ private fun ChatRoute(
         onDispose {
             val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
             if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
-            if (viewModel.loading.value) VoiceLaunch.take()
+            if (viewModel.loading.value) VoiceLaunch.take(sessionId = latestSid.ifBlank { null })
             app.wake.refresh()
         }
     }
@@ -1717,6 +1715,21 @@ internal fun sessionLinkRoute(link: ConduitSessionLink, onScreenStored: String?)
  * [SessionManagement.shouldSkipCatalogRefreshForOpen] returns true and [onCatalogRefresh] is
  * skipped so the workstream resumes directly by session ID.
  */
+internal fun dispatchAlreadyOnScreenVoiceLaunch(link: ConduitSessionLink, dashboardId: String?) {
+    if (link.sessionId.isNotBlank()) {
+        // Leave the request pending until the destination chat itself subscribes and consumes it.
+        if (VoiceLaunch.sessionRequests.subscriptionCount.value > 0 &&
+            VoiceLaunch.matchesPending(profile = link.profile, dashboardId = dashboardId, sessionId = link.sessionId)
+        ) {
+            VoiceLaunch.sessionRequests.tryEmit(link.sessionId)
+        }
+    } else if (VoiceLaunch.requests.subscriptionCount.value > 0 &&
+        VoiceLaunch.take(profile = link.profile, dashboardId = dashboardId)
+    ) {
+        VoiceLaunch.requests.tryEmit(Unit)
+    }
+}
+
 internal fun openSessionLink(
     onScreenStored: String?,
     botWorkStore: BotWorkStore? = null,
@@ -1820,7 +1833,7 @@ private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
 private fun chatViewModelFactory(create: () -> ChatViewModel) =
     viewModelFactory { initializer { create() } }
 
-private fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
+internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
     when (event) {
         is ChatNotificationEvent.ApprovalSettled -> app.pushNotifier.clearApproval(
             profile = event.profile,

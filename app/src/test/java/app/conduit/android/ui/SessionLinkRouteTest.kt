@@ -5,7 +5,10 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.After
@@ -18,7 +21,10 @@ class SessionLinkRouteTest {
     private val id = "20261009_160855_d213a4"
 
     @After
-    fun tearDown() = SessionLinkBus.consume()
+    fun tearDown() {
+        SessionLinkBus.consume()
+        VoiceLaunch.clear()
+    }
 
     @Test
     fun routeIsTheStoredChatRoute() {
@@ -114,5 +120,31 @@ class SessionLinkRouteTest {
         assertEquals(emptyList<String>(), opened)
         assertEquals(link, alreadyOnScreen)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun alreadyOnScreenVoiceLaunchLeavesRequestPendingUntilDestinationSubscribes() = runBlocking {
+        val link = ConduitSessionLink(id, "work", dashboard = "dash-1")
+        VoiceLaunch.request(profile = "work", dashboardId = "dash-1", sessionId = id)
+
+        // No receiver subscribed (e.g. target chat still loading): request must stay pending.
+        dispatchAlreadyOnScreenVoiceLaunch(link, "dash-1")
+        assertEquals(true, VoiceLaunch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = id))
+
+        // Once subscribed, emit the session id without consuming it before broadcast.
+        val emitted = mutableListOf<String>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            VoiceLaunch.sessionRequests.collect { emitted += it }
+        }
+        try {
+            dispatchAlreadyOnScreenVoiceLaunch(link, "dash-1")
+            yield()
+            assertEquals(listOf(id), emitted)
+            assertEquals(true, VoiceLaunch.matchesPending(profile = "work", dashboardId = "dash-1", sessionId = id))
+            assertEquals(false, VoiceLaunch.take(profile = "work", dashboardId = "dash-1", sessionId = "other-chat"))
+            assertEquals(true, VoiceLaunch.take(profile = "work", dashboardId = "dash-1", sessionId = id))
+        } finally {
+            job.cancel()
+        }
     }
 }

@@ -93,7 +93,7 @@ optionally their own notification relay).
 | Health data (per groups above) | No | Yes — user's Hermes server only, sealed end to end | Yes | Yes — per-group opt-in, off by default |
 | Messages / user-generated content | No | Yes — the user's Hermes server; model providers it is configured with (its own policies apply) | Yes for HTTPS dashboards; `http://` only for private/LAN/Tailscale addresses with an in-app warning | Yes — only when the user sends |
 | Voice recordings | No | Yes — user's Hermes server speech service or phone recognizer, only when the user uses dictation/voice | Yes (same rule) | Yes |
-| Screen context (screen text / screenshot from Android assist) | No | Yes — only to the user's Hermes server, only after the user enables the screen-context setting and opts in per turn; never logged or stored on disk before send | Yes (same rule) | Yes — off by default, opt-in per turn |
+| Screen context (screen text / screenshot from Android assist) | No | Yes — only to the user's Hermes server, only after the user enables **Offer screen context** and opts in per turn; unsent captures stay in RAM only, submitted screen text enters normal conversation history/cache | Yes (same rule) | Yes — off by default, opt-in per turn |
 | Device or other IDs (FCM token) | No | Yes — Google Firebase and the notification relay **the user pairs** (their own instance), only when notifications are turned on | Yes | Yes |
 | Personal info / account | No | Dashboard username/password are sent only to the user's own dashboard for sign-in | Yes (same rule) | Yes |
 
@@ -109,10 +109,14 @@ optionally their own notification relay).
 The default digital assistant feature adds **no new dangerous permissions**.
 It reuses `RECORD_AUDIO` only when the user starts a voice conversation and
 declares the system-role bind permission (`BIND_VOICE_INTERACTION`) on its
-assistant services. Screen text and
-screenshots from Android's assist framework are RAM-only, scrubbed of password /
-OTP / hidden nodes, and sent only after the user opts in per turn; lock-screen use
-is off by default and disabled under App Lock.
+assistant services. Unsent screen text and screenshots from Android's assist
+framework are RAM-only (and collection is skipped unless **Offer screen
+context** is on while signed in and unlocked). Password, OTP, payment, and
+hidden nodes are skipped in extracted screen text when apps mark them;
+screenshots are **not redacted** and may show visible sensitive content.
+Submitted screen text enters normal conversation history and the on-device
+transcript cache, and opted-in captures are sent only after the user opts in per
+turn; lock-screen use is off by default and disabled under App Lock.
 
 ## 3. Content rating (IARC) — suggested answers
 
@@ -142,8 +146,9 @@ is off by default and disabled under App Lock.
 > Digital assistant: Settings > Voice > Digital assistant shows the current
 > default-assistant status, **Set as default assistant**, **Open assistant
 > settings**, and **Try assistant overlay**. Screen context is off by default;
-> even when enabled it is only offered as opt-in chips per turn, and passwords,
-> OTP fields, and hidden views are skipped.
+> even when enabled it is only offered as opt-in chips per turn; password, OTP,
+> payment, and hidden views are skipped in extracted screen text when apps mark
+> them, while screenshots are not redacted and may show visible sensitive content.
 
 ## 5. Target audience & category declarations
 

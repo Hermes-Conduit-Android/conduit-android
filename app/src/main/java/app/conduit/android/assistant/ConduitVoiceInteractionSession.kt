@@ -1,5 +1,6 @@
 package app.conduit.android.assistant
 
+import android.app.KeyguardManager
 import android.app.assist.AssistContent
 import android.app.assist.AssistStructure
 import android.content.Context
@@ -32,20 +33,28 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     private var token: String? = null
     private var finished = false
     private var receivedFocusedAssist = false
+    private val receivedWindowIndices = LinkedHashSet<Int>()
+    private var expectedWindowCount = 0
     internal var testStore: AssistantContextStore? = null
     internal var startOverlay: ((Intent) -> Unit)? = null
+    internal var offerScreenContext: (() -> Boolean)? = null
     private val contextStore get() = testStore ?: (context.applicationContext as? ConduitApp)?.assistantContext
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) { super.onPrepareShow(args, showFlags); setUiEnabled(false) }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        handler.removeCallbacks(finishRunnable); finished = false; receivedFocusedAssist = false
+        handler.removeCallbacks(finishRunnable)
+        finished = false
+        receivedFocusedAssist = false
+        receivedWindowIndices.clear()
+        expectedWindowCount = 0
         val store = contextStore ?: return
         val sessionToken = UUID.randomUUID().toString()
         token = sessionToken
-        val expectAssist = showFlags and SHOW_WITH_ASSIST != 0
-        val expectScreenshot = showFlags and SHOW_WITH_SCREENSHOT != 0
+        val allowContext = canCollectScreenContext()
+        val expectAssist = allowContext && (showFlags and SHOW_WITH_ASSIST != 0)
+        val expectScreenshot = allowContext && (showFlags and SHOW_WITH_SCREENSHOT != 0)
         store.beginSession(sessionToken, expectAssist, expectScreenshot)
         val intent = Intent(context, AssistantActivity::class.java).apply {
             action = Intent.ACTION_ASSIST; putExtra(AssistantActivity.EXTRA_TOKEN, sessionToken)
@@ -62,10 +71,28 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onHandleAssist(data: Bundle?, structure: AssistStructure?, content: AssistContent?) =
-        deliverAssistWindow(0, 1, isFocused = true, structure, content?.webUri?.toString())
+    override fun onHandleAssist(data: Bundle?, structure: AssistStructure?, content: AssistContent?) {
+        // Pre-Q delivers secondary windows separately without a total count in this callback,
+        // so pass 0 (unknown) and wait for secondary content or timeout if focused is empty.
+        val count = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) 0 else 1
+        deliverAssistWindow(0, count, isFocused = true, structure, content?.webUri?.toString())
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onHandleAssistSecondary(
+        data: Bundle?,
+        structure: AssistStructure?,
+        content: AssistContent?,
+        index: Int,
+        count: Int,
+    ) = deliverAssistWindow(index, count, isFocused = false, structure, content?.webUri?.toString())
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
+        val current = token?.let { contextStore?.forToken(it) }
+        if (current == null || !current.expectScreenshot || !canCollectScreenContext()) {
+            screenshot?.recycle()
+            return
+        }
         deliver({ it.screenshotDone && it.screenshot != null }) { store, id -> store.deliverScreenshot(id, screenshot) }
     }
 
@@ -73,14 +100,33 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     override fun onDestroy() { handler.removeCallbacks(finishRunnable); super.onDestroy() }
 
     internal fun deliverAssistWindow(index: Int, count: Int, isFocused: Boolean, structure: AssistStructure?, webUri: String?) {
-        val extracted = extractScreenContext(context, structure, webUri)
-        val hasContent = extracted?.hasContent == true
+        val activeToken = token ?: return
+        val current = contextStore.takeIf { !finished }?.forToken(activeToken) ?: return
+        if (!current.expectAssist || !canCollectScreenContext()) return
         // Keep focused window's content over unfocused siblings without dropping multi-window fallbacks.
         if (receivedFocusedAssist && !isFocused) return
-        val markDone = count <= 1 || index + 1 >= count || (isFocused && hasContent)
+        if (count > expectedWindowCount) expectedWindowCount = count
+        if (index >= 0) receivedWindowIndices += index
+        val extracted = extractScreenContext(context, structure, webUri)
+        val hasContent = extracted?.hasContent == true
+        val allWindowsReceived = expectedWindowCount > 0 && receivedWindowIndices.size >= expectedWindowCount
+        val markDone = allWindowsReceived || (isFocused && hasContent)
         if (!hasContent && !markDone) return
-        val delivered = deliver({ it.assistDone && it.screen?.hasContent == true }) { store, id -> store.deliverAssist(id, extracted, markDone) }
+        val delivered = deliver({ receivedFocusedAssist && it.assistDone }) { store, id -> store.deliverAssist(id, extracted, markDone) }
         if (delivered && isFocused && hasContent) receivedFocusedAssist = true
+    }
+
+    private fun canCollectScreenContext(): Boolean {
+        offerScreenContext?.let { return it() }
+        val conduit = context.applicationContext as? ConduitApp
+        val prefs = conduit?.assistantPrefs ?: AssistantPrefs(context)
+        if (!prefs.offerScreenContext) return false
+        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return false
+        if (conduit != null) {
+            val creds = conduit.credentialStore.load() ?: conduit.connection.savedCredentials() ?: return false
+            if (conduit.appLock.locked.value || conduit.appLock.needsUnlock(creds)) return false
+        }
+        return true
     }
 
     private fun deliver(alreadyDone: (AssistantContextSnapshot) -> Boolean, send: (AssistantContextStore, String) -> Boolean): Boolean {

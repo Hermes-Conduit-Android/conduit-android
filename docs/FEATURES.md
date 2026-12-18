@@ -700,12 +700,17 @@ dispersion, trailing aurora wake, and bezel catchlights sweeping across the
 display while the bottom canvas and orb settle into place, collapsing to a
 gentle opacity fade under Reduce Motion). It starts a
 conversation in a new chat by default (or a
-bot's Bot Chat, configurable with the bot/profile picker) and reuses Conduit's
-shared connection, `ChatViewModel`, dictation/TTS stack, markdown rendering,
-and attachments. While the overlay is open its chat is treated as on screen for
-notifications, so a reply to the assistant conversation does not also post a
-"Hermes finished responding" notification; closing the overlay or opening the
-chat in Conduit lifts that hold for future turns.
+bot's Bot Chat, configurable with the bot/profile picker locally without
+switching the dashboard's active credentials) and reuses Conduit's shared
+connection, `ChatViewModel`, dictation/TTS stack, markdown rendering, and
+attachments. Turns sent from the overlay start background progress tracking via
+`handleChatNotification` / `LiveTurnController`; while the overlay is open its
+chat is treated as on screen for reply notifications, so a reply to the
+assistant conversation does not also post a "Hermes finished responding"
+notification (actionable approval/input waiting alerts that the overlay cannot
+answer are not suppressed locally). Closing the overlay or opening the chat in
+Conduit lifts that hold so progress and completion notifications work normally
+for background turns.
 
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
@@ -727,12 +732,19 @@ chat in Conduit lifts that hold for future turns.
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework
   (and show a direct link to Android's Digital assistant settings if Android's
-  own screen text or screenshot toggles are turned off). Nothing is captured to
-  disk or sent until you enable a chip for that turn and submit. Passwords,
-  PINs, OTP/card autofill fields, and hidden views are skipped; only
-  `http`/`https` URLs are kept; text is capped at 8,000 characters. Screen text
-  is sent only to your Hermes server with your prompt, and `FLAG_SECURE` windows
-  return no screenshot.
+  own screen text or screenshot toggles are turned off). Collection is skipped
+  when **Offer screen context** is off, when signed out, when App Lock is
+  locked, or on the lock screen. Unsent captures stay in memory only, and
+  nothing is written to disk or sent until you enable a chip for that turn and
+  submit (a failed screenshot upload deletes the staged file and never carries
+  over to the next prompt). Password, PIN, OTP/payment autofill fields, and
+  hidden views are skipped in **extracted screen text** when apps mark their
+  input type or autofill hints; **screenshots are not redacted** and may
+  contain anything visible on screen. Only `http`/`https` URLs are kept, and
+  screen text is capped at 8,000 characters. Submitted screen text and
+  screenshots go only to your Hermes server with your prompt (and submitted
+  screen text becomes part of the saved conversation and transcript cache).
+  `FLAG_SECURE` windows return no screenshot.
 - **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
   **Unlock Conduit** gate with no chat history, connection, or screen context
   until unlocked. Signed-out installs show **Conduit isn't signed in** with

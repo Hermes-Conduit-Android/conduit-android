@@ -30,13 +30,8 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var held by remember { mutableStateOf(AssistantRole.isHeld(context)) }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
-    LifecycleResumeEffect(Unit) {
-        held = AssistantRole.isHeld(context)
-        appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true
-        systemAccess = AssistantRole.systemScreenAccess(context)
-        onPauseOrDispose {}
-    }
-    val activeProfile = remember(app) { app?.connection?.savedCredentials()?.profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default" }
+    fun readActiveProfile() = app?.connection?.savedCredentials()?.profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
+    var activeProfile by remember { mutableStateOf(readActiveProfile()) }
     var startWith by remember { mutableStateOf(prefs.startWith) }
     var target by remember { mutableStateOf(prefs.conversationTarget) }
     var selectedProfile by remember { mutableStateOf(prefs.conversationProfile ?: activeProfile) }
@@ -46,6 +41,18 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var speakReplies by remember { mutableStateOf(prefs.speakTypedReplies) }
     var offerScreenContext by remember { mutableStateOf(prefs.offerScreenContext) }
     var allowOnLockScreen by remember { mutableStateOf(prefs.allowOnLockScreen) }
+    LifecycleResumeEffect(Unit) {
+        held = AssistantRole.isHeld(context)
+        appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true
+        systemAccess = AssistantRole.systemScreenAccess(context)
+        val latestActive = readActiveProfile()
+        activeProfile = latestActive
+        selectedProfile = prefs.conversationProfile ?: latestActive
+        speakReplies = prefs.speakTypedReplies
+        offerScreenContext = prefs.offerScreenContext
+        allowOnLockScreen = prefs.allowOnLockScreen
+        onPauseOrDispose {}
+    }
     LaunchedEffect(app) {
         val conduit = app ?: return@LaunchedEffect
         profiles = runCatchingDashboard { conduit.conduitConnection.profiles() }.getOrDefault(emptyList())
@@ -94,7 +101,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
             AssistantSection(tr("Screen context & lock screen")) {
                 SettingsToggleRow(
                     title = tr("Offer screen context"),
-                    subtitle = tr("Offer the current screen's text or a screenshot in the assistant overlay. Nothing is sent unless you turn it on for that turn; passwords, OTP fields and hidden views are skipped."),
+                    subtitle = tr("Offer the current screen's text or a screenshot in the assistant overlay. Nothing is sent unless you turn it on for that turn. Password, OTP, and payment fields and hidden views are skipped in extracted screen text when apps mark them, but screenshots are not redacted and may include visible sensitive content."),
                     icon = Icons.Rounded.PhotoCamera, iconTint = ConduitColors.Accent, checked = offerScreenContext, onCheckedChange = { offerScreenContext = it; prefs.offerScreenContext = it },
                 )
                 if (offerScreenContext && systemAccess.anyDisabled) {

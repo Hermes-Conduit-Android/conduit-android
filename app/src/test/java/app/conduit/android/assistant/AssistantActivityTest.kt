@@ -125,7 +125,8 @@ class AssistantActivityTest {
             val started = shadowOf(activity).nextStartedActivity
             assertNotNull(started); assertEquals(MainActivity::class.java.name, started.component?.className)
             assertEquals("conduit://session/stored-new?profile=work", started.dataString)
-            assertTrue(VoiceLaunch.take(profile = "work")); assertTrue(activity.isFinishing)
+            assertFalse(VoiceLaunch.take(profile = "work", sessionId = "other-chat"))
+            assertTrue(VoiceLaunch.take(profile = "work", sessionId = "stored-new")); assertTrue(activity.isFinishing)
             assertNull(store.current()); assertFalse(VisibleChat.matches("stored-new", null, "work"))
         }
     }
@@ -161,7 +162,8 @@ class AssistantActivityTest {
         withActivity("token-visible") { activity ->
             activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false; idle()
             assertTrue(VisibleChat.matches("stored-7", null, "work"))
-            assertTrue(VisibleChat.matches("live-7", null, "work", isWaiting = true))
+            // Overlay cannot answer approvals/input prompts, so waiting alerts are not suppressed.
+            assertFalse(VisibleChat.matches("live-7", null, "work", isWaiting = true))
             assertFalse(VisibleChat.matches("stored-7", null, "other"))
             assertFalse(VisibleChat.matches("other-chat", null, "work"))
             assertEquals("work" to setOf("live-7", "stored-7"), shown.last())
@@ -174,7 +176,10 @@ class AssistantActivityTest {
         allowReady(); screenContext("token-new-chat")
         val sessionGate = CompletableDeferred<ChatIds>()
         val base = FakeConnection()
-        val conn = object : ConduitConnection by base { override suspend fun createSession() = sessionGate.await() }
+        val conn = object : ConduitConnection by base {
+            override suspend fun createSession() = sessionGate.await()
+            override suspend fun createSession(profile: String?): ChatIds = sessionGate.await()
+        }
         val chat = ChatViewModel(conn, ChatIds(null, ""), source = ChatSource.New(profile = "work"), ioDispatcher = Dispatchers.Unconfined)
         val shown = mutableListOf<Pair<String, Set<String>>>()
         AssistantActivityTestHooks.onVisibleChat = { p, ids -> shown += p to ids }
@@ -204,6 +209,19 @@ class AssistantActivityTest {
             assertTrue(VisibleChat.matches("stored-10", null, "default"))
             controller.newIntent(assistIntent("token-new-intent-2")); idle()
             assertFalse(VisibleChat.matches("stored-10", null, "default"))
+        }
+    }
+
+    @Test fun selectProfileUpdatesOnlyAssistantPreference() {
+        allowReady()
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live-p", ""), source = ChatSource.New(profile = "default"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-local-profile") { activity ->
+            activity.assistantPrefs.conversationProfile = null
+            activity.session = AssistantSession(chat, "default")
+            activity.loadingConversation = false
+            activity.selectProfile("Work")
+            assertEquals("Work", activity.assistantPrefs.conversationProfile)
+            assertNull(activity.session)
         }
     }
 

@@ -216,14 +216,11 @@ class AssistantActivity : FragmentActivity() {
             try {
                 val current = activeProfile()
                 val requested = if (lockScreenMode) current else assistantPrefs.conversationProfile ?: current
-                val profile = if (requested.isNotBlank()) switchProfile(app, requested) ?: current else current
+                val (profile, remote) = resolveLocalProfile(app, current, requested)
                 val built = buildSession(app, profile)
                 if (isFinishing || isDestroyed) return@launch
                 session = built
-                profiles = SessionsViewModel.orderProfiles(
-                    runCatchingDashboard { app.conduitConnection.profiles() }.getOrDefault(emptyList()) + built.profile,
-                    listOf(built.profile),
-                )
+                profiles = SessionsViewModel.orderProfiles(remote + built.profile, listOf(built.profile))
                 loadingConversation = false
             } catch (e: CancellationException) {
                 throw e
@@ -234,25 +231,29 @@ class AssistantActivity : FragmentActivity() {
         }
     }
 
-    /** Switches to [target] and returns the profile name actually active in the credentials. */
-    private suspend fun switchProfile(app: ConduitApp, target: String): String? {
-        val creds = app.connection.savedCredentials() ?: app.credentialStore.load() ?: return null
-        if (creds.profile.equals(target, ignoreCase = true)) return creds.profile
-        val switched = creds.copy(profile = target)
-        return if (runCatchingDashboard { app.connection.switchProfile(switched); app.credentialStore.save(switched) }.isSuccess) target else null
+    /** Resolves [requested] locally without switching shared connection credentials, preserving active/remote casing. */
+    private suspend fun resolveLocalProfile(app: ConduitApp, active: String, requested: String): Pair<String, List<String>> {
+        val remote = runCatchingDashboard { app.conduitConnection.profiles() }.getOrDefault(emptyList())
+        val resolved = when {
+            requested.isBlank() -> active
+            active.equals(requested, ignoreCase = true) -> active
+            else -> remote.firstOrNull { it.equals(requested, ignoreCase = true) } ?: requested.trim()
+        }
+        return resolved to remote
     }
 
     private suspend fun buildSession(app: ConduitApp, profile: String): AssistantSession {
         val conn = app.conduitConnection; val dashId = { app.dashboardRegistry.activeId() }
+        val onNotification: (ChatNotificationEvent) -> Unit = { handleChatNotification(app, it) }
         fun vm(key: String, create: () -> ChatViewModel) = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = create() as T
         })[key, ChatViewModel::class.java]
         if (assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode) {
             resolveLinkedBotChat(conn, profile)?.let { (stored, botProfile) ->
-                return AssistantSession(vm("assistant-bot-$botProfile-$stored-$launchId") { ChatViewModel.forStored(conn, stored, app.chatCache, profile = botProfile, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, botProfile)
+                return AssistantSession(vm("assistant-bot-$botProfile-$stored-$launchId") { ChatViewModel.forStored(conn, stored, app.chatCache, profile = botProfile, onNotificationEvent = onNotification, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, botProfile)
             }
         }
-        return AssistantSession(vm("assistant-new-$profile-$launchId") { ChatViewModel.forNew(conn, cache = app.chatCache, profile = profile, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, profile)
+        return AssistantSession(vm("assistant-new-$profile-$launchId") { ChatViewModel.forNew(conn, cache = app.chatCache, profile = profile, onNotificationEvent = onNotification, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, profile)
     }
 
     internal fun selectProfile(picked: String) {
@@ -261,21 +262,13 @@ class AssistantActivity : FragmentActivity() {
         if (lockScreenMode || gate != AssistantGate.Ready || loadingConversation ||
             picked.equals(current.profile, ignoreCase = true) || state.messages.isNotEmpty() || state.busy
         ) return
-        val app = app ?: return
-        loadingConversation = true
-        errorMessage = null
+        val resolved = if (activeProfile().equals(picked, ignoreCase = true)) activeProfile() else picked.trim()
+        if (resolved.isEmpty()) return
+        assistantPrefs.conversationProfile = resolved
+        session = null
         prepareJob?.cancel()
-        prepareJob = lifecycleScope.launch {
-            if (switchProfile(app, picked) == null) {
-                loadingConversation = false
-                errorMessage = tr("Conduit couldn't switch profiles.")
-            } else {
-                assistantPrefs.conversationProfile = picked
-                session = null
-                prepareJob = null
-                prepareSession()
-            }
-        }
+        prepareJob = null
+        prepareSession()
     }
 
     internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, onError: () -> Unit = {}) {
@@ -304,7 +297,14 @@ class AssistantActivity : FragmentActivity() {
                 if (!opened || !current.chat.canSendAttachmentsNow()) {
                     AttachmentStaging.delete(staged.attachment); errorMessage = tr("Gateway connection is unavailable."); onError(); return@launch
                 }
-                current.chat.addAttachment(staged.attachment); current.chat.send(outbound); onSent()
+                val delivered = CompletableDeferred<Boolean>()
+                current.chat.sendWithOneShotAttachment(outbound, staged.attachment) { delivered.complete(it) }
+                if (delivered.await()) {
+                    onSent()
+                } else {
+                    errorMessage = current.chat.state.value.error ?: tr("Conduit couldn't prepare that screenshot.")
+                    onError()
+                }
             } finally { sendingPrompt = false }
         }
     }
@@ -338,13 +338,14 @@ class AssistantActivity : FragmentActivity() {
         val sent = chat?.state?.value?.messages?.any { it.role == Role.User } == true
         val isBotChat = assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode
         val profile = chat?.activeProfile ?: activeProfile()
-        val uri = if (chat != null && (sent || isBotChat) && sessionId.isNotBlank()) {
-            Uri.Builder().scheme("conduit").authority("session").appendPath(sessionId).apply {
+        val targetSessionId = if (chat != null && (sent || isBotChat) && sessionId.isNotBlank()) sessionId else null
+        val uri = if (targetSessionId != null) {
+            Uri.Builder().scheme("conduit").authority("session").appendPath(targetSessionId).apply {
                 if (profile.matches(PROFILE_TOKEN)) appendQueryParameter("profile", profile)
             }.build().toString()
         } else "conduit://new"
         stopVoiceForDismiss()
-        if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId())
+        if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {
             startActivity(Intent(this, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW; data = Uri.parse(uri)

@@ -269,7 +269,13 @@ object VisibleChat {
         val cleanProfile = profile.clean()
         val cleanWork = workRef.clean()
         val primary = overlay ?: shown
-        return matchesSurface(primary, incomingIds, cleanProfile, cleanWork, cleanDash) ||
+        // Overlay cannot answer approvals or input prompts, so only suppress non-waiting alerts.
+        val primaryMatches = if (overlay != null && isWaiting) {
+            false
+        } else {
+            matchesSurface(primary, incomingIds, cleanProfile, cleanWork, cleanDash)
+        }
+        return primaryMatches ||
             (overlay == null && !isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
     }
 
