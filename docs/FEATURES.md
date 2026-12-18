@@ -391,7 +391,10 @@ and the [wire-protocol notes](protocol/plan2.md).
 The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 
 - **Kanban boards.** Boards show as lanes (including review and done) with
-  quick-move between lanes, subtask progress, and meta pills. **New task /
+  quick-move between lanes, subtask progress, and meta pills. The task detail
+  sheet shows subtask progress, comment timestamps and comment/link meta
+  pills, plus linked tasks under Blocked by and Blocks that you can tap to
+  open. **New task /
   Edit task** (the composer sheet) lets you pick an assignee (the resolved
   default, one pinned roster profile, or **Parked**, which leaves the task
   unassigned by omitting the field on create), a workspace kind (**Scratch**,

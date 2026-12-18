@@ -105,6 +105,28 @@ class KanbanTest {
     }
 
     @Test
+    fun `linked tasks resolve from any lane on the board`() {
+        val board = KanbanBoard(
+            listOf(
+                KanbanColumn("todo", listOf(KanbanTask(id = "task-123456", title = "Child", status = "todo"))),
+                KanbanColumn("done", listOf(KanbanTask(id = "parent-9", title = "Parent", status = "done"))),
+            ),
+        )
+        assertEquals("Child", KanbanLinks.linkedTask("task-123456", board)?.title)
+        assertEquals("Parent", KanbanLinks.linkedTask("parent-9", board)?.title)
+        assertEquals("done", KanbanLinks.linkedTask("parent-9", board)?.status)
+    }
+
+    @Test
+    fun `unknown links resolve to null and ids shorten to six characters`() {
+        val board = KanbanBoard(listOf(KanbanColumn("todo", emptyList())))
+        assertNull(KanbanLinks.linkedTask("missing", board))
+        assertNull(KanbanLinks.linkedTask("task-123456", null))
+        assertEquals("task-1", KanbanLinks.shortId("task-123456"))
+        assertEquals("abc", KanbanLinks.shortId("abc"))
+    }
+
+    @Test
     fun `requests carry what iOS sends`() {
         val create = KanbanRequests.createTask("  Title ", " body ", 1, triage = true, assignee = resolvedAssignee(null))
         assertEquals("Title", create["title"]!!.jsonPrimitive.content)
