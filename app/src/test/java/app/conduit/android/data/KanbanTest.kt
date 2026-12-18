@@ -94,14 +94,41 @@ class KanbanTest {
                 """{"task":{"id":"t","title":"T","status":"todo"},
                     "comments":[{"id":1,"author":"me","body":"hi","created_at":5}],
                     "events":[{"id":9,"kind":"created"}],
-                    "links":{"parents":["p"],"children":["c1","c2"]}}""",
+                    "links":{"parents":["p",""],"children":["c1","","c2"]}}""",
             ),
         )!!
         assertEquals("hi", detail.comments.single().body)
+        assertEquals(5_000L, detail.comments.single().createdAt)
+        assertNull(detail.events.single().createdAt)
         assertEquals(listOf("p"), detail.parents)
-        assertEquals(2, detail.children.size)
+        assertEquals(listOf("c1", "c2"), detail.children)
         assertEquals("created", detail.events.single().kind)
         assertNull(KanbanParse.taskDetail(obj("""{"comments":[]}""")))
+    }
+
+    @Test
+    fun `timestamps normalize seconds, millis and ISO to epoch milliseconds`() {
+        val cases = listOf(
+            "1700000000" to 1_700_000_000_000L,
+            "1700000000.5" to 1_700_000_000_500L,
+            "1700000000500" to 1_700_000_000_500L,
+            "\"2023-11-14T22:13:20Z\"" to 1_700_000_000_000L,
+            "0" to null,
+            "-5" to null,
+            "\"not-a-date\"" to null,
+        )
+        for ((raw, expected) in cases) {
+            val detail = KanbanParse.taskDetail(
+                obj(
+                    """{"task":{"id":"t","title":"T","status":"todo","created_at":$raw},
+                        "comments":[{"id":"c","author":"me","body":"hi","created_at":$raw}],
+                        "events":[{"id":"e","kind":"created","created_at":$raw}]}""",
+                ),
+            )!!
+            assertEquals("task $raw", expected, detail.task.createdAt)
+            assertEquals("comment $raw", expected, detail.comments.single().createdAt)
+            assertEquals("event $raw", expected, detail.events.single().createdAt)
+        }
     }
 
     @Test
@@ -112,18 +139,16 @@ class KanbanTest {
                 KanbanColumn("done", listOf(KanbanTask(id = "parent-9", title = "Parent", status = "done"))),
             ),
         )
-        assertEquals("Child", KanbanLinks.linkedTask("task-123456", board)?.title)
-        assertEquals("Parent", KanbanLinks.linkedTask("parent-9", board)?.title)
-        assertEquals("done", KanbanLinks.linkedTask("parent-9", board)?.status)
+        assertEquals("Child", board.task("task-123456")?.title)
+        assertEquals("Parent", board.task("parent-9")?.title)
+        assertEquals("done", board.task("parent-9")?.status)
     }
 
     @Test
-    fun `unknown links resolve to null and ids shorten to six characters`() {
+    fun `unknown links resolve to null`() {
         val board = KanbanBoard(listOf(KanbanColumn("todo", emptyList())))
-        assertNull(KanbanLinks.linkedTask("missing", board))
-        assertNull(KanbanLinks.linkedTask("task-123456", null))
-        assertEquals("task-1", KanbanLinks.shortId("task-123456"))
-        assertEquals("abc", KanbanLinks.shortId("abc"))
+        assertNull(board.task("missing"))
+        assertNull((null as KanbanBoard?)?.task("task-123456"))
     }
 
     @Test
