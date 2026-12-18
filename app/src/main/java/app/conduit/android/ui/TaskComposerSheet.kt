@@ -7,10 +7,12 @@ import app.conduit.android.data.KanbanStatusPresentation
 import app.conduit.android.data.KanbanTask
 import app.conduit.android.data.KanbanTaskDraft
 import app.conduit.android.data.KanbanWorkspaceKind
+import app.conduit.android.data.initialComposerPriority
 import app.conduit.android.data.kanbanPriorityOptions
 import app.conduit.android.data.resolvedAssignee
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.data.withWorkspaceKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -87,9 +89,7 @@ fun TaskComposerSheet(
     var title by rememberSaveable(taskKey) { mutableStateOf(editingTask?.title ?: "") }
     var body by rememberSaveable(taskKey) { mutableStateOf(editingTask?.body ?: "") }
     var priority by rememberSaveable(taskKey) {
-        mutableStateOf(
-            editingTask?.priority?.takeIf { held -> kanbanPriorityOptions.any { it.value == held } } ?: 0,
-        )
+        mutableStateOf(editingTask?.initialComposerPriority() ?: 0)
     }
     var lane by rememberSaveable(taskKey) { mutableStateOf(editingTask?.status ?: initialLane) }
     var assignee by rememberSaveable(taskKey, stateSaver = jsonSaver()) {
@@ -205,10 +205,10 @@ fun TaskComposerSheet(
                         ComposerChip(
                             label = tr(presentation.displayName),
                             selected = lane == presentation.rawValue,
-                            enabled = !isSaving,
-                        ) {
                             // A lane Hermes sets itself (Running, Review) is
                             // listed for a task already in it, but can't be picked.
+                            enabled = !isSaving && presentation.isManuallySelectable,
+                        ) {
                             if (presentation.isManuallySelectable) lane = presentation.rawValue
                         }
                     }
@@ -281,7 +281,12 @@ fun TaskComposerSheet(
                                 label = label,
                                 selected = workspaceKind == kind,
                                 enabled = !isSaving,
-                            ) { workspaceKind = kind }
+                            ) {
+                                val next = KanbanTaskDraft(title, body, priority, lane, assignee, workspaceKind, workspacePath)
+                                    .withWorkspaceKind(kind)
+                                workspaceKind = next.workspaceKind
+                                workspacePath = next.workspacePath
+                            }
                         }
                     }
                     if (workspaceKind.allowsPathOverride) {
