@@ -260,7 +260,7 @@ object UpdateUrlPolicy {
 
 /** Pure policy rules for periodic checks and automatic background downloads. */
 object UpdatePolicy {
-    const val DEFAULT_REPO = "twbluenaxela/conduit-android"
+    const val DEFAULT_REPO = "Hermes-Conduit-Android/conduit-android"
     const val PERIODIC_CHECK_INTERVAL_MS: Long = 6L * 60L * 60L * 1000L
 
     /** Whether enough time has elapsed since the previous check for a background check on app open. */
