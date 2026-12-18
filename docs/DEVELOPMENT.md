@@ -285,11 +285,12 @@ currently pass with zero errors.
 ### Android unit tests
 
 Test dependencies (`app/build.gradle.kts`, versions in `gradle/libs.versions.toml`): JUnit
-4.13.2, Robolectric 4.16.1, MockWebServer (OkHttp 4.12.0), kotlinx-coroutines-test, and
-`org.json`. Tests live in `app/src/test/java/app/conduit/android/` and load fixtures from the
-classpath (for example `getResource("fixtures/$name")`).
+4.13.2, Robolectric 4.16.1, MockWebServer (OkHttp 4.12.0), kotlinx-coroutines-test,
+`org.json`, plus Compose UI testing (`androidx.compose.ui:ui-test-junit4` and debug-only
+`ui-test-manifest` via the Compose BOM). Tests live in `app/src/test/java/app/conduit/android/`
+and load fixtures from the classpath (for example `getResource("fixtures/$name")`).
 
-Two setup facts matter:
+Three setup facts matter:
 
 - **Robolectric resources are included.** `testOptions.unitTests.isIncludeAndroidResources = true`
   puts the merged manifest and resources on the unit-test classpath, as Robolectric requires.
@@ -297,6 +298,14 @@ Two setup facts matter:
   `push/PushNotifierChannelsTest.kt`, `push/UnifiedPushAndroidTest.kt`,
   `calls/IncomingCallsChannelsTest.kt`, `update/UpdateNotifierChannelsTest.kt`,
   `voice/ReplySpeakerTest.kt`, and `ui/theme/AppearanceChatPreviewPersistenceTest.kt`.
+- **Robolectric Compose UI tests use semantic assertions and pinned qualifiers.** UI tests
+  such as `ui/ApprovalCardUiTest.kt` run under `@RunWith(RobolectricTestRunner::class)` with
+  `@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")` (`sdk = [35]`
+  matches Robolectric 4.16.1; `Application::class` skips `AndroidKeyStore` in `ConduitApp`) and
+  `androidx.compose.ui.test.junit4.v2.createComposeRule()` (the Compose BOM's non-deprecated v2
+  rule). Because `ui-test-manifest` is `debugImplementation`, run Compose UI tests via
+  `:app:testDebugUnitTest`, asserting layout visibility through semantics (`assertIsDisplayed()`)
+  rather than pixel or golden-image comparisons.
 - **MockWebServer socket tests run a real local server.** Many `data/*ApiTest.kt` classes plus
   `net/RpcSocketTest.kt`, `net/DashboardHttpTest.kt`, and `data/ConnectionTest.kt` start an
   OkHttp `MockWebServer` and exercise real HTTP/WebSocket traffic against it. They need a
