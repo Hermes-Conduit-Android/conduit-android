@@ -4,8 +4,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.Locale
+import kotlin.math.roundToLong
+
+private fun Long?.isExpired(nowMs: Long): Boolean = this != null && this <= nowMs
 
 /** One quota window of a provider (iOS `ProviderQuotaWindow`). */
 data class QuotaWindow(
@@ -18,7 +21,7 @@ data class QuotaWindow(
 
     /** Null once the window's reset has passed. */
     fun current(nowMs: Long): QuotaWindow? =
-        if (resetsAtEpochMs != null && resetsAtEpochMs <= nowMs) null else this
+        if (resetsAtEpochMs.isExpired(nowMs)) null else this
 }
 
 enum class QuotaAccountState(val wire: String) {
@@ -29,7 +32,7 @@ enum class QuotaAccountState(val wire: String) {
 
     companion object {
         fun fromWire(value: String?): QuotaAccountState =
-            entries.firstOrNull { it.wire == value?.trim()?.lowercase() } ?: UNKNOWN
+            entries.firstOrNull { it.wire == value?.trim()?.lowercase(Locale.ROOT) } ?: UNKNOWN
     }
 }
 
@@ -43,7 +46,7 @@ data class QuotaAccount(
 ) {
     /** Once a limited account's reset has passed it becomes unknown with no reset; windows are kept. */
     fun current(nowMs: Long): QuotaAccount =
-        if (state == QuotaAccountState.LIMITED && resetsAtEpochMs != null && resetsAtEpochMs <= nowMs) {
+        if (state == QuotaAccountState.LIMITED && resetsAtEpochMs.isExpired(nowMs)) {
             copy(state = QuotaAccountState.UNKNOWN, resetsAtEpochMs = null)
         } else this
 }
@@ -62,7 +65,7 @@ data class ProviderQuotaSummary(val left: Double?, val resetsAtEpochMs: Long?) {
     val alert: Alert?
         get() = when {
             isLimited -> Alert.OUT
-            left != null && left < 0.2 -> Alert.LOW
+            left != null && left < ProviderQuota.LOW_THRESHOLD -> Alert.LOW
             else -> null
         }
 }
@@ -79,9 +82,11 @@ data class ProviderQuota(
         accounts = accounts.map { it.current(nowMs) },
         limit = when (val limit = limit) {
             is ProviderRateLimit.Account ->
-                limit.takeUnless { it.resetsAtEpochMs != null && it.resetsAtEpochMs <= nowMs }
-            is ProviderRateLimit.Models ->
-                limit.copy(models = limit.models.filterValues { it == null || it > nowMs })
+                limit.takeUnless { it.resetsAtEpochMs.isExpired(nowMs) }
+            is ProviderRateLimit.Models -> {
+                val models = limit.models.filterValues { !it.isExpired(nowMs) }
+                models.takeIf { it.isNotEmpty() }?.let { limit.copy(models = it) }
+            }
             null -> null
         },
     )
@@ -98,17 +103,16 @@ data class ProviderQuota(
         if (accounts.isNotEmpty()) {
             val best = accounts.mapNotNull { account ->
                 if (account.state != QuotaAccountState.READY && account.state != QuotaAccountState.UNKNOWN) return@mapNotNull null
-                val window = account.windows.mapNotNull { it.current(nowMs) }.tightest() ?: return@mapNotNull null
-                window
-            }.sortedWith(accountOrder).firstOrNull()
+                account.windows.mapNotNull { it.current(nowMs) }.summaryWindow() ?: return@mapNotNull null
+            }.minWithOrNull(accountOrder)
             if (best != null) return ProviderQuotaSummary(best.left, best.resetsAtEpochMs)
-            val earliest = accounts.filter { it.state == QuotaAccountState.LIMITED }.mapNotNull { it.resetsAtEpochMs }.minOrNull()
-            return ProviderQuotaSummary(left = null, resetsAtEpochMs = earliest)
+            if (accounts.all { it.state == QuotaAccountState.LIMITED }) {
+                val earliest = accounts.mapNotNull { it.resetsAtEpochMs }.minOrNull()
+                return ProviderQuotaSummary(left = null, resetsAtEpochMs = earliest)
+            }
         }
 
-        val nonModel = quota.windows.filter { it.scope != "model" }
-        val windows = if (nonModel.isNotEmpty()) nonModel else quota.windows
-        val tightest = windows.tightest() ?: return null
+        val tightest = quota.windows.summaryWindow() ?: return null
         return ProviderQuotaSummary(tightest.left, tightest.resetsAtEpochMs)
     }
 
@@ -117,7 +121,10 @@ data class ProviderQuota(
         val quota = current(afterMs)
         val resets = mutableListOf<Long>()
         quota.windows.mapNotNullTo(resets) { it.resetsAtEpochMs }
-        quota.accounts.mapNotNullTo(resets) { it.resetsAtEpochMs }
+        quota.accounts.filter { it.state != QuotaAccountState.UNAVAILABLE }.forEach { account ->
+            account.resetsAtEpochMs?.let { resets += it }
+            account.windows.mapNotNullTo(resets) { it.resetsAtEpochMs }
+        }
         when (val limit = quota.limit) {
             is ProviderRateLimit.Account -> limit.resetsAtEpochMs?.let { resets += it }
             is ProviderRateLimit.Models -> limit.models.values.filterNotNullTo(resets)
@@ -128,6 +135,8 @@ data class ProviderQuota(
 
     companion object {
         const val LOW_THRESHOLD = 0.2
+
+        private val MODEL_SCOPES = setOf("model", "models")
 
         /**
          * Parse one provider row of `/api/model/options`: `usage.windows`,
@@ -189,13 +198,14 @@ data class ProviderQuota(
             val text = primitive.content.trim()
             val number = text.toDoubleOrNull()
             if (number != null) {
-                if (!number.isFinite()) return null
-                return if (number < 10_000_000_000.0) (number * 1000.0).toLong() else number.toLong()
+                if (!number.isFinite() || number <= 0.0) return null
+                val isSeconds = number < 10_000_000_000.0
+                val limit = if (isSeconds) 1_000_000_000_000.0 else 1_000_000_000_000_000.0
+                if (number > limit) return null
+                return if (isSeconds) (number * 1000.0).roundToLong() else number.roundToLong()
             }
             if (!primitive.isString) return null
-            return runCatching { Instant.parse(text).toEpochMilli() }
-                .recoverCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }
-                .getOrNull()
+            return runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
         }
 
         private fun JsonElement?.textOrNull(): String? =
@@ -203,6 +213,13 @@ data class ProviderQuota(
 
         private fun JsonElement?.numberOrNull(): Double? =
             (this as? JsonPrimitive)?.content?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+        private fun List<QuotaWindow>.summaryWindow(): QuotaWindow? {
+            val nonModel = filterNot { window ->
+                window.scope?.trim()?.lowercase(Locale.ROOT) in MODEL_SCOPES
+            }
+            return (if (nonModel.isNotEmpty()) nonModel else this).tightest()
+        }
 
         private fun List<QuotaWindow>.tightest(): QuotaWindow? = minWithOrNull(tightestOrder)
 

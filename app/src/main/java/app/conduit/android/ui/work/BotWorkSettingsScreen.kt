@@ -63,6 +63,7 @@ import app.conduit.android.data.BotWorkSettings
 import app.conduit.android.data.HelperModelSlot
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.ReasoningLevel
+import app.conduit.android.data.rowNamed
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.Haptics
@@ -418,9 +419,6 @@ class BotWorkSettingsController(
             val detail = listOfNotNull(providerTitle, reasoning).joinToString(" · ").ifEmpty { null }
             return modelLabel to detail
         }
-
-        internal fun List<ProviderInfo>.rowNamed(provider: String): ProviderInfo? =
-            firstOrNull { it.name == provider } ?: firstOrNull { it.matches(provider) }
     }
 }
 

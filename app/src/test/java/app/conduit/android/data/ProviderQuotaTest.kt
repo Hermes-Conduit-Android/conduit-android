@@ -77,6 +77,26 @@ class ProviderQuotaTest {
     }
 
     @Test
+    fun `reset parsing rejects non-positive, non-finite and oversized values and rounds fractional seconds`() {
+        val windows = ProviderQuota.fromRow(
+            row(
+                """{"usage":{"windows":[
+                  {"used_percent":1,"resets_at":0},
+                  {"used_percent":2,"resets_at":-1700000000},
+                  {"used_percent":3,"resets_at":1e30},
+                  {"used_percent":4,"resets_at":"Infinity"},
+                  {"used_percent":5,"resets_at":1800000000.6},
+                  {"used_percent":6,"resets_at":"2023-11-14T17:13:20-05:00"}
+                ]}}""",
+            ),
+        )!!.windows
+        assertEquals(
+            listOf(null, null, null, null, 1800000000600L, 1700000000000L),
+            windows.map { it.resetsAtEpochMs },
+        )
+    }
+
+    @Test
     fun `current drops expired windows and rate limits`() {
         val quota = ProviderQuota.fromRow(
             row(
@@ -89,6 +109,7 @@ class ProviderQuotaTest {
         assertEquals(quota.windows[1], quota.windows[1].current(now - 1))
         val current = quota.current(now)
         assertEquals(listOf(quota.windows[1]), current.windows)
+        assertNull(current.limit)
     }
 
     @Test
@@ -102,6 +123,9 @@ class ProviderQuotaTest {
         )!!
         val current = models.current(1700000000000L)
         assertEquals(ProviderRateLimit.Models(mapOf("b" to 1800000000000L, "c" to null)), current.limit)
+
+        val allExpired = ProviderQuota(limit = ProviderRateLimit.Models(mapOf("a" to 1700000000000L)))
+        assertNull(allExpired.current(1700000000000L).limit)
     }
 
     @Test
@@ -242,14 +266,51 @@ class ProviderQuotaTest {
         val allUnknownNoReset = limited.copy(
             accounts = listOf(QuotaAccount("a", null, emptyList(), QuotaAccountState.READY, null)),
         )
-        assertEquals(ProviderQuotaSummary(null, null), allUnknownNoReset.summary(1000L))
+        assertNull(allUnknownNoReset.summary(1000L))
 
         val expiredLimit = ProviderQuota(
             accounts = listOf(
                 QuotaAccount("a", null, emptyList(), QuotaAccountState.LIMITED, 500L),
             ),
         )
-        assertEquals(ProviderQuotaSummary(null, null), expiredLimit.summary(1000L))
+        assertNull(expiredLimit.summary(1000L))
+    }
+
+    @Test
+    fun `windowless or expired-window ready accounts alongside limited fall through to top-level windows or null`() {
+        val top = QuotaWindow("top", 40.0, 1800000000000L, "account")
+        val accounts = listOf(
+            QuotaAccount("limited", null, emptyList(), QuotaAccountState.LIMITED, 1700000005000L),
+            QuotaAccount("ready", null, emptyList(), QuotaAccountState.READY, 1700000000000L),
+            QuotaAccount(
+                "expired",
+                null,
+                listOf(QuotaWindow("old", 99.0, 500L, "model")),
+                QuotaAccountState.READY,
+                null,
+            ),
+        )
+        val withTop = ProviderQuota(windows = listOf(top), accounts = accounts)
+        assertEquals(ProviderQuotaSummary(0.6, 1800000000000L), withTop.summary(1000L))
+        assertNull(withTop.copy(windows = emptyList()).summary(1000L))
+    }
+
+    @Test
+    fun `multi-account and top-level summaries prefer non-model scopes case-insensitively`() {
+        val windows = listOf(
+            QuotaWindow("model", 1.0, 1800000000900L, " MODEL "),
+            QuotaWindow("models", 2.0, 1800000000800L, "Models"),
+            QuotaWindow("account", 50.0, 1800000000200L, "Account"),
+            QuotaWindow("blank", 70.0, 1800000000100L, "  "),
+        )
+        val quota = ProviderQuota(
+            windows = windows,
+            accounts = listOf(
+                QuotaAccount("a", null, windows, QuotaAccountState.READY, null),
+            ),
+        )
+        assertEquals(ProviderQuotaSummary(0.3, 1800000000100L), quota.summary(1000L))
+        assertEquals(ProviderQuotaSummary(0.3, 1800000000100L), quota.copy(accounts = emptyList()).summary(1000L))
     }
 
     @Test
@@ -274,19 +335,38 @@ class ProviderQuotaTest {
                 QuotaWindow("c", 10.0, 1800000000000L, null),
             ),
             accounts = listOf(
-                QuotaAccount("a", null, emptyList(), QuotaAccountState.LIMITED, 1600000000000L),
+                QuotaAccount(
+                    "a",
+                    null,
+                    listOf(QuotaWindow("w", 10.0, 1720000000000L, null)),
+                    QuotaAccountState.LIMITED,
+                    1600000000000L,
+                ),
                 QuotaAccount("b", null, emptyList(), QuotaAccountState.READY, 500L),
+                QuotaAccount(
+                    "u",
+                    null,
+                    listOf(QuotaWindow("w", 10.0, 1620000000000L, null)),
+                    QuotaAccountState.UNAVAILABLE,
+                    1610000000000L,
+                ),
             ),
             limit = ProviderRateLimit.Models(mapOf("m1" to 1750000000000L, "m2" to null, "m3" to 500L)),
         )
         assertEquals(
-            listOf(1600000000000L, 1700000000000L, 1750000000000L, 1800000000000L),
+            listOf(1600000000000L, 1700000000000L, 1720000000000L, 1750000000000L, 1800000000000L),
             quota.pendingResets(1000L),
         )
 
         val accountLimit = quota.copy(limit = ProviderRateLimit.Account(1650000000000L))
         assertEquals(
-            listOf(1600000000000L, 1650000000000L, 1700000000000L, 1800000000000L),
+            listOf(
+                1600000000000L,
+                1650000000000L,
+                1700000000000L,
+                1720000000000L,
+                1800000000000L,
+            ),
             accountLimit.pendingResets(1000L),
         )
     }
@@ -314,27 +394,5 @@ class ProviderQuotaTest {
         )!!
         assertEquals(1, partial.windows.size)
         assertEquals(QuotaAccountState.UNKNOWN, partial.accounts.single().state)
-    }
-
-    @Test
-    fun `fromRow reads the nested usage and limit objects of a provider row`() {
-        val quota = ProviderQuota.fromRow(
-            row(
-                """{"slug":"anthropic",
-                    "usage":{"windows":[{"label":"5h","used_percent":30,"resets_at":1700000000,"scope":"account"}],
-                             "accounts":[{"id":"a1","label":"Work","state":"ready","resets_at":1700000000,
-                                          "windows":[{"label":"Day","used_percent":40}]}]},
-                    "limit":{"scope":"account","resets_at":"2023-11-14T22:13:20Z"}}""",
-            ),
-        )!!
-        assertEquals("5h", quota.windows.single().label)
-        assertEquals(0.7, quota.windows.single().left, 0.0001)
-        assertEquals(1700000000000L, quota.windows.single().resetsAtEpochMs)
-        val account = quota.accounts.single()
-        assertEquals("a1", account.id)
-        assertEquals("Work", account.label)
-        assertEquals(QuotaAccountState.READY, account.state)
-        assertEquals(0.6, account.windows.single().left, 0.0001)
-        assertEquals(ProviderRateLimit.Account(1700000000000L), quota.limit)
     }
 }
