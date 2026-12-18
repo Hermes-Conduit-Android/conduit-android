@@ -884,6 +884,9 @@ class SignInViewModel(
             return
         }
         val s = _state.value
+        // The session cookie is now handed to the credential store; don't leave
+        // a second copy behind in the process-wide WebView cookie jar.
+        LegacyWebViewCookies.clearAll()
         _state.update {
             it.copy(
                 legacyBrowserUrl = null, busy = true, error = null,
@@ -898,6 +901,7 @@ class SignInViewModel(
     fun cancelLegacyBrowserSignIn() {
         legacyJob?.cancel()
         legacyJob = null
+        LegacyWebViewCookies.clearAll()
         _state.update {
             it.copy(
                 legacyBrowserUrl = null, busy = false,
