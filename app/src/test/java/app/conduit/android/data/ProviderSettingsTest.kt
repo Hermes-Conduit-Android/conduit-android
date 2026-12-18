@@ -298,7 +298,7 @@ class ProviderSettingsTest {
     @Test
     fun `delete pool row uses explicit profile and plain provider segment`() = runBlocking {
         server.enqueue(MockResponse().setBody("{}"))
-        api().deletePoolRow("work", "my provider", 2)
+        api().deletePoolRow("work", "my provider", 2, shared = false)
         val req = server.takeRequest()
         assertEquals("DELETE", req.method)
         // DashboardUrl.endpoint percent-encodes the path segment itself.
@@ -313,7 +313,7 @@ class ProviderSettingsTest {
         val api = api()
         for (bad in listOf("my/provider", "..", ".")) {
             val poolError = try {
-                api.deletePoolRow("work", bad, 1)
+                api.deletePoolRow("work", bad, 1, shared = false)
                 null
             } catch (e: IOException) {
                 e
@@ -348,7 +348,7 @@ class ProviderSettingsTest {
             ),
         )
         repeat(3) { server.enqueue(MockResponse().setBody("{}")) }
-        val failed = api().deletePoolRows("default", "anthropic", listOf("a", "c", "missing"))
+        val failed = api().deletePoolRows("default", "anthropic", listOf("a", "c", "missing"), shared = true)
         assertTrue(failed.isEmpty())
 
         val read = server.takeRequest()
@@ -375,11 +375,67 @@ class ProviderSettingsTest {
         )
         server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
         server.enqueue(MockResponse().setBody("{}"))
-        val failed = api().deletePoolRows("work", "anthropic", listOf("a", "b"))
+        val failed = api().deletePoolRows("work", "anthropic", listOf("a", "b"), shared = false)
         assertEquals(listOf("b"), failed)
         assertEquals("/api/credentials/pool?profile=work", server.takeRequest().path)
         assertEquals("/api/credentials/pool/anthropic/2?profile=work", server.takeRequest().path)
         assertEquals("/api/credentials/pool/anthropic/1?profile=work", server.takeRequest().path)
+    }
+
+    @Test
+    fun `shared deletes from a non-default profile target the default profile`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"providers":[{"provider":"anthropic","entries":[
+                  {"id":"a","index":2,"label":"L","source":"s","auth_type":"api_key"}
+                ]}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setBody("{}"))
+        val api = api()
+
+        api.deletePoolRow(profile = "work", provider = "anthropic", index = 2, shared = true)
+        val direct = server.takeRequest()
+        assertEquals("DELETE", direct.method)
+        assertEquals("/api/credentials/pool/anthropic/2?profile=default", direct.path)
+
+        val failed = api.deletePoolRows(profile = "work", provider = "anthropic", ids = listOf("a"), shared = true)
+        assertTrue(failed.isEmpty())
+        val read = server.takeRequest()
+        assertEquals("GET", read.method)
+        assertEquals("/api/credentials/pool?profile=default", read.path)
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/credentials/pool/anthropic/2?profile=default", delete.path)
+    }
+
+    @Test
+    fun `non-shared deletes from a non-default profile target that profile`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"providers":[{"provider":"anthropic","entries":[
+                  {"id":"a","index":2,"label":"L","source":"s","auth_type":"api_key"}
+                ]}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setBody("{}"))
+        val api = api()
+
+        api.deletePoolRow(profile = "work", provider = "anthropic", index = 2, shared = false)
+        val direct = server.takeRequest()
+        assertEquals("DELETE", direct.method)
+        assertEquals("/api/credentials/pool/anthropic/2?profile=work", direct.path)
+
+        val failed = api.deletePoolRows(profile = "work", provider = "anthropic", ids = listOf("a"), shared = false)
+        assertTrue(failed.isEmpty())
+        val read = server.takeRequest()
+        assertEquals("GET", read.method)
+        assertEquals("/api/credentials/pool?profile=work", read.path)
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/credentials/pool/anthropic/2?profile=work", delete.path)
     }
 
     @Test
