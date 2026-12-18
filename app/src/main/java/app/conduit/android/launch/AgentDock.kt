@@ -137,7 +137,10 @@ internal class AgentDockState(private val app: ConduitApp) {
     @Synchronized fun scope(): DockScope? {
         if (currentGeneration != app.connection.dockGeneration.get()) return null
         val credentials = app.connection.activeDockCredentials() ?: return null
-        if (app.appLock.locked.value || app.appLock.needsUnlock(credentials)) return null
+        // Match MainActivity/ConduitApp: only the interactive lock blocks. A
+        // sign-in completed here (or biometrics enabled while signed in) does not
+        // bump needsUnlock, so gating on it deadlocked the dock until cold start.
+        if (app.appLock.locked.value) return null
         val dashboard = app.dashboardRegistry.find(credentials.baseUrl)?.id ?: return null
         val signIn = prefs.getString("id", null) ?: return null
         return DockScope(dashboard, signIn, credentials.profile)
