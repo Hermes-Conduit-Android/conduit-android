@@ -103,6 +103,8 @@ class DashboardHttp(
     private val delayMs: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     /** Persist each rotated native grant before it is spent again (see [DashboardAuth.onTokensRotated]). */
     onTokensRotated: (suspend (AuthMode.Bearer) -> Unit)? = null,
+    /** Persist each rotated dashboard session cookie (see [DashboardAuth.onCookiesRotated]). */
+    private val onCookiesRotated: (suspend (AuthMode.CookieSession) -> Unit)? = null,
 ) {
     private val base: String = DashboardUrl.normalize(baseUrl)
 
@@ -112,7 +114,17 @@ class DashboardHttp(
         .addInterceptor(SameOriginRedirectInterceptor)
         .build()
 
-    private val auth = DashboardAuth(base, client).also { it.onTokensRotated = onTokensRotated }
+    /** Newest session cookie header for [AuthMode.CookieSession] (merged rotations). */
+    @Volatile private var cookieSessionHeader: String =
+        (mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty()
+
+    private val auth = DashboardAuth(base, client).also {
+        it.onTokensRotated = onTokensRotated
+        it.onCookiesRotated = { rotated ->
+            cookieSessionHeader = rotated.cookieHeader
+            onCookiesRotated?.invoke(rotated)
+        }
+    }
 
     private val authMutex = Mutex()
 
@@ -195,6 +207,7 @@ class DashboardHttp(
         var retryRateLimitDelayMs: Long? = null
         response.use {
             val text = readBody(it, maxResponseBytes)
+            if (mode is AuthMode.CookieSession) applyRotatedCookies(it)
             val retryAfterSeconds = if (it.code == 429) parseRetryAfterSeconds(it.header("Retry-After")) else null
             if (it.code == 401 && retryOn401 && mode is AuthMode.Password) {
                 retryAuth = true
@@ -295,6 +308,7 @@ class DashboardHttp(
             }
             "Cookie" to active.joinToString("; ") { "${it.name}=${it.value}" }
         }
+        is AuthMode.CookieSession -> "Cookie" to cookieSessionHeader
         null -> {
             val token = scrapedToken ?: authMutex.withLock {
                 scrapedToken ?: auth.loopbackToken()
@@ -304,6 +318,39 @@ class DashboardHttp(
             if (token.isNullOrBlank()) throw DashboardHttpException(401, "")
             HEADER_SESSION_TOKEN to token
         }
+    }
+
+    /**
+     * Merges any `Set-Cookie` on a [AuthMode.CookieSession] response into the
+     * current cookie header and notifies [onCookiesRotated] when it changed.
+     * Expired deletions drop the cookie.
+     */
+    private suspend fun applyRotatedCookies(response: Response) {
+        val setCookies = response.headers("Set-Cookie")
+        if (setCookies.isEmpty()) return
+        val root = response.request.url.newBuilder()
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+        val pairs = LinkedHashMap<String, String>()
+        for ((name, value) in CloudflareAccessCookies.parse(cookieSessionHeader)) {
+            pairs[name] = value
+        }
+        var changed = false
+        for (header in setCookies) {
+            val cookie = Cookie.parse(root, header) ?: continue
+            if (cookie.expiresAt <= System.currentTimeMillis()) {
+                if (pairs.remove(cookie.name) != null) changed = true
+            } else if (pairs[cookie.name] != cookie.value) {
+                pairs[cookie.name] = cookie.value
+                changed = true
+            }
+        }
+        val header = CloudflareAccessCookies.headerValue(pairs.entries.map { it.key to it.value })
+        if (!changed || header == cookieSessionHeader) return
+        cookieSessionHeader = header
+        onCookiesRotated?.invoke(AuthMode.CookieSession(header))
     }
 
     /**
@@ -333,7 +380,10 @@ class DashboardHttp(
      * path that died without a close is found (iOS `VoiceSocketKeepalive`).
      */
     suspend fun openSocket(path: String, query: List<Pair<String, String>>, listener: WebSocketListener): WebSocket {
-        val m = mode ?: AuthMode.Token(
+        val active = mode?.let {
+            if (it is AuthMode.CookieSession) it.copy(cookieHeader = cookieSessionHeader) else it
+        }
+        val m = active ?: AuthMode.Token(
             scrapedToken ?: auth.loopbackToken()?.takeIf { it.isNotBlank() }?.also { scrapedToken = it }
                 ?: throw DashboardHttpException(401, ""),
         )

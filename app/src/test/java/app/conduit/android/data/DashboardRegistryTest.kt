@@ -293,6 +293,61 @@ class DashboardRegistryTest {
 
         assertEquals("", entry?.cfClientId)
         assertEquals("", entry?.cfClientSecret)
+        assertEquals("", entry?.sessionCookieHeader)
         assertEquals("own", entry?.username)
+    }
+
+    // --- legacy embedded browser cookie session ---
+
+    @Test
+    fun cookieSessionSurvivesJsonStorageAndComesBackInItsCredentials() {
+        val storage = InMemoryRegistryStorage()
+        val session = Credentials(
+            "https://legacy.example.com",
+            AuthMode.CookieSession("session=abc; theme=dark"),
+        )
+        registry(storage).upsert(session)
+
+        val again = registry(storage)
+
+        assertEquals("cookie_session", again.active()?.modeType)
+        assertEquals("session=abc; theme=dark", again.active()?.sessionCookieHeader)
+        assertEquals(session, again.active()?.credentials())
+    }
+
+    @Test
+    fun signOutClearsTheSessionCookieAndSignInMode() {
+        val r = registry()
+        r.upsert(
+            Credentials(
+                "https://legacy.example.com",
+                AuthMode.CookieSession("session=abc"),
+            ),
+        )
+
+        r.signOutActive()
+
+        val entry = r.entry("id1")!!
+        assertEquals("", entry.sessionCookieHeader)
+        assertEquals("", entry.modeType)
+        assertFalse(entry.signedIn)
+        assertNull(entry.credentials())
+    }
+
+    @Test
+    fun upsertSanitizesTheSessionCookieHeader() {
+        val r = registry()
+        r.upsert(
+            Credentials(
+                "https://legacy.example.com",
+                AuthMode.CookieSession("session=abc; bad name=1; broken; theme=dark"),
+            ),
+        )
+
+        assertEquals("session=abc; theme=dark", r.active()?.sessionCookieHeader)
+        assertEquals(
+            AuthMode.CookieSession("session=abc; theme=dark"),
+            r.active()?.credentials()?.mode,
+        )
     }
 }

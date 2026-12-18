@@ -29,7 +29,10 @@ There are seven outcomes:
 2. **Password or browser.** Both a password provider and a native
    (non-password) provider exist. The password form is offered, with a
    browser sign-in choice beside it. If exactly one native provider exists,
-   Conduit pins it; otherwise Hermes shows its own provider choice.
+   Conduit pins it; otherwise Hermes shows its own provider choice. Tapping
+   the browser choice checks whether Hermes advertises `native_pkce`: if it
+   does, the system browser (Custom Tabs) flow opens; if not, the embedded
+   legacy browser sign-in below opens instead.
 3. **Native browser sign-in (PKCE).** No password provider, but Hermes
    advertises the `native_pkce` flow. Conduit opens your system browser with
    a PKCE S256 challenge. Hermes only accepts a loopback redirect
@@ -40,13 +43,25 @@ There are seven outcomes:
    refreshed at `/auth/native/refresh` shortly before expiry. A rotated
    refresh token is saved on this device before it is used anywhere else,
    because the old one is retired server-side.
-4. **Legacy browser (not usable yet).** The dashboard names an interactive
+4. **Legacy embedded-browser sign-in.** The dashboard names an interactive
    provider but does not advertise `native_pkce` (this includes the older
    pre-password provider shape, where providers carry no `supports_password`
-   key at all). Conduit has no embedded-browser sign-in for Hermes providers
-   yet, so it says so plainly ("older Hermes that Conduit cannot open in a
-   browser yet. Update Hermes, then try again") instead of silently routing
-   you to a form that cannot work.
+   key at all). **Sign in in Conduit** opens the dashboard's own `/login` page
+   in an embedded WebView sheet. Cross-origin redirects to the identity
+   provider are allowed until a signed-in dashboard page loads, after which
+   top-level navigation is pinned to the dashboard origin; non-HTTP(S) schemes
+   are blocked. When sign-in finishes (or when you tap **I've finished
+   signing in**), Conduit flushes the WebView cookies, keeps only the
+   sanitized cookies for the dashboard's exact origin, and stores them
+   encrypted as a per-dashboard cookie session used for REST calls and
+   WebSocket ticket minting (rotated cookies are saved). WebView cookies are
+   cleared before opening the sheet for another dashboard, and on Sign Out or
+   Remove Dashboard. If the page asks for a passkey, Conduit does not try to
+   intercept credentials: a dismissible notice below the WebView explains
+   that Android does not let apps use passkeys on an embedded sign-in page
+   and that you can choose another method there or approve the sign-in in
+   your system browser, where passkeys work. The notice hides while the
+   keyboard is up and is announced to screen readers.
 5. **Deployment token only.** No providers are registered (the providers
    route answers 503, or the list is empty) and `/api/status` lists
    `session-token` in `auth_providers`. You paste the deployment token; it
@@ -90,9 +105,11 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
 **Add Dashboard** (the + button) signs in to another one.
 
 - **Sign Out** keeps the entry (address, username, and Cloudflare Client ID
-  stay) while clearing the password, token, OAuth refresh token, Access
-  secret, and Access cookie, so you can sign in again later.
-- **Remove** deletes the entry from the list entirely.
+  stay) while clearing the password, token, OAuth refresh token, cookie
+  session, Access secret, and Access cookie, and clears the WebView cookie
+  store, so you can sign in again later.
+- **Remove** deletes the entry from the list entirely and clears the WebView
+  cookie store.
 - The merged multi-dashboard view (one combined feed across dashboards) is
   **not built yet**. The badges above exist; there is no combined screen.
 

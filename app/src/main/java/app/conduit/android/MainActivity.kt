@@ -33,6 +33,7 @@ import app.conduit.android.ui.AppNav
 import app.conduit.android.ui.ConduitTheme
 import app.conduit.android.ui.ConnectLink
 import app.conduit.android.ui.ConnectLinkBus
+import app.conduit.android.ui.LegacyWebViewCookies
 import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +101,7 @@ class MainActivity : FragmentActivity() {
     /** The lock screen's way out when nothing can unlock: end the saved sign-in. */
     private fun signOutFromLock() {
         val app = application as ConduitApp
+        LegacyWebViewCookies.clearAll()
         app.connection.signOut()
         app.chatShortcuts.clear()
         app.screenQuestions.discardAll()

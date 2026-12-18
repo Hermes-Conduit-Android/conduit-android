@@ -137,6 +137,31 @@ class CredentialStoreTest {
         store.forgetDashboard()
         assertNull(store.rememberedDashboard())
     }
+
+    @Test
+    fun `cookie session sign-in round-trips and is wiped on clear and forget`() {
+        val store: CredentialStore = InMemoryCredentialStore()
+        val cookieSession = Credentials(
+            "https://dash.example.com",
+            AuthMode.CookieSession("session=abc; theme=dark"),
+        )
+
+        store.save(cookieSession)
+        assertEquals(cookieSession, store.load())
+
+        store.clear()
+        assertNull(store.load())
+        assertEquals(
+            RememberedDashboard("https://dash.example.com"),
+            store.rememberedDashboard(),
+        )
+
+        store.save(cookieSession)
+        assertEquals(cookieSession, store.load())
+        store.forgetDashboard()
+        assertNull(store.load())
+        assertNull(store.rememberedDashboard())
+    }
 }
 
 /** The unreadable-store retry, without Android: opening is a lambda. */

@@ -275,6 +275,16 @@ fun SignInScreen(
         )
     }
 
+    // The legacy embedded-browser sign-in for older interactive providers.
+    state.legacyBrowserUrl?.let { legacyUrl ->
+        LegacyBrowserSignInSheet(
+            baseUrl = legacyUrl,
+            onSignedIn = viewModel::onLegacyBrowserFinished,
+            onCancel = viewModel::cancelLegacyBrowserSignIn,
+            onUnavailable = viewModel::onLegacyWebViewUnavailable,
+        )
+    }
+
     val isHttps = state.url.trim().startsWith("https://", ignoreCase = true)
 
     // System Back mirrors the visible back affordance (#149): later steps go
@@ -438,10 +448,11 @@ fun SignInScreen(
                                     awaitingBrowser = state.browserAuthorizeUrl != null,
                                     onSignInWithBrowser = viewModel::signInWithBrowser,
                                     onSignInWithEdge = viewModel::signInWithEdgeBrowser,
-                                    onCancel = if (state.browserEdge) {
-                                        viewModel::cancelEdgeBrowserSignIn
-                                    } else {
-                                        viewModel::cancelBrowserSignIn
+                                    onSignInWithLegacy = viewModel::signInWithLegacyBrowser,
+                                    onCancel = when {
+                                        state.browserEdge -> viewModel::cancelEdgeBrowserSignIn
+                                        state.browserLegacy -> viewModel::cancelLegacyBrowserSignIn
+                                        else -> viewModel::cancelBrowserSignIn
                                     },
                                     onBack = viewModel::backToUrl,
                                 )
@@ -868,6 +879,7 @@ private fun BrowserSignInCard(
     awaitingBrowser: Boolean,
     onSignInWithBrowser: () -> Unit,
     onSignInWithEdge: () -> Unit,
+    onSignInWithLegacy: () -> Unit,
     onCancel: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -879,51 +891,57 @@ private fun BrowserSignInCard(
             AuthSectionCardTitle(icon = Icons.Rounded.Language, title = tr("Browser sign-in"))
             Text(
                 text = when {
-                    legacy -> tr("This dashboard's sign-in is from an older Hermes that Conduit cannot open in a browser yet. Update Hermes, then try again.")
+                    legacy -> tr("Sign in on your dashboard's own sign-in page here. Conduit will keep the session on this device.")
                     edge -> tr("This dashboard sits behind Cloudflare Access. Sign in through its sign-in page here, and Conduit will keep the session on this device.")
                     else -> tr("Conduit opens your browser to sign in. After you finish there, come back here and Conduit will connect.")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = ConduitColors.TextSecondary,
             )
-            if (!legacy) {
-                if (busy) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = ConduitColors.Accent,
-                        )
-                        Text(
-                            text = if (awaitingBrowser) {
-                                tr("Waiting for the browser…")
-                            } else {
-                                tr("Finishing sign-in…")
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ConduitColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    ConduitAccentButton(
-                        label = tr("Cancel browser sign-in"),
-                        onClick = onCancel,
-                        style = AccentButtonStyle.TONAL,
-                        modifier = Modifier.fillMaxWidth(),
+            if (busy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = ConduitColors.Accent,
                     )
-                } else {
-                    ConduitAccentButton(
-                        label = if (edge) tr("Sign in through Cloudflare") else tr("Sign in with browser"),
-                        icon = Icons.Rounded.Language,
-                        onClick = if (edge) onSignInWithEdge else onSignInWithBrowser,
-                        style = AccentButtonStyle.PRIMARY,
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        text = if (awaitingBrowser) {
+                            tr("Waiting for the browser…")
+                        } else {
+                            tr("Finishing sign-in…")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ConduitColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
                     )
                 }
+                ConduitAccentButton(
+                    label = tr("Cancel browser sign-in"),
+                    onClick = onCancel,
+                    style = AccentButtonStyle.TONAL,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                ConduitAccentButton(
+                    label = when {
+                        legacy -> tr("Sign in in Conduit")
+                        edge -> tr("Sign in through Cloudflare")
+                        else -> tr("Sign in with browser")
+                    },
+                    icon = Icons.Rounded.Language,
+                    onClick = when {
+                        legacy -> onSignInWithLegacy
+                        edge -> onSignInWithEdge
+                        else -> onSignInWithBrowser
+                    },
+                    style = AccentButtonStyle.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             ConduitAccentButton(
                 label = tr("Back"),

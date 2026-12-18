@@ -107,7 +107,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`net/RpcSocket.kt`, JSON-RPC 2.0 over WebSocket), `DashboardAuth` (`net/DashboardAuth.kt`: `AuthMode`, provider discovery,
   ws-tickets), `DashboardSignIn` (`net/DashboardSignIn.kt`: `DashboardSignInDecision`), `NativeOAuth` (`net/NativeOAuth.kt`: native
   PKCE loopback, `NativeOAuthFlow`), `CloudflareAccess`/`CloudflareEdge` (`net/CloudflareAccess.kt`, `net/CloudflareEdge.kt`:
-  Access service token, interactive edge cookie).
+  Access service token, interactive edge cookie), `LegacyBrowserPolicy` (`net/LegacyBrowserPolicy.kt`: navigation boundary
+  policy, sign-in path redirect detection, legacy session cookie sanitizer, passkey detector script).
 - **`push/`**. Pairing, transport resolution, notification drawing, E2E envelopes (`NotificationE2E`, sealed `conduit_e2e`). All
   transports converge on `PushNotifier.handle` (`push/PushNotifier.kt`); entry points are `ConduitMessagingService` (FCM),
   `UnifiedPushReceiver`/`UnifiedPushRaiseService`/`UnifiedPushConnector` (UnifiedPush), and the Direct pieces
@@ -220,8 +221,16 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
   `AuthMode` (`net/DashboardAuth.kt`) carries it: `Token` (pre-issued, header `X-Hermes-Session-Token`, ws `?token=`; loopback uses
   `mode = null` and scrapes `__HERMES_SESSION_TOKEN__` from `GET /` fresh per connect), `Password` (`POST /auth/password-login`
-  cookies → `POST /api/auth/ws-ticket`), or `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
-  `POST /auth/native/token`, refreshed at `/auth/native/refresh`; the bearer then mints the ws-ticket). Behind Cloudflare Access,
+  cookies → `POST /api/auth/ws-ticket`), `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
+  `POST /auth/native/token`, refreshed at `/auth/native/refresh`; the bearer then mints the ws-ticket), or `CookieSession`
+  (sanitized dashboard-origin cookies harvested by `ui/LegacyBrowserSignInSheet.kt` from an embedded WebView sign-in sheet;
+  sent as `Cookie` on REST and used to mint `/api/auth/ws-ticket`, with rotated `Set-Cookie` persisted per dashboard in
+  `EncryptedCredentialStore`/`DashboardRegistry`, and `DashboardHttp` treating 401 as session expiry rather than retrying login).
+  The embedded sheet loads `<normalizedBaseUrl>/login`, enforces `AuthWebViewNavigationPolicy` (`net/LegacyBrowserPolicy.kt`),
+  detects passkey requests via an Android `WebMessageListener` + document-start script (showing a dismissible notice; no credential
+  data is read), and clears WebView cookies before launch and on sign-out/removal. `SignInViewModel` lazily resolves the
+  `PasswordOrBrowser` browser choice with `DashboardAuth.supportsNativeOAuth()` → Custom Tabs/PKCE or the legacy sheet.
+  Behind Cloudflare Access,
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).

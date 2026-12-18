@@ -14,6 +14,7 @@ import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.DashboardUrl
+import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.LoopbackCallbackServer
 import app.conduit.android.net.NativeOAuthFlow
 import app.conduit.android.net.originOf
@@ -94,6 +95,8 @@ data class SignInUiState(
     val browserEdge: Boolean = false,
     /** Set while the edge WebView sheet is open: the dashboard URL it loads. */
     val edgeBrowserUrl: String? = null,
+    /** Set while the legacy embedded-browser sign-in sheet is open: the dashboard URL it loads. */
+    val legacyBrowserUrl: String? = null,
     /**
      * The harvested `CF_Authorization` cookie header for [cfCookieOrigin]
      * (#124). A credential like the Access secret: held here for the attempt,
@@ -147,6 +150,9 @@ class SignInViewModel(
 
     /** The in-flight edge WebView sign-in's timeout watch (#124). */
     private var edgeJob: Job? = null
+
+    /** The in-flight legacy embedded-browser sign-in's timeout watch. */
+    private var legacyJob: Job? = null
 
     /** True between an edge harvest and the discovery re-run it triggers. */
     private var edgeJustHarvested = false
@@ -519,6 +525,25 @@ class SignInViewModel(
         abortBrowserSignIn(error = null)
         browserJob = viewModelScope.launch {
             applyCloudflareAccess(baseUrl, s.cfClientId, s.cfClientSecret)
+            if (s.browserOffer) {
+                val native = try {
+                    authSource.supportsNativeOAuth(baseUrl)
+                } catch (e: AuthError) {
+                    restoreCloudflareAccess()
+                    _state.update { it.copy(busy = false, error = messageFor(e)) }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    restoreCloudflareAccess()
+                    _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes)) }
+                    return@launch
+                }
+                if (!native) {
+                    startLegacyBrowserSignIn(baseUrl, s)
+                    return@launch
+                }
+            }
             _state.update {
                 it.copy(url = baseUrl, busy = true, error = null, browserEdge = false, edgeBrowserUrl = null)
             }
@@ -657,11 +682,14 @@ class SignInViewModel(
         browserJob = null
         edgeJob?.cancel()
         edgeJob = null
+        legacyJob?.cancel()
+        legacyJob = null
         _state.update {
             it.copy(
                 busy = false,
                 browserAuthorizeUrl = null,
                 edgeBrowserUrl = null,
+                legacyBrowserUrl = null,
                 error = error ?: it.error,
             )
         }
@@ -798,12 +826,107 @@ class SignInViewModel(
         }
     }
 
+    /** Legacy mode → open the embedded WebView sign-in sheet. Withheld over public http first (issue #104). */
+    fun signInWithLegacyBrowser() {
+        val s = _state.value
+        if (gateInsecureConnection(s.url) { doSignInWithLegacyBrowser(s) }) return
+        doSignInWithLegacyBrowser(s)
+    }
+
+    private fun doSignInWithLegacyBrowser(s: SignInUiState) {
+        val baseUrl = normalizeOrNull(s.url) ?: run {
+            _state.update { it.copy(error = tr("Enter a valid dashboard URL.")) }; return
+        }
+        abortBrowserSignIn(error = null)
+        startLegacyBrowserSignIn(baseUrl, s)
+    }
+
+    private fun startLegacyBrowserSignIn(baseUrl: String, s: SignInUiState) {
+        _state.update {
+            it.copy(
+                url = baseUrl, step = SignInStep.Browser, busy = false, error = null,
+                browserOffer = false, browserProvider = null, browserLegacy = true,
+                browserEdge = false, edgeBrowserUrl = null, legacyBrowserUrl = baseUrl,
+            )
+        }
+        applyCloudflareAccess(baseUrl, s.cfClientId, s.cfClientSecret)
+        legacyJob?.cancel()
+        legacyJob = viewModelScope.launch {
+            delay(BROWSER_SIGN_IN_TIMEOUT_MS)
+            if (_state.value.legacyBrowserUrl != null) {
+                _state.update {
+                    it.copy(
+                        legacyBrowserUrl = null, busy = false,
+                        error = tr("Browser sign-in timed out. Try again."),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * The legacy WebView sheet harvested the dashboard session cookies (a
+     * signed-in dashboard page loaded, or the person tapped "I've finished
+     * signing in"): connect with them as a [AuthMode.CookieSession].
+     */
+    fun onLegacyBrowserFinished(rawCookieHeader: String?) {
+        val baseUrl = _state.value.legacyBrowserUrl ?: return
+        legacyJob?.cancel()
+        legacyJob = null
+        val sanitized = LegacySessionCookies.sanitize(rawCookieHeader)
+        if (sanitized.isEmpty()) {
+            _state.update {
+                it.copy(
+                    legacyBrowserUrl = null, busy = false,
+                    error = tr("Unable to start the Hermes session."),
+                )
+            }
+            return
+        }
+        val s = _state.value
+        _state.update {
+            it.copy(
+                legacyBrowserUrl = null, busy = true, error = null,
+            )
+        }
+        viewModelScope.launch {
+            connect(baseUrl, AuthMode.CookieSession(sanitized), s.cfClientId, s.cfClientSecret)
+        }
+    }
+
+    /** The legacy WebView sheet was dismissed before sign-in finished. */
+    fun cancelLegacyBrowserSignIn() {
+        legacyJob?.cancel()
+        legacyJob = null
+        _state.update {
+            it.copy(
+                legacyBrowserUrl = null, busy = false,
+                error = tr("Browser sign-in was cancelled."),
+            )
+        }
+    }
+
+    /** No WebView is available for the embedded legacy sign-in on this device. */
+    fun onLegacyWebViewUnavailable() {
+        legacyJob?.cancel()
+        legacyJob = null
+        _state.update {
+            it.copy(
+                legacyBrowserUrl = null, busy = false,
+                error = tr("This device has no WebView available for embedded sign-in."),
+            )
+        }
+    }
+
     /** Back to URL entry. */
     fun backToUrl() {
         clearPendingInsecure()
         abortBrowserSignIn(error = null)
         _state.update {
-            it.copy(step = SignInStep.Url, error = null, busy = false, browserEdge = false, edgeBrowserUrl = null)
+            it.copy(
+                step = SignInStep.Url, error = null, busy = false,
+                browserEdge = false, edgeBrowserUrl = null, legacyBrowserUrl = null,
+            )
         }
     }
 
@@ -833,6 +956,7 @@ class SignInViewModel(
             .distinct()
             .forEach { cache?.wipeDashboard(it) }
         credentialStore?.forgetDashboard()
+        LegacyWebViewCookies.clearAll()
         pendingInsecureAction = null
         abortBrowserSignIn(error = null)
         _state.update {
@@ -846,6 +970,7 @@ class SignInViewModel(
                 browserLegacy = false,
                 browserEdge = false,
                 edgeBrowserUrl = null,
+                legacyBrowserUrl = null,
                 cfCookieHeader = "",
                 cfCookieOrigin = "",
                 browserAuthorizeUrl = null,
