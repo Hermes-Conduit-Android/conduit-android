@@ -13,6 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.util.Locale
 
 /** One model of a provider's catalog row (iOS `ModelInfo`). */
 data class ModelInfo(val id: String, val label: String?, val reasoningCapable: Boolean)
@@ -38,12 +39,16 @@ data class ProviderInfo(
     val title: String get() = displayName?.trim().orEmpty().ifEmpty { name }
 
     companion object {
-        fun normalized(value: String): String = value.trim().lowercase()
+        fun normalized(value: String): String = value.trim().lowercase(Locale.ROOT)
     }
 }
 
 /** The provider row named by slug, display name or alias; an exact slug match wins over an alias match. */
-fun List<ProviderInfo>.rowNamed(provider: String): ProviderInfo? = firstOrNull { ProviderInfo.normalized(it.name) == ProviderInfo.normalized(provider) && ProviderInfo.normalized(provider).isNotEmpty() } ?: firstOrNull { it.matches(provider) }
+fun List<ProviderInfo>.rowNamed(provider: String): ProviderInfo? {
+    val wanted = ProviderInfo.normalized(provider)
+    if (wanted.isEmpty()) return null
+    return firstOrNull { ProviderInfo.normalized(it.name) == wanted } ?: firstOrNull { it.matches(provider) }
+}
 
 /** The reasoning levels of iOS `ReasoningEffortLevel`. */
 enum class ReasoningLevel(val word: String, private val titleEn: String) {
@@ -60,7 +65,7 @@ enum class ReasoningLevel(val word: String, private val titleEn: String) {
     companion object {
         /** The level for the runtime's effort word, where empty means off; null for a word we don't offer. */
         fun fromWord(runtimeEffort: String): ReasoningLevel? {
-            val word = runtimeEffort.trim().lowercase()
+            val word = runtimeEffort.trim().lowercase(Locale.ROOT)
             val key = if (word.isEmpty() || word == "off") "none" else word
             return entries.firstOrNull { it.word == key }
         }
@@ -70,7 +75,7 @@ enum class ReasoningLevel(val word: String, private val titleEn: String) {
             fromWord(runtimeEffort)?.title
                 ?: runtimeEffort.trim().replace('-', ' ').replace('_', ' ')
                     .split(' ').filter { it.isNotEmpty() }
-                    .joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
+                    .joinToString(" ") { it.lowercase(Locale.ROOT).replaceFirstChar { c -> c.uppercase() } }
     }
 }
 
@@ -122,16 +127,13 @@ class ModelApi(private val http: DashboardHttp, private val config: ProfileConfi
     suspend fun load(profile: String, refresh: Boolean = false): ProfileModelDefaults {
         val query = profileQuery(profile)
         val optionsQuery = listOf("explicit_only" to "true") + query
-        val options = if (!refresh) {
-            http.json("GET", "/api/model/options", optionsQuery)
-        } else {
-            try {
-                http.json("GET", "/api/model/options", optionsQuery + ("refresh" to "true"))
-            } catch (e: DashboardHttpException) {
-                if (e.status != 400 && e.status != 422) throw e
-                http.json("GET", "/api/model/options", optionsQuery)
-            }
+        val refreshed = if (!refresh) null else try {
+            http.json("GET", "/api/model/options", optionsQuery + ("refresh" to "true"))
+        } catch (e: DashboardHttpException) {
+            if (e.status != 400 && e.status != 422) throw e
+            null
         }
+        val options = refreshed ?: http.json("GET", "/api/model/options", optionsQuery)
         val info = http.json("GET", "/api/model/info", query)
         val cfg = http.json("GET", "/api/config", query)
         return parse(options, info, cfg)
@@ -219,7 +221,7 @@ class ModelApi(private val http: DashboardHttp, private val config: ProfileConfi
                     if (flag == false) return "none"
                     if (flag == true) continue
                 }
-                val text = primitive.contentOrNull?.trim()?.lowercase().orEmpty()
+                val text = primitive.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 if (text.isEmpty()) continue
                 return if (text == "false" || text == "off" || text == "disabled") "none" else text
             }

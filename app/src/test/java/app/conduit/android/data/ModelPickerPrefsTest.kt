@@ -154,6 +154,27 @@ class ModelPickerPrefsTest {
     }
 
     @Test
+    fun `togglePin and recordSwitch ignore blank providers and models`() {
+        val picks = ModelQuickPicks(
+            pinned = listOf(ModelQuickPick("openai", "gpt-5")),
+            recent = listOf(ModelQuickPick("anthropic", "claude")),
+        )
+        assertEquals(picks, picks.togglePin("", "gpt-5"))
+        assertEquals(picks, picks.togglePin("openai", " "))
+        assertEquals(picks, picks.togglePin("  ", "\t"))
+
+        assertEquals(picks, picks.recordSwitch(ModelQuickPick("", ""), null))
+        assertEquals(picks, picks.recordSwitch(ModelQuickPick(" ", "m"), ModelQuickPick("", "n")))
+        assertEquals(picks, picks.recordSwitch(ModelQuickPick("", "m"), null))
+
+        val to = ModelQuickPick("openai", "b")
+        val from = ModelQuickPick("openai", "a")
+        assertEquals(listOf(to), ModelQuickPicks().recordSwitch(to, ModelQuickPick("", "a")).recent)
+        assertEquals(listOf(to), ModelQuickPicks().recordSwitch(to, ModelQuickPick("openai", " ")).recent)
+        assertEquals(listOf(from), ModelQuickPicks().recordSwitch(ModelQuickPick(" ", "b"), from).recent)
+    }
+
+    @Test
     fun `recentRows excludes pinned and current entries and caps at three`() {
         val pinned = ModelQuickPick("p", "pin")
         val recent = listOf(

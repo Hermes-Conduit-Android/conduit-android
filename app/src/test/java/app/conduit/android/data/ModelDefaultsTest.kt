@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -220,6 +221,19 @@ class ModelDefaultsTest {
             server.takeRequest()
             server.takeRequest()
         }
+    }
+
+    @Test
+    fun `load with refresh propagates non-retryable errors without a fallback request`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        try {
+            api().load("default", refresh = true)
+            fail("expected the refresh request to fail")
+        } catch (e: DashboardHttpException) {
+            assertEquals(500, e.status)
+        }
+        assertEquals(1, server.requestCount)
+        assertEquals("/api/model/options?explicit_only=true&refresh=true", server.takeRequest().path)
     }
 
     @Test
