@@ -42,15 +42,34 @@ class ConnectionSetupFlowTest {
     }
 
     @Test
-    fun `details ready only works on a branch, and back unwinds`() {
+    fun `details ready opens the address form, and back unwinds`() {
         assertEquals(SetupStep.DASHBOARD, SetupFlow().confirmDetailsReady().step)
         val branch = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.TAILSCALE)
-        val done = branch.confirmDetailsReady()
+        assertEquals(AccessMethod.TAILSCALE, branch.draft.accessMethod)
+        val form = branch.confirmDetailsReady()
+        assertEquals(SetupStep.CONNECTION_DETAILS, form.step)
+        assertTrue(form.canGoBack)
+        assertEquals(SetupStep.TAILSCALE, form.back().step)
+        assertEquals(SetupStep.DASHBOARD, form.back().back().back().step)
+        assertEquals(SetupStep.DASHBOARD, form.back().back().back().back().step)
+    }
+
+    @Test
+    fun `submitting the address form validates before the hand off`() {
+        val form = SetupFlow().answerDashboard(SetupAnswer.YES).selectMethod(AccessMethod.LAN).confirmDetailsReady()
+        val invalid = form.submitDetails()
+        assertEquals(SetupStep.CONNECTION_DETAILS, invalid.step)
+        assertEquals(ConnectionSetupValidationError.INVALID_HOST, invalid.validationError)
+        assertNull(invalid.builtAddress)
+
+        val filled = invalid.updateDraft(invalid.draft.copy(lan = ConnectionSetupEndpoint("10.0.0.5", "9119")))
+        assertNull(filled.validationError)
+        assertEquals("http://10.0.0.5:9119", filled.builtAddress)
+        val done = filled.submitDetails()
         assertEquals(SetupStep.DONE, done.step)
-        assertTrue(done.canGoBack)
-        assertEquals(SetupStep.TAILSCALE, done.back().step)
-        assertEquals(SetupStep.DASHBOARD, done.back().back().back().step)
-        assertEquals(SetupStep.DASHBOARD, done.back().back().back().back().step)
+        assertEquals("http://10.0.0.5:9119", done.builtAddress)
+        // Back from the hand-off returns to the filled form.
+        assertEquals("10.0.0.5", done.back().draft.lan.host)
     }
 
     @Test
