@@ -27,8 +27,8 @@ private inline fun Canvas.clipped(path: Path, block: Canvas.() -> Unit) {
  * Text and tap targets stay real views.
  */
 internal object WidgetArt {
-    private const val MAX_PANEL_PX = 512f
-    private const val MAX_TILE_PX = 200f
+    private const val MAX_PANEL_PX = 352f
+    private const val MAX_TILE_PX = 112f
 
     /** Where decorations go on the panel, in dp from its top left corner. */
     class PanelSpec(
