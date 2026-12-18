@@ -1,10 +1,12 @@
 package app.conduit.android.data
 
+import app.conduit.android.proto.BotRosterParse
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import java.io.File
 import java.nio.file.Files
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -416,5 +418,16 @@ class ChatCacheTest {
         assertTrue(cache.saveTranscript("https://one.example", "default", "s1", listOf(reply, notice)))
         assertTrue(cache.saveTranscript("https://one.example", "default", "s1", listOf(reply)))
         assertEquals(listOf(reply), cache.loadTranscript("https://one.example", "default", "s1")!!.messages)
+    }
+
+    @Test
+    fun `the bot roster is saved per dashboard and goes with it`() {
+        val cache = cache()
+        val roster = BotRosterParse.roster(Json.parseToJsonElement("""{"profiles":[{"name":"atlas"}]}"""))!!
+        cache.saveBots("https://one.example", roster)
+        assertEquals(listOf("atlas"), cache.loadBots("https://one.example")!!.bots.map { it.name })
+        assertNull(cache.loadBots("https://two.example"))
+        cache.wipeDashboard("https://one.example")
+        assertNull(cache.loadBots("https://one.example"))
     }
 }

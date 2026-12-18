@@ -24,6 +24,7 @@ import app.conduit.android.data.BotSaveResult
 import app.conduit.android.data.BotSearch
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.ChatCache
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
@@ -124,6 +125,10 @@ class BotsViewModel(
     private val servesBotWorkstreamsProvider: () -> Boolean = { connection.servesBotWorkstreams },
     /** Receives the bot roster for the launcher chat index. */
     private val onBotsIndexed: ((List<BotProfile>) -> Unit)? = null,
+    /** Keeps the last roster on the phone so Bots shows before the socket opens; null keeps none. */
+    private val rosterCache: ChatCache? = null,
+    /** The dashboard address [rosterCache] keeps the roster under; null when none is known. */
+    private val rosterDashboard: () -> String? = { null },
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
@@ -360,6 +365,11 @@ class BotsViewModel(
         categoryStore?.let { store ->
             _state.update { it.copy(categoryOrder = BotOrder(store.loadOrder()), folded = store.loadFolded()) }
         }
+        // The saved roster shows at once; the live one replaces it once the socket opens.
+        rosterDashboard()?.let { rosterCache?.loadBots(it) }?.let { saved ->
+            _state.update { it.copy(roster = saved.bots, loading = false) }
+            loadPictures(saved.bots)
+        }
         // A saved sign-in's socket opens later: load again once it reopens.
         viewModelScope.launch { connection.reconnected.collect { reload() } }
         // React live to shared workstream snapshots, waiting items, and plugin capability updates.
@@ -387,6 +397,7 @@ class BotsViewModel(
                     else it.copy(roster = snapshot.bots, loading = false, unsupported = false)
                 }
                 if (snapshot != null) {
+                    rosterDashboard()?.let { rosterCache?.saveBots(it, snapshot) }
                     serverInjectsProtocol = snapshot.supportsBotProtocol
                     loadPictures(snapshot.bots)
                     recomputeStatuses()
@@ -415,6 +426,10 @@ class BotsViewModel(
     /** Opens [bot]'s Bot Chat; [onOpen] gets the stored id and the bot's profile (its chat's state.db). */
     fun openChat(bot: BotProfile, onOpen: (String, String?) -> Unit) {
         if (_state.value.opening != null) return
+        // Not connected yet: open the chat the roster names straight away, so a
+        // message typed there waits and goes out once connected.
+        val known = bot.canonicalSession?.let { it.resolvedId?.trim()?.ifEmpty { null } ?: it.id.trim().ifEmpty { null } }
+        if (known != null && connection.state.value != SocketState.Open) return onOpen(known, bot.name)
         _state.update { it.copy(opening = bot.name, error = null) }
         viewModelScope.launch {
             val result = opener.open(bot)
