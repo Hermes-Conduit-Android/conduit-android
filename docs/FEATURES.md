@@ -906,8 +906,8 @@ inbox.
 
 ## In-App Updates
 
-**Settings > App > Updates** checks [GitHub Releases](https://github.com/twbluenaxela/conduit-android/releases)
-for `twbluenaxela/conduit-android` and can download and install the signed APK
+**Settings > App > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
+for `Hermes-Conduit-Android/conduit-android` and can download and install the signed APK
 for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
 non-prerelease release; **Pre-release** follows the highest SemVer among
