@@ -199,4 +199,29 @@ class AssistantActivityTest {
             assertTrue(activity.isFinishing)
         }
     }
+
+    @Test
+    fun onNewIntentIncrementsLaunchGenerationForFreshTriggerReplay() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        val firstIntent = Intent(app, AssistantActivity::class.java)
+            .setAction(Intent.ACTION_ASSIST)
+            .putExtra(AssistantActivity.EXTRA_TOKEN, "token-gen-1")
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, firstIntent).setup()
+        idle()
+        try {
+            val activity = controller.get()
+            assertEquals(0, activity.launchGeneration)
+
+            val secondIntent = Intent(app, AssistantActivity::class.java)
+                .setAction(Intent.ACTION_ASSIST)
+                .putExtra(AssistantActivity.EXTRA_TOKEN, "token-gen-2")
+            controller.newIntent(secondIntent)
+            idle()
+            assertEquals(1, activity.launchGeneration)
+            assertEquals("token-gen-2", activity.token)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 }

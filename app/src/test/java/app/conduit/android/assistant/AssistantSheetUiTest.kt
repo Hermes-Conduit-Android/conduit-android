@@ -3,6 +3,7 @@ package app.conduit.android.assistant
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,6 +27,7 @@ import app.conduit.android.ui.LiquidOrbFramePolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -278,5 +280,222 @@ class AssistantSheetUiTest {
         assertEquals(1, submitClicks)
         composeRule.onNodeWithContentDescription("Voice").assertIsDisplayed().performClick()
         assertEquals(1, voiceClicks)
+    }
+
+    @Test
+    fun `trigger frame evaluates smooth pulse envelope and collapses under Reduce Motion`() {
+        val start = AssistantTriggerFrame.evaluate(0f, reduceMotion = false)
+        assertEquals(0f, start.veilSweep, 0.001f)
+        assertEquals(0f, start.backdropBloom, 0.001f)
+        assertEquals(0f, start.horizonAlpha, 0.001f)
+        assertEquals(0f, start.primaryRingAlpha, 0.001f)
+        assertEquals(0f, start.echoRingAlpha, 0.001f)
+
+        val early = AssistantTriggerFrame.evaluate(0.24f, reduceMotion = false)
+        assertTrue(early.veilSweep in 0.4f..1f)
+        assertTrue(early.backdropBloom > 0.7f)
+        assertTrue(early.horizonAlpha > 0.7f)
+        assertTrue(early.coreBloomAlpha > 0.7f)
+        assertTrue(early.primaryRingAlpha > 0.7f)
+        assertTrue(early.echoRingAlpha > 0f)
+
+        val mid = AssistantTriggerFrame.evaluate(0.55f, reduceMotion = false)
+        assertTrue(mid.primaryRingScale > early.primaryRingScale)
+        assertTrue(mid.echoRingScale > early.echoRingScale)
+        assertTrue(mid.horizonSpread > early.horizonSpread)
+
+        assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(1f, reduceMotion = false))
+        for (sample in listOf(0f, 0.15f, 0.4f, 0.8f, 1f)) {
+            assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(sample, reduceMotion = true))
+        }
+    }
+
+    @Test
+    fun `trigger animation replays on fresh generation and settles cleanly`() {
+        composeRule.mainClock.autoAdvance = false
+        var generation by mutableIntStateOf(0)
+        var scaffoldState: AssistantScaffoldMotionState? = null
+        var ignitionState: AssistantOrbIgnitionState? = null
+
+        composeRule.setContent {
+            scaffoldState = rememberAssistantScaffoldMotion(
+                visible = true,
+                triggerGeneration = generation,
+                reduceMotion = false,
+                emphasizeTrigger = true,
+            )
+            ignitionState = rememberAssistantOrbIgnition(
+                triggerGeneration = generation,
+                reduceMotion = false,
+            )
+        }
+
+        // Mid-animation (~110 ms): glow, horizon, and rings are actively pulsing.
+        composeRule.mainClock.advanceTimeBy(110L)
+        composeRule.waitForIdle()
+        val activeScaffold = scaffoldState!!
+        val activeIgnition = ignitionState!!
+        assertTrue(activeScaffold.triggerProgress in 0.05f..0.60f)
+        assertTrue(activeIgnition.progress in 0.05f..0.60f)
+        val activeFrame = AssistantTriggerFrame.evaluate(activeIgnition.progress, reduceMotion = false)
+        assertTrue(activeFrame.backdropBloom > 0.3f)
+        assertTrue(activeFrame.primaryRingAlpha > 0.3f)
+        assertTrue(activeIgnition.orbScale > ORB_IGNITION_START_SCALE)
+
+        // Settled (~600 ms): pulses return to zero and orb rests at 1.0 scale.
+        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.waitForIdle()
+        assertEquals(1f, activeScaffold.triggerProgress, 0.01f)
+        assertEquals(1f, activeScaffold.fadeAlpha, 0.01f)
+        assertEquals(1f, activeIgnition.progress, 0.01f)
+        assertEquals(1f, activeIgnition.orbScale, 0.02f)
+
+        // Fresh trigger generation (e.g. onNewIntent) replays from the start.
+        composeRule.runOnIdle { generation = 1 }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        assertEquals(0f, activeScaffold.triggerProgress, 0.01f)
+        assertEquals(0f, activeIgnition.progress, 0.01f)
+        composeRule.mainClock.advanceTimeBy(110L)
+        composeRule.waitForIdle()
+        assertTrue(
+            "expected active replay scaffold progress, got ${activeScaffold.triggerProgress}",
+            activeScaffold.triggerProgress in 0.05f..0.60f,
+        )
+        assertTrue(
+            "expected active replay ignition progress, got ${activeIgnition.progress}",
+            activeIgnition.progress in 0.05f..0.60f,
+        )
+
+        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.waitForIdle()
+        assertEquals(1f, activeScaffold.triggerProgress, 0.01f)
+        assertEquals(1f, activeIgnition.progress, 0.01f)
+    }
+
+    @Test
+    fun `trigger animation honors Reduce Motion and skips pulse on non-ready gate`() {
+        composeRule.mainClock.autoAdvance = false
+        var generation by mutableIntStateOf(0)
+        var reducedScaffoldRef: AssistantScaffoldMotionState? = null
+        var reducedIgnitionRef: AssistantOrbIgnitionState? = null
+        var gateScaffoldRef: AssistantScaffoldMotionState? = null
+
+        composeRule.setContent {
+            reducedScaffoldRef = rememberAssistantScaffoldMotion(
+                visible = true,
+                triggerGeneration = generation,
+                reduceMotion = true,
+                emphasizeTrigger = true,
+            )
+            reducedIgnitionRef = rememberAssistantOrbIgnition(
+                triggerGeneration = generation,
+                reduceMotion = true,
+            )
+            gateScaffoldRef = rememberAssistantScaffoldMotion(
+                visible = true,
+                triggerGeneration = generation,
+                reduceMotion = false,
+                emphasizeTrigger = false,
+            )
+        }
+
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.waitForIdle()
+        val reducedScaffold = reducedScaffoldRef!!
+        val reducedIgnition = reducedIgnitionRef!!
+        val gateScaffold = gateScaffoldRef!!
+        // Reduce Motion: no sweep, no slide, no orb scale; only calm opacity fade.
+        assertEquals(1f, reducedScaffold.triggerProgress, 0.001f)
+        assertEquals(1f, reducedScaffold.riseProgress, 0.001f)
+        assertEquals(1f, reducedIgnition.progress, 0.001f)
+        assertEquals(1f, reducedIgnition.orbScale, 0.001f)
+        assertTrue(reducedScaffold.fadeAlpha in 0.05f..0.95f)
+        // Gate state (emphasizeTrigger = false): no trigger bloom flare.
+        assertEquals(1f, gateScaffold.triggerProgress, 0.001f)
+
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
+        assertEquals(1f, reducedScaffold.fadeAlpha, 0.01f)
+
+        // Generation replay under Reduce Motion still avoids pulse/scale/slide.
+        composeRule.runOnIdle { generation = 1 }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.waitForIdle()
+        assertEquals(1f, reducedScaffold.triggerProgress, 0.001f)
+        assertEquals(1f, reducedScaffold.riseProgress, 0.001f)
+        assertEquals(1f, reducedIgnition.orbScale, 0.001f)
+        assertTrue(reducedScaffold.fadeAlpha in 0.05f..0.95f)
+    }
+
+    @Test
+    fun `trigger animation never blocks controls mid-flight`() {
+        composeRule.mainClock.autoAdvance = false
+        var micClicks = 0
+        var liveClicks = 0
+        var closeClicks = 0
+        var attachShot by mutableStateOf(false)
+
+        composeRule.setContent {
+            MaterialTheme(typography = ConduitTypography) {
+                AssistantScaffold(
+                    visible = true,
+                    reduceMotion = false,
+                    triggerGeneration = 0,
+                    emphasizeTrigger = true,
+                    onClose = { closeClicks++ },
+                ) {
+                    AssistantReadyStage(
+                        mode = AssistantMode.Voice,
+                        headerTitle = "Hermes",
+                        lockScreenMode = false,
+                        chatState = ChatState(),
+                        dictationPhase = AssistantDictationPhase.Listening,
+                        isListeningReady = true,
+                        isManuallyMuted = false,
+                        isAutoMuted = false,
+                        isMicMuted = false,
+                        micLevel = 0.2f,
+                        liveTranscript = "",
+                        pendingUserText = "",
+                        animateOrb = false,
+                        reduceMotion = false,
+                        triggerGeneration = 0,
+                        canAttachScreenshot = true,
+                        canAttachText = false,
+                        attachScreenshot = attachShot,
+                        attachText = false,
+                        onToggleScreenshot = { attachShot = !attachShot },
+                        onToggleText = {},
+                        systemContextBlocked = false,
+                        waitingForContext = false,
+                        onOpenAssistantSettings = {},
+                        onToggleMic = { micClicks++ },
+                        onOpenLiveCall = { liveClicks++ },
+                        onOpenInConduit = {},
+                        onSwitchToKeyboard = {},
+                        onSwitchToVoice = {},
+                        onClose = { closeClicks++ },
+                    )
+                }
+            }
+        }
+
+        // Only 80 ms into the 420 ms animation: every control must respond immediately.
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.onNodeWithText("Screenshot").performClick()
+        composeRule.onNodeWithContentDescription("Mute microphone").performClick()
+        composeRule.onNodeWithContentDescription("Open live call in Conduit").performClick()
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertTrue(attachShot)
+        assertEquals(1, micClicks)
+        assertEquals(1, liveClicks)
+        assertEquals(1, closeClicks)
     }
 }

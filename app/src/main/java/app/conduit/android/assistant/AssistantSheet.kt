@@ -87,8 +87,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -199,7 +201,9 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     val stageKey = gate to (gate == AssistantGate.Ready && activity.session != null)
     AssistantScaffold(
         visible = visible,
+        triggerGeneration = generation,
         reduceMotion = reduceMotion,
+        emphasizeTrigger = gate == AssistantGate.Ready,
         onClose = ::requestDismiss,
         onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
     ) {
@@ -220,7 +224,7 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
                     onClose = ::requestDismiss,
                     enabled = !activity.unlocking,
                 )
-                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, ::requestDismiss)
+                AssistantGate.Ready -> AssistantReadyContent(activity, generation, reduceMotion, ::requestDismiss)
                 AssistantGate.Checking -> Unit
             }
         }
@@ -246,6 +250,7 @@ internal fun AssistantGateBody(
 @Composable
 private fun AssistantReadyContent(
     activity: AssistantActivity,
+    triggerGeneration: Int,
     reduceMotion: Boolean,
     onClose: () -> Unit,
 ) {
@@ -446,6 +451,7 @@ private fun AssistantReadyContent(
         pendingUserText = controller?.pendingUserText.orEmpty(),
         animateOrb = app.voicePrefs.animateCallOrb,
         reduceMotion = reduceMotion,
+        triggerGeneration = triggerGeneration,
         canAttachScreenshot = canAttachScreenshot,
         canAttachText = canAttachText,
         attachScreenshot = attachScreenshot,
@@ -531,8 +537,10 @@ internal fun AssistantReadyStage(
     onToggleSpeakTyped: () -> Unit = {},
     onSubmitTyped: () -> Unit = {},
     onStopChat: () -> Unit = {},
+    triggerGeneration: Int = 0,
 ) {
     val view = LocalView.current
+    val ignition = rememberAssistantOrbIgnition(triggerGeneration = triggerGeneration, reduceMotion = reduceMotion)
     val needsAttention = chatState.approval?.status == ApprovalStatus.Pending ||
         chatState.clarifies.any { it.needsAnswer } || chatState.inputPrompts.any { it.isAnswerable }
 
@@ -543,7 +551,13 @@ internal fun AssistantReadyStage(
         // Quiet top strip: bot name / optional profile switcher, keyboard switch, close.
         ClampedFontScale(maxFontScale = 1.35f) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                        alpha = frame.chromeAlpha
+                        translationY = frame.chromeLiftFraction * 10.dp.toPx()
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
             ) {
@@ -597,7 +611,13 @@ internal fun AssistantReadyStage(
         val showChips = canAttachScreenshot || canAttachText || mode == AssistantMode.Keyboard
         if (showChips) {
             FlowRow(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                        alpha = frame.chromeAlpha
+                        translationY = frame.chromeLiftFraction * 8.dp.toPx()
+                    },
                 horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
                 verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
             ) {
@@ -661,6 +681,7 @@ internal fun AssistantReadyStage(
                 micLevel = micLevel,
                 animateOrb = animateOrb,
                 reduceMotion = reduceMotion,
+                ignition = ignition,
                 onToggleMic = onToggleMic,
                 onInterruptSpeech = onInterruptSpeech,
                 onOpenLiveCall = onOpenLiveCall,
@@ -674,6 +695,7 @@ internal fun AssistantReadyStage(
                 sendingPrompt = sendingPrompt,
                 canSendEmptyWithContext = (attachText && canAttachText) || (attachScreenshot && canAttachScreenshot),
                 reduceMotion = reduceMotion,
+                ignition = ignition,
                 onVoice = onSwitchToVoice,
                 onSubmit = onSubmitTyped,
                 onStop = onStopChat,
@@ -689,6 +711,8 @@ internal fun AssistantScaffold(
     reduceMotion: Boolean,
     onClose: () -> Unit,
     onSwipeUp: (() -> Unit)? = null,
+    triggerGeneration: Int = 0,
+    emphasizeTrigger: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isDark = AppearanceSettings.isDark
@@ -699,21 +723,17 @@ internal fun AssistantScaffold(
     val latestOnSwipeUp by rememberUpdatedState(onSwipeUp)
     var dragLiftPx by remember { mutableFloatStateOf(0f) }
 
-    val fadeSpec = if (visible) ConduitMotion.settleSpec<Float>(reduceMotion) else ConduitMotion.profileFadeOutSpec(reduceMotion)
-    val fadeAlpha by animateFloatAsState(if (visible) 1f else 0f, fadeSpec, label = "assistantFadeAlpha")
-    val riseProgress by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = when {
-            reduceMotion -> ConduitMotion.settleSpec(true)
-            visible -> ConduitMotion.responseSpec(false)
-            else -> ConduitMotion.profileFadeOutSpec(false)
-        },
-        label = "assistantRiseProgress",
+    val motion = rememberAssistantScaffoldMotion(
+        visible = visible,
+        triggerGeneration = triggerGeneration,
+        reduceMotion = reduceMotion,
+        emphasizeTrigger = emphasizeTrigger,
     )
 
     val canvasBase = if (isDark) Color.Black else ConduitColors.Background
-    val auraGlow = ConduitColors.Aura.copy(alpha = if (isDark) 0.16f else 0.10f)
-    val warmGlow = ConduitColors.Accent.copy(alpha = if (isDark) 0.11f else 0.06f)
+    val aura = ConduitColors.Aura
+    val accent = ConduitColors.Accent
+    val accentSoft = ConduitColors.AccentSoft
     val gradientStops = remember(isDark, canvasBase) {
         arrayOf(
             0.00f to Color.Transparent,
@@ -787,18 +807,20 @@ internal fun AssistantScaffold(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .graphicsLayer {
-                    alpha = fadeAlpha.coerceIn(0f, 1f)
+                    alpha = motion.fadeAlpha.coerceIn(0f, 1f)
                     if (!reduceMotion) {
-                        translationY = (1f - riseProgress) * 28.dp.toPx() + dragLiftPx
+                        translationY = (1f - motion.riseProgress) * 32.dp.toPx() + dragLiftPx
                     }
                 }
-                .background(Brush.verticalGradient(*gradientStops))
                 .drawBehind {
-                    val orbCenter = Offset(size.width * 0.5f, size.height * 0.84f)
-                    val auraReach = (size.width * 0.68f).coerceAtLeast(1f)
-                    val warmReach = (size.width * 0.48f).coerceAtLeast(1f)
-                    drawCircle(Brush.radialGradient(listOf(auraGlow, Color.Transparent), orbCenter, auraReach), auraReach, orbCenter)
-                    drawCircle(Brush.radialGradient(listOf(warmGlow, Color.Transparent), orbCenter, warmReach), warmReach, orbCenter)
+                    drawAssistantTriggerBackdrop(
+                        gradientStops = gradientStops,
+                        aura = aura,
+                        accent = accent,
+                        accentSoft = accentSoft,
+                        isDark = isDark,
+                        frame = AssistantTriggerFrame.evaluate(motion.triggerProgress, reduceMotion),
+                    )
                 }
                 .then(swipeModifier)
                 .blockTouches(),
@@ -1025,12 +1047,18 @@ private fun DictationOrbDock(
     micLevel: Float,
     animateOrb: Boolean,
     reduceMotion: Boolean,
+    ignition: AssistantOrbIgnitionState,
     onToggleMic: () -> Unit,
     onInterruptSpeech: () -> Unit,
     onOpenLiveCall: () -> Unit,
     onOpenInConduit: () -> Unit,
 ) {
     val view = LocalView.current
+    val isDark = AppearanceSettings.isDark
+    val aura = ConduitColors.Aura
+    val accent = ConduitColors.Accent
+    val accentSoft = ConduitColors.AccentSoft
+    val rtlSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val orbInteraction = remember { MutableInteractionSource() }
     val listeningLive = phase == AssistantDictationPhase.Listening && !isManuallyMuted
     val orbWarmingUp = listeningLive && !isListeningReady
@@ -1126,6 +1154,14 @@ private fun DictationOrbDock(
                     border = micBorder,
                     tint = micTint,
                     reduceMotion = reduceMotion,
+                    modifier = Modifier.graphicsLayer {
+                        val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                        alpha = frame.sideAlpha
+                        scaleX = frame.sideScale
+                        scaleY = frame.sideScale
+                        translationX = frame.sideOffsetXFraction * 10.dp.toPx() * rtlSign
+                        translationY = frame.sideLiftFraction * 12.dp.toPx()
+                    },
                     onClick = {
                         Haptics.selection(view)
                         onToggleMic()
@@ -1133,30 +1169,54 @@ private fun DictationOrbDock(
                 )
                 val canInterrupt = phase == AssistantDictationPhase.Speaking
                 Box(
-                    Modifier.size(96.dp)
-                        .then(
-                            if (canInterrupt) {
-                                Modifier.clip(CircleShape)
-                                    .conduitPressable(interactionSource = orbInteraction, reduceMotion = reduceMotion)
-                                    .clickable(interactionSource = orbInteraction, indication = null, role = Role.Button) {
-                                        Haptics.tap(view)
-                                        onInterruptSpeech()
-                                    }
-                                    .semantics { contentDescription = tr("Interrupt") }
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    Modifier
+                        .size(96.dp)
+                        .drawBehind {
+                            drawAssistantOrbIgnition(
+                                aura = aura,
+                                accent = accent,
+                                accentSoft = accentSoft,
+                                isDark = isDark,
+                                frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion),
+                            )
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    LiquidOrb(
-                        state = orbState,
-                        modifier = Modifier.fillMaxSize(),
-                        audioLevel = orbAudioLevel,
-                        animates = animateOrb,
-                        failed = phase is AssistantDictationPhase.Failed,
-                        targetAlpha = orbOpacity,
-                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                                val scale = if (reduceMotion) 1f else ignition.orbScale
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = frame.orbRevealAlpha
+                                translationY = frame.orbLiftFraction * 16.dp.toPx()
+                            }
+                            .then(
+                                if (canInterrupt) {
+                                    Modifier.clip(CircleShape)
+                                        .conduitPressable(interactionSource = orbInteraction, reduceMotion = reduceMotion)
+                                        .clickable(interactionSource = orbInteraction, indication = null, role = Role.Button) {
+                                            Haptics.tap(view)
+                                            onInterruptSpeech()
+                                        }
+                                        .semantics { contentDescription = tr("Interrupt") }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LiquidOrb(
+                            state = orbState,
+                            modifier = Modifier.fillMaxSize(),
+                            audioLevel = orbAudioLevel,
+                            animates = animateOrb,
+                            failed = phase is AssistantDictationPhase.Failed,
+                            targetAlpha = orbOpacity,
+                        )
+                    }
                 }
                 OrbSideButton(
                     icon = Icons.Rounded.GraphicEq,
@@ -1166,6 +1226,14 @@ private fun DictationOrbDock(
                     border = ConduitColors.Accent.copy(alpha = 0.44f),
                     tint = ConduitColors.Accent,
                     reduceMotion = reduceMotion,
+                    modifier = Modifier.graphicsLayer {
+                        val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                        alpha = frame.sideAlpha
+                        scaleX = frame.sideScale
+                        scaleY = frame.sideScale
+                        translationX = -frame.sideOffsetXFraction * 10.dp.toPx() * rtlSign
+                        translationY = frame.sideLiftFraction * 12.dp.toPx()
+                    },
                     onClick = {
                         Haptics.tap(view)
                         onOpenLiveCall()
@@ -1203,6 +1271,7 @@ private fun OrbSideButton(
     border: Color,
     tint: Color,
     reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1213,7 +1282,7 @@ private fun OrbSideButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
-        modifier = Modifier
+        modifier = modifier
             .widthIn(min = 64.dp)
             .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
             .clip(RoundedCornerShape(ConduitRadius.GlassSurface))
@@ -1292,6 +1361,7 @@ private fun AssistantKeyboardComposer(
     sendingPrompt: Boolean,
     canSendEmptyWithContext: Boolean,
     reduceMotion: Boolean,
+    ignition: AssistantOrbIgnitionState,
     onVoice: () -> Unit,
     onSubmit: () -> Unit,
     onStop: () -> Unit,
@@ -1317,7 +1387,13 @@ private fun AssistantKeyboardComposer(
     )
 
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val frame = AssistantTriggerFrame.evaluate(ignition.progress, reduceMotion)
+                alpha = frame.chromeAlpha
+                translationY = frame.chromeLiftFraction * 16.dp.toPx()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
     ) {

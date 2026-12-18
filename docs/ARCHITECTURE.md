@@ -18,7 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionService.kt`, `ConduitVoiceInteractionSession.kt`, `ConduitVoiceInteractionSessionService.kt`, `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionService.kt`, `ConduitVoiceInteractionSession.kt`, `ConduitVoiceInteractionSessionService.kt`, `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -350,8 +350,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
 - **Overlay and gating.** `AssistantActivity` enforces sign-in, App Lock, and Keyguard policy before creating a `ChatViewModel`:
   signed-out shows an Open Conduit gate; biometric-app-locked shows an Unlock gate; Keyguard is dismissed unless *Allow on lock
   screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
-  chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`) renders an unbounded
-  fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with opt-in **Screenshot** and **Screen text**
+  chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `AssistantTriggerAnimation.kt`)
+  renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 420 ms
+  non-blocking invocation animation (upward gradient sweep, bottom gold/blue horizon flare, and orb ignition rings replaying
+  per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in **Screenshot** and **Screen text**
   buttons above a soft-edge-fading Conduit text conversation (user bubbles, full-width `MarkdownContent`, inline `ConduitOrb`)
   and a centered `LiquidOrb` flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop
   (`AssistantDictationController`) over `VoiceListener` (including Android STT formatting/segmented partials/ready cues and
