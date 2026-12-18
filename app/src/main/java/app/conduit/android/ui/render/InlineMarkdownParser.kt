@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.conduit.android.data.BotWorkLinks
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import java.util.Locale
@@ -78,9 +79,16 @@ object InlineMarkdownParser {
      * Hermes Desktop's ` @session:<profile>/<id>` reference the conduit_push
      * plugin writes right after a workstream's `conduit://session` link
      * (`events.py::_WORK_LINK_DESKTOP_REF`, same pattern). iOS leaves it out;
-     * here it would read as a raw id (#167).
+     * here it would read as a raw id (#167). Next-line refs only match when
+     * alone on their line so following prose is never merged.
      */
-    private val DESKTOP_SESSION_REF = Regex("[ \\t]*@session:[A-Za-z0-9_.:/-]*[A-Za-z0-9_]")
+    private const val DESKTOP_REF_BODY =
+        """@session:(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63}/)?([A-Za-z0-9_.:-]*[A-Za-z0-9_])"""
+
+    private val DESKTOP_SESSION_REF = Regex(
+        """[ \t]*$DESKTOP_REF_BODY(?![A-Za-z0-9_/]|[.:-][A-Za-z0-9_])""" +
+            """|[ \t]*\r?\n[ \t]*$DESKTOP_REF_BODY[ \t]*(?=\r?\n|$)""",
+    )
 
     private val INLINE_HTML_TAGS = setOf(
         "u", "ins", "b", "strong", "i", "em", "s", "del", "strike",
@@ -225,8 +233,9 @@ object InlineMarkdownParser {
                         }
                     }
                     i = parsed.nextIndex
-                    if (safeUrl != null && ConduitSessionLink.parse(safeUrl) != null) {
-                        i = skipDesktopSessionRef(s, i, end)
+                    val sessionLink = safeUrl?.let(ConduitSessionLink::parse)
+                    if (sessionLink != null) {
+                        i = skipDesktopSessionRef(s, i, end, sessionLink.sessionId)
                     }
                     continue
                 }
@@ -684,10 +693,12 @@ object InlineMarkdownParser {
         return trimmed.takeIf { ConduitSessionLink.parse(it) != null || ConduitBotLink.parse(it) != null }
     }
 
-    /** Past the Desktop reference right at [start], when one sits there and ends before [end]. */
-    private fun skipDesktopSessionRef(s: String, start: Int, end: Int): Int {
+    /** Past the matching Desktop reference right at [start], when one sits there and ends before [end]. */
+    private fun skipDesktopSessionRef(s: String, start: Int, end: Int, sessionId: String): Int {
         if (start >= end) return start
         val match = DESKTOP_SESSION_REF.matchAt(s.substring(start, end), 0) ?: return start
+        val refId = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        if (!BotWorkLinks.sessionIdsMatch(sessionId, refId)) return start
         return start + match.range.last + 1
     }
 

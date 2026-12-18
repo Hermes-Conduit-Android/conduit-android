@@ -343,6 +343,8 @@ internal object ChatWorkMessageLogic {
         if (!isBotChat || text.isEmpty()) return PreparedReply(prose = text, links = emptyList())
         val split = BotWorkLinks.split(
             original = text,
+            knownRefsToSessionIds = knownRefsToSessionIds,
+            listDashboard = listDashboardId,
             keptLink = { written ->
                 BotWorkLinks.resolveTarget(
                     link = written,
