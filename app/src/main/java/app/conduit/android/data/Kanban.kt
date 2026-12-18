@@ -41,7 +41,9 @@ data class KanbanTask(
 
 data class KanbanColumn(val name: String, val tasks: List<KanbanTask>)
 
-data class KanbanBoard(val columns: List<KanbanColumn>)
+data class KanbanBoard(val columns: List<KanbanColumn>) {
+    fun task(id: String): KanbanTask? = columns.firstNotNullOfOrNull { col -> col.tasks.firstOrNull { it.id == id } }
+}
 
 @Serializable
 data class KanbanBoardInfo(
@@ -159,14 +161,6 @@ object KanbanDraft {
         if (lane != null && KanbanStatusPresentation.canCreateTask(lane)) lane else "todo"
 }
 
-/** Linked-task lookups for the task detail sheet. */
-object KanbanLinks {
-    fun shortId(id: String): String = id.take(6)
-
-    fun linkedTask(id: String, board: KanbanBoard?): KanbanTask? =
-        board?.columns?.flatMap { it.tasks }?.firstOrNull { it.id == id }
-}
-
 /** Parsers from the Kanban plugin's wire JSON (iOS `KanbanModels.swift` decoders). */
 object KanbanParse {
 
@@ -190,7 +184,7 @@ object KanbanParse {
             childCount = int(links?.get("children")) ?: 0,
             result = text(o["result"]),
             lastFailureError = text(o["last_failure_error"]),
-            createdAt = long(o["created_at"]),
+            createdAt = time(o["created_at"]),
         )
     }
 
@@ -260,15 +254,15 @@ object KanbanParse {
         val comments = (root["comments"] as? JsonArray).orEmpty().mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null
             val id = text(o["id"]) ?: return@mapNotNull null
-            KanbanComment(id, text(o["author"]) ?: "", text(o["body"]) ?: "", long(o["created_at"]))
+            KanbanComment(id, text(o["author"]) ?: "", text(o["body"]) ?: "", time(o["created_at"]))
         }
         val events = (root["events"] as? JsonArray).orEmpty().mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null
             val id = text(o["id"]) ?: return@mapNotNull null
-            KanbanEvent(id, text(o["kind"]) ?: "", long(o["created_at"]))
+            KanbanEvent(id, text(o["kind"]) ?: "", time(o["created_at"]))
         }
         val links = root["links"] as? JsonObject
-        fun ids(key: String) = (links?.get(key) as? JsonArray).orEmpty().mapNotNull(::text)
+        fun ids(key: String) = (links?.get(key) as? JsonArray).orEmpty().mapNotNull(::text).filter { it.isNotBlank() }
         return KanbanTaskDetail(task, comments, events, ids("parents"), ids("children"))
     }
 
@@ -277,6 +271,15 @@ object KanbanParse {
         val p = e as? JsonPrimitive ?: return null
         if (p is JsonNull) return null
         return p.contentOrNull
+    }
+
+    /** Epoch milliseconds from an ISO string (with or without an offset) or an epoch. */
+    private fun time(e: JsonElement?): Long? {
+        val p = e as? JsonPrimitive ?: return null
+        if (p is JsonNull) return null
+        val raw = p.contentOrNull?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "null") return null
+        return CronScheduleText.parseDate(raw)?.toEpochMilli()
     }
 
     private fun long(e: JsonElement?): Long? {

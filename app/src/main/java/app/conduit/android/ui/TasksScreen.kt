@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
@@ -116,7 +117,6 @@ import app.conduit.android.data.KanbanBoard
 import app.conduit.android.data.KanbanBoardInfo
 import app.conduit.android.data.KanbanColumn
 import app.conduit.android.data.KanbanDraft
-import app.conduit.android.data.KanbanLinks
 import app.conduit.android.data.KanbanRequests
 import app.conduit.android.data.KanbanStatusPresentation
 import app.conduit.android.data.KanbanTask
@@ -151,6 +151,7 @@ import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** What the Tasks board shows: its own reads and writes, one at a time (iOS `KanbanStore`, trimmed to the board). */
@@ -1265,14 +1266,7 @@ private fun KanbanTaskCard(
                 )
             }
 
-            val total = task.progressTotal ?: 0
-            if (total > 0) {
-                TaskProgressRow(
-                    done = task.progressDone ?: 0,
-                    total = total,
-                    laneStyle = laneStyle,
-                )
-            }
+            TaskProgressRow(task, laneStyle.tint)
 
             val linkTotal = task.parentCount + task.childCount
             val hasMeta = !task.assignee.isNullOrBlank() ||
@@ -1374,11 +1368,12 @@ private fun TaskMetaPill(
 
 @Composable
 private fun TaskProgressRow(
-    done: Int,
-    total: Int,
-    laneStyle: KanbanLaneStyle,
+    task: KanbanTask,
+    tint: Color,
 ) {
-    val clampedDone = done.coerceIn(0, total)
+    val total = task.progressTotal ?: return
+    if (total <= 0) return
+    val clampedDone = (task.progressDone ?: 0).coerceIn(0, total)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1389,7 +1384,7 @@ private fun TaskProgressRow(
                 .weight(1f)
                 .height(4.dp)
                 .clip(CircleShape),
-            color = if (clampedDone >= total) ConduitColors.Success else laneStyle.tint,
+            color = if (clampedDone >= total) ConduitColors.Success else tint,
             trackColor = ConduitColors.TextPrimary.copy(alpha = 0.08f),
         )
         Text(
@@ -1406,21 +1401,20 @@ private fun TaskLinkRow(
     board: KanbanBoard?,
     onClick: () -> Unit,
 ) {
-    val linked = KanbanLinks.linkedTask(id, board)
-    val linkedTitle = linked?.title?.takeIf { it.isNotBlank() } ?: KanbanLinks.shortId(id)
-    val shortId = KanbanLinks.shortId(id)
+    val linked = board?.task(id)
+    val shortId = id.take(6)
+    val linkedTitle = linked?.title?.takeIf { it.isNotBlank() } ?: shortId
     val statusName = linked?.let { KanbanStatusPresentation.forStatus(it.status).displayName }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = trf("Open linked task %s", linkedTitle) }
+            .clickable(onClickLabel = tr("Open linked task"), role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
@@ -1438,6 +1432,12 @@ private fun TaskLinkRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = ConduitColors.TextTertiary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -1450,41 +1450,41 @@ private fun TaskDetailSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var viewingId by remember(task.id) { mutableStateOf(task.id) }
-    var detail by remember(task.id) { mutableStateOf<KanbanTaskDetail?>(null) }
-    var comment by rememberSaveable(task.id) { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var editOpen by rememberSaveable(task.id) { mutableStateOf(false) }
-    var moveOpen by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val scrollState = rememberScrollState()
+    var viewingId by rememberSaveable(task.id) { mutableStateOf(task.id) }
+    var detail by remember(viewingId) { mutableStateOf<KanbanTaskDetail?>(null) }
+    var comment by rememberSaveable(viewingId) { mutableStateOf("") }
+    var confirmDelete by remember(viewingId) { mutableStateOf(false) }
+    var editOpen by rememberSaveable(viewingId) { mutableStateOf(false) }
+    var moveOpen by remember(viewingId) { mutableStateOf(false) }
+    var failure by remember(viewingId) { mutableStateOf<String?>(null) }
+    var reloadJob by remember { mutableStateOf<Job?>(null) }
 
-    suspend fun reload() {
-        try {
-            detail = api?.task(viewingId, controller.boardSlug)
-            failure = null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failure = dashboardErrorMessage(e)
+    fun reload(target: String) {
+        if (viewingId != target) return
+        reloadJob?.cancel()
+        reloadJob = scope.launch {
+            if (api == null) {
+                if (viewingId == target) failure = tr("Kanban is not connected.")
+                return@launch
+            }
+            try {
+                val next = api.task(target, controller.boardSlug)
+                if (viewingId == target) {
+                    detail = next
+                    failure = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (viewingId == target) failure = dashboardErrorMessage(e)
+            }
         }
     }
-    LaunchedEffect(viewingId) { reload() }
+    LaunchedEffect(viewingId) { reload(viewingId) }
+    LaunchedEffect(viewingId) { scrollState.scrollTo(0) }
 
-    fun switchTo(id: String) {
-        if (id == viewingId) return
-        detail = null
-        failure = null
-        comment = ""
-        editOpen = false
-        moveOpen = false
-        confirmDelete = false
-        viewingId = id
-    }
-
-    val shown = detail?.task ?: task.takeIf { viewingId == task.id }
-    val headerTask = shown ?: KanbanLinks.linkedTask(viewingId, controller.board)
-    val headerTitle = headerTask?.title?.takeIf { it.isNotBlank() } ?: KanbanLinks.shortId(viewingId)
-    val headerStatus = headerTask?.status?.let { KanbanStatusPresentation.forStatus(it).displayName }
+    val shown = detail?.task ?: task.takeIf { viewingId == task.id } ?: controller.board?.task(viewingId)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1493,316 +1493,309 @@ private fun TaskDetailSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
             ConduitSheetHeader(
-                title = headerTitle,
-                subtitle = headerStatus,
+                title = shown?.title?.takeIf { it.isNotBlank() } ?: viewingId.take(6),
+                subtitle = shown?.status?.let { KanbanStatusPresentation.forStatus(it).displayName },
                 onDismiss = onDismiss,
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (shown != null) {
-                    val statusPresentation = KanbanStatusPresentation.forStatus(shown.status)
-                    val laneStyle = kanbanLaneStyle(shown.status)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SettingsStatusPill(label = statusPresentation.displayName, color = laneStyle.tint)
-                        shown.assignee?.takeIf { it.isNotBlank() }?.let { assignee ->
-                            SettingsStatusPill(label = "@$assignee", color = ConduitColors.Accent)
-                        }
-                        shown.priority?.takeIf { it > 0 }?.let { priority ->
-                            SettingsStatusPill(
-                                label = "P$priority",
-                                color = if (priority >= 3) ConduitColors.Error else ConduitColors.Attention,
-                            )
-                        }
-                        (shown.commentCount ?: 0).takeIf { it > 0 }?.let { count ->
-                            TaskMetaPill(
-                                text = count.toString(),
-                                icon = Icons.Rounded.ChatBubbleOutline,
-                                tint = ConduitColors.TextSecondary,
-                            )
-                        }
-                        val linkTotal = shown.parentCount + shown.childCount
-                        if (linkTotal > 0) {
-                            TaskMetaPill(
-                                text = linkTotal.toString(),
-                                icon = Icons.Rounded.AccountTree,
-                                tint = ConduitColors.TextSecondary,
-                            )
-                        }
-                    }
-
-                    val total = shown.progressTotal ?: 0
-                    if (total > 0) {
-                        TaskProgressRow(
-                            done = shown.progressDone ?: 0,
-                            total = total,
-                            laneStyle = laneStyle,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            ConduitAccentButton(
-                                label = tr("Move to…"),
-                                icon = Icons.Rounded.SwapHoriz,
-                                style = AccentButtonStyle.TONAL,
-                                enabled = !controller.busy,
-                                onClick = { moveOpen = true },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            ConduitDropdownMenu(expanded = moveOpen, onDismissRequest = { moveOpen = false }) {
-                                KanbanStatusPresentation.manuallySelectableStatuses
-                                    .filter { it.rawValue != shown.status }
-                                    .forEach { status ->
-                                        val destStyle = kanbanLaneStyle(status.rawValue)
-                                        DropdownMenuItem(
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = destStyle.icon,
-                                                    contentDescription = null,
-                                                    tint = destStyle.tint,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            },
-                                            text = { Text(trf("Move to %s", status.displayName)) },
-                                            onClick = {
-                                                moveOpen = false
-                                                scope.launch {
-                                                    controller.mutate { a, slug -> a.move(viewingId, slug, status.rawValue) }
-                                                    reload()
-                                                }
-                                            },
-                                        )
-                                    }
-                            }
-                        }
-                        ConduitAccentButton(
-                            label = tr("Edit task"),
-                            icon = Icons.Rounded.Edit,
-                            style = AccentButtonStyle.TONAL,
-                            enabled = !controller.busy,
-                            onClick = { editOpen = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    shown.body?.takeIf { it.isNotBlank() }?.let { body ->
-                        ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = tr("Description"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ConduitColors.TextSecondary,
-                                )
-                                Text(
-                                    text = body,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ConduitColors.TextPrimary,
-                                )
-                            }
-                        }
-                    }
-
-                    shown.result?.takeIf { it.isNotBlank() }?.let { result ->
-                        ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = tr("Result"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ConduitColors.Success,
-                                )
-                                Text(
-                                    text = result,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ConduitColors.TextSecondary,
-                                )
-                            }
-                        }
-                    }
-
-                    shown.lastFailureError?.takeIf { it.isNotBlank() }?.let { lastErr ->
-                        SettingsNoticeBanner(message = lastErr, isError = true)
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
-                    }
-                }
-
                 failure?.let { err ->
                     SettingsNoticeBanner(
                         message = err,
                         isError = true,
                         trailing = {
-                            TextButton(onClick = { scope.launch { reload() } }) {
+                            TextButton(onClick = {
+                                val target = shown?.id ?: viewingId
+                                reload(target)
+                            }) {
                                 Text(tr("Try Again"), color = ConduitColors.Accent)
                             }
                         },
                     )
                 }
 
-                if (shown != null) {
-                    val parents = detail?.parents.orEmpty()
-                    val children = detail?.children.orEmpty()
-                    if (parents.isNotEmpty() || children.isNotEmpty()) {
-                        ConduitSectionHeader(
-                            title = tr("Dependencies"),
-                            count = parents.size + children.size,
-                            horizontalPadding = 2.dp,
-                        )
-                        ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                if (parents.isNotEmpty()) {
-                                    Text(
-                                        text = tr("Blocked by"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ConduitColors.TextSecondary,
-                                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
-                                    )
-                                    parents.forEachIndexed { index, id ->
-                                        if (index > 0) ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                                        TaskLinkRow(id = id, board = controller.board, onClick = { switchTo(id) })
-                                    }
-                                }
-                                if (parents.isNotEmpty() && children.isNotEmpty()) {
-                                    ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                                }
-                                if (children.isNotEmpty()) {
-                                    Text(
-                                        text = tr("Blocks"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ConduitColors.TextSecondary,
-                                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
-                                    )
-                                    children.forEachIndexed { index, id ->
-                                        if (index > 0) ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                                        TaskLinkRow(id = id, board = controller.board, onClick = { switchTo(id) })
-                                    }
-                                }
-                            }
+                if (shown == null) {
+                    if (failure == null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    return@Column
+                }
 
-                    ConduitSectionHeader(
-                        title = tr("Comments"),
-                        count = detail?.comments?.size,
-                        horizontalPadding = 2.dp,
-                    )
-                    detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
-                        ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                comments.forEachIndexed { index, c ->
-                                    if (index > 0) {
-                                        ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                                    }
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = c.author,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ConduitColors.Accent,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            c.createdAt?.let { at ->
-                                                Text(
-                                                    text = PulseText.relative(at),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = ConduitColors.TextTertiary,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = c.body,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = ConduitColors.TextPrimary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                val statusPresentation = KanbanStatusPresentation.forStatus(shown.status)
+                val laneStyle = kanbanLaneStyle(shown.status)
+                val commentCount = detail?.comments?.size ?: shown.commentCount ?: 0
+                val linkTotal = detail?.let { it.parents.size + it.children.size } ?: (shown.parentCount + shown.childCount)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsStatusPill(label = statusPresentation.displayName, color = laneStyle.tint)
+                    shown.assignee?.takeIf { it.isNotBlank() }?.let { assignee ->
+                        SettingsStatusPill(label = "@$assignee", color = ConduitColors.Accent)
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = comment,
-                            onValueChange = { comment = it },
-                            placeholder = { Text(tr("Add a comment")) },
-                            colors = editorFieldColors(),
-                            modifier = Modifier.weight(1f),
+                    shown.priority?.takeIf { it > 0 }?.let { priority ->
+                        SettingsStatusPill(
+                            label = "P$priority",
+                            color = if (priority >= 3) ConduitColors.Error else ConduitColors.Attention,
                         )
+                    }
+                    commentCount.takeIf { it > 0 }?.let { count ->
+                        TaskMetaPill(
+                            text = count.toString(),
+                            icon = Icons.Rounded.ChatBubbleOutline,
+                            tint = ConduitColors.TextSecondary,
+                        )
+                    }
+                    if (linkTotal > 0) {
+                        TaskMetaPill(
+                            text = linkTotal.toString(),
+                            icon = Icons.Rounded.AccountTree,
+                            tint = ConduitColors.TextSecondary,
+                        )
+                    }
+                }
+
+                val boardFallback = controller.board?.task(viewingId) ?: task.takeIf { viewingId == task.id }
+                val progressTask = detail?.task?.takeIf { it.progressTotal != null }
+                    ?: boardFallback?.takeIf { (it.progressTotal ?: 0) > 0 }
+                    ?: shown
+                TaskProgressRow(progressTask, laneStyle.tint)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
                         ConduitAccentButton(
-                            label = tr("Send"),
-                            icon = Icons.AutoMirrored.Rounded.Send,
-                            style = AccentButtonStyle.PRIMARY,
-                            enabled = comment.isNotBlank() && !controller.busy,
-                            onClick = {
-                                val text = comment
-                                comment = ""
-                                scope.launch {
-                                    controller.mutate { a, slug -> a.addComment(viewingId, slug, text) }
-                                    reload()
-                                }
-                            },
+                            label = tr("Move to…"),
+                            icon = Icons.Rounded.SwapHoriz,
+                            style = AccentButtonStyle.TONAL,
+                            enabled = !controller.busy,
+                            onClick = { moveOpen = true },
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                        ConduitDropdownMenu(expanded = moveOpen, onDismissRequest = { moveOpen = false }) {
+                            KanbanStatusPresentation.manuallySelectableStatuses
+                                .filter { it.rawValue != shown.status }
+                                .forEach { status ->
+                                    val destStyle = kanbanLaneStyle(status.rawValue)
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = destStyle.icon,
+                                                contentDescription = null,
+                                                tint = destStyle.tint,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        text = { Text(trf("Move to %s", status.displayName)) },
+                                        onClick = {
+                                            moveOpen = false
+                                            val target = shown.id
+                                            scope.launch {
+                                                controller.mutate { a, slug -> a.move(target, slug, status.rawValue) }
+                                                reload(target)
+                                            }
+                                        },
+                                    )
+                                }
+                        }
                     }
-
                     ConduitAccentButton(
-                        label = tr("Delete task"),
-                        icon = Icons.Rounded.DeleteOutline,
-                        style = AccentButtonStyle.DESTRUCTIVE,
+                        label = tr("Edit task"),
+                        icon = Icons.Rounded.Edit,
+                        style = AccentButtonStyle.TONAL,
                         enabled = !controller.busy,
-                        onClick = { confirmDelete = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { editOpen = true },
+                        modifier = Modifier.weight(1f),
                     )
                 }
+
+                shown.body?.takeIf { it.isNotBlank() }?.let { body ->
+                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = tr("Description"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ConduitColors.TextSecondary,
+                            )
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ConduitColors.TextPrimary,
+                            )
+                        }
+                    }
+                }
+
+                shown.result?.takeIf { it.isNotBlank() }?.let { result ->
+                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = tr("Result"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ConduitColors.Success,
+                            )
+                            Text(
+                                text = result,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ConduitColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                shown.lastFailureError?.takeIf { it.isNotBlank() }?.let { lastErr ->
+                    SettingsNoticeBanner(message = lastErr, isError = true)
+                }
+
+                val groups = listOf(
+                    tr("Blocked by") to detail?.parents.orEmpty(),
+                    tr("Blocks") to detail?.children.orEmpty(),
+                ).filter { it.second.isNotEmpty() }
+                if (groups.isNotEmpty()) {
+                    ConduitSectionHeader(
+                        title = tr("Dependencies"),
+                        count = groups.sumOf { it.second.size },
+                        horizontalPadding = 2.dp,
+                    )
+                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            groups.forEachIndexed { groupIndex, (heading, ids) ->
+                                if (groupIndex > 0) ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                Text(
+                                    text = heading,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ConduitColors.TextSecondary,
+                                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+                                )
+                                ids.forEachIndexed { index, id ->
+                                    if (index > 0) ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                    TaskLinkRow(id = id, board = controller.board, onClick = { viewingId = id })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ConduitSectionHeader(
+                    title = tr("Comments"),
+                    count = detail?.comments?.size,
+                    horizontalPadding = 2.dp,
+                )
+                detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
+                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            comments.forEachIndexed { index, c ->
+                                if (index > 0) {
+                                    ConduitHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = c.author,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ConduitColors.Accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        c.createdAt?.let { at ->
+                                            Text(
+                                                text = PulseText.relative(at),
+                                                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                                color = ConduitColors.TextTertiary,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = c.body,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ConduitColors.TextPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = comment,
+                        onValueChange = { comment = it },
+                        placeholder = { Text(tr("Add a comment")) },
+                        colors = editorFieldColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ConduitAccentButton(
+                        label = tr("Send"),
+                        icon = Icons.AutoMirrored.Rounded.Send,
+                        style = AccentButtonStyle.PRIMARY,
+                        enabled = comment.isNotBlank() && !controller.busy,
+                        onClick = {
+                            val target = shown.id
+                            val text = comment
+                            comment = ""
+                            scope.launch {
+                                controller.mutate { a, slug -> a.addComment(target, slug, text) }
+                                reload(target)
+                            }
+                        },
+                    )
+                }
+
+                ConduitAccentButton(
+                    label = tr("Delete task"),
+                    icon = Icons.Rounded.DeleteOutline,
+                    style = AccentButtonStyle.DESTRUCTIVE,
+                    enabled = !controller.busy,
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(12.dp))
             }
         }
     }
 
     if (editOpen && shown != null) {
-        val editing = shown
         val lanes = KanbanStatusPresentation.manuallySelectableStatuses.toMutableList().apply {
-            if (none { it.rawValue == editing.status }) add(0, KanbanStatusPresentation.forStatus(editing.status))
+            if (none { it.rawValue == shown.status }) add(0, KanbanStatusPresentation.forStatus(shown.status))
         }
         TaskComposerSheet(
             api = api,
-            editingTask = editing,
-            initialLane = editing.status,
+            editingTask = shown,
+            initialLane = shown.status,
             lanes = lanes,
             boardDefaultWorkspaceKind = null,
             boardDefaultWorkdir = null,
@@ -1810,35 +1803,36 @@ private fun TaskDetailSheet(
             errorText = controller.error,
             onDismiss = { editOpen = false },
             onSubmit = { draft ->
-                val patch = KanbanRequests.taskPatch(editing, draft.title, draft.body, draft.priority, draft.lane)
+                val patch = KanbanRequests.taskPatch(shown, draft.title, draft.body, draft.priority, draft.lane)
+                val target = shown.id
                 var ok = true
                 if (patch.isNotEmpty()) {
-                    ok = controller.mutate { a, slug -> a.updateTask(viewingId, slug, patch) }
+                    ok = controller.mutate { a, slug -> a.updateTask(target, slug, patch) }
                 }
                 if (ok) {
                     val newAssignee = draft.assignee.reassignProfile
-                    val oldAssignee = editing.assignee?.trim()?.takeIf { it.isNotEmpty() }
+                    val oldAssignee = shown.assignee?.trim()?.takeIf { it.isNotEmpty() }
                     if (newAssignee != oldAssignee) {
-                        ok = controller.mutate { a, slug -> a.reassignTask(viewingId, slug, newAssignee) }
+                        ok = controller.mutate { a, slug -> a.reassignTask(target, slug, newAssignee) }
                     }
                 }
-                if (ok) reload()
+                if (ok) reload(target)
                 ok
             },
         )
     }
 
     if (confirmDelete && shown != null) {
-        val deleting = shown
         ConfirmationDialog(
             title = tr("Delete task?"),
-            message = trf("This permanently deletes “%s” and cannot be undone.", deleting.title),
+            message = trf("This permanently deletes “%s” and cannot be undone.", shown.title),
             confirmLabel = tr("Delete"),
             isDestructive = true,
             onConfirm = {
                 confirmDelete = false
+                val target = shown.id
                 scope.launch {
-                    if (controller.mutate { a, slug -> a.deleteTask(viewingId, slug) }) onDismiss()
+                    if (controller.mutate { a, slug -> a.deleteTask(target, slug) } && viewingId == target) onDismiss()
                 }
             },
             onDismiss = { confirmDelete = false },
