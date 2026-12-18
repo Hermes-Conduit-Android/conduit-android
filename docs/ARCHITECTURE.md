@@ -18,7 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionService.kt`, `ConduitVoiceInteractionSession.kt`, `ConduitVoiceInteractionSessionService.kt`, `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -353,25 +353,19 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
   chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `AssistantTriggerAnimation.kt`)
   renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 540 ms
-  non-blocking full-screen prismatic caustic wave transition (analytical AGSL `RuntimeShader` on API 33+ with a matched
-  multi-harmonic Canvas fallback on API 26–32, sweeping upward with chromatic dispersion, trailing aurora wake, bezel
-  meniscus catchlights, synchronized bottom backdrop reveal, and orb wake bloom; replaying per `launchGeneration` and
-  collapsing to a gentle fade under Reduce Motion), opt-in **Screenshot** and **Screen text**
-  buttons above a soft-edge-fading Conduit text conversation (user bubbles, full-width `MarkdownContent`, inline `ConduitOrb`)
-  and a centered `LiquidOrb` flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop
-  (`AssistantDictationController`) over `VoiceListener` (including Android STT formatting/segmented partials/ready cues and
-  Hermes fallback) and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion). Swiping up
-  (or tapping the accessible hint) deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new`); tapping **Live**
-  adds a `VoiceLaunch.request` handoff so the conversation opens directly into `VoiceConversationSheet` (all five voice modes),
-  and both dismiss Keyguard first on the lock screen. Opt-in screen text wraps prompts via `ScreenContextPromptBuilder`; opt-in
-  screenshots are copied safely from RAM, JPEG-compressed (quality 85, 1920 px long edge) into `AttachmentStaging` only on
-  submit, and await initial session creation (`ChatViewModel.awaitOpen`) before upload. While started with an open chat,
-  `AssistantActivity` collects the chat's resolved session IDs and roster aliases, registers an overlay claim in
-  `VisibleChat` and `ChatOnScreenSync`, clears delivered non-waiting notifications for that chat, and marks the chat on
-  screen; dismissing, screen-off, a new assistant launch, or opening in Conduit/live call clears the claim and its job.
-  Settings live in
-  `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which also surfaces Android's
-  `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
+  non-blocking full-screen prismatic wave transition (AGSL `RuntimeShader` on API 33+ with a Canvas path fallback on API 26–32,
+  unified `AssistantTriggerMotion` replaying per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in
+  **Screenshot** and **Screen text** buttons above a soft-edge-fading Conduit conversation stream and a centered `LiquidOrb`
+  flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
+  `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion). Swiping up
+  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new`); tapping **Live** adds a `VoiceLaunch.request`
+  handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
+  wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,
+  1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,
+  `AssistantActivity` tracks the chat's session IDs, registers an overlay claim in `VisibleChat` and `ChatOnScreenSync`, clears
+  delivered non-waiting notifications for that chat, and marks the chat on screen; closing, screen-off, a new launch, or opening
+  in Conduit releases the claim. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
+  also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
 
 ## Rendering, BotWork, and sealed phone data
 

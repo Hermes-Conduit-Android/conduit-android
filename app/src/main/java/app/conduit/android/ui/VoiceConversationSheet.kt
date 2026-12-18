@@ -111,7 +111,7 @@ class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
     override fun stop() = vm.stop()
 }
 
-/** Status title and detail for the active voice mode (shared by the call sheet and assistant overlay). */
+/** Status title and detail for the active voice mode. */
 internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode): Pair<String, String> {
     val state = controller.state
     val paused = controller.isMicrophonePaused
@@ -152,11 +152,11 @@ internal fun createVoiceCall(
     context: android.content.Context,
     app: ConduitApp,
     viewModel: ChatViewModel,
-    chatPort: VoiceChatPort = ChatVoicePort(viewModel),
     pendingPictureKind: () -> SharedPictureKind? = { null },
 ): VoiceCall {
     val mode = app.voicePrefs.voiceMode
     val liveProvider = mode.liveProvider
+    val chatPort = ChatVoicePort(viewModel)
     return if (mode == VoiceMode.LocalLive) {
         // Before the provider check: Local Live has no live provider (it runs its own session).
         LocalLiveConversationController(
