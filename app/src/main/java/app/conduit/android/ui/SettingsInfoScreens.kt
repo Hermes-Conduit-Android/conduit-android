@@ -461,7 +461,7 @@ fun ConnectionSettingsScreen(
                         onValueChange = { cfId = it },
                         label = { Text(tr("Cloudflare Client ID")) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().noAutofill(),
                     )
                     OutlinedTextField(
                         value = cfSecret,
@@ -475,7 +475,7 @@ fun ConnectionSettingsScreen(
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().noAutofill(),
                     )
                     ConduitAccentButton(
                         label = tr("Save Cloudflare Access Token"),

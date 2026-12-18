@@ -1,6 +1,7 @@
 package app.conduit.android.ui.cards
 
 import app.conduit.android.data.tr
+import app.conduit.android.ui.noAutofill
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
@@ -366,6 +367,7 @@ private fun FieldBox(
     BasicTextField(
         value = value,
         onValueChange = onChange,
+        modifier = Modifier.noAutofill(),
         minLines = lines,
         maxLines = maxOf(lines, 8),
         textStyle = TextStyle(color = ConduitColors.TextPrimary, fontSize = 15.sp),

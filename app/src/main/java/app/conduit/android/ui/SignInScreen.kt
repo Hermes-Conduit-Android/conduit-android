@@ -75,17 +75,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -141,8 +145,11 @@ fun SignInScreen(
     var showPassword by remember(state.step) { mutableStateOf(false) }
     var showToken by remember(state.step) { mutableStateOf(false) }
 
+    val autofillManager = LocalAutofillManager.current
     LaunchedEffect(state.signedIn) {
-        if (state.signedIn) onSignedIn()
+        if (!state.signedIn) return@LaunchedEffect
+        if (state.signedInWithPassword) autofillManager?.commit() else autofillManager?.cancel()
+        onSignedIn()
     }
 
     // Browser sign-in (#125): the view model builds Hermes' native
@@ -291,11 +298,21 @@ fun SignInScreen(
     // back to URL entry, and the URL step pops to the existing session when
     // there is one below. At the app's root the handler stays disabled, so
     // Back exits the app exactly as a fresh install's first screen should.
+    val goBackToUrl = {
+        autofillManager?.cancel()
+        viewModel.backToUrl()
+    }
+    val cancelToExisting = onCancelToExistingSession?.let { cb ->
+        {
+            autofillManager?.cancel()
+            cb()
+        }
+    }
     val backAction = signInBackAction(state.step, onCancelToExistingSession != null)
     BackHandler(enabled = backAction != SignInBackAction.ExitApp) {
         when (backAction) {
-            SignInBackAction.BackToUrl -> viewModel.backToUrl()
-            SignInBackAction.ReturnToExistingSession -> onCancelToExistingSession?.invoke()
+            SignInBackAction.BackToUrl -> goBackToUrl()
+            SignInBackAction.ReturnToExistingSession -> cancelToExisting?.invoke()
             SignInBackAction.ExitApp -> Unit
         }
     }
@@ -313,8 +330,8 @@ fun SignInScreen(
                 ConduitTopBar(
                     title = "",
                     onBack = when (backAction) {
-                        SignInBackAction.BackToUrl -> viewModel::backToUrl
-                        SignInBackAction.ReturnToExistingSession -> onCancelToExistingSession
+                        SignInBackAction.BackToUrl -> goBackToUrl
+                        SignInBackAction.ReturnToExistingSession -> cancelToExisting
                         SignInBackAction.ExitApp -> null
                     },
                     applyStatusBarsPadding = false,
@@ -436,7 +453,7 @@ fun SignInScreen(
                                     onToggleShowPassword = { showPassword = !showPassword },
                                     onUseBiometricsChange = viewModel::onUseBiometricsChange,
                                     onSubmit = viewModel::signInWithPassword,
-                                    onBack = viewModel::backToUrl,
+                                    onBack = goBackToUrl,
                                     onSignInWithBrowser = if (state.browserOffer) viewModel::signInWithBrowser else null,
                                 )
                             }
@@ -454,7 +471,7 @@ fun SignInScreen(
                                         state.browserLegacy -> viewModel::cancelLegacyBrowserSignIn
                                         else -> viewModel::cancelBrowserSignIn
                                     },
-                                    onBack = viewModel::backToUrl,
+                                    onBack = goBackToUrl,
                                 )
                             }
                             SignInStep.Token -> {
@@ -468,7 +485,7 @@ fun SignInScreen(
                                     onToggleShowToken = { showToken = !showToken },
                                     onUseBiometricsChange = viewModel::onUseBiometricsChange,
                                     onSubmit = viewModel::signInWithToken,
-                                    onBack = viewModel::backToUrl,
+                                    onBack = goBackToUrl,
                                 )
                             }
                         }
@@ -568,7 +585,7 @@ internal fun AuthSectionCardTitle(
 }
 
 @Composable
-private fun CloudflareAccessSignInCard(
+internal fun CloudflareAccessSignInCard(
     cfClientId: String,
     cfClientSecret: String,
     onCfClientIdChange: (String) -> Unit,
@@ -597,7 +614,7 @@ private fun CloudflareAccessSignInCard(
                 singleLine = true,
                 shape = InputShape,
                 colors = conduitTextFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().noAutofill(),
             )
             OutlinedTextField(
                 value = cfClientSecret,
@@ -608,14 +625,14 @@ private fun CloudflareAccessSignInCard(
                 colors = conduitTextFieldColors(),
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().noAutofill(),
             )
         }
     }
 }
 
 @Composable
-private fun AddressCard(
+internal fun AddressCard(
     state: SignInUiState,
     isHttps: Boolean,
     onUrlChange: (String) -> Unit,
@@ -671,7 +688,7 @@ private fun AddressCard(
                         }
                     },
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().noAutofill(),
             )
 
             // iOS keeps the dashboard (its address and username) through Sign
@@ -750,7 +767,7 @@ private fun AddressCard(
 }
 
 @Composable
-private fun PasswordFormCard(
+internal fun PasswordFormCard(
     username: String,
     password: String,
     showPassword: Boolean,
@@ -785,8 +802,8 @@ private fun PasswordFormCard(
                 singleLine = true,
                 shape = InputShape,
                 colors = conduitTextFieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = LoginIdentifierContentType },
             )
             OutlinedTextField(
                 value = password,
@@ -813,13 +830,14 @@ private fun PasswordFormCard(
                 colors = conduitTextFieldColors(),
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = { if (!busy) onSubmit() },
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
             )
             if (canUseBiometrics) {
                 ConduitSettingsCard(
@@ -956,7 +974,7 @@ private fun BrowserSignInCard(
 }
 
 @Composable
-private fun SessionTokenCard(
+internal fun SessionTokenCard(
     token: String,
     showToken: Boolean,
     busy: Boolean,
@@ -1009,7 +1027,7 @@ private fun SessionTokenCard(
                         }
                     },
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().noAutofill(),
             )
             if (canUseBiometrics) {
                 ConduitSettingsCard(

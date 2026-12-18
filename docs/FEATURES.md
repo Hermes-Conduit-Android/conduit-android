@@ -25,7 +25,9 @@ There are seven outcomes:
    interactive provider is in play. You sign in with username and password;
    Conduit logs in for session cookies, then mints a single-use WebSocket
    ticket (`POST /api/auth/ws-ticket`) for the chat socket. No password is
-   sent beyond login.
+   sent beyond login. The username and password fields carry Android autofill
+   hints, while the address, Cloudflare Access, and session-token fields opt
+   out so password managers fill the right inputs.
 2. **Password or browser.** Both a password provider and a native
    (non-password) provider exist. The password form is offered, with a
    browser sign-in choice beside it. If exactly one native provider exists,
@@ -376,6 +378,10 @@ renders an inline private-input card in the chat transcript matching iOS
 - Typed values live strictly in local card UI state, are cleared as soon as the
   card settles or expires, and are never written to the transcript cache or
   logs.
+- `vault.save_login` and `vault.code` carry Android autofill hints
+  (`username`/`emailAddress`, `password`, `smsOTPCode`), while the composer,
+  clarify, `sudo`, `secret`, and `vault.unlock_prompt` fields opt out;
+  submitting or dismissing cancels autofill so site logins aren't saved under Conduit.
 - Open requests are restored from `session.resume`'s `open_requests` when
   reopening or reconnecting to a chat, expired on `request.cancel`, and
   reachable via the chat's waiting jump button.
