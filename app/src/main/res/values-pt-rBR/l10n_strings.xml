@@ -1985,6 +1985,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Uma vez"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Não foi possível recusar: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Ativar microfone"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Ler e adicionar"</string>
     <string name="l_da24830f1f70" formatted="false">"Ontem"</string>
     <string name="l_da33ddcb584a" formatted="false">"Professor"</string>
@@ -2236,6 +2237,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Não é relevante"</string>
     <string name="l_f7866a2e4153" formatted="false">"O Pulse me lembrou: %s\n\nVamos resolver isso agora."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sessão"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Silenciar microfone"</string>
     <string name="l_f8492cc1deac" formatted="false">"Fazer Login"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Comprimir agora"</string>
     <string name="l_f888ba72367c" formatted="false">"O Pulse me lembrou: %s\n\nIsso surgiu no trabalho de uma tarefa do Kanban. Encontre a tarefa no quadro e, se estiver travada, coloque-a para andar de novo."</string>

@@ -100,4 +100,19 @@ class SessionLinkRouteTest {
         assertEquals(1, refreshes)
         assertEquals(listOf(ChatStoredRoute.build(id, "default")), opened)
     }
+
+    @Test
+    fun openNotifiesWhenChatIsAlreadyOnScreen() {
+        val link = ConduitSessionLink(id, "bot")
+        SessionLinkBus.set(link)
+        val opened = mutableListOf<String>()
+        var alreadyOnScreen: ConduitSessionLink? = null
+        openSessionLink(
+            onScreenStored = id,
+            onAlreadyOnScreen = { alreadyOnScreen = it },
+        ) { opened += it }
+        assertEquals(emptyList<String>(), opened)
+        assertEquals(link, alreadyOnScreen)
+        assertNull(SessionLinkBus.pending.value)
+    }
 }

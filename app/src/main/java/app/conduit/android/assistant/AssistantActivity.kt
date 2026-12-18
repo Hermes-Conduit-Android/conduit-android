@@ -33,8 +33,8 @@ import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.ConduitTheme
 import app.conduit.android.ui.SessionsViewModel
+import app.conduit.android.ui.VoiceLaunch
 import app.conduit.android.ui.resolveLinkedBotChat
-import app.conduit.android.voice.VoiceCall
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -98,7 +98,7 @@ class AssistantActivity : FragmentActivity() {
     private var voiceHeld = false
     private var receiverRegistered = false
     private var launchId: String = UUID.randomUUID().toString()
-    @Volatile internal var activeVoice: VoiceCall? = null
+    @Volatile internal var activeDictation: AssistantDictationController? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -124,7 +124,7 @@ class AssistantActivity : FragmentActivity() {
         if (newToken == null) contextStore?.clear()
         launchId = UUID.randomUUID().toString()
         launchGeneration++
-        activeVoice?.close(); setVoiceActive(false); session = null
+        activeDictation?.close(); setVoiceActive(false); session = null
         errorMessage = null; beginLaunch()
     }
 
@@ -141,7 +141,7 @@ class AssistantActivity : FragmentActivity() {
     override fun onDestroy() {
         prepareJob?.cancel()
         if (receiverRegistered) { runCatching { unregisterReceiver(screenOffReceiver) }; receiverRegistered = false }
-        activeVoice = null
+        activeDictation = null
         if (voiceHeld) { voiceHeld = false; app?.wake?.microphoneHeld = false }
         if (isFinishing) contextStore?.clear()
         super.onDestroy()
@@ -390,26 +390,35 @@ class AssistantActivity : FragmentActivity() {
         }
     }
 
-    internal fun openInConduit() {
+    internal fun openInConduit() = openConduit(startVoiceCall = false)
+
+    internal fun openLiveCallInConduit() = openConduit(startVoiceCall = true)
+
+    private fun openConduit(startVoiceCall: Boolean) {
         if (lockScreenMode && keyguard?.isKeyguardLocked == true) {
-            dismissKeyguardThen(onCancelled = {}) { launchMainActivity() }
+            dismissKeyguardThen(onCancelled = {}) { launchMainActivity(startVoiceCall) }
         } else {
-            launchMainActivity()
+            launchMainActivity(startVoiceCall)
         }
     }
 
-    private fun launchMainActivity() {
+    private fun launchMainActivity(startVoiceCall: Boolean = false) {
         if (isFinishing) return
         val chat = session?.chat
         val ids = chat?.ids
         val sessionId = ids?.stored?.ifBlank { ids.live.orEmpty() }.orEmpty()
         val sent = chat?.state?.value?.messages?.any { it.role == Role.User } == true
-        val uri = if (chat != null && sent && sessionId.isNotBlank()) {
+        val isBotChat = assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode
+        val targetProfile = chat?.activeProfile ?: activeProfile()
+        val uri = if (chat != null && (sent || isBotChat) && sessionId.isNotBlank()) {
             Uri.Builder().scheme("conduit").authority("session").appendPath(sessionId).apply {
-                val profile = chat.activeProfile
-                if (profile.matches(PROFILE_TOKEN)) appendQueryParameter("profile", profile)
+                if (targetProfile.matches(PROFILE_TOKEN)) appendQueryParameter("profile", targetProfile)
             }.build().toString()
         } else NEW_CHAT_URI
+        stopVoiceForDismiss()
+        if (startVoiceCall) {
+            VoiceLaunch.request(profile = targetProfile, dashboardId = app?.dashboardRegistry?.activeId())
+        }
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
@@ -417,12 +426,14 @@ class AssistantActivity : FragmentActivity() {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 },
             )
+        }.onFailure {
+            if (startVoiceCall) VoiceLaunch.clear()
         }
         closeOverlay()
     }
 
     internal fun stopVoiceForDismiss() {
-        activeVoice?.close()
+        activeDictation?.close()
         setVoiceActive(false)
     }
 

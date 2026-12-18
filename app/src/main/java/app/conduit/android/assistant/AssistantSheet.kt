@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -47,10 +50,10 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,10 +79,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -91,6 +98,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -98,23 +106,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.ChatState
 import app.conduit.android.data.tr
-import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.data.trf
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role as MessageRole
 import app.conduit.android.ui.BotPictureFace
-import app.conduit.android.ui.CallControlButton
-import app.conduit.android.ui.CallControlStyle
-import app.conduit.android.ui.CallPushToTalkControl
 import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.Haptics
 import app.conduit.android.ui.LiquidOrb
+import app.conduit.android.ui.LiquidOrbState
 import app.conduit.android.ui.MarkdownContent
 import app.conduit.android.ui.ProfileDropdownMenu
 import app.conduit.android.ui.blockTouches
-import app.conduit.android.ui.createVoiceCall
-import app.conduit.android.ui.orbTargetOpacity
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbSize
 import app.conduit.android.ui.orbs.OrbState
@@ -124,10 +129,8 @@ import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
-import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
-import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitMotion
 import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitReadableWidth
@@ -136,20 +139,29 @@ import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
-import app.conduit.android.ui.toLiquidOrbState
-import app.conduit.android.ui.voiceStatusCopy
+import app.conduit.android.voice.DictationCustomWords
 import app.conduit.android.voice.ReplySpeaker
-import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
-import app.conduit.android.voice.VoiceMode
-import app.conduit.android.voice.VoiceState
-import app.conduit.android.voice.live.GeminiLiveConversationController
-import app.conduit.android.voice.live.GeminiLiveInstructions
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 
 private const val REDUCED_EXIT_MS = 120L
+private val SWIPE_UP_TRIGGER_DP = 56.dp
+private val SWIPE_UP_MAX_LIFT_DP = 36.dp
+
+internal data class ParsedUserPrompt(val screenContextApp: String?, val body: String)
+
+internal fun parseScreenContextBubble(text: String): ParsedUserPrompt {
+    val prefix = "[Screen context — App: "
+    if (!text.startsWith(prefix)) return ParsedUserPrompt(null, text)
+    val endHeader = text.indexOf(']')
+    if (endHeader <= prefix.length) return ParsedUserPrompt(null, text)
+    val appLabel = text.substring(prefix.length, endHeader).substringBefore(" | URL:").trim().ifEmpty { null }
+    val rest = text.substring(endHeader + 1).trimStart('\n')
+    val split = rest.indexOf("\n\n")
+    val body = if (split >= 0) rest.substring(split + 2).trim() else ""
+    return ParsedUserPrompt(appLabel, body)
+}
 
 @Composable
 internal fun AssistantOverlay(activity: AssistantActivity) {
@@ -189,6 +201,7 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
         visible = visible,
         reduceMotion = reduceMotion,
         onClose = ::requestDismiss,
+        onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
     ) {
         StageReveal(stageKey, reduceMotion) {
             when (gate) {
@@ -304,9 +317,11 @@ private fun AssistantReadyContent(
         attachText = !attachText
         if (attachText) activity.token?.let { store?.extendSession(it) }
     }
+    val clearContext: () -> Unit = { attachScreenshot = false; attachText = false }
     val latestUseText = rememberUpdatedState(useText)
     val latestUseShot = rememberUpdatedState(useShot)
-    val latestClearContext = rememberUpdatedState { attachScreenshot = false; attachText = false }
+    val latestClearContext = rememberUpdatedState(clearContext)
+    var dictationRef by remember(session.chat) { mutableStateOf<AssistantDictationController?>(null) }
     val voiceChatPort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
@@ -316,37 +331,27 @@ private fun AssistantReadyContent(
                     attachScreenText = latestUseText.value,
                     attachScreenshot = latestUseShot.value,
                     onSent = { latestClearContext.value.invoke() },
-                    onError = { activity.activeVoice?.interrupt() },
+                    onError = { dictationRef?.onSendFailed() },
                 )
             }
             override fun stop() = chat.stop()
         }
     }
-    val controller: VoiceCall? = remember(session.chat, mode) {
+    val controller: AssistantDictationController? = remember(session.chat, mode) {
         if (mode == AssistantMode.Voice) {
-            createVoiceCall(
+            AssistantDictationController.create(
                 context = context,
-                app = app,
-                viewModel = chat,
-                chatPort = voiceChatPort,
-                pendingPictureKind = { if (latestUseShot.value) SharedPictureKind.SCREENSHOT else null },
+                prefs = app.voicePrefs,
+                backend = { app.voiceBackend },
+                chat = voiceChatPort,
+                words = { DictationCustomWords.load(context) },
+                onBeforeSpeak = { app.readAloud.stop() },
             )
         } else {
             null
         }
     }
-    val liveController = controller as? GeminiLiveConversationController
-    var notifiedLiveShot by remember(controller) { mutableStateOf(false) }
-    LaunchedEffect(controller, useShot) {
-        if (liveController == null) return@LaunchedEffect
-        if (useShot && !notifiedLiveShot) {
-            notifiedLiveShot = true
-            liveController.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(SharedPictureKind.SCREENSHOT))
-        } else if (!useShot && notifiedLiveShot) {
-            notifiedLiveShot = false
-            liveController.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(SharedPictureKind.SCREENSHOT))
-        }
-    }
+    dictationRef = controller
     var permissionDenied by remember { mutableStateOf(false) }
     var permissionTick by remember { mutableIntStateOf(0) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -362,7 +367,7 @@ private fun AssistantReadyContent(
         if (controller == null) return@LaunchedEffect
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            activity.activeVoice = controller
+            activity.activeDictation = controller
             activity.setVoiceActive(true)
             controller.start()
         } else {
@@ -371,58 +376,210 @@ private fun AssistantReadyContent(
     }
     DisposableEffect(controller) {
         onDispose {
-            if (activity.activeVoice === controller) activity.activeVoice = null
+            if (activity.activeDictation === controller) activity.activeDictation = null
             activity.setVoiceActive(false)
             controller?.release()
         }
     }
+
     val bot = rosterByName[session.profile] ?: BotProfile(name = session.profile)
     val pictures = rememberBotPictures(read = { chat.botPicture(it) }, store = app.botPictureStore)
     val headerTitle = profileDisplayName(session.profile, rosterByName)
     val canSwitchProfile = !lock && state.messages.isEmpty() && !state.busy && activity.profiles.size > 1
-    val statusLabel = when {
-        lock -> tr("Lock screen · voice only")
-        mode == AssistantMode.Keyboard -> tr("Keyboard")
-        else -> tr("Voice") + " · " + tr(app.voicePrefs.voiceMode.title)
+    var draft by rememberSaveable(chat) { mutableStateOf("") }
+    var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
+
+    // Typed-mode reply playback (only active while in Keyboard mode).
+    val typedSpeaker = remember(chat, app, mode) {
+        if (mode == AssistantMode.Keyboard) ReplySpeaker(context) { app.voiceBackend } else null
+    }
+    DisposableEffect(typedSpeaker) { onDispose { typedSpeaker?.shutdown() } }
+    val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
+    var primed by remember(chat, mode) { mutableStateOf(false) }
+    var lastSpokenId by remember(chat, mode) { mutableStateOf<String?>(null) }
+    var submittedTurn by remember(chat, mode) { mutableStateOf(false) }
+    var sawBusySinceSubmit by remember(chat, mode) { mutableStateOf(false) }
+    LaunchedEffect(state.busy, submittedTurn) {
+        if (state.busy && submittedTurn) sawBusySinceSubmit = true
+    }
+    LaunchedEffect(typedSpeaker, lastAssistant?.id, lastAssistant?.text, state.busy, state.streaming, speakTyped, submittedTurn, sawBusySinceSubmit) {
+        val speaker = typedSpeaker ?: return@LaunchedEffect
+        val message = lastAssistant
+        if (!primed) { primed = true; lastSpokenId = message?.id; return@LaunchedEffect }
+        if (!submittedTurn) { lastSpokenId = message?.id; return@LaunchedEffect }
+        if (message == null || state.busy || state.streaming) return@LaunchedEffect
+        if (!speakTyped) { lastSpokenId = message.id; return@LaunchedEffect }
+        if (!sawBusySinceSubmit || lastSpokenId == message.id) return@LaunchedEffect
+        lastSpokenId = message.id
+        app.readAloud.stop()
+        speaker.speak(message.text, app.voicePrefs.speaksWithHermes, app.voicePrefs.readAloudSpeed.rate, onEnd = {})
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD)) {
+    val activeMode = if (mode == AssistantMode.Voice && controller != null) AssistantMode.Voice else AssistantMode.Keyboard
+    AssistantReadyStage(
+        mode = activeMode,
+        headerTitle = headerTitle,
+        lockScreenMode = lock,
+        headerLeading = { BotPictureFace(bot = bot, size = 28.dp, pictures = pictures) },
+        profileSwitcher = if (canSwitchProfile) {
+            {
+                ProfileSwitcher(
+                    current = session.profile,
+                    title = headerTitle,
+                    profiles = activity.profiles,
+                    rosterByName = rosterByName,
+                    onPick = activity::selectProfile,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else null,
+        chatState = state,
+        errorMessage = activity.errorMessage,
+        permissionDenied = permissionDenied,
+        dictationPhase = controller?.phase ?: AssistantDictationPhase.Idle,
+        isListeningReady = controller?.isListeningReady == true,
+        isManuallyMuted = controller?.isManuallyMuted == true,
+        isAutoMuted = controller?.isAutoMuted == true,
+        isMicMuted = controller?.isMicMuted != false,
+        micLevel = controller?.level ?: 0f,
+        liveTranscript = controller?.liveTranscript.orEmpty(),
+        pendingUserText = controller?.pendingUserText.orEmpty(),
+        animateOrb = app.voicePrefs.animateCallOrb,
+        reduceMotion = reduceMotion,
+        canAttachScreenshot = canAttachScreenshot,
+        canAttachText = canAttachText,
+        attachScreenshot = attachScreenshot,
+        attachText = attachText,
+        onToggleScreenshot = toggleScreenshot,
+        onToggleText = toggleText,
+        systemContextBlocked = systemContextBlocked,
+        waitingForContext = waitingForContext,
+        onOpenAssistantSettings = { AssistantRole.openSettings(context) },
+        onToggleMic = { controller?.toggleMic() },
+        onOpenLiveCall = activity::openLiveCallInConduit,
+        onOpenInConduit = activity::openInConduit,
+        onSwitchToKeyboard = { mode = AssistantMode.Keyboard },
+        onSwitchToVoice = { mode = AssistantMode.Voice },
+        onClose = onClose,
+        draft = draft,
+        onDraftChange = { draft = it },
+        sendingPrompt = activity.sendingPrompt,
+        speakTypedReplies = speakTyped,
+        onToggleSpeakTyped = {
+            speakTyped = !speakTyped
+            prefs.speakTypedReplies = speakTyped
+            if (!speakTyped) typedSpeaker?.stop()
+        },
+        onSubmitTyped = {
+            val question = draft.trim()
+            if (question.isNotEmpty() || useText || useShot) {
+                submittedTurn = true
+                sawBusySinceSubmit = false
+                activity.sendPrompt(question, useText, useShot, onSent = { draft = ""; clearContext() })
+            }
+        },
+        onStopChat = chat::stop,
+    )
+}
+
+/**
+ * Unbounded dictation-first assistant surface: screen context chips above a fading
+ * Conduit text conversation, anchored over the glowing bottom orb with Mic and Live controls.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AssistantReadyStage(
+    mode: AssistantMode,
+    headerTitle: String,
+    lockScreenMode: Boolean,
+    chatState: ChatState,
+    dictationPhase: AssistantDictationPhase,
+    isListeningReady: Boolean,
+    isManuallyMuted: Boolean,
+    isAutoMuted: Boolean,
+    isMicMuted: Boolean,
+    micLevel: Float,
+    liveTranscript: String,
+    pendingUserText: String,
+    animateOrb: Boolean,
+    reduceMotion: Boolean,
+    canAttachScreenshot: Boolean,
+    canAttachText: Boolean,
+    attachScreenshot: Boolean,
+    attachText: Boolean,
+    onToggleScreenshot: () -> Unit,
+    onToggleText: () -> Unit,
+    systemContextBlocked: Boolean,
+    waitingForContext: Boolean,
+    onOpenAssistantSettings: () -> Unit,
+    onToggleMic: () -> Unit,
+    onOpenLiveCall: () -> Unit,
+    onOpenInConduit: () -> Unit,
+    onSwitchToKeyboard: () -> Unit,
+    onSwitchToVoice: () -> Unit,
+    onClose: () -> Unit,
+    headerLeading: (@Composable () -> Unit)? = null,
+    profileSwitcher: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    errorMessage: String? = null,
+    permissionDenied: Boolean = false,
+    draft: String = "",
+    onDraftChange: (String) -> Unit = {},
+    sendingPrompt: Boolean = false,
+    speakTypedReplies: Boolean = false,
+    onToggleSpeakTyped: () -> Unit = {},
+    onSubmitTyped: () -> Unit = {},
+    onStopChat: () -> Unit = {},
+) {
+    val view = LocalView.current
+    val needsAttention = chatState.approval?.status == ApprovalStatus.Pending ||
+        chatState.clarifies.any { it.needsAnswer } || chatState.inputPrompts.any { it.isAnswerable }
+
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+    ) {
+        // Quiet top strip: bot name / optional profile switcher, keyboard switch, close.
         ClampedFontScale(maxFontScale = 1.35f) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
             ) {
-                BotPictureFace(bot = bot, size = 36.dp, pictures = pictures)
-                if (canSwitchProfile) {
-                    ProfileSwitcher(
-                        current = session.profile,
-                        title = headerTitle,
-                        subtitle = statusLabel,
-                        profiles = activity.profiles,
-                        rosterByName = rosterByName,
-                        onPick = activity::selectProfile,
-                        modifier = Modifier.weight(1f),
-                    )
+                headerLeading?.invoke()
+                if (profileSwitcher != null) {
+                    profileSwitcher()
                 } else {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             headerTitle,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = ConduitColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            statusLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ConduitColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (lockScreenMode) {
+                            Text(
+                                tr("Lock screen · voice only"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ConduitColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                OpenInConduitButton(activity::openInConduit)
+                if (!lockScreenMode && mode == AssistantMode.Voice) {
+                    ConduitCircleButton(
+                        icon = Icons.Rounded.Keyboard,
+                        contentDescription = tr("Keyboard"),
+                        onClick = {
+                            Haptics.tap(view)
+                            onSwitchToKeyboard()
+                        },
+                        iconSize = 18.dp,
+                        tint = ConduitColors.TextSecondary,
+                    )
+                }
                 ConduitCircleButton(
                     icon = ConduitIcons.Xmark,
                     contentDescription = tr("Close"),
@@ -432,51 +589,93 @@ private fun AssistantReadyContent(
                 )
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-        activity.errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
-        if (permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
-        val activeStage = if (mode == AssistantMode.Voice && controller != null) AssistantMode.Voice else AssistantMode.Keyboard
-        StageReveal(activeStage, reduceMotion) {
-            if (activeStage == AssistantMode.Voice && controller != null) {
-                VoiceAssistantBody(
-                    controller = controller,
-                    state = controller.state,
-                    voiceMode = app.voicePrefs.voiceMode,
-                    animateOrb = app.voicePrefs.animateCallOrb,
-                    lockScreenMode = lock,
-                    reduceMotion = reduceMotion,
-                    canAttachScreenshot = canAttachScreenshot,
-                    canAttachText = canAttachText,
-                    attachScreenshot = attachScreenshot,
-                    attachText = attachText,
-                    onToggleScreenshot = toggleScreenshot,
-                    onToggleText = toggleText,
-                    systemContextBlocked = systemContextBlocked,
-                    waitingForContext = waitingForContext,
-                    onOpenAssistantSettings = { AssistantRole.openSettings(context) },
-                    onKeyboard = { mode = AssistantMode.Keyboard },
-                    onClose = onClose,
-                )
-            } else {
-                KeyboardAssistantBody(
-                    activity = activity,
-                    app = app,
-                    chat = chat,
-                    state = state,
-                    canAttachScreenshot = canAttachScreenshot,
-                    canAttachText = canAttachText,
-                    attachScreenshot = attachScreenshot,
-                    attachText = attachText,
-                    onToggleScreenshot = toggleScreenshot,
-                    onToggleText = toggleText,
-                    onClearAttachments = { attachScreenshot = false; attachText = false },
-                    systemContextBlocked = systemContextBlocked,
-                    waitingForContext = waitingForContext,
-                    onOpenAssistantSettings = { AssistantRole.openSettings(context) },
-                    reduceMotion = reduceMotion,
-                    onVoice = { mode = AssistantMode.Voice },
-                )
+
+        // Screen context buttons and notices sit above the chat conversation.
+        ScreenContextStatusNotice(systemContextBlocked, waitingForContext, onOpenAssistantSettings)
+        val showChips = canAttachScreenshot || canAttachText || mode == AssistantMode.Keyboard
+        if (showChips) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
+            ) {
+                if (canAttachScreenshot) {
+                    AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot, reduceMotion, onToggleScreenshot)
+                }
+                if (canAttachText) {
+                    AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText, reduceMotion, onToggleText)
+                }
+                if (mode == AssistantMode.Keyboard) {
+                    AssistantChip(
+                        label = tr("Speak replies"),
+                        icon = if (speakTypedReplies) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
+                        selected = speakTypedReplies,
+                        reduceMotion = reduceMotion,
+                        onClick = onToggleSpeakTyped,
+                    )
+                }
             }
+        }
+
+        // Inline notices / errors / approvals.
+        if (needsAttention) {
+            SettingsNoticeBanner(
+                message = tr("Hermes is waiting for your approval or input."),
+                trailing = {
+                    ConduitAccentButton(
+                        tr("Open in Conduit"),
+                        onOpenInConduit,
+                        Modifier.heightIn(min = 44.dp),
+                        style = AccentButtonStyle.TONAL,
+                    )
+                },
+            )
+        }
+        errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
+        chatState.error?.let { SettingsNoticeBanner(message = it, isError = true) }
+        if (permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
+
+        // Text-message conversation stream above the orb (fades upward into the gradient).
+        AssistantConversationStream(
+            messages = chatState.messages,
+            busy = chatState.busy,
+            streaming = chatState.streaming,
+            dictationPhase = if (mode == AssistantMode.Voice) dictationPhase else AssistantDictationPhase.Idle,
+            liveTranscript = if (mode == AssistantMode.Voice) liveTranscript else "",
+            pendingUserText = if (mode == AssistantMode.Voice) pendingUserText else "",
+            reduceMotion = reduceMotion,
+            maxHeightDp = if (mode == AssistantMode.Keyboard) 240 else 300,
+            onSwipeUp = onOpenInConduit,
+        )
+
+        // Bottom controls: glowing orb + Mic & Live (Voice), or solid composer (Keyboard).
+        if (mode == AssistantMode.Voice) {
+            DictationOrbDock(
+                phase = dictationPhase,
+                isListeningReady = isListeningReady,
+                isManuallyMuted = isManuallyMuted,
+                isAutoMuted = isAutoMuted,
+                isMicMuted = isMicMuted,
+                micLevel = micLevel,
+                animateOrb = animateOrb,
+                reduceMotion = reduceMotion,
+                onToggleMic = onToggleMic,
+                onOpenLiveCall = onOpenLiveCall,
+                onOpenInConduit = onOpenInConduit,
+            )
+        } else {
+            AssistantKeyboardComposer(
+                draft = draft,
+                onDraftChange = onDraftChange,
+                busy = chatState.busy,
+                sendingPrompt = sendingPrompt,
+                canSendEmptyWithContext = (attachText && canAttachText) || (attachScreenshot && canAttachScreenshot),
+                reduceMotion = reduceMotion,
+                onVoice = onSwitchToVoice,
+                onSubmit = onSubmitTyped,
+                onStop = onStopChat,
+                onOpenInConduit = onOpenInConduit,
+            )
         }
     }
 }
@@ -486,33 +685,90 @@ internal fun AssistantScaffold(
     visible: Boolean,
     reduceMotion: Boolean,
     onClose: () -> Unit,
+    onSwipeUp: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isDark = AppearanceSettings.isDark
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val triggerPx = with(density) { SWIPE_UP_TRIGGER_DP.toPx() }
+    val maxLiftPx = with(density) { SWIPE_UP_MAX_LIFT_DP.toPx() }
+    val latestOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    var dragLiftPx by remember { mutableFloatStateOf(0f) }
+
     val fadeSpec = if (visible) ConduitMotion.settleSpec<Float>(reduceMotion) else ConduitMotion.profileFadeOutSpec(reduceMotion)
     val fadeAlpha by animateFloatAsState(if (visible) 1f else 0f, fadeSpec, label = "assistantFadeAlpha")
-    val cardProgress by animateFloatAsState(
+    val riseProgress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = when {
             reduceMotion -> ConduitMotion.settleSpec(true)
             visible -> ConduitMotion.responseSpec(false)
             else -> ConduitMotion.profileFadeOutSpec(false)
         },
-        label = "assistantCardProgress",
+        label = "assistantRiseProgress",
     )
 
-    val shape = RoundedCornerShape(ConduitRadius.Sheet)
-    val panelFill = ConduitColors.GlassBarFill.copy(alpha = if (isDark) 0.94f else 0.96f)
-    val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.16f)
-    val warmGlow = ConduitColors.Accent.copy(alpha = if (isDark) 0.09f else 0.06f)
-    val auraGlow = ConduitColors.Aura.copy(alpha = if (isDark) 0.07f else 0.05f)
-    val topSheen = Color.White.copy(alpha = if (isDark) 0.06f else 0.35f)
+    val canvasBase = if (isDark) Color.Black else ConduitColors.Background
+    val auraGlow = ConduitColors.Aura.copy(alpha = if (isDark) 0.16f else 0.10f)
+    val warmGlow = ConduitColors.Accent.copy(alpha = if (isDark) 0.11f else 0.06f)
+    val gradientStops = remember(isDark, canvasBase) {
+        arrayOf(
+            0.00f to Color.Transparent,
+            0.10f to canvasBase.copy(alpha = if (isDark) 0.42f else 0.50f),
+            0.24f to canvasBase.copy(alpha = if (isDark) 0.84f else 0.88f),
+            0.44f to canvasBase.copy(alpha = if (isDark) 0.96f else 0.97f),
+            0.62f to canvasBase,
+            1.00f to canvasBase,
+        )
+    }
+
+    val swipeModifier = if (onSwipeUp != null) {
+        Modifier.pointerInput(triggerPx, maxLiftPx) {
+            var upwardTotal = 0f
+            var triggered = false
+            detectVerticalDragGestures(
+                onDragStart = {
+                    upwardTotal = 0f
+                    triggered = false
+                },
+                onDragCancel = {
+                    upwardTotal = 0f
+                    dragLiftPx = 0f
+                },
+                onDragEnd = {
+                    val fire = !triggered && upwardTotal >= triggerPx
+                    upwardTotal = 0f
+                    dragLiftPx = 0f
+                    if (fire) {
+                        Haptics.tap(view)
+                        latestOnSwipeUp?.invoke()
+                    }
+                },
+                onVerticalDrag = { _, dragAmount ->
+                    if (dragAmount < 0f) {
+                        upwardTotal += -dragAmount
+                    } else {
+                        upwardTotal = (upwardTotal - dragAmount).coerceAtLeast(0f)
+                    }
+                    dragLiftPx = if (reduceMotion) 0f else -(upwardTotal * 0.35f).coerceAtMost(maxLiftPx)
+                    if (!triggered && upwardTotal >= triggerPx * 1.8f) {
+                        triggered = true
+                        dragLiftPx = 0f
+                        Haptics.tap(view)
+                        latestOnSwipeUp?.invoke()
+                    }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Box(Modifier.fillMaxSize()) {
+        // Transparent upper area keeps the underlying app visible; tapping dismisses the overlay.
         Box(
             Modifier.matchParentSize()
-                .graphicsLayer { alpha = fadeAlpha }
-                .background(Color.Black.copy(alpha = if (isDark) 0.48f else 0.34f))
+                .then(swipeModifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -522,41 +778,38 @@ internal fun AssistantScaffold(
                     onClick = onClose,
                 ),
         )
+        // Unbounded fade-to-black bottom canvas (no floating card, border, or panel chrome).
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .statusBarsPadding()
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(horizontal = ConduitSpacing.MD, vertical = ConduitSpacing.MD),
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = fadeAlpha.coerceIn(0f, 1f)
+                    if (!reduceMotion) {
+                        translationY = (1f - riseProgress) * 28.dp.toPx() + dragLiftPx
+                    }
+                }
+                .background(Brush.verticalGradient(*gradientStops))
+                .drawBehind {
+                    val orbCenter = Offset(size.width * 0.5f, size.height * 0.84f)
+                    val auraReach = (size.width * 0.68f).coerceAtLeast(1f)
+                    val warmReach = (size.width * 0.48f).coerceAtLeast(1f)
+                    drawCircle(Brush.radialGradient(listOf(auraGlow, Color.Transparent), orbCenter, auraReach), auraReach, orbCenter)
+                    drawCircle(Brush.radialGradient(listOf(warmGlow, Color.Transparent), orbCenter, warmReach), warmReach, orbCenter)
+                }
+                .then(swipeModifier)
+                .blockTouches(),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Column(
-                Modifier.widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX).fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = fadeAlpha.coerceIn(0f, 1f)
-                        if (!reduceMotion) {
-                            val scale = 0.95f + 0.05f * cardProgress
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = (1f - cardProgress) * 28.dp.toPx()
-                            transformOrigin = TransformOrigin(0.5f, 1f)
-                        }
-                    }
-                    .shadow(if (isDark) 16.dp else 10.dp, shape, ambientColor = shadowColor, spotColor = shadowColor)
-                    .clip(shape)
-                    .background(panelFill, shape)
-                    .drawBehind {
-                        val reach = size.maxDimension.coerceAtLeast(1f) * 0.85f
-                        val warmCenter = Offset(size.width * 0.18f, size.height * 0.08f)
-                        val auraCenter = Offset(size.width * 0.88f, size.height * 0.96f)
-                        drawCircle(Brush.radialGradient(listOf(warmGlow, Color.Transparent), warmCenter, reach), reach, warmCenter)
-                        drawCircle(Brush.radialGradient(listOf(auraGlow, Color.Transparent), auraCenter, reach), reach, auraCenter)
-                        drawRect(Brush.verticalGradient(0.0f to topSheen, 0.35f to Color.Transparent))
-                    }
-                    .border(1.dp, ConduitColors.glassBorderBrush(), shape)
-                    .blockTouches()
-                    .verticalScroll(rememberScrollState())
-                    .padding(ConduitSpacing.ScreenHorizontal),
-                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+                Modifier
+                    .widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .padding(top = 64.dp, bottom = ConduitSpacing.SM)
+                    .padding(horizontal = ConduitSpacing.ScreenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
                 content = content,
             )
         }
@@ -564,480 +817,486 @@ internal fun AssistantScaffold(
 }
 
 @Composable
-private fun StageReveal(key: Any, reduceMotion: Boolean, content: @Composable () -> Unit) {
-    var previousKey by remember { mutableStateOf(key) }
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(key, reduceMotion) {
-        if (key != previousKey) {
-            previousKey = key
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = if (reduceMotion) ConduitMotion.settleSpec(true) else ConduitMotion.responseSpec(false),
-            )
+private fun AssistantConversationStream(
+    messages: List<ChatMessage>,
+    busy: Boolean,
+    streaming: Boolean,
+    dictationPhase: AssistantDictationPhase,
+    liveTranscript: String,
+    pendingUserText: String,
+    reduceMotion: Boolean,
+    maxHeightDp: Int,
+    onSwipeUp: () -> Unit,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val triggerPx = with(density) { SWIPE_UP_TRIGGER_DP.toPx() }
+    val latestOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    val visibleMessages = remember(messages) {
+        messages.filter { msg ->
+            (msg.role == MessageRole.User && (msg.text.isNotBlank() || msg.attachments.isNotEmpty())) ||
+                (msg.role == MessageRole.Assistant && msg.clarify == null && msg.text.isNotBlank())
         }
     }
+    val showPendingUser = pendingUserText.isNotBlank() &&
+        visibleMessages.lastOrNull()?.let { it.role == MessageRole.User && it.text.contains(pendingUserText) } != true
+    val showLiveWords = liveTranscript.isNotBlank()
+    val lastMessage = visibleMessages.lastOrNull()
+    val showThinkingRow = (busy || dictationPhase == AssistantDictationPhase.Thinking) &&
+        !(streaming && lastMessage?.role == MessageRole.Assistant)
+    val showTranscribingRow = dictationPhase == AssistantDictationPhase.Transcribing
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(visibleMessages.size, lastMessage?.text?.length, liveTranscript, pendingUserText, busy, streaming) {
+        if (reduceMotion) scrollState.scrollTo(scrollState.maxValue)
+        else scrollState.animateScrollTo(scrollState.maxValue)
+    }
+
+    // Unconsumed upward drag at the bottom of the chat stream opens the conversation in Conduit.
+    val swipeUpNested = remember(triggerPx) {
+        object : NestedScrollConnection {
+            var upwardUnconsumed = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) upwardUnconsumed += -available.y
+                    else if (available.y > 0f || consumed.y != 0f) upwardUnconsumed = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (upwardUnconsumed >= triggerPx) {
+                    upwardUnconsumed = 0f
+                    Haptics.tap(view)
+                    latestOnSwipeUp()
+                } else {
+                    upwardUnconsumed = 0f
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val hasAnyContent = visibleMessages.isNotEmpty() || showPendingUser || showLiveWords || showThinkingRow || showTranscribingRow
     Box(
         Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val p = progress.value
-                alpha = p.coerceIn(0f, 1f)
-                if (!reduceMotion) {
-                    val scale = 0.985f + 0.015f * p
-                    scaleX = scale
-                    scaleY = scale
-                }
-            },
+            .heightIn(min = if (hasAnyContent) 72.dp else 28.dp, max = maxHeightDp.dp)
+            .nestedScroll(swipeUpNested)
+            .conduitSoftEdgeFade(top = 44.dp, bottom = 10.dp),
+        contentAlignment = Alignment.BottomStart,
     ) {
-        content()
-    }
-}
-
-@Composable
-private fun AssistantTitleRow(title: String, onClose: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
-        ClampedFontScale(maxFontScale = 1.35f) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ConduitColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                ConduitCircleButton(
-                    icon = ConduitIcons.Xmark,
-                    contentDescription = tr("Close"),
-                    onClick = onClose,
-                    iconSize = 18.dp,
-                    tint = ConduitColors.TextSecondary,
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-    }
-}
-
-@Composable
-private fun WorkingRow(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
-        ConduitOrb(state = OrbState.Working, size = OrbSize.Px20, displaySize = 18.dp, modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
-    }
-}
-
-@Composable
-private fun OpenInConduitButton(onClick: () -> Unit) {
-    val view = LocalView.current
-    ConduitGlassControl(
-        onClick = {
-            Haptics.tap(view)
-            onClick()
-        },
-        cornerRadius = ConduitRadius.ControlCapsule,
-        modifier = Modifier.heightIn(min = 44.dp),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(ConduitIcons.ArrowUpRight, null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(15.dp))
-            Text(
-                tr("Open in Conduit"),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ConduitColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileSwitcher(
-    current: String,
-    title: String,
-    subtitle: String,
-    profiles: List<String>,
-    rosterByName: Map<String, BotProfile>,
-    onPick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var open by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    val reduceMotion = rememberReduceMotion()
-    Box(modifier) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(ConduitRadius.RowHighlight))
-                .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button) { open = true }
-                .padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                .verticalScroll(scrollState)
+                .padding(top = 28.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD, Alignment.Bottom),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ConduitColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    tr("Switch profile"),
-                    tint = ConduitColors.TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
+            visibleMessages.forEachIndexed { index, message ->
+                when (message.role) {
+                    MessageRole.User -> AssistantUserBubble(message)
+                    MessageRole.Assistant -> {
+                        val isStreamingThis = streaming && index == visibleMessages.lastIndex
+                        MarkdownContent(
+                            content = message.text,
+                            isComplete = !isStreamingThis && !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> Unit
+                }
             }
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = ConduitColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        ProfileDropdownMenu(open, current, profiles, rosterByName, { open = false }) {
-            open = false
-            onPick(it)
+            if (showPendingUser) {
+                AssistantLiveUserBubble(text = pendingUserText, live = false)
+            }
+            if (showLiveWords) {
+                AssistantLiveUserBubble(text = liveTranscript, live = true)
+            }
+            if (showTranscribingRow) {
+                WorkingRow(tr("Transcribing"))
+            } else if (showThinkingRow) {
+                WorkingRow(tr("Thinking"))
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VoiceAssistantBody(
-    controller: VoiceCall,
-    state: VoiceState,
-    voiceMode: VoiceMode,
-    animateOrb: Boolean,
-    lockScreenMode: Boolean,
-    reduceMotion: Boolean,
-    canAttachScreenshot: Boolean,
-    canAttachText: Boolean,
-    attachScreenshot: Boolean,
-    attachText: Boolean,
-    onToggleScreenshot: () -> Unit,
-    onToggleText: () -> Unit,
-    systemContextBlocked: Boolean,
-    waitingForContext: Boolean,
-    onOpenAssistantSettings: () -> Unit,
-    onKeyboard: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val view = LocalView.current
-    val paused = controller.isMicrophonePaused
-    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode)
-    val connecting = controller.isConnecting
-    val orbState = state.toLiquidOrbState(paused = paused, connecting = connecting)
-    val orbOpacity = orbTargetOpacity(state = state, paused = paused, connecting = connecting)
-    var speakingLevel by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state == VoiceState.Speaking) {
-        if (state == VoiceState.Speaking) {
-            while (true) {
-                speakingLevel = controller.outputLevel
-                delay(33L)
+private fun AssistantUserBubble(message: ChatMessage) {
+    val parsed = remember(message.text) { parseScreenContextBubble(message.text) }
+    val shape = RoundedCornerShape(ConduitRadius.UserBubble)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Box(
+            Modifier
+                .padding(start = 44.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = shape,
+                    ambientColor = ConduitColors.Accent.copy(alpha = 0.16f),
+                    spotColor = ConduitColors.Accent.copy(alpha = 0.18f),
+                )
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)), shape)
+                .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+                .padding(horizontal = 17.dp, vertical = 11.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (parsed.screenContextApp != null || message.attachments.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (message.attachments.isNotEmpty()) {
+                            BubbleContextTag(Icons.Rounded.PhotoCamera, tr("Screenshot"))
+                        }
+                        parsed.screenContextApp?.let { appLabel ->
+                            BubbleContextTag(ConduitIcons.DocText, trf("Screen text · %s", appLabel))
+                        }
+                    }
+                }
+                if (parsed.body.isNotBlank()) {
+                    Text(
+                        text = parsed.body,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ConduitColors.OnUserBubble,
+                    )
+                }
             }
-        } else {
-            speakingLevel = 0f
         }
     }
-    val orbLevel = when {
-        state == VoiceState.Speaking -> speakingLevel
-        state == VoiceState.Listening && !paused -> controller.level
+}
+
+@Composable
+private fun BubbleContextTag(icon: ImageVector, label: String) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = ConduitColors.OnUserBubble, modifier = Modifier.size(12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ConduitColors.OnUserBubble,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun AssistantLiveUserBubble(text: String, live: Boolean) {
+    val shape = RoundedCornerShape(ConduitRadius.UserBubble)
+    val fill = if (live) ConduitColors.UserBubble.copy(alpha = 0.28f) else ConduitColors.UserBubble
+    val border = if (live) ConduitColors.Accent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.20f)
+    val textColor = if (live) ConduitColors.TextPrimary else ConduitColors.OnUserBubble
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Box(
+            Modifier
+                .padding(start = 44.dp)
+                .clip(shape)
+                .background(fill, shape)
+                .border(1.dp, border, shape)
+                .padding(horizontal = 17.dp, vertical = 11.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = textColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DictationOrbDock(
+    phase: AssistantDictationPhase,
+    isListeningReady: Boolean,
+    isManuallyMuted: Boolean,
+    isAutoMuted: Boolean,
+    isMicMuted: Boolean,
+    micLevel: Float,
+    animateOrb: Boolean,
+    reduceMotion: Boolean,
+    onToggleMic: () -> Unit,
+    onOpenLiveCall: () -> Unit,
+    onOpenInConduit: () -> Unit,
+) {
+    val view = LocalView.current
+    val listeningLive = phase == AssistantDictationPhase.Listening && !isManuallyMuted
+    val orbWarmingUp = listeningLive && !isListeningReady
+    LaunchedEffect(listeningLive && isListeningReady) {
+        if (listeningLive && isListeningReady) Haptics.selection(view)
+    }
+    val orbState = when {
+        phase is AssistantDictationPhase.Failed -> LiquidOrbState.IDLE
+        phase == AssistantDictationPhase.Speaking -> LiquidOrbState.SPEAKING
+        isManuallyMuted -> LiquidOrbState.IDLE
+        phase == AssistantDictationPhase.Listening ||
+            phase == AssistantDictationPhase.Transcribing ||
+            phase == AssistantDictationPhase.Thinking -> LiquidOrbState.LISTENING
+        else -> LiquidOrbState.IDLE
+    }
+    val orbOpacity = when {
+        phase is AssistantDictationPhase.Failed -> 0.90f
+        phase == AssistantDictationPhase.Speaking -> 1.0f
+        orbWarmingUp -> 0.65f
+        isManuallyMuted -> 0.72f
+        phase == AssistantDictationPhase.Listening -> 1.0f
+        phase == AssistantDictationPhase.Thinking || phase == AssistantDictationPhase.Transcribing -> 0.86f
+        else -> 0.78f
+    }
+    val orbAudioLevel = when {
+        phase == AssistantDictationPhase.Speaking -> 0.58f
+        listeningLive && isListeningReady -> micLevel
         else -> 0f
     }
-    val micIdle = paused || state == VoiceState.Idle || state is VoiceState.Failed
-    val micLabel = when {
-        state == VoiceState.Transcribing -> tr("Transcribing")
-        state is VoiceState.Failed -> tr("Try again")
-        micIdle -> tr("Listen")
-        else -> tr("Mute")
+
+    val statusText = when {
+        phase is AssistantDictationPhase.Failed -> tr(phase.detail)
+        phase == AssistantDictationPhase.Speaking -> tr("Hermes is speaking · Mic muted")
+        phase == AssistantDictationPhase.Thinking && isManuallyMuted -> tr("Thinking · Mic muted")
+        phase == AssistantDictationPhase.Thinking -> tr("Hermes is thinking")
+        phase == AssistantDictationPhase.Transcribing -> tr("Transcribing")
+        orbWarmingUp -> tr("Starting microphone…")
+        listeningLive -> tr("Listening")
+        isManuallyMuted -> tr("Mic muted")
+        else -> tr("Tap mic to speak")
     }
+    val statusColor = if (phase is AssistantDictationPhase.Failed) ConduitColors.Destructive else ConduitColors.TextSecondary
+
     val micIcon = when {
-        state == VoiceState.Transcribing -> ConduitIcons.Waveform
-        state is VoiceState.Failed -> ConduitIcons.Refresh
-        micIdle -> Icons.Outlined.MicOff
+        phase is AssistantDictationPhase.Failed -> ConduitIcons.Refresh
+        phase == AssistantDictationPhase.Transcribing -> ConduitIcons.Waveform
+        isMicMuted -> Icons.Outlined.MicOff
         else -> Icons.Outlined.Mic
     }
-    val captions = listOf(controller.lastHeard.trim(), controller.lastReply.trim()).filter { it.isNotEmpty() }.takeLast(2)
+    val micLabel = when {
+        phase is AssistantDictationPhase.Failed -> tr("Try again")
+        isAutoMuted -> tr("Muted")
+        isMicMuted -> tr("Unmute")
+        else -> tr("Mute")
+    }
+    val micDescription = when {
+        phase is AssistantDictationPhase.Failed -> tr("Try again")
+        isMicMuted -> tr("Unmute microphone")
+        else -> tr("Mute microphone")
+    }
+    val micFill = when {
+        isManuallyMuted -> ConduitColors.Destructive.copy(alpha = 0.18f)
+        listeningLive -> ConduitColors.Aura.copy(alpha = 0.20f)
+        else -> ConduitColors.CardFill
+    }
+    val micBorder = when {
+        isManuallyMuted -> ConduitColors.Destructive.copy(alpha = 0.45f)
+        listeningLive -> ConduitColors.Aura.copy(alpha = 0.48f)
+        else -> ConduitColors.CardStroke
+    }
+    val micTint = when {
+        isManuallyMuted -> ConduitColors.Destructive
+        isAutoMuted -> ConduitColors.TextSecondary
+        else -> ConduitColors.TextPrimary
+    }
+
     Column(
         Modifier.fillMaxWidth().padding(top = ConduitSpacing.XS),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
     ) {
-        LiquidOrb(orbState, Modifier.size(136.dp), orbLevel, animateOrb, state is VoiceState.Failed, orbOpacity)
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.SM),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
-        ) {
-            AnimatedContent(
-                targetState = statusTitle,
-                transitionSpec = {
-                    (fadeIn(ConduitMotion.settleSpec(reduceMotion)) togetherWith
-                        fadeOut(ConduitMotion.profileFadeOutSpec(reduceMotion))).using(null)
-                },
-                label = "assistantVoiceStatus",
-            ) { label ->
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ConduitColors.TextPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (statusDetail.isNotEmpty()) {
-                Text(
-                    statusDetail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state is VoiceState.Failed) ConduitColors.Destructive else ConduitColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = ConduitSpacing.SM),
-            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS, Alignment.Bottom),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            captions.forEachIndexed { index, line ->
-                val latest = index == captions.lastIndex
-                Text(
-                    line,
-                    style = if (latest) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-                    color = if (latest) ConduitColors.TextPrimary else ConduitColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (latest) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        ScreenContextStatusNotice(systemContextBlocked, waitingForContext, onOpenAssistantSettings)
-        if (canAttachScreenshot || canAttachText) {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (canAttachScreenshot) AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot, reduceMotion, onToggleScreenshot)
-                if (canAttachText) AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText, reduceMotion, onToggleText)
-            }
-        }
         ClampedFontScale(maxFontScale = 1.35f) {
             Row(
-                Modifier.fillMaxWidth().padding(top = ConduitSpacing.XS, bottom = ConduitSpacing.XXS),
+                Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.SM),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (controller.isPushToTalk && state !is VoiceState.Failed) {
-                    CallPushToTalkControl(
-                        held = controller.isPushToTalkHeld,
-                        enabled = state != VoiceState.Transcribing && state != VoiceState.Thinking,
-                        onPress = { controller.beginPushToTalk() },
-                        onRelease = { send -> controller.endPushToTalk(send) },
-                    )
-                } else {
-                    CallControlButton(
-                        label = micLabel,
-                        icon = micIcon,
-                        style = if (paused && state !is VoiceState.Failed) CallControlStyle.Selected else CallControlStyle.Normal,
-                        onClick = { if (micIdle) controller.listen() else controller.pauseMicrophone() },
-                        enabled = state != VoiceState.Transcribing,
-                    )
-                }
-                CallControlButton(
-                    label = tr("Interrupt"),
-                    icon = ConduitIcons.Stop,
-                    style = CallControlStyle.Normal,
-                    onClick = controller::interrupt,
-                    enabled = controller.interruptAvailable,
+                OrbSideButton(
+                    icon = micIcon,
+                    label = micLabel,
+                    contentDescription = micDescription,
+                    fill = micFill,
+                    border = micBorder,
+                    tint = micTint,
+                    reduceMotion = reduceMotion,
+                    onClick = {
+                        Haptics.selection(view)
+                        onToggleMic()
+                    },
                 )
-                if (!lockScreenMode) {
-                    CallControlButton(
-                        label = tr("Keyboard"),
-                        icon = Icons.Rounded.Keyboard,
-                        style = CallControlStyle.Normal,
-                        onClick = {
-                            Haptics.tap(view)
-                            onKeyboard()
-                        },
-                    )
+                LiquidOrb(
+                    state = orbState,
+                    modifier = Modifier.size(96.dp),
+                    audioLevel = orbAudioLevel,
+                    animates = animateOrb,
+                    failed = phase is AssistantDictationPhase.Failed,
+                    targetAlpha = orbOpacity,
+                )
+                OrbSideButton(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = tr("Live"),
+                    contentDescription = tr("Open live call in Conduit"),
+                    fill = ConduitColors.Accent.copy(alpha = 0.16f),
+                    border = ConduitColors.Accent.copy(alpha = 0.44f),
+                    tint = ConduitColors.Accent,
+                    reduceMotion = reduceMotion,
+                    onClick = {
+                        Haptics.tap(view)
+                        onOpenLiveCall()
+                    },
+                )
+            }
+        }
+        AnimatedContent(
+            targetState = statusText,
+            transitionSpec = {
+                (fadeIn(ConduitMotion.settleSpec(reduceMotion)) togetherWith
+                    fadeOut(ConduitMotion.profileFadeOutSpec(reduceMotion))).using(null)
+            },
+            label = "assistantDictationStatus",
+        ) { label ->
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = statusColor,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        SwipeUpConduitHint(reduceMotion = reduceMotion, onClick = onOpenInConduit)
+    }
+}
+
+@Composable
+private fun OrbSideButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    fill: Color,
+    border: Color,
+    tint: Color,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val spec = ConduitMotion.settleSpec<Color>(reduceMotion)
+    val animatedFill by animateColorAsState(fill, spec, label = "orbSideFill")
+    val animatedBorder by animateColorAsState(border, spec, label = "orbSideBorder")
+    val animatedTint by animateColorAsState(tint, spec, label = "orbSideTint")
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
+        modifier = Modifier
+            .widthIn(min = 64.dp)
+            .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
+            .clip(RoundedCornerShape(ConduitRadius.GlassSurface))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = ConduitSpacing.XS, vertical = ConduitSpacing.XS),
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(animatedFill, CircleShape)
+                .border(1.dp, animatedBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = animatedTint, modifier = Modifier.size(22.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = ConduitColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SwipeUpConduitHint(reduceMotion: Boolean, onClick: () -> Unit) {
+    val view = LocalView.current
+    val interaction = remember { MutableInteractionSource() }
+    ClampedFontScale(maxFontScale = 1.35f) {
+        Column(
+            Modifier
+                .heightIn(min = 44.dp)
+                .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
+                .clip(CircleShape)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                    Haptics.tap(view)
+                    onClick()
                 }
-                CallControlButton(
-                    label = tr("End"),
-                    icon = ConduitIcons.Phone,
-                    style = CallControlStyle.Destructive,
-                    onClick = onClose,
-                    destructiveColor = ConduitColors.CallEndRed,
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            Box(
+                Modifier
+                    .width(32.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(ConduitColors.TextTertiary.copy(alpha = 0.7f)),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(ConduitIcons.ArrowUp, null, tint = ConduitColors.TextSecondary, modifier = Modifier.size(13.dp))
+                Text(
+                    tr("Swipe up to open in Conduit"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ConduitColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun KeyboardAssistantBody(
-    activity: AssistantActivity,
-    app: ConduitApp,
-    chat: ChatViewModel,
-    state: ChatState,
-    canAttachScreenshot: Boolean,
-    canAttachText: Boolean,
-    attachScreenshot: Boolean,
-    attachText: Boolean,
-    onToggleScreenshot: () -> Unit,
-    onToggleText: () -> Unit,
-    onClearAttachments: () -> Unit,
-    systemContextBlocked: Boolean,
-    waitingForContext: Boolean,
-    onOpenAssistantSettings: () -> Unit,
+private fun AssistantKeyboardComposer(
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    busy: Boolean,
+    sendingPrompt: Boolean,
+    canSendEmptyWithContext: Boolean,
     reduceMotion: Boolean,
     onVoice: () -> Unit,
+    onSubmit: () -> Unit,
+    onStop: () -> Unit,
+    onOpenInConduit: () -> Unit,
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
-    val prefs = app.assistantPrefs
-    var draft by rememberSaveable(chat) { mutableStateOf("") }
-    var speak by remember { mutableStateOf(prefs.speakTypedReplies) }
-    val useText = attachText && canAttachText
-    val useShot = attachScreenshot && canAttachScreenshot
-    val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
-    val lastUser = state.messages.lastOrNull { it.role == MessageRole.User && it.text.isNotBlank() }
-    val needsAttention = state.approval?.status == ApprovalStatus.Pending ||
-        state.clarifies.any { it.needsAnswer } || state.inputPrompts.any { it.isAnswerable }
-    val replyScroll = rememberScrollState()
-    LaunchedEffect(state.messages.size, lastAssistant?.text, state.busy) { replyScroll.scrollTo(replyScroll.maxValue) }
-    val speaker = remember(chat, app) { ReplySpeaker(context) { app.voiceBackend } }
-    DisposableEffect(speaker) { onDispose { speaker.shutdown() } }
-    var primed by remember(chat) { mutableStateOf(false) }
-    var lastSpokenId by remember(chat) { mutableStateOf<String?>(null) }
-    var submittedTurn by remember(chat) { mutableStateOf(false) }
-    var sawBusySinceSubmit by remember(chat) { mutableStateOf(false) }
-    LaunchedEffect(state.busy, submittedTurn) {
-        if (state.busy && submittedTurn) sawBusySinceSubmit = true
-    }
-    LaunchedEffect(chat, lastAssistant?.id, lastAssistant?.text, state.busy, state.streaming, speak, submittedTurn, sawBusySinceSubmit) {
-        val message = lastAssistant
-        if (!primed) { primed = true; lastSpokenId = message?.id; return@LaunchedEffect }
-        if (!submittedTurn) { lastSpokenId = message?.id; return@LaunchedEffect }
-        if (message == null || state.busy || state.streaming) return@LaunchedEffect
-        if (!speak) { lastSpokenId = message.id; return@LaunchedEffect }
-        if (!sawBusySinceSubmit || lastSpokenId == message.id) return@LaunchedEffect
-        lastSpokenId = message.id
-        app.readAloud.stop()
-        speaker.speak(message.text, app.voicePrefs.speaksWithHermes, app.voicePrefs.readAloudSpeed.rate, onEnd = {})
-    }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
-    fun submit() {
-        val question = draft.trim()
-        if (question.isEmpty() && !useText && !useShot) return
-        Haptics.tap(view)
-        submittedTurn = true
-        sawBusySinceSubmit = false
-        activity.sendPrompt(question, useText, useShot, onSent = { draft = ""; onClearAttachments() })
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD)) {
-        if (needsAttention) {
-            SettingsNoticeBanner(
-                message = tr("Hermes is waiting for your approval or input."),
-                trailing = { ConduitAccentButton(tr("Open in Conduit"), activity::openInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) },
-            )
-        }
-        state.error?.let { SettingsNoticeBanner(message = it, isError = true) }
-        ConduitChatCard(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 92.dp, max = 320.dp)
-                .conduitSoftEdgeFade(top = 8.dp, bottom = 12.dp)
-                .verticalScroll(replyScroll),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (state.messages.isEmpty() && !state.busy) {
-                    Text(
-                        tr("Ask Hermes anything. Your reply shows here and continues in Conduit."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ConduitColors.TextSecondary,
-                    )
-                }
-                lastUser?.let {
-                    Text(
-                        it.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ConduitColors.TextSecondary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (lastUser != null && (lastAssistant != null || state.busy || state.streaming)) {
-                    HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                }
-                lastAssistant?.let {
-                    MarkdownContent(content = it.text, isComplete = !state.busy && !state.streaming, modifier = Modifier.fillMaxWidth())
-                }
-                if (state.busy || state.streaming) WorkingRow(tr("Thinking"))
-            }
-        }
-        ScreenContextStatusNotice(systemContextBlocked, waitingForContext, onOpenAssistantSettings)
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
-            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
-        ) {
-            if (canAttachScreenshot) {
-                AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, attachScreenshot, reduceMotion, onToggleScreenshot)
-            }
-            if (canAttachText) {
-                AssistantChip(tr("Screen text"), ConduitIcons.DocText, attachText, reduceMotion, onToggleText)
-            }
-            AssistantChip(
-                label = tr("Speak replies"),
-                icon = if (speak) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
-                selected = speak,
-                reduceMotion = reduceMotion,
-            ) {
-                speak = !speak
-                prefs.speakTypedReplies = speak
-                if (!speak) speaker.stop()
-            }
-        }
-        val composerShape = RoundedCornerShape(ConduitRadius.Composer)
-        val voiceInteraction = remember { MutableInteractionSource() }
-        val sendInteraction = remember { MutableInteractionSource() }
-        val busy = state.busy
-        val sendEnabled = busy || (!activity.sendingPrompt && (draft.isNotBlank() || useText || useShot))
-        val sendAlpha by animateFloatAsState(
-            targetValue = if (sendEnabled) 1f else 0.45f,
-            animationSpec = ConduitMotion.settleSpec(reduceMotion),
-            label = "assistantSendAlpha",
-        )
-        val sendFill by animateColorAsState(
-            targetValue = if (busy) ConduitColors.Error else ConduitColors.Accent,
-            animationSpec = ConduitMotion.settleSpec(reduceMotion),
-            label = "assistantSendFill",
-        )
+    val composerShape = RoundedCornerShape(ConduitRadius.Composer)
+    val voiceInteraction = remember { MutableInteractionSource() }
+    val sendInteraction = remember { MutableInteractionSource() }
+    val sendEnabled = busy || (!sendingPrompt && (draft.isNotBlank() || canSendEmptyWithContext))
+    val sendAlpha by animateFloatAsState(
+        targetValue = if (sendEnabled) 1f else 0.45f,
+        animationSpec = ConduitMotion.settleSpec(reduceMotion),
+        label = "assistantSendAlpha",
+    )
+    val sendFill by animateColorAsState(
+        targetValue = if (busy) ConduitColors.Error else ConduitColors.Accent,
+        animationSpec = ConduitMotion.settleSpec(reduceMotion),
+        label = "assistantSendFill",
+    )
+
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1079,7 +1338,7 @@ private fun KeyboardAssistantBody(
                 }
                 BasicTextField(
                     value = draft,
-                    onValueChange = { draft = it },
+                    onValueChange = onDraftChange,
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ConduitColors.TextPrimary),
                     cursorBrush = SolidColor(ConduitColors.Accent),
@@ -1088,7 +1347,12 @@ private fun KeyboardAssistantBody(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Send,
                     ),
-                    keyboardActions = KeyboardActions(onSend = { submit() }),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (sendEnabled && !busy) {
+                            Haptics.tap(view)
+                            onSubmit()
+                        }
+                    }),
                 )
             }
             Box(
@@ -1098,12 +1362,8 @@ private fun KeyboardAssistantBody(
                     .conduitPressable(interactionSource = sendInteraction, enabled = sendEnabled, reduceMotion = reduceMotion)
                     .clip(CircleShape)
                     .clickable(interactionSource = sendInteraction, indication = null, enabled = sendEnabled, role = Role.Button) {
-                        if (busy) {
-                            Haptics.tap(view)
-                            chat.stop()
-                        } else {
-                            submit()
-                        }
+                        Haptics.tap(view)
+                        if (busy) onStop() else onSubmit()
                     }
                     .semantics { contentDescription = if (busy) tr("Stop") else tr("Send") },
                 contentAlignment = Alignment.Center,
@@ -1120,6 +1380,110 @@ private fun KeyboardAssistantBody(
                     )
                 }
             }
+        }
+        SwipeUpConduitHint(reduceMotion = reduceMotion, onClick = onOpenInConduit)
+    }
+}
+
+@Composable
+private fun StageReveal(key: Any, reduceMotion: Boolean, content: @Composable () -> Unit) {
+    var previousKey by remember { mutableStateOf(key) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(key, reduceMotion) {
+        if (key != previousKey) {
+            previousKey = key
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = if (reduceMotion) ConduitMotion.settleSpec(true) else ConduitMotion.responseSpec(false),
+            )
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) },
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AssistantTitleRow(title: String, onClose: () -> Unit) {
+    ClampedFontScale(maxFontScale = 1.35f) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = ConduitColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            ConduitCircleButton(
+                icon = ConduitIcons.Xmark,
+                contentDescription = tr("Close"),
+                onClick = onClose,
+                iconSize = 18.dp,
+                tint = ConduitColors.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkingRow(label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+        ConduitOrb(state = OrbState.Working, size = OrbSize.Px20, displaySize = 18.dp, modifier = Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+    }
+}
+
+@Composable
+private fun ProfileSwitcher(
+    current: String,
+    title: String,
+    profiles: List<String>,
+    rosterByName: Map<String, BotProfile>,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val reduceMotion = rememberReduceMotion()
+    Box(modifier) {
+        Row(
+            Modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(ConduitRadius.RowHighlight))
+                .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button) { open = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = ConduitColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                Icons.Rounded.KeyboardArrowDown,
+                tr("Switch profile"),
+                tint = ConduitColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        ProfileDropdownMenu(open, current, profiles, rosterByName, { open = false }) {
+            open = false
+            onPick(it)
         }
     }
 }

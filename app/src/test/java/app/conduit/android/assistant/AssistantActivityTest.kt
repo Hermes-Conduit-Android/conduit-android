@@ -3,7 +3,14 @@ package app.conduit.android.assistant
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
+import app.conduit.android.MainActivity
 import app.conduit.android.data.AppStrings
+import app.conduit.android.data.ChatIds
+import app.conduit.android.ui.ChatSource
+import app.conduit.android.ui.ChatViewModel
+import app.conduit.android.ui.FakeConnection
+import app.conduit.android.ui.VoiceLaunch
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +42,7 @@ class AssistantActivityTest {
 
     @After
     fun tearDown() {
+        VoiceLaunch.clear()
         AssistantActivityTestHooks.reset()
         AppStrings.resolver = null
     }
@@ -135,6 +143,60 @@ class AssistantActivityTest {
             idle()
             assertTrue(activity.isFinishing)
             assertNull(store.current())
+        }
+    }
+
+    @Test
+    fun openLiveCallInConduitRequestsVoiceLaunchForActiveSession() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        screenContext("token-live")
+        val conn = FakeConnection()
+        val chat = ChatViewModel(
+            conn,
+            ChatIds(live = "live-7", stored = "stored-7"),
+            source = ChatSource.New(profile = "work"),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        chat.send("Hello from dictation")
+        withActivity("token-live") { activity ->
+            activity.session = AssistantSession(chat, "work")
+            activity.loadingConversation = false
+            activity.openLiveCallInConduit()
+            idle()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started)
+            assertEquals(MainActivity::class.java.name, started.component?.className)
+            assertEquals("conduit://session/stored-new?profile=work", started.dataString)
+            assertTrue(VoiceLaunch.take(profile = "work"))
+            assertTrue(activity.isFinishing)
+            assertNull(store.current())
+        }
+    }
+
+    @Test
+    fun openLiveCallInConduitFallsBackToNewChatBeforeFirstMessage() {
+        AssistantActivityTestHooks.signedIn = true
+        AssistantActivityTestHooks.locked = false
+        val conn = FakeConnection()
+        val chat = ChatViewModel(
+            conn,
+            ChatIds(live = "live-empty", stored = ""),
+            source = ChatSource.New(profile = "default"),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        withActivity("token-live-empty") { activity ->
+            activity.session = AssistantSession(chat, "default")
+            activity.loadingConversation = false
+            activity.openLiveCallInConduit()
+            idle()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started)
+            assertEquals("conduit://new", started.dataString)
+            assertTrue(VoiceLaunch.take(profile = "default"))
+            assertTrue(activity.isFinishing)
         }
     }
 }

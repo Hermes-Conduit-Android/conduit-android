@@ -140,6 +140,7 @@ Shown in English in every language until iOS has a translation to copy (port, do
 - <!doctype html
 
 ### `voice/AndroidDictationDriver.kt`
+- %s timed out before onReadyForSpeech
 - %s failed with error %s
 - no recognizer worked: Hermes takes the dictation
 - recognizer error %s

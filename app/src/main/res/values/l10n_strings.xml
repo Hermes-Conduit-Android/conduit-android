@@ -2697,6 +2697,7 @@
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9f8096f8823" formatted="false">"Female · United Kingdom"</string>
     <string name="l_d9fb64e46192" formatted="false">"Could not decline: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Unmute microphone"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Read and add"</string>
     <string name="l_da24830f1f70" formatted="false">"Yesterday"</string>
     <string name="l_da33ddcb584a" formatted="false">"Teacher"</string>
@@ -3037,6 +3038,7 @@
     <string name="l_f7d9e1abb23c" formatted="false">"Firebase settings saved on this phone."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"Read chats, track promises, and surface cards on the Pulse screen."</string>
+    <string name="l_f83cc9942f62" formatted="false">"Mute microphone"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"Check chats now"</string>
     <string name="l_f8492cc1deac" formatted="false">"Sign In"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Compress Now"</string>

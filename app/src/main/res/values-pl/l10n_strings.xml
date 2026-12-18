@@ -2014,6 +2014,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Raz"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Nie udało się odmówić: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Wyłącz wyciszenie mikrofonu"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Odczyt i dodawanie"</string>
     <string name="l_da24830f1f70" formatted="false">"Wczoraj"</string>
     <string name="l_da33ddcb584a" formatted="false">"Nauczyciel"</string>
@@ -2267,6 +2268,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Nieistotne"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mi przypomniał: %s\n\nZałatwmy to teraz."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sesja"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Wycisz mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Zaloguj się"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Kompresuj teraz"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mi przypomniał: %s\n\nPojawiło się to przy pracy nad zadaniem Kanban. Znajdź zadanie na tablicy, a jeśli utknęło, uruchom je ponownie."</string>

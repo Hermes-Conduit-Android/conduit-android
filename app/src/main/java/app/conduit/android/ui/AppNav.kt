@@ -414,7 +414,15 @@ fun AppNav(
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
-        openSessionLink(onScreen, botWorkStore = app.botWorkStore) { nav.navigate(it) }
+        openSessionLink(
+            onScreenStored = onScreen,
+            botWorkStore = app.botWorkStore,
+            onAlreadyOnScreen = { link ->
+                if (VoiceLaunch.take(profile = link.profile, dashboardId = app.dashboardRegistry.activeId())) {
+                    VoiceLaunch.requests.tryEmit(Unit)
+                }
+            },
+        ) { nav.navigate(it) }
     }
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
@@ -1713,6 +1721,7 @@ internal fun openSessionLink(
     onScreenStored: String?,
     botWorkStore: BotWorkStore? = null,
     onCatalogRefresh: (() -> Unit)? = null,
+    onAlreadyOnScreen: ((ConduitSessionLink) -> Unit)? = null,
     navigate: (String) -> Unit,
 ) {
     val link = SessionLinkBus.pending.value ?: return
@@ -1722,6 +1731,8 @@ internal fun openSessionLink(
             onCatalogRefresh?.invoke()
         }
         navigate(route)
+    } else {
+        onAlreadyOnScreen?.invoke(link)
     }
     SessionLinkBus.consume()
 }

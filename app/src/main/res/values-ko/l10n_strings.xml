@@ -1927,6 +1927,7 @@
     <string name="l_d9c768782ea8" formatted="false">"한 번"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"거절할 수 없어요: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"마이크 음소거 해제"</string>
     <string name="l_da16e5ae58e1" formatted="false">"읽기 및 추가"</string>
     <string name="l_da24830f1f70" formatted="false">"어제"</string>
     <string name="l_da33ddcb584a" formatted="false">"선생님"</string>
@@ -2174,6 +2175,7 @@
     <string name="l_f7810b2678d7" formatted="false">"관련 없음"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse가 알려 준 일: %s\n\n지금 처리해 줘."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"세션"</string>
+    <string name="l_f83cc9942f62" formatted="false">"마이크 음소거"</string>
     <string name="l_f8492cc1deac" formatted="false">"로그인"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"지금 압축"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse가 알려 준 일: %s\n\nKanban 태스크 작업 중에 나온 일이야. 보드에서 태스크를 찾아보고, 멈춰 있으면 다시 진행시켜 줘."</string>

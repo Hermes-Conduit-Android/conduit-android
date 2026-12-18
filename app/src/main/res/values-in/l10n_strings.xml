@@ -1927,6 +1927,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Sekali"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Tidak dapat menolak: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Bunyikan mikrofon"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Baca dan tambah"</string>
     <string name="l_da24830f1f70" formatted="false">"Kemarin"</string>
     <string name="l_da33ddcb584a" formatted="false">"Guru"</string>
@@ -2174,6 +2175,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Tidak relevan"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mengingatkan saya: %s\n\nMari selesaikan sekarang."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sesi"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Bisukan mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Masuk"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Kompres sekarang"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mengingatkan saya: %s\n\nIni muncul saat mengerjakan sebuah tugas Kanban. Cari tugasnya di papan, dan jika macet, jalankan lagi."</string>

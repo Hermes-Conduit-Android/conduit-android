@@ -2610,6 +2610,7 @@
     <string name="l_d9cd377026b0" formatted="false">"%s：%s"</string>
     <string name="l_d9f8096f8823" formatted="false">"女性 · 英國"</string>
     <string name="l_d9fb64e46192" formatted="false">"無法拒絕：%s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"取消麥克風靜音"</string>
     <string name="l_da16e5ae58e1" formatted="false">"讀取和加入"</string>
     <string name="l_da24830f1f70" formatted="false">"昨天"</string>
     <string name="l_da33ddcb584a" formatted="false">"老師"</string>
@@ -2944,6 +2945,7 @@
     <string name="l_f7d9e1abb23c" formatted="false">"Firebase 設定已儲存在此手機上。"</string>
     <string name="l_f7f1997c6cd1" formatted="false">"工作階段"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"讀取聊天、追蹤承諾，並在 Pulse 畫面顯示卡片。"</string>
+    <string name="l_f83cc9942f62" formatted="false">"將麥克風靜音"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即檢查聊天"</string>
     <string name="l_f8492cc1deac" formatted="false">"登入"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"立即壓縮"</string>

@@ -658,35 +658,46 @@ assistant settings** for the universal voice-input/default-apps screen), and
 press, Home long press, corner swipe, hardware `KEYCODE_ASSIST`, Bluetooth
 headset `ACTION_VOICE_COMMAND`, or `ACTION_ASSIST`.
 
-The overlay is a translucent bottom sheet over the current app, excluded from
-recents, that opens a conversation in a new chat by default (or a bot's Bot
-Chat, configurable with the bot/profile picker) and reuses Conduit's shared
-connection, `ChatViewModel`, five voice modes (`Classic`, `GeminiLive`,
-`QwenLive`, `GrokLive`, `LocalLive`), markdown rendering, and attachments.
+The overlay is an unbounded fade-to-black bottom gradient over the current app,
+excluded from recents, that opens a conversation in a new chat by default (or a
+bot's Bot Chat, configurable with the bot/profile picker) and reuses Conduit's
+shared connection, `ChatViewModel`, dictation/TTS stack, markdown rendering,
+and attachments.
 
-- **Voice or keyboard.** Start in voice or with the keyboard up. Voice shows
-  the compact call orb, status, captions, and Mute/Listen, Interrupt, Keyboard,
-  End, Close controls. Keyboard view streams the reply with an inline working
-  orb, a **Speak replies** toggle, and **Open in Conduit** handoff to the live
-  chat (or **Conduit new chat**).
+- **Dictation-first voice loop or keyboard.** Start in voice dictation or with
+  the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
+  center flanked by a microphone mute/unmute button and a **Live** button. Live
+  spoken words appear above the orb as you talk, submit to Hermes when you
+  pause, and push upward into a fading Conduit text-message conversation (accent
+  user bubbles and full-width markdown replies) as Hermes responds and reads its
+  reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
+  The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
+  finishes (tapping the mic button toggles manual mute or interrupts speech).
+  Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
+  open the conversation in Conduit, or tap **Live** to open a live voice call in
+  that conversation inside Conduit (preserving all five voice modes: `Classic`,
+  `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
+  same unbounded gradient and conversation stream with an inline working orb and
+  a **Speak replies** toggle.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
-  on, both the voice and keyboard views offer **Screenshot** and **Screen text**
-  chips for content delivered by the system assist framework (and show a direct
-  link to Android's Digital assistant settings if Android's own screen text or
-  screenshot toggles are turned off). Nothing is captured to disk or sent until
-  you enable a chip for that turn and submit. Passwords, PINs, OTP/card
-  autofill fields, and hidden views are skipped; only `http`/`https` URLs are
-  kept; text is capped at 8,000 characters. Screen text is sent only to your
-  Hermes server with your prompt, and `FLAG_SECURE` windows return no
-  screenshot.
-- **App Lock and lock screen.** Biometric App Lock blocks the overlay behind a
-  compact **Unlock Conduit** card with no chat history, connection, or screen
-  context until unlocked. Signed-out installs show **Conduit isn't signed in**
-  with **Open Conduit**. With **Allow on lock screen** on and App Lock off, the
-  overlay may open from the lock screen as a voice-only new chat with no history,
-  profile switcher, or screen context; otherwise Keyguard is dismissed before
-  UI appears. **Open in Conduit** dismisses Keyguard first, and screen-off /
-  lockscreen events stop voice capture and dismiss the overlay.
+  on, both the voice and keyboard views show **Screenshot** and **Screen text**
+  buttons above the chat for content delivered by the system assist framework
+  (and show a direct link to Android's Digital assistant settings if Android's
+  own screen text or screenshot toggles are turned off). Nothing is captured to
+  disk or sent until you enable a chip for that turn and submit. Passwords,
+  PINs, OTP/card autofill fields, and hidden views are skipped; only
+  `http`/`https` URLs are kept; text is capped at 8,000 characters. Screen text
+  is sent only to your Hermes server with your prompt, and `FLAG_SECURE` windows
+  return no screenshot.
+- **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
+  **Unlock Conduit** gate with no chat history, connection, or screen context
+  until unlocked. Signed-out installs show **Conduit isn't signed in** with
+  **Open Conduit**. With **Allow on lock screen** on and App Lock off, the
+  overlay may open from the lock screen as a voice-only new chat with no
+  history, profile switcher, or screen context; otherwise Keyguard is dismissed
+  before UI appears. Swiping up to Conduit and tapping **Live** dismiss Keyguard
+  first, and screen-off / lockscreen events stop voice capture and dismiss the
+  overlay.
 - **Platform limits.** There is no screen-off hardware hotword (privileged
   `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and
   `RoleManager` role prompts vary by OEM.
