@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import app.conduit.android.ConduitApp
@@ -41,7 +43,9 @@ import app.conduit.android.data.ConnectionSetupTestState
 import app.conduit.android.data.ConnectionSetupValidationError
 import app.conduit.android.data.DashboardConnectionSetupProbe
 import app.conduit.android.data.testConfiguration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 import app.conduit.android.data.SetupAnswer
 import app.conduit.android.data.SetupFlow
 import app.conduit.android.data.SetupPrompt
@@ -70,8 +74,18 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val probe = remember {
-        (context.applicationContext as? ConduitApp)?.httpClient?.let(::DashboardConnectionSetupProbe)
+        // The app's shared client has readTimeout = 0 (for WebSockets): the
+        // probe needs bounded timeouts so a stalled host cannot hang the test.
+        (context.applicationContext as? ConduitApp)?.httpClient?.let { base ->
+            val bounded = base.newBuilder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(30, TimeUnit.SECONDS)
+                .build()
+            DashboardConnectionSetupProbe(bounded)
+        }
     }
+    var probeJob by remember { mutableStateOf<Job?>(null) }
 
     // One staged test run: snapshot the current draft's address/credentials and
     // tag every event with this run's generation so a late result from an
@@ -79,8 +93,14 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
     fun startTest() {
         val started = flow.beginTest()
         if (started === flow) return
-        flow = started
+        probeJob?.cancel()
+        probeJob = null
         val generation = started.testGeneration
+        // Mark the server stage running synchronously: no Pending flash, no
+        // overlapping retry before the probe's first event arrives.
+        flow = started.applyTestEvent(
+            ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER), generation,
+        )
         val configuration = try {
             started.draft.testConfiguration()
         } catch (e: ConnectionSetupValidationError) {
@@ -89,15 +109,13 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
         }
         val current = probe
         if (current == null) {
-            // No probe available: end the run explicitly instead of leaving
-            // the state Running, which would block beginTest() forever.
             flow = flow.applyTestEvent(
                 ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.AUTHENTICATION, ConnectionSetupTestFailure.UNEXPECTED),
                 generation,
             )
             return
         }
-        scope.launch {
+        probeJob = scope.launch {
             try {
                 current.run(configuration) { event -> flow = flow.applyTestEvent(event, generation) }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -114,7 +132,12 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
 
     LaunchedEffect(flow.step) {
         if (flow.step == SetupStep.CONNECTION_TEST && flow.testState == ConnectionSetupTestState()) startTest()
+        if (flow.step != SetupStep.CONNECTION_TEST) {
+            probeJob?.cancel()
+            probeJob = null
+        }
     }
+    DisposableEffect(Unit) { onDispose { probeJob?.cancel() } }
 
     val onBack = { if (flow.canGoBack) flow = flow.back() else onClose() }
     InfoPage(tr("Connection Setup"), onBack) {
@@ -311,7 +334,11 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                         label = tr("Dashboard password"),
                         value = flow.draft.password,
                         enabled = true,
-                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            capitalization = KeyboardCapitalization.None,
+                        ),
                         visualTransformation = PasswordVisualTransformation(),
                     ) { flow = flow.updateCredentials(flow.draft.username, it) }
                     flow.validationError?.let { error ->
@@ -338,6 +365,9 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                             else -> ConduitColors.TextSecondary
                         }
                         Marked(mark, color, flow.testState.rowLabel(stage))
+                    }
+                    flow.validationError?.let { error ->
+                        Text(error.message, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
                     }
                     flow.testState.failedFailure?.let { failure ->
                         Text(failure.message, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
@@ -379,14 +409,24 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                 InfoSection(tr("Review")) {
                     flow.testState.terminalMessage?.let { Footnote(it) }
                     if (accepted != null) {
-                        MetricRow(tr("Connection method"), tr(flow.draft.methodTitle))
+                        MetricRow(tr("Connection method"), flow.draft.methodTitle)
                         MetricRow(tr("Dashboard address"), accepted.serverURL)
                         if (accepted.username.isNotBlank()) MetricRow(tr("Username"), accepted.username)
-                        if (!flow.draft.hasUsableCredentials) {
+                        if (flow.draft.hasUsableCredentials) {
+                            MetricRow(tr("Password"), tr("Entered"))
+                        } else if (flow.testState.interactiveSignIn != null) {
                             MetricRow(tr("Password"), tr("None — browser sign-in"))
                         }
-                        ActionButton(tr("Use these settings"), ConduitColors.Accent) {
-                            onUseAddress(accepted.serverURL)
+                        if (fromSignIn) {
+                            ActionButton(tr("Use these settings"), ConduitColors.Accent) {
+                                onUseAddress(accepted.serverURL)
+                            }
+                        } else {
+                            Footnote(tr("Change Connection signs out of this dashboard so you can enter the new address."))
+                            ActionButton(tr("Change Connection"), ConduitColors.Accent) {
+                                onUseAddress(accepted.serverURL)
+                            }
+                            ActionButton(tr("Done"), ConduitColors.Aura, onClick = onClose)
                         }
                     } else {
                         val error = flow.acceptedResult().exceptionOrNull() as? ConnectionSetupValidationError
@@ -396,23 +436,6 @@ fun ConnectionSetupAssistant(onUseAddress: (String) -> Unit, onClose: () -> Unit
                         flow = flow.back() // Review → Test
                         flow = flow.editAfterFailedTest(SetupStep.CONNECTION_DETAILS)
                     }
-                }
-            }
-            SetupStep.DONE -> InfoSection(tr("You have what you need")) {
-                val address = flow.builtAddress
-                if (fromSignIn) {
-                    // First run (iOS login screen entry): the hand-off fills the
-                    // address field, not a Change Connection sign-out.
-                    Footnote(tr("Next, enter the address Hermes gave you on the sign-in screen."))
-                    ActionButton(tr("Enter the address"), ConduitColors.Accent) {
-                        if (address != null) onUseAddress(address) else onClose()
-                    }
-                } else {
-                    Footnote(tr("Next, enter the address Hermes gave you on the sign-in screen. Change Connection signs out of this dashboard so you can enter it."))
-                    ActionButton(tr("Change Connection"), ConduitColors.Accent) {
-                        if (address != null) onUseAddress(address) else onClose()
-                    }
-                    ActionButton(tr("Done"), ConduitColors.Aura, onClick = onClose)
                 }
             }
         }

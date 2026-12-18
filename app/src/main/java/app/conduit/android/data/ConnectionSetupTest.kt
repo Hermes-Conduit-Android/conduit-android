@@ -261,9 +261,11 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
         // performs first. Transport errors fail the server stage; a server
         // that answered with anything else fails the dashboard stage.
         onEvent(ConnectionSetupTestEvent.Started(ConnectionSetupTestStage.SERVER))
+        var trial = false
         val decision: DashboardSignInDecision
         try {
             decision = auth.discovery()
+            trial = decision is DashboardSignInDecision.Password || decision is DashboardSignInDecision.PasswordOrBrowser
         } catch (e: AuthError) {
             if (e is AuthError.Network) {
                 onEvent(ConnectionSetupTestEvent.Failed(ConnectionSetupTestStage.SERVER, ConnectionSetupTestFailure.of(e)))
@@ -336,7 +338,9 @@ class DashboardConnectionSetupProbe(private val http: OkHttpClient) : Connection
             return
         }
         try {
-            val cookies = auth.login(result.username, result.password)
+            // Log in with the dashboard's own password provider, not an assumed "basic".
+            val provider = if (trial) runCatching { auth.passwordProvider() }.getOrNull() ?: "basic" else "basic"
+            val cookies = auth.login(result.username, result.password, provider)
             auth.mintTicket(cookies)
             onEvent(ConnectionSetupTestEvent.Succeeded(ConnectionSetupTestStage.AUTHENTICATION))
         } catch (e: AuthError) {
