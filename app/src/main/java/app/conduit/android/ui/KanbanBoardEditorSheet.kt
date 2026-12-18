@@ -69,8 +69,9 @@ private enum class WorkspaceRow { ProjectDefault, None, Custom }
  * KanbanBoardEditorView.swift): one sheet for both, seeded once from the
  * board the server sent, saving only what changed. The slug is derived from
  * the name like Desktop does, may be typed by hand on creation, and is
- * immutable afterwards. Board writes carry no `switch`, so the server's
- * current-board pointer never moves. Board-menu extras from iOS (archive,
+ * immutable afterwards. Creating a board posts `"switch": false` so the
+ * server's current-board pointer never moves, and `PATCH /boards/{slug}`
+ * omits `switch` altogether. Board-menu extras from iOS (archive,
  * Orchestration Settings, Profiles, Nudge and bulk selection) are not ported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,6 +138,10 @@ fun KanbanBoardEditorSheet(
         }
     }
 
+    val seeded = isCreate || seedDraft != null
+
+    // Edit-mode inputs stay disabled until seedDraft is set so the seed cannot
+    // overwrite typing while /projects is still loading.
     // The project roster decides whether the board's workdir already follows
     // its project, so the seed waits for it (a failed read seeds without it).
     LaunchedEffect(target) {
@@ -294,7 +299,7 @@ fun KanbanBoardEditorSheet(
                     onValueChange = { name = it; errorMessage = null },
                     placeholder = { Text(tr("Name")) },
                     singleLine = true,
-                    enabled = !saving,
+                    enabled = !saving && seeded,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     colors = sheetFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
@@ -310,7 +315,7 @@ fun KanbanBoardEditorSheet(
                         Switch(
                             checked = manualSlug,
                             onCheckedChange = { manualSlug = it },
-                            enabled = !saving,
+                            enabled = !saving && seeded,
                             colors = accentSwitchColors(),
                         )
                     }
@@ -320,7 +325,7 @@ fun KanbanBoardEditorSheet(
                             onValueChange = { slug = it },
                             placeholder = { Text(tr("Slug")) },
                             singleLine = true,
-                            enabled = !saving,
+                            enabled = !saving && seeded,
                             isError = slug.isNotEmpty() && !hasValidSlug,
                             colors = sheetFieldColors(),
                             modifier = Modifier.fillMaxWidth(),
@@ -340,7 +345,7 @@ fun KanbanBoardEditorSheet(
                     onValueChange = { descriptionText = it; errorMessage = null },
                     placeholder = { Text(tr("Board description")) },
                     minLines = 3,
-                    enabled = !saving,
+                    enabled = !saving && seeded,
                     colors = sheetFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -352,7 +357,7 @@ fun KanbanBoardEditorSheet(
                     Text(tr("Project"), color = ConduitColors.TextSecondary, fontSize = 15.sp)
                     Spacer(Modifier.weight(1f))
                     Box {
-                        TextButton(enabled = !saving, onClick = { projectPickerOpen = true }) {
+                        TextButton(enabled = !saving && seeded, onClick = { projectPickerOpen = true }) {
                             Text(
                                 projectId?.let { id -> projects.firstOrNull { it.id == id }?.name ?: id }
                                     ?: tr("No Project"),
@@ -386,7 +391,7 @@ fun KanbanBoardEditorSheet(
                     Text(tr("Default Workspace"), color = ConduitColors.TextSecondary, fontSize = 15.sp)
                     Spacer(Modifier.weight(1f))
                     Box {
-                        TextButton(enabled = !saving, onClick = { workspacePickerOpen = true }) {
+                        TextButton(enabled = !saving && seeded, onClick = { workspacePickerOpen = true }) {
                             Text(workspaceTitle)
                         }
                         ConduitDropdownMenu(expanded = workspacePickerOpen, onDismissRequest = { workspacePickerOpen = false }) {
@@ -417,7 +422,7 @@ fun KanbanBoardEditorSheet(
                         onValueChange = { customPath = it },
                         placeholder = { Text(tr("Absolute directory path")) },
                         singleLine = true,
-                        enabled = !saving,
+                        enabled = !saving && seeded,
                         colors = sheetFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
