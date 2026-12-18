@@ -159,6 +159,14 @@ object KanbanDraft {
         if (lane != null && KanbanStatusPresentation.canCreateTask(lane)) lane else "todo"
 }
 
+/** Linked-task lookups for the task detail sheet. */
+object KanbanLinks {
+    fun shortId(id: String): String = id.take(6)
+
+    fun linkedTask(id: String, board: KanbanBoard?): KanbanTask? =
+        board?.columns?.flatMap { it.tasks }?.firstOrNull { it.id == id }
+}
+
 /** Parsers from the Kanban plugin's wire JSON (iOS `KanbanModels.swift` decoders). */
 object KanbanParse {
 
