@@ -343,6 +343,7 @@
     <string name="l_1b207649d626" formatted="false">"地点规则"</string>
     <string name="l_1b32ffb12ac9" formatted="false">"上次轮换：%s"</string>
     <string name="l_1b3b4717dd7b" formatted="false">"Hermes 没有回应。"</string>
+    <string name="l_1b41ab75a328" formatted="false">"与你的语音服务器的连接已断开。"</string>
     <string name="l_1b48d3f01424" formatted="false">"财务"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"正在加载预览"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"无法保存备用模型：%s"</string>
@@ -1706,6 +1707,7 @@
     <string name="l_91b8396d82c1" formatted="false">"缓存读取"</string>
     <string name="l_91e490478662" formatted="false">"所有机器人"</string>
     <string name="l_92020dc477cd" formatted="false">"正在使用浏览器"</string>
+    <string name="l_92038f97bef5" formatted="false">"你的语音服务器自己作答，而没有朗读回复。请将其模型地址设为 Conduit 语音设置中的地址。"</string>
     <string name="l_9204ef26ef47" formatted="false">"仅添加"</string>
     <string name="l_92185dc52f71" formatted="false">"缺失"</string>
     <string name="l_922f2408f356" formatted="false">"单行长度上限"</string>
@@ -1888,6 +1890,7 @@
     <string name="l_9fd4c6e4bc77" formatted="false">"发送失败：%s"</string>
     <string name="l_9fd94edfb687" formatted="false">"新增 %s 行，删除 %s 行"</string>
     <string name="l_a02107c35fb1" formatted="false">"当前登录"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"无法打开语音流。"</string>
     <string name="l_a08f306e71c7" formatted="false">"无法打开 Android 软件包安装程序。"</string>
     <string name="l_a0a01d07c52f" formatted="false">"立即压缩"</string>
     <string name="l_a0cd77418402" formatted="false">"终端输出上限"</string>
@@ -2017,6 +2020,7 @@
     <string name="l_a9b59783a976" formatted="false">"语音对话"</string>
     <string name="l_a9ee82b9ece5" formatted="false">"%s 个新的"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"与其他机器人相同"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Hermes 语音流超时。"</string>
     <string name="l_aa635ccc5316" formatted="false">"为你的 Hermes 网关打造的触控优先原生客户端。"</string>
     <string name="l_aa7efffd67c6" formatted="false">"影响中等"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"允许 Hermes 给我打电话"</string>
@@ -2045,6 +2049,7 @@
     <string name="l_ac16243638e5" formatted="false">"午间不发通知"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"需要休息时，随时暂停麦克风。"</string>
     <string name="l_ac60fda7090f" formatted="false">"官方"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"你的语音服务器停止了朗读。"</string>
     <string name="l_ac7f958cc028" formatted="false">"解决"</string>
     <string name="l_ac9041e76816" formatted="false">"自动"</string>
     <string name="l_ac9aa19f1c11" formatted="false">"无法打开链接，请重试。"</string>
@@ -2237,6 +2242,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"指派给"</string>
     <string name="l_bb335b57677e" formatted="false">"未来 30 天"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"你的答案"</string>
+    <string name="l_bb95477b3e56" formatted="false">"用你的语音服务器自己的声音回复，一台服务器即可听和说。需要插件 0.42 或更高版本。"</string>
     <string name="l_bbf6a7415f87" formatted="false">"没有点名任何人的消息，每位成员都会轮流回答。"</string>
     <string name="l_bbfa4edb367c" formatted="false">"机器人首页、新群组聊天与「提及机器人」都会依此顺序排列；置顶的机器人始终排在最前。"</string>
     <string name="l_bbfa773e5a63" formatted="false">"关闭"</string>
@@ -2720,6 +2726,7 @@
     <string name="l_e29dca7dc0c7" formatted="false">"自动更新"</string>
     <string name="l_e2a595c2a822" formatted="false">"你选择的机器人。"</string>
     <string name="l_e2b47dd5214f" formatted="false">"%s 个项目"</string>
+    <string name="l_e2f0216e3387" formatted="false">"与 Hermes 语音的连接已断开。"</string>
     <string name="l_e3170917c018" formatted="false">"快捷指令已取消。"</string>
     <string name="l_e33c3331ba3d" formatted="false">"拷贝分支"</string>
     <string name="l_e3427c887eca" formatted="false">"没有可发送的文本。请给“发送给 Hermes”一条消息。"</string>
@@ -2890,6 +2897,7 @@
     <string name="l_f264604373df" formatted="false">"在后台"</string>
     <string name="l_f277fd295763" formatted="false">"推送中继器要求注册验证，但 Conduit 无法完成。请先关闭通知再重新开启，然后重试。"</string>
     <string name="l_f27a59a10c21" formatted="false">"无法选出由谁回答，所以所有人都会回答。"</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"你的语音服务器无法朗读回复。"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"图片不可用"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"此问题已失效。"</string>
     <string name="l_f2f3d66a7978" formatted="false">"学校"</string>
@@ -3041,4 +3049,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"正在添加…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"其他配置文件"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"压缩"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"无法编码语音请求。"</string>
 </resources>

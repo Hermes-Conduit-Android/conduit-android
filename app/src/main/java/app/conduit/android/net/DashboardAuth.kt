@@ -198,13 +198,24 @@ class DashboardAuth(
     }
 
     /**
-     * A WebSocket URL for another dashboard route (`/api/audio/transcribe-stream`
-     * and `speak-stream`), authenticated like [socketUrl]: `?token=` or a fresh
-     * `?ticket=`, plus [query] (the `profile`). iOS builds these in
-     * `HermesVoiceGateway.liveTranscriptionRequest`.
+     * A WebSocket URL for another dashboard route (`/api/audio/transcribe-stream`,
+     * `speak-stream`, `/api/display/ws`, or live relays), authenticated like
+     * [socketUrl]: `?token=` or a fresh `?ticket=`, plus [query] (the `profile`).
+     * When [requireSecure] is true (used by the streaming speech routes), cleartext
+     * `ws://` upgrades to non-loopback hosts are refused before attaching credentials.
      */
-    suspend fun socketUrlFor(mode: AuthMode, path: String, query: List<Pair<String, String>>): String {
-        val builder = DashboardUrl.endpoint(baseUrl, path).newBuilder()
+    suspend fun socketUrlFor(
+        mode: AuthMode,
+        path: String,
+        query: List<Pair<String, String>>,
+        requireSecure: Boolean = false,
+    ): String {
+        val endpoint = DashboardUrl.endpoint(baseUrl, path)
+        val wsScheme = webSocketScheme(baseUrl)
+        if (requireSecure && wsScheme != "wss" && !DashboardUrl.isLoopbackHost(endpoint.host)) {
+            throw IOException("Refusing to send socket credentials over cleartext ws:// to ${endpoint.host}. Use https://.")
+        }
+        val builder = endpoint.newBuilder()
         when (mode) {
             is AuthMode.Token -> builder.addQueryParameter("token", mode.token)
             is AuthMode.Password -> {
@@ -219,7 +230,7 @@ class DashboardAuth(
             is AuthMode.CookieSession -> builder.addQueryParameter("ticket", mintCookieSessionTicket(mode))
         }
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
-        return WS_SCHEME_PREFIX.replace(builder.build().toString(), "${webSocketScheme(baseUrl)}://")
+        return WS_SCHEME_PREFIX.replace(builder.build().toString(), "$wsScheme://")
     }
 
     /**

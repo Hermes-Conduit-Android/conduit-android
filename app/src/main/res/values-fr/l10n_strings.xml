@@ -267,6 +267,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Image utilisée quand le backend du terminal est Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Échéances depuis Raccourcis"</string>
     <string name="l_1b207649d626" formatted="false">"Règles de lieu"</string>
+    <string name="l_1b41ab75a328" formatted="false">"La connexion à votre serveur vocal a été perdue."</string>
     <string name="l_1b48d3f01424" formatted="false">"Finances"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Chargement de l'aperçu…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Impossible d'enregistrer les modèles de secours : %s"</string>
@@ -1305,6 +1306,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Lectures du cache"</string>
     <string name="l_91e490478662" formatted="false">"Tous les bots"</string>
     <string name="l_92020dc477cd" formatted="false">"Utilise le navigateur"</string>
+    <string name="l_92038f97bef5" formatted="false">"Votre serveur vocal a répondu au lieu de lire la réponse. Réglez son adresse de modèle sur celle des réglages vocaux de Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Ajout uniquement"</string>
     <string name="l_92185dc52f71" formatted="false">"Manquant"</string>
     <string name="l_922f2408f356" formatted="false">"Limite de longueur de ligne"</string>
@@ -1444,6 +1446,7 @@
     <string name="l_9f95be10e354" formatted="false">"Mode vocal"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s vous a invité à %s"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Échec de l'envoi : %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Impossible d'ouvrir le flux vocal."</string>
     <string name="l_a0cd77418402" formatted="false">"Limite de sortie du terminal"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Objectif"</string>
     <string name="l_a0fe89f445e4" formatted="false">"SAISIE REQUISE"</string>
@@ -1533,6 +1536,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Écrire au salon"</string>
     <string name="l_a9b59783a976" formatted="false">"Conversation vocale"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Comme les autres bots"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Le flux vocal d'Hermes a expiré."</string>
     <string name="l_aa635ccc5316" formatted="false">"Un client natif, pensé pour le tactile, pour votre passerelle Hermes."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Effet modéré"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes peut m'appeler"</string>
@@ -1557,6 +1561,7 @@
     <string name="l_ac16243638e5" formatted="false">"Aucune notification en milieu de journée"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Mettez le micro en pause dès que vous avez besoin d'une pause."</string>
     <string name="l_ac60fda7090f" formatted="false">"Officiel"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Votre serveur vocal a cessé de parler."</string>
     <string name="l_ac7f958cc028" formatted="false">"Résoudre"</string>
     <string name="l_ac9041e76816" formatted="false">"Automatique"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Travaille sur des fichiers"</string>
@@ -1714,6 +1719,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Assigné à"</string>
     <string name="l_bb335b57677e" formatted="false">"30 prochains jours"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"VOTRE RÉPONSE"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Répond avec la voix de votre serveur vocal : un seul serveur écoute et parle. Nécessite le plugin 0.42 ou ultérieur."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Chaque membre a son tour sur un message qui ne nomme personne."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Fermer"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Pas encore de réponse"</string>
@@ -2064,6 +2070,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Raisonnement"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Vérification"</string>
     <string name="l_e2a595c2a822" formatted="false">"Les bots que tu choisis."</string>
+    <string name="l_e2f0216e3387" formatted="false">"La connexion à la voix d'Hermes a été perdue."</string>
     <string name="l_e3170917c018" formatted="false">"Le raccourci a été annulé."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Copier la branche"</string>
     <string name="l_e3427c887eca" formatted="false">"Il n'y a pas de texte à envoyer. Donnez un message à Envoyer à Hermes."</string>
@@ -2192,6 +2199,7 @@
     <string name="l_f25178a76077" formatted="false">"En pause : mettez à jour le plugin Conduit sur cet hôte pour partager votre calendrier et l'état de votre iPhone."</string>
     <string name="l_f264604373df" formatted="false">"En arrière-plan"</string>
     <string name="l_f27a59a10c21" formatted="false">"Impossible de choisir qui répond, tout le monde répondra donc."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Votre serveur vocal n'a pas pu lire la réponse."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image indisponible"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Cette question n'est plus active."</string>
     <string name="l_f2f3d66a7978" formatted="false">"École"</string>
@@ -2314,4 +2322,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Ajout…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Autres profils"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Compactage"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Impossible d'encoder la requête vocale."</string>
 </resources>

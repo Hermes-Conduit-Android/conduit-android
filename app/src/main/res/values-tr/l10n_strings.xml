@@ -263,6 +263,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Terminal arka ucu Daytona olduğunda kullanılan imaj."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Kestirmelerden son tarihler"</string>
     <string name="l_1b207649d626" formatted="false">"Yer kuralları"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Konuşma sunucunuzla bağlantı kesildi."</string>
     <string name="l_1b48d3f01424" formatted="false">"Finans"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Önizleme yükleniyor…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Yedek modeller kaydedilemedi: %s"</string>
@@ -1283,6 +1284,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Önbellek okumaları"</string>
     <string name="l_91e490478662" formatted="false">"Tüm botlar"</string>
     <string name="l_92020dc477cd" formatted="false">"Tarayıcıyı kullanıyor"</string>
+    <string name="l_92038f97bef5" formatted="false">"Ses sunucunuz yanıtı okumak yerine kendisi yanıt verdi. Model adresini Conduit'in ses ayarlarındaki adres olarak ayarlayın."</string>
     <string name="l_9204ef26ef47" formatted="false">"Yalnızca ekleme"</string>
     <string name="l_92185dc52f71" formatted="false">"Eksik"</string>
     <string name="l_922f2408f356" formatted="false">"Satır uzunluğu sınırı"</string>
@@ -1421,6 +1423,7 @@
     <string name="l_9f95be10e354" formatted="false">"Ses modu"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s sizi %s odasına davet etti"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Gönderilemedi: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Ses akışı açılamadı."</string>
     <string name="l_a0cd77418402" formatted="false">"Terminal çıktı sınırı"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Amaç"</string>
     <string name="l_a0fe89f445e4" formatted="false">"GİRİŞ GEREKİYOR"</string>
@@ -1508,6 +1511,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Odaya mesaj yaz"</string>
     <string name="l_a9b59783a976" formatted="false">"Sesli konuşma"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Diğer botlarla aynı"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Hermes ses akışı zaman aşımına uğradı."</string>
     <string name="l_aa635ccc5316" formatted="false">"Hermes ağ geçidiniz için dokunmaya öncelik veren yerel bir istemci."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Orta etki"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes beni arayabilir"</string>
@@ -1532,6 +1536,7 @@
     <string name="l_ac16243638e5" formatted="false">"Gün ortasında bildirim yok"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Ara vermeniz gerektiğinde mikrofonu duraklatın."</string>
     <string name="l_ac60fda7090f" formatted="false">"Resmi"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Ses sunucunuz konuşmayı bıraktı."</string>
     <string name="l_ac7f958cc028" formatted="false">"Çöz"</string>
     <string name="l_ac9041e76816" formatted="false">"Otomatik"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Dosyalarla çalışıyor"</string>
@@ -1687,6 +1692,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Atanan"</string>
     <string name="l_bb335b57677e" formatted="false">"Sonraki 30 gün"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"YANITINIZ"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Ses sunucunuzun kendi sesiyle yanıt verir, böylece tek sunucu hem dinler hem konuşur. Eklenti 0.42 veya üstü gerekir."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Kimseyi anmayan bir mesajda her üye sırayla yanıt verir."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Kapat"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Henüz yanıt yok"</string>
@@ -2034,6 +2040,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Akıl yürütme"</string>
     <string name="l_e29a79fe0c34" formatted="false">"İnceleme"</string>
     <string name="l_e2a595c2a822" formatted="false">"Seçtiğin botlar."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Hermes ses bağlantısı koptu."</string>
     <string name="l_e3170917c018" formatted="false">"Kestirme iptal edildi."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Dalı Kopyala"</string>
     <string name="l_e3427c887eca" formatted="false">"Gönderilecek metin yok. Hermes'e gönder eylemine bir mesaj verin."</string>
@@ -2161,6 +2168,7 @@
     <string name="l_f25178a76077" formatted="false">"Duraklatıldı: Takviminizi ve iPhone durumunuzu paylaşmak için bu ana makinedeki Conduit eklentisini güncelleyin."</string>
     <string name="l_f264604373df" formatted="false">"Arka planda"</string>
     <string name="l_f27a59a10c21" formatted="false">"Kimin yanıtlayacağı seçilemedi, bu yüzden herkes yanıtlayacak."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Ses sunucunuz yanıtı okuyamadı."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Görüntü kullanılamıyor"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Bu soru artık etkin değil."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Okul"</string>
@@ -2281,4 +2289,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Ekleniyor…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Diğer profiller"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Sıkıştırma"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Ses isteği kodlanamadı."</string>
 </resources>

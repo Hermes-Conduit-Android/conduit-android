@@ -259,6 +259,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"ターミナルのバックエンドが Daytona のときに使うイメージです。"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"ショートカットからの期限"</string>
     <string name="l_1b207649d626" formatted="false">"場所のルール"</string>
+    <string name="l_1b41ab75a328" formatted="false">"音声サーバーとの接続が切れました。"</string>
     <string name="l_1b48d3f01424" formatted="false">"お金"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"プレビューを読み込み中…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"代替モデルを保存できませんでした: %s"</string>
@@ -1261,6 +1262,7 @@
     <string name="l_91b8396d82c1" formatted="false">"キャッシュ読み取り"</string>
     <string name="l_91e490478662" formatted="false">"すべてのボット"</string>
     <string name="l_92020dc477cd" formatted="false">"ブラウザを使用中"</string>
+    <string name="l_92038f97bef5" formatted="false">"音声サーバーが返答を読み上げずに自分で答えました。モデルのアドレスを Conduit の音声設定にあるものに設定してください。"</string>
     <string name="l_9204ef26ef47" formatted="false">"追加のみ"</string>
     <string name="l_92185dc52f71" formatted="false">"ファイルなし"</string>
     <string name="l_922f2408f356" formatted="false">"1行の長さの上限"</string>
@@ -1398,6 +1400,7 @@
     <string name="l_9f95be10e354" formatted="false">"音声モード"</string>
     <string name="l_9fbffbe87246" formatted="false">"%1$sから「%2$s」に招待されました"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"送信できませんでした：%s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"音声ストリームを開けませんでした。"</string>
     <string name="l_a0cd77418402" formatted="false">"ターミナル出力の上限"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"目的"</string>
     <string name="l_a0fe89f445e4" formatted="false">"入力が必要"</string>
@@ -1483,6 +1486,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"グループにメッセージ"</string>
     <string name="l_a9b59783a976" formatted="false">"音声会話"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"ほかのボットと同じ"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Hermesの音声ストリーミングがタイムアウトしました。"</string>
     <string name="l_aa635ccc5316" formatted="false">"Hermesゲートウェイのための、タッチ操作を重視したネイティブクライアント。"</string>
     <string name="l_aa7efffd67c6" formatted="false">"効果：中"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermesからの電話を許可"</string>
@@ -1507,6 +1511,7 @@
     <string name="l_ac16243638e5" formatted="false">"昼間は通知しない"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"休憩したいときは、いつでもマイクを一時停止できます。"</string>
     <string name="l_ac60fda7090f" formatted="false">"公式"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"音声サーバーの読み上げが止まりました。"</string>
     <string name="l_ac7f958cc028" formatted="false">"解決"</string>
     <string name="l_ac9041e76816" formatted="false">"自動"</string>
     <string name="l_acaa1f9e891f" formatted="false">"ファイルを操作中"</string>
@@ -1660,6 +1665,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"割り当て先"</string>
     <string name="l_bb335b57677e" formatted="false">"今後30日間"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"あなたの回答"</string>
+    <string name="l_bb95477b3e56" formatted="false">"音声サーバー自身の声で返答するので、1 台のサーバーで聞き取りと読み上げができます。プラグイン 0.42 以降が必要です。"</string>
     <string name="l_bbf6a7415f87" formatted="false">"誰も指名していないメッセージには、全メンバーが順番に答えます。"</string>
     <string name="l_bbfa773e5a63" formatted="false">"閉じる"</string>
     <string name="l_bbfaa95d436a" formatted="false">"まだ回答なし"</string>
@@ -2004,6 +2010,7 @@
     <string name="l_e272c597fd1f" formatted="false">"推論"</string>
     <string name="l_e29a79fe0c34" formatted="false">"レビュー"</string>
     <string name="l_e2a595c2a822" formatted="false">"あなたが選んだボット。"</string>
+    <string name="l_e2f0216e3387" formatted="false">"Hermesの音声との接続が切れました。"</string>
     <string name="l_e3170917c018" formatted="false">"ショートカットはキャンセルされました。"</string>
     <string name="l_e33c3331ba3d" formatted="false">"ブランチをコピー"</string>
     <string name="l_e3427c887eca" formatted="false">"送信するテキストがありません。「Hermesに送信」にメッセージを渡してください。"</string>
@@ -2130,6 +2137,7 @@
     <string name="l_f25178a76077" formatted="false">"一時停止中：カレンダーとiPhoneの状態を共有するには、このホストのConduitプラグインをアップデートしてください。"</string>
     <string name="l_f264604373df" formatted="false">"バックグラウンドで"</string>
     <string name="l_f27a59a10c21" formatted="false">"回答者を選べなかったため、全員が回答します。"</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"音声サーバーが返答を読み上げられませんでした。"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"画像を利用できません"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"この質問は無効になりました。"</string>
     <string name="l_f2f3d66a7978" formatted="false">"学校"</string>
@@ -2248,4 +2256,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"追加中…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"ほかのプロファイル"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"圧縮"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"音声リクエストをエンコードできませんでした。"</string>
 </resources>

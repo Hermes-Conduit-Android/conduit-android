@@ -267,6 +267,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Imagen que se usa cuando el backend de terminal es Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Fechas límite de Atajos"</string>
     <string name="l_1b207649d626" formatted="false">"Reglas de lugar"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Se perdió la conexión con tu servidor de voz."</string>
     <string name="l_1b48d3f01424" formatted="false">"Finanzas"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Cargando vista previa…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"No se pudieron guardar los modelos de respaldo: %s"</string>
@@ -1305,6 +1306,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Lecturas de caché"</string>
     <string name="l_91e490478662" formatted="false">"Todos los bots"</string>
     <string name="l_92020dc477cd" formatted="false">"Usando el navegador"</string>
+    <string name="l_92038f97bef5" formatted="false">"Tu servidor de voz respondió en lugar de leer la respuesta. Configura su dirección de modelo con la que aparece en los ajustes de voz de Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Solo añadir"</string>
     <string name="l_92185dc52f71" formatted="false">"Falta"</string>
     <string name="l_922f2408f356" formatted="false">"Límite de longitud de línea"</string>
@@ -1444,6 +1446,7 @@
     <string name="l_9f95be10e354" formatted="false">"Modo de voz"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s te invitó a %s"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"No se pudo enviar: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"No se pudo abrir el flujo de voz."</string>
     <string name="l_a0cd77418402" formatted="false">"Límite de salida del terminal"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Propósito"</string>
     <string name="l_a0fe89f445e4" formatted="false">"DATO REQUERIDO"</string>
@@ -1533,6 +1536,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Mensaje para la sala"</string>
     <string name="l_a9b59783a976" formatted="false">"Conversación de voz"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Igual que los demás bots"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Se agotó el tiempo del flujo de voz de Hermes."</string>
     <string name="l_aa635ccc5316" formatted="false">"Un cliente nativo y táctil para tu pasarela de Hermes."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Efecto moderado"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes puede llamarme"</string>
@@ -1557,6 +1561,7 @@
     <string name="l_ac16243638e5" formatted="false">"Sin notificaciones a mediodía"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Pausa el micrófono cuando necesites un descanso."</string>
     <string name="l_ac60fda7090f" formatted="false">"Oficial"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Tu servidor de voz dejó de hablar."</string>
     <string name="l_ac7f958cc028" formatted="false">"Resolver"</string>
     <string name="l_ac9041e76816" formatted="false">"Automático"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Trabajando con archivos"</string>
@@ -1714,6 +1719,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Asignado a"</string>
     <string name="l_bb335b57677e" formatted="false">"Próximos 30 días"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"TU RESPUESTA"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Responde con la voz propia de tu servidor de voz, así un solo servidor escucha y habla. Requiere el plugin 0.42 o posterior."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Cada miembro tiene su turno en un mensaje que no nombra a nadie."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Cerrar"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Aún sin respuesta"</string>
@@ -2065,6 +2071,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Razonamiento"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Revisión"</string>
     <string name="l_e2a595c2a822" formatted="false">"Los bots que elijas."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Se perdió la conexión con la voz de Hermes."</string>
     <string name="l_e3170917c018" formatted="false">"Se canceló el atajo."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Copiar rama"</string>
     <string name="l_e3427c887eca" formatted="false">"No hay texto que enviar. Dale un mensaje a Enviar a Hermes."</string>
@@ -2193,6 +2200,7 @@
     <string name="l_f25178a76077" formatted="false">"En pausa: actualiza el plugin de Conduit en este host para compartir tu calendario y el estado del iPhone."</string>
     <string name="l_f264604373df" formatted="false">"En segundo plano"</string>
     <string name="l_f27a59a10c21" formatted="false">"No se pudo elegir quién responde, así que responderán todos."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Tu servidor de voz no pudo leer la respuesta."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Imagen no disponible"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Esta pregunta ya no está activa."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Escuela"</string>
@@ -2315,4 +2323,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Añadiendo…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Otros perfiles"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Compactación"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"No se pudo codificar la solicitud de voz."</string>
 </resources>

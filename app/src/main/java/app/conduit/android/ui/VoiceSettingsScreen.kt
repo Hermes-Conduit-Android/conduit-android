@@ -104,6 +104,7 @@ import app.conduit.android.voice.DictationCustomWords
 import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.ReadAloudSpeed
 import app.conduit.android.voice.VoiceMode
+import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.WakePhraseMatcher
 import app.conduit.android.voice.live.DirectLiveProvider
 import app.conduit.android.voice.live.GeminiLiveAvailability
@@ -127,7 +128,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     val prefs = app.voicePrefs
     var readReplies by remember { mutableStateOf(prefs.readRepliesAloud) }
     var speed by remember { mutableStateOf(prefs.readAloudSpeed) }
-    var hermesVoice by remember { mutableStateOf(prefs.speaksWithHermes) }
+    var speechOutput by remember { mutableStateOf(prefs.speechOutput) }
+    val hermesVoice = speechOutput == VoiceSpeechOutput.Hermes
+    fun pickSpeechOutput(picked: VoiceSpeechOutput) {
+        speechOutput = picked
+        prefs.speechOutput = picked
+        app.voiceBackend.resetSpeechFallback()
+    }
     var continuous by remember { mutableStateOf(prefs.continuousConversation) }
     var awake by remember { mutableStateOf(prefs.keepScreenAwake) }
     var orb by remember { mutableStateOf(prefs.animateCallOrb) }
@@ -169,7 +176,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     LaunchedEffect(speakingVoiceModel) { speakingVoiceModel.load() }
     // A preview never outlives this screen or a switch to "This phone":
     // both stop its synth/playback instead of leaving orphan audio.
-    LaunchedEffect(hermesVoice) { if (!hermesVoice) speakingVoiceModel.stopPreview() }
+    LaunchedEffect(speechOutput) { if (!hermesVoice) speakingVoiceModel.stopPreview() }
     DisposableEffect(speakingVoiceModel) { onDispose { speakingVoiceModel.stopPreview() } }
 
     // The host's word on the live provider, asked when the page opens in that mode.
@@ -337,21 +344,12 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                                 color = ConduitColors.TextPrimary,
                             )
                             SettingsSegmentedBar(
-                                options = listOf(false, true),
-                                selectedOption = hermesVoice,
-                                labelOf = { useHermes -> if (useHermes) tr("Hermes") else tr("This phone") },
-                                onSelect = { useHermes ->
-                                    hermesVoice = useHermes
-                                    prefs.speaksWithHermes = useHermes
-                                },
+                                options = VoiceSpeechOutput.entries,
+                                selectedOption = speechOutput,
+                                labelOf = { speechOutputLabel(it) },
+                                onSelect = ::pickSpeechOutput,
                             )
-                            Footnote(
-                                if (hermesVoice) {
-                                    tr("Replies are spoken by the text to speech your Hermes uses. If it can't speak a reply, this phone does.")
-                                } else {
-                                    tr("Replies are spoken with the voices built into Android, on this phone. Nothing to set up or pay for on Hermes.")
-                                },
-                            )
+                            Footnote(speechOutputFootnote(speechOutput))
                         }
                         ConduitHairlineDivider(insetStart = 14.dp)
                         SettingsToggleRow(
@@ -471,15 +469,15 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                             color = ConduitColors.TextPrimary,
                         )
                         SettingsSegmentedBar(
-                            options = listOf(false, true),
-                            selectedOption = hermesVoice,
-                            labelOf = { useHermes -> if (useHermes) tr("Hermes") else tr("This phone") },
-                            onSelect = { useHermes ->
-                                hermesVoice = useHermes
-                                prefs.speaksWithHermes = useHermes
-                            },
+                            options = VoiceSpeechOutput.entries,
+                            selectedOption = speechOutput,
+                            labelOf = { speechOutputLabel(it) },
+                            onSelect = ::pickSpeechOutput,
                         )
-                        Footnote(tr("Classic voice speaks with this voice too."))
+                        Footnote(
+                            if (speechOutput == VoiceSpeechOutput.SpeechServer) speechOutputFootnote(speechOutput)
+                            else tr("Classic voice speaks with this voice too."),
+                        )
                     }
                     ConduitHairlineDivider(insetStart = 14.dp)
                     SpeakingVoicePicker(
@@ -622,6 +620,18 @@ private fun liveAuthDisplayLabel(auth: String): String = when (auth.trim().lower
     "subscription" -> tr("Subscription")
     "vertex" -> "Vertex AI"
     else -> auth
+}
+
+private fun speechOutputLabel(output: VoiceSpeechOutput): String = when (output) {
+    VoiceSpeechOutput.OnDevice -> tr("This phone")
+    VoiceSpeechOutput.Hermes -> tr("Hermes")
+    VoiceSpeechOutput.SpeechServer -> tr("Speech server")
+}
+
+private fun speechOutputFootnote(output: VoiceSpeechOutput): String = when (output) {
+    VoiceSpeechOutput.OnDevice -> tr("Replies are spoken with the voices built into Android, on this phone. Nothing to set up or pay for on Hermes.")
+    VoiceSpeechOutput.Hermes -> tr("Replies are spoken by the text to speech your Hermes uses. If it can't speak a reply, this phone does.")
+    VoiceSpeechOutput.SpeechServer -> tr("Replies in your speech server's own voice, so one server listens and speaks. Needs plugin 0.42 or later.")
 }
 
 private fun voiceModeDescription(mode: VoiceMode): String = when (mode) {
