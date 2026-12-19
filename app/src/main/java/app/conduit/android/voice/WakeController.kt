@@ -67,7 +67,10 @@ private class AndroidOtherAudioMonitor(context: Context) : OtherAudioMonitor {
         }
         callback = cb
         return runCatching { manager.registerAudioPlaybackCallback(cb, handler) }
-            .onFailure { callback = null }
+            .onFailure {
+                runCatching { manager.unregisterAudioPlaybackCallback(cb) }
+                callback = null
+            }
             .isSuccess
     }
 
@@ -139,7 +142,9 @@ class WakeController internal constructor(
     private var started = 0
     private var held = 0
     private var monitoringOtherAudio = false
+    private var monitorEpoch = 0L
     private var lastMediaPlaying: Boolean? = null
+    private var teardownTailUntilMs = 0L
     private var recognizer: WakeRecognizer? = null
     private var generation = 0L
     private var failures = 0
@@ -186,19 +191,21 @@ class WakeController internal constructor(
     fun refresh() {
         handler.post {
             if (!canListenIgnoringOtherAudio()) {
+                monitorEpoch++
                 monitoringOtherAudio = false
                 lastMediaPlaying = null
                 otherAudio.stop()
-                end()
+                if (recognizer != null || restartRunnable != null || !restorePending) end()
                 return@post
             }
             if (!monitoringOtherAudio) {
+                val epoch = ++monitorEpoch
                 monitoringOtherAudio = otherAudio.start(handler) { playing ->
                     handler.post {
-                        if (!monitoringOtherAudio || lastMediaPlaying == playing) return@post
+                        if (!monitoringOtherAudio || epoch != monitorEpoch || lastMediaPlaying == playing) return@post
                         lastMediaPlaying = playing
                         if (playing) {
-                            end()
+                            if (recognizer != null || restartRunnable != null) end()
                         } else if (canListenIgnoringOtherAudio() && recognizer == null && restartRunnable == null) {
                             if (otherAudio.isPlaying()) {
                                 lastMediaPlaying = true
@@ -212,7 +219,7 @@ class WakeController internal constructor(
             val playingNow = otherAudio.isPlaying()
             lastMediaPlaying = playingNow
             if (playingNow) {
-                end()
+                if (recognizer != null || restartRunnable != null) end()
             } else if (recognizer == null && restartRunnable == null) {
                 begin()
             }
@@ -230,6 +237,7 @@ class WakeController internal constructor(
 
     private fun restoreNow() {
         suppressedAtMs = null
+        teardownTailUntilMs = 0L
         cueSuppressor.restore()
     }
 
@@ -247,6 +255,7 @@ class WakeController internal constructor(
         val current = recognizer ?: return
         if (suppressStopChime) suppressNow()
         recognizer = null
+        teardownTailUntilMs = SystemClock.elapsedRealtime() + CHIME_TAIL_MILLIS
         current.setRecognitionListener(null)
         runCatching { current.cancel() }
         runCatching { current.destroy() }
@@ -272,10 +281,13 @@ class WakeController internal constructor(
         failures = 0
         val hadRecognizer = recognizer != null
         teardownRecognizer(suppressStopChime = hadRecognizer)
-        if (hadRecognizer || restorePending) {
-            scheduleAudioRestore(CHIME_TAIL_MILLIS)
-        } else {
-            restoreNow()
+        when {
+            hadRecognizer -> scheduleAudioRestore(CHIME_TAIL_MILLIS)
+            restorePending -> Unit // Preserve the already-scheduled restoration deadline.
+            else -> {
+                val remainingTail = teardownTailUntilMs - SystemClock.elapsedRealtime()
+                if (remainingTail > 0L) scheduleAudioRestore(remainingTail) else restoreNow()
+            }
         }
     }
 

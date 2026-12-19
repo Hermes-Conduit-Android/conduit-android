@@ -632,4 +632,91 @@ class WakeControllerTest {
         assertEquals(2, h.otherAudio.startCount)
         assertTrue(h.otherAudio.active)
     }
+
+    @Test
+    fun `stale callback queued before re-registration cannot stop new wake session`() {
+        val h = Harness()
+        val first = h.startForeground()
+        val staleCallback = h.otherAudio.listener!!
+
+        // Backgrounding unregisters monitoring; returning to foreground starts a new registration and session.
+        h.stopForeground()
+        assertEquals(1, first.destroyCount)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+
+        h.restartForeground()
+        assertEquals(2, h.created.size)
+        val second = h.created[1]
+        assertTrue(h.suppressor.isSuppressed)
+
+        // A playback-start callback queued by the earlier registration must be ignored.
+        staleCallback(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, second.destroyCount)
+        assertTrue(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `media starting during long restart backoff preserves remaining stop-chime tail`() {
+        val h = Harness(makerNames = listOf("first", "second"))
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+
+        // Immediate ERROR_AUDIO triggers restart(1_500), destroying "first" without scheduling restore yet.
+        first.listener!!.onError(SpeechRecognizer.ERROR_AUDIO)
+        assertEquals(1, first.destroyCount)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Media starts 100 ms after teardown -> keeps suppression for the remaining 500 ms tail.
+        h.advanceMs(100L)
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 101L)
+        assertTrue(h.suppressor.isSuppressed)
+        h.advanceMs(1L)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Second cycle: media starts after the 600 ms tail has already elapsed -> restores immediately.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        val second = h.created.last()
+        assertTrue(h.suppressor.isSuppressed)
+        second.listener!!.onError(SpeechRecognizer.ERROR_AUDIO)
+        assertEquals(1, second.destroyCount)
+
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `refresh while already yielded or ineligible does not postpone mute restoration`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+
+        // Refresh at +400 ms while media is active must not push restore beyond the original +600 ms.
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 200L)
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Also while ineligible during the tail.
+        h.controller.microphoneHeld = true
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(199L)
+        assertTrue(h.suppressor.isSuppressed)
+        h.advanceMs(1L)
+        assertFalse(h.suppressor.isSuppressed)
+    }
 }
