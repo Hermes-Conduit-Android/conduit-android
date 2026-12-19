@@ -1444,8 +1444,8 @@ private fun ChatRoute(
         viewModel.sendNotificationReply(reply)
     }
     // Pulse Do it / Ask words for THIS chat's composer, taken once, never sent.
-    // Waiting for !loading is enough: held/failed drafts are restored before
-    // _loading turns false (ChatViewModel.restoreHeldRows), so the merge sees them.
+    // Held/failed drafts are restored in the VM's init (restoreHeldRows), so the
+    // merge sees them; !loading only waits for a chat with no offline copy.
     val waitingComposer by ChatComposerHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingComposer, loading, viewModel, stored) {
         if (stored == null || loading || waitingComposer == null) return@LaunchedEffect
