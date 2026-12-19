@@ -386,6 +386,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Hermes a rencontré un problème sur le serveur. Consultez les journaux d'Hermes, puis réessayez."</string>
     <string name="l_29c5ff60169d" formatted="false">"Ajouter un lieu"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit se connecte à un tableau de bord Hermes que vous (ou votre assistant) exécutez vous-même. Le tableau de bord doit être actif pour que Conduit puisse le joindre."</string>
+    <string name="l_2a20c7503389" formatted="false">"Conversation"</string>
     <string name="l_2a343badeac3" formatted="false">"Conversation continue"</string>
     <string name="l_2a37335eebda" formatted="false">"Cœur"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Appels par jour : %s"</string>
@@ -1268,6 +1269,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nom affiché"</string>
     <string name="l_8dbe80503c12" formatted="false">"Moteur de gestion du contexte installé."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Commencer par"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Impossible de lire %s."</string>
     <string name="l_8e1381665797" formatted="false">"Dans vos contacts"</string>
     <string name="l_8e3df45a49db" formatted="false">"Copié"</string>
@@ -1989,6 +1991,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Une fois"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s : %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Impossible de refuser : %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Réactiver le micro"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Lecture et ajout"</string>
     <string name="l_da24830f1f70" formatted="false">"Hier"</string>
     <string name="l_da33ddcb584a" formatted="false">"Enseignant"</string>
@@ -2242,6 +2245,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Pas pertinent"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse m'a rappelé : %s\n\nOccupons-nous-en maintenant."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Couper le micro"</string>
     <string name="l_f8492cc1deac" formatted="false">"Se connecter"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Compresser maintenant"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse m'a rappelé : %s\n\nC'est venu pendant le travail sur une tâche Kanban. Trouve la tâche sur le tableau et, si elle est bloquée, relance-la."</string>

@@ -1,0 +1,198 @@
+package app.conduit.android.assistant
+
+import android.content.Context
+import androidx.compose.runtime.*
+import app.conduit.android.data.VoiceBackend
+import app.conduit.android.voice.*
+import kotlinx.coroutines.*
+
+/** Phase of the assistant overlay's dictation loop. */
+sealed interface AssistantDictationPhase {
+    data object Idle : AssistantDictationPhase
+    data object Listening : AssistantDictationPhase
+    data object Transcribing : AssistantDictationPhase
+    data object Thinking : AssistantDictationPhase
+    data object Speaking : AssistantDictationPhase
+    data class Failed(val detail: String) : AssistantDictationPhase
+}
+
+internal interface AssistantDictationListener {
+    var onLevel: ((Float) -> Unit)?
+    var onPartial: ((String) -> Unit)?
+    var onTranscribing: (() -> Unit)?
+    var onReady: (() -> Unit)?
+    fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit)
+    fun restoreAudioNow()
+    fun cancel()
+    fun destroy()
+}
+
+internal interface AssistantReplySpeaker {
+    fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit)
+    fun stop()
+    fun shutdown()
+}
+
+/**
+ * Dictation-first assistant loop: listen for live spoken words, send the turn to Hermes,
+ * read the reply aloud while auto-muting the mic, then auto-unmute and listen again.
+ */
+internal class AssistantDictationController(
+    private val chat: VoiceChatPort, private val listener: AssistantDictationListener,
+    private val speaker: AssistantReplySpeaker, private val dictationEngine: () -> DictationEngine,
+    private val speaksWithHermes: () -> Boolean, private val speechRate: () -> Float,
+    private val words: () -> List<String> = { emptyList() }, private val onBeforeSpeak: () -> Unit = {},
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private var watcherJob: Job? = null
+    private var turnGen = 0L
+    private var silences = 0
+
+    var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Idle); private set
+    var isManuallyMuted by mutableStateOf(false); private set
+    var isActive by mutableStateOf(false); private set
+    var isListeningReady by mutableStateOf(false); private set
+    var level by mutableFloatStateOf(0f); private set
+    var liveTranscript by mutableStateOf(""); private set
+    var pendingUserText by mutableStateOf(""); private set
+
+    val isAutoMuted: Boolean get() = phase == AssistantDictationPhase.Speaking
+    val isMicMuted: Boolean get() = isManuallyMuted || phase != AssistantDictationPhase.Listening
+
+    init {
+        listener.onLevel = { if (phase == AssistantDictationPhase.Listening) level = it }
+        listener.onPartial = { if (phase == AssistantDictationPhase.Listening && it.isNotBlank()) liveTranscript = it }
+        listener.onTranscribing = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = false; level = 0f; phase = AssistantDictationPhase.Transcribing } }
+        listener.onReady = { if (phase == AssistantDictationPhase.Listening) isListeningReady = true }
+    }
+
+    fun start() { if (!isActive) { isActive = true; isManuallyMuted = false; silences = 0; listen() } }
+
+    /** Toggles manual mute; tapping while Hermes speaks interrupts speech and listens immediately. */
+    fun toggleMic() {
+        if (!isActive) return
+        when (phase) {
+            AssistantDictationPhase.Listening, AssistantDictationPhase.Transcribing -> {
+                isManuallyMuted = true; listener.cancel(); resetCapture(); phase = AssistantDictationPhase.Idle
+            }
+            AssistantDictationPhase.Thinking -> isManuallyMuted = !isManuallyMuted
+            AssistantDictationPhase.Speaking -> interruptSpeech()
+            AssistantDictationPhase.Idle, is AssistantDictationPhase.Failed -> { isManuallyMuted = false; silences = 0; listen() }
+        }
+    }
+
+    /** Tapping the orb while Hermes speaks stops playback and starts listening right away. */
+    fun interruptSpeech() {
+        if (!isActive || phase != AssistantDictationPhase.Speaking) return
+        isManuallyMuted = false; speaker.stop(); silences = 0; listen()
+    }
+
+    /** Called when outbound prompt staging/sending fails before reaching Hermes. */
+    fun onSendFailed() {
+        cancelWatcher(); resetCapture(); pendingUserText = ""
+        if (phase == AssistantDictationPhase.Thinking) phase = AssistantDictationPhase.Idle
+    }
+
+    fun close() {
+        if (!isActive) return
+        isActive = false; cancelWatcher(); listener.cancel(); speaker.stop()
+        resetCapture(); pendingUserText = ""; phase = AssistantDictationPhase.Idle
+    }
+
+    fun release() { close(); listener.destroy(); speaker.shutdown(); scope.cancel() }
+
+    private fun resetCapture() { isListeningReady = false; level = 0f; liveTranscript = "" }
+    private fun cancelWatcher() { turnGen++; watcherJob?.cancel(); watcherJob = null }
+
+    private fun listen() {
+        if (!isActive || isManuallyMuted) return
+        speaker.stop(); resetCapture(); phase = AssistantDictationPhase.Listening
+        listener.listen(dictationEngine(), words(), ::handleResult)
+    }
+
+    private fun handleResult(result: VoiceListener.Result) {
+        level = 0f; isListeningReady = false
+        if (!isActive || phase == AssistantDictationPhase.Thinking || phase == AssistantDictationPhase.Speaking) return
+        when (result) {
+            is VoiceListener.Result.Words -> result.text.trim().let { if (it.isEmpty()) handleSilence() else { silences = 0; submit(it) } }
+            VoiceListener.Result.Silence -> handleSilence()
+            is VoiceListener.Result.Failed -> { liveTranscript = ""; phase = AssistantDictationPhase.Failed(result.message) }
+        }
+    }
+
+    private fun handleSilence() {
+        liveTranscript = ""; silences++
+        if (!isManuallyMuted && silences < MAXIMUM_SILENCES) listen() else phase = AssistantDictationPhase.Idle
+    }
+
+    private fun submit(text: String) {
+        if (watcherJob?.isActive == true) return
+        val gen = ++turnGen
+        liveTranscript = ""; pendingUserText = text; phase = AssistantDictationPhase.Thinking
+        watcherJob = scope.launch {
+            var before = 0; var watcher: VoiceTurnWatcher? = null
+            chat.updates.collect { (messages, busy) ->
+                if (gen != turnGen) return@collect
+                if (watcher == null) { before = messages.size; watcher = VoiceTurnWatcher(before); chat.send(text); return@collect }
+                if (messages.size > before) pendingUserText = ""
+                val reply = watcher.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
+                if (gen != turnGen) return@collect
+                watcherJob?.cancel(); watcherJob = null; pendingUserText = ""
+                answered(reply.text)
+            }
+        }
+    }
+
+    private fun answered(reply: String) {
+        if (!isActive) return
+        if (reply.isBlank()) { afterSpeech(); return }
+        listener.restoreAudioNow(); onBeforeSpeak(); phase = AssistantDictationPhase.Speaking
+        speaker.speak(reply, speaksWithHermes(), speechRate()) { outcome ->
+            when (outcome) {
+                ReplySpeaker.Outcome.Finished -> afterSpeech()
+                ReplySpeaker.Outcome.Stopped -> Unit
+                is ReplySpeaker.Outcome.Failed -> phase = AssistantDictationPhase.Failed(outcome.message)
+            }
+        }
+    }
+
+    private fun afterSpeech() {
+        if (!isActive || isManuallyMuted) phase = AssistantDictationPhase.Idle else { silences = 0; listen() }
+    }
+
+    companion object {
+        const val MAXIMUM_SILENCES = 3
+
+        fun create(
+            context: Context, prefs: VoicePrefs, backend: () -> VoiceBackend?,
+            chat: VoiceChatPort, words: () -> List<String> = { emptyList() }, onBeforeSpeak: () -> Unit = {},
+        ): AssistantDictationController {
+            val vl = VoiceListener(context, backend)
+            val rs = ReplySpeaker(context, backend)
+            return AssistantDictationController(
+                chat,
+                object : AssistantDictationListener {
+                    override var onLevel by vl::onLevel
+                    override var onPartial by vl::onPartial
+                    override var onTranscribing by vl::onTranscribing
+                    override var onReady: (() -> Unit)? = null
+                        set(value) {
+                            field = value
+                            vl.onReadyChanged = { ready -> if (ready) value?.invoke() }
+                        }
+                    override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = vl.listen(engine, words, manual = false, onResult = onResult)
+                    override fun restoreAudioNow() = vl.restoreAudioNow()
+                    override fun cancel() = vl.cancel()
+                    override fun destroy() = vl.destroy()
+                },
+                object : AssistantReplySpeaker {
+                    override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) = rs.speak(text = text, useHermes = useHermes, rate = rate, onEnd = onEnd)
+                    override fun stop() = rs.stop()
+                    override fun shutdown() = rs.shutdown()
+                },
+                { prefs.voiceMessageEngine() }, { prefs.speaksWithHermes }, { prefs.readAloudSpeed.rate }, words, onBeforeSpeak,
+            )
+        }
+    }
+}

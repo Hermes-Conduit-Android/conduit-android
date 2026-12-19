@@ -1,0 +1,289 @@
+package app.conduit.android.assistant
+
+import android.app.Application
+import android.content.Intent
+import android.os.Looper
+import app.conduit.android.MainActivity
+import app.conduit.android.data.*
+import app.conduit.android.net.AuthMode
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.push.VisibleChat
+import app.conduit.android.ui.*
+import app.conduit.android.voice.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class AssistantActivityTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val store = AssistantContextStore()
+
+    @Before fun setUp() {
+        AppStrings.resolver = null
+        AssistantActivityTestHooks.reset()
+        AssistantActivityTestHooks.keyguardLocked = false
+        AssistantActivityTestHooks.contextStore = store
+    }
+
+    @After fun tearDown() {
+        VoiceLaunch.clear(); AssistantActivityTestHooks.reset()
+        VisibleChat.clear(); VisibleChat.clearOverlay(); VisibleChat.clearBeside(); VisibleChat.clearRoom()
+        AppStrings.resolver = null
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    private fun allowReady() { AssistantActivityTestHooks.signedIn = true; AssistantActivityTestHooks.locked = false }
+    private fun assistIntent(token: String) = Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST).putExtra(AssistantActivity.EXTRA_TOKEN, token)
+
+    private fun screenContext(token: String, text: String = "Private screen text") {
+        store.beginSession(token, expectAssist = false, expectScreenshot = false)
+        assertTrue(store.deliverAssist(token, AssistantScreenContext("Notes", null, text, false)))
+    }
+
+    private fun withController(token: String, block: (ActivityController<AssistantActivity>, AssistantActivity) -> Unit) {
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent(token)).setup()
+        idle()
+        try { block(controller, controller.get()) } finally { controller.pause().stop().destroy() }
+    }
+
+    private fun withActivity(token: String, block: (AssistantActivity) -> Unit) = withController(token) { _, a -> block(a) }
+
+    @Test fun signedOutShowsSignedOutStateWithoutStartingAConversation() {
+        AssistantActivityTestHooks.signedIn = false; AssistantActivityTestHooks.locked = false
+        screenContext("token-signed-out")
+        withActivity("token-signed-out") { activity ->
+            assertEquals(AssistantGate.SignedOut, activity.gate); assertNull(activity.session); assertNull(activity.errorMessage)
+            assertEquals("Private screen text", store.forToken("token-signed-out")?.screen?.text)
+            activity.closeOverlay(); idle()
+            assertNull(store.current()); assertTrue(activity.isFinishing)
+        }
+    }
+
+    @Test fun appLockGateBlocksConversationAndScreenContextUntilUnlocked() {
+        AssistantActivityTestHooks.signedIn = true; AssistantActivityTestHooks.locked = true
+        AssistantActivityTestHooks.appLockEnabled = true; AssistantActivityTestHooks.biometric = { _, _ -> false }
+        screenContext("token-locked")
+        withActivity("token-locked") { activity ->
+            assertEquals(AssistantGate.Locked, activity.gate); assertNull(activity.session)
+            assertEquals("Private screen text", store.forToken("token-locked")?.screen?.text)
+            activity.unlock(); idle()
+            assertEquals(AssistantGate.Locked, activity.gate); assertFalse(activity.unlocking); assertNull(activity.session)
+            assertNotNull(store.forToken("token-locked")?.screen)
+        }
+    }
+
+    @Test fun dismissClearsTheContextStoreImmediately() {
+        AssistantActivityTestHooks.signedIn = true; AssistantActivityTestHooks.locked = true
+        screenContext("token-dismiss")
+        withActivity("token-dismiss") { activity ->
+            assertEquals(AssistantGate.Locked, activity.gate); assertNotNull(store.current())
+            activity.closeOverlay()
+            assertNull(store.current()); assertTrue(activity.isFinishing)
+        }
+        assertNull(store.current())
+    }
+
+    @Test fun screenOffDismissesUnpermittedOverlayAndClearsStore() {
+        AssistantActivityTestHooks.signedIn = false; AssistantActivityTestHooks.locked = false
+        screenContext("token-screen-off")
+        withActivity("token-screen-off") { activity ->
+            assertEquals(AssistantGate.SignedOut, activity.gate)
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); idle()
+            assertTrue(activity.isFinishing); assertNull(store.current())
+        }
+    }
+
+    @Test fun lockscreenShownDismissesOverlayAndClearsStore() {
+        AssistantActivityTestHooks.signedIn = false; AssistantActivityTestHooks.locked = false
+        screenContext("token-lock-shown")
+        withActivity("token-lock-shown") { activity ->
+            assertEquals(AssistantGate.SignedOut, activity.gate)
+            store.requestLockscreenShown(); idle()
+            assertTrue(activity.isFinishing); assertNull(store.current())
+        }
+    }
+
+    @Test fun openLiveCallInConduitRequestsVoiceLaunchForActiveSession() {
+        allowReady(); screenContext("token-live")
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live-7", "stored-7"), source = ChatSource.New(profile = "work"), ioDispatcher = Dispatchers.Unconfined)
+        chat.send("Hello from dictation")
+        withActivity("token-live") { activity ->
+            activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false; idle()
+            assertTrue(VisibleChat.matches("stored-new", null, "work"))
+            activity.openLiveCallInConduit(); idle()
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started); assertEquals(MainActivity::class.java.name, started.component?.className)
+            assertEquals("conduit://session/stored-new?profile=work", started.dataString)
+            assertFalse(VoiceLaunch.take(profile = "work", sessionId = "other-chat"))
+            assertTrue(VoiceLaunch.take(profile = "work", sessionId = "stored-new")); assertTrue(activity.isFinishing)
+            assertNull(store.current()); assertFalse(VisibleChat.matches("stored-new", null, "work"))
+        }
+    }
+
+    @Test fun openLiveCallInConduitFallsBackToNewChatBeforeFirstMessage() {
+        allowReady()
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live-empty", ""), source = ChatSource.New(profile = "default"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-live-empty") { activity ->
+            activity.session = AssistantSession(chat, "default"); activity.loadingConversation = false
+            activity.openLiveCallInConduit(); idle()
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started); assertEquals("conduit://new", started.dataString)
+            assertTrue(VoiceLaunch.take(profile = "default")); assertTrue(activity.isFinishing)
+        }
+    }
+
+    @Test fun openLiveCallInConduitPreservesExplicitProfileForEmptyChat() {
+        allowReady()
+        val conn = FakeConnection().apply { saved = Credentials("https://example.com", AuthMode.Token("token"), profile = "default") }
+        val chat = ChatViewModel(conn, ChatIds("live-empty-work", ""), source = ChatSource.New(profile = "work"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-live-empty-work") { activity ->
+            activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false
+            activity.openLiveCallInConduit(); idle()
+            val started = shadowOf(activity).nextStartedActivity
+            assertNotNull(started); assertEquals("conduit://new?profile=work", started.dataString)
+            assertEquals("default", conn.savedCredentials()?.profile)
+            assertTrue(VoiceLaunch.take(profile = "work")); assertTrue(activity.isFinishing)
+        }
+    }
+
+    @Test fun onNewIntentIncrementsLaunchGenerationForFreshTriggerReplay() {
+        allowReady()
+        withController("token-gen-1") { controller, activity ->
+            assertEquals(0, activity.launchGeneration)
+            controller.newIntent(assistIntent("token-gen-2")); idle()
+            assertEquals(1, activity.launchGeneration); assertEquals("token-gen-2", activity.token)
+        }
+    }
+
+    @Test fun assistantOverlayRegistersItsActiveChatAndClearsOnDismiss() {
+        allowReady(); screenContext("token-visible")
+        val conn = FakeConnection().apply { saved = Credentials("https://example.com", AuthMode.Token("token"), profile = "work") }
+        val chat = ChatViewModel(conn, ChatIds("live-7", "stored-7"), ioDispatcher = Dispatchers.Unconfined)
+        val shown = mutableListOf<Pair<String, Set<String>>>(); var cleared = 0
+        AssistantActivityTestHooks.onVisibleChat = { p, ids -> shown += p to ids }
+        AssistantActivityTestHooks.onVisibleChatCleared = { cleared++ }
+        withActivity("token-visible") { activity ->
+            activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false; idle()
+            assertTrue(VisibleChat.matches("stored-7", null, "work"))
+            // Overlay cannot answer approvals/input prompts, so waiting alerts are not suppressed.
+            assertFalse(VisibleChat.matches("live-7", null, "work", isWaiting = true))
+            assertFalse(VisibleChat.matches("stored-7", null, "other"))
+            assertFalse(VisibleChat.matches("other-chat", null, "work"))
+            assertEquals("work" to setOf("live-7", "stored-7"), shown.last())
+            activity.closeOverlay(); idle()
+            assertFalse(VisibleChat.matches("stored-7", null, "work")); assertEquals(1, cleared)
+        }
+    }
+
+    @Test fun assistantOverlayRegistersTheNewChatSessionOnceResolved() {
+        allowReady(); screenContext("token-new-chat")
+        val sessionGate = CompletableDeferred<ChatIds>()
+        val base = FakeConnection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun createSession() = sessionGate.await()
+            override suspend fun createSession(profile: String?): ChatIds = sessionGate.await()
+        }
+        val chat = ChatViewModel(conn, ChatIds(null, ""), source = ChatSource.New(profile = "work"), ioDispatcher = Dispatchers.Unconfined)
+        val shown = mutableListOf<Pair<String, Set<String>>>()
+        AssistantActivityTestHooks.onVisibleChat = { p, ids -> shown += p to ids }
+        withActivity("token-new-chat") { activity ->
+            activity.session = AssistantSession(chat, "work"); activity.loadingConversation = false; idle()
+            assertFalse(VisibleChat.matches("stored-42", null, "work")); assertTrue(shown.isEmpty())
+            sessionGate.complete(ChatIds("live-42", "stored-42")); idle()
+            assertTrue(VisibleChat.matches("stored-42", null, "work")); assertTrue(VisibleChat.matches("live-42", null, "work"))
+            assertEquals("work" to setOf("live-42", "stored-42"), shown.last())
+            activity.closeOverlay(); idle()
+            assertFalse(VisibleChat.matches("stored-42", null, "work"))
+        }
+    }
+
+    @Test fun assistantOverlayClearsVisibilityOnScreenOffAndNewIntent() {
+        allowReady(); screenContext("token-screen-off-chat")
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live-9", "stored-9"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-screen-off-chat") { activity ->
+            activity.session = AssistantSession(chat, "default"); activity.loadingConversation = false; idle()
+            assertTrue(VisibleChat.matches("stored-9", null, "default"))
+            app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); idle()
+            assertTrue(activity.isFinishing); assertFalse(VisibleChat.matches("stored-9", null, "default"))
+        }
+        val chat2 = ChatViewModel(FakeConnection(), ChatIds("live-10", "stored-10"), ioDispatcher = Dispatchers.Unconfined)
+        withController("token-new-intent") { controller, activity ->
+            activity.session = AssistantSession(chat2, "default"); activity.loadingConversation = false; idle()
+            assertTrue(VisibleChat.matches("stored-10", null, "default"))
+            controller.newIntent(assistIntent("token-new-intent-2")); idle()
+            assertFalse(VisibleChat.matches("stored-10", null, "default"))
+        }
+    }
+
+    @Test fun selectProfileUpdatesOnlyAssistantPreference() {
+        allowReady()
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live-p", ""), source = ChatSource.New(profile = "default"), ioDispatcher = Dispatchers.Unconfined)
+        withActivity("token-local-profile") { activity ->
+            activity.assistantPrefs.conversationProfile = null
+            activity.session = AssistantSession(chat, "default")
+            activity.loadingConversation = false
+            activity.selectProfile("Work")
+            assertEquals("Work", activity.assistantPrefs.conversationProfile)
+            assertNull(activity.session)
+        }
+    }
+
+    @Test fun onStopClosesActiveDictationAndStopsHoldingMicrophone() {
+        allowReady()
+        var cancelled = 0
+        val listener = object : AssistantDictationListener {
+            override var onLevel: ((Float) -> Unit)? = null
+            override var onPartial: ((String) -> Unit)? = null
+            override var onTranscribing: (() -> Unit)? = null
+            override var onReady: (() -> Unit)? = null
+            override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit
+            override fun restoreAudioNow() = Unit
+            override fun cancel() { cancelled++ }
+            override fun destroy() = Unit
+        }
+        val speaker = object : AssistantReplySpeaker {
+            override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) = Unit
+            override fun stop() = Unit
+            override fun shutdown() = Unit
+        }
+        val chat = object : VoiceChatPort {
+            override val updates = MutableStateFlow<Pair<List<ChatMessage>, Boolean>>(emptyList<ChatMessage>() to false)
+            override fun send(text: String) = Unit
+            override fun stop() = Unit
+        }
+        val dictation = AssistantDictationController(
+            chat, listener, speaker, { DictationEngine.Android }, { false }, { 1f }, dispatcher = Dispatchers.Unconfined,
+        )
+        dictation.start()
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("token-stop-mic")).setup()
+        idle()
+        try {
+            val activity = controller.get()
+            activity.activeDictation = dictation
+            activity.setVoiceActive(true)
+            assertTrue(dictation.isActive)
+
+            controller.pause().stop()
+            idle()
+
+            assertFalse(dictation.isActive)
+            assertEquals(AssistantDictationPhase.Idle, dictation.phase)
+            assertEquals(1, cancelled)
+            activity.activeDictation = null
+        } finally {
+            controller.destroy()
+            dictation.release()
+        }
+    }
+}

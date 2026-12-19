@@ -77,6 +77,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -211,6 +212,7 @@ class ChatViewModel(
         }
 
     /** Whether a stored/new chat has completed its initial resume/create. */
+    @Volatile
     private var hasResumed = source == null
 
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
@@ -422,6 +424,13 @@ class ChatViewModel(
     /** A send made now waits: the socket is down, or the chat is still opening. */
     private val mustHold: Boolean
         get() = opening || connection.state.value != SocketState.Open
+
+    /** Waits for the initial open attempt, then reports whether this chat has opened successfully. */
+    internal suspend fun awaitOpen(): Boolean = openedChat.await() || hasResumed
+
+    /** True when the chat has opened successfully, the socket is open, and a session id is ready for uploads. */
+    internal fun canSendAttachmentsNow(): Boolean =
+        hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
 
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
     val profile: String get() = connection.savedCredentials()?.profile ?: "default"
@@ -655,10 +664,10 @@ class ChatViewModel(
                     is ChatSource.New -> {
                         // session.create -> ChatIds; empty transcript. From a project's page it
                         // starts in the project's folder (iOS `createNewSession(cwd:inProfile:)`).
-                        val newIds = if (src.cwd.isNullOrBlank()) {
-                            connection.createSession()
-                        } else {
-                            connection.createSessionIn(src.cwd, src.profile)
+                        val newIds = when {
+                            !src.cwd.isNullOrBlank() -> connection.createSessionIn(src.cwd, src.profile)
+                            !src.profile.isNullOrBlank() -> connection.createSession(src.profile)
+                            else -> connection.createSession()
                         }
                         applyResolvedIds(newIds)
                         hasResumed = true
@@ -1345,6 +1354,7 @@ class ChatViewModel(
         val target = ids.live ?: ids.stored
         viewModelScope.launch {
             try {
+                flushPendingDetaches(target)
                 val outcome = connection.redirect(target, outbound)
                 if (outcome == RedirectOutcome.Rejected) {
                     val submissionId = UUID.randomUUID().toString()
@@ -1449,6 +1459,7 @@ class ChatViewModel(
         val target = ids.live ?: ids.stored
         viewModelScope.launch {
             try {
+                flushPendingDetaches(target)
                 connection.interrupt(target)
                 val submissionId = UUID.randomUUID().toString()
                 try {
@@ -1515,6 +1526,29 @@ class ChatViewModel(
      * takes back the pictures it staged, removes the row and puts the draft
      * and its files back in the composer.
      */
+    /**
+     * Sends [attachment] for a single submission owned by the caller (e.g. an opted-in assistant
+     * screenshot). Never mutates the composer draft or restores the file into composer attachments
+     * on failure; deletes the staged file if delivery fails and reports delivery via [onComplete].
+     */
+    internal fun sendWithOneShotAttachment(
+        text: String,
+        attachment: Attachment,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
+        sendWithAttachments(
+            draft = text,
+            outbound = mentioned,
+            mode = HeldSendMode.Send,
+            reference = null,
+            attachments = listOf(attachment),
+            restoreOnFailure = false,
+            deleteOnFailure = true,
+            onDelivered = onComplete,
+        )
+    }
+
     private fun sendWithAttachments(
         draft: String,
         outbound: String,
@@ -1523,6 +1557,9 @@ class ChatViewModel(
         attachments: List<Attachment>,
         pendingScreenshot: PendingScreenshot? = null,
         bypassRunningGuard: Boolean = false,
+        restoreOnFailure: Boolean = true,
+        deleteOnFailure: Boolean = false,
+        onDelivered: ((Boolean) -> Unit)? = null,
     ) {
         if (!bypassRunningGuard && guardRunningInboxSession(mode) {
                 val retryPending = if (pendingScreenshot != null) {
@@ -1530,7 +1567,13 @@ class ChatViewModel(
                 } else {
                     null
                 }
-                sendWithAttachments(draft, outbound, mode, reference, attachments, retryPending, bypassRunningGuard = true)
+                sendWithAttachments(
+                    draft, outbound, mode, reference, attachments, retryPending,
+                    bypassRunningGuard = true,
+                    restoreOnFailure = restoreOnFailure,
+                    deleteOnFailure = deleteOnFailure,
+                    onDelivered = onDelivered,
+                )
             }
         ) {
             pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
@@ -1539,9 +1582,11 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingScreenshot?.attachment) + attachments
         if (mustHold) {
             pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
+            if (deleteOnFailure) attachments.forEach { AttachmentStaging.delete(it) }
             applyImmediate {
                 it.copy(error = trf("Attachment failed: %s", tr("Gateway connection is unavailable.")))
             }
+            onDelivered?.invoke(false)
             return
         }
         val wasBusy = _source.value.busy
@@ -1549,35 +1594,73 @@ class ChatViewModel(
             ChatReducer.userSent(it, outbound, attachments = allAttachments)
         }
         val localId = _source.value.messages.last().id
-        _composer.value = ""
-        _replyReference.value = null
-        _attachments.value = emptyList()
-        refreshSuggestions("")
-        val target = ids.live ?: ids.stored
-        viewModelScope.launch {
+        if (restoreOnFailure) {
+            _composer.value = ""
+            _replyReference.value = null
+            _attachments.value = emptyList()
+            refreshSuggestions("")
+        }
+        val reported = java.util.concurrent.atomic.AtomicBoolean(false)
+        val entered = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun report(ok: Boolean) {
+            if (reported.compareAndSet(false, true)) onDelivered?.invoke(ok)
+        }
+        val job = viewModelScope.launch {
+            entered.set(true)
             var stagedImages: List<String> = emptyList()
+            var target = ids.live ?: ids.stored
             try {
+                if (target.isBlank()) {
+                    openedChat.await()
+                    target = ids.live ?: ids.stored
+                }
+                if (target.isBlank()) {
+                    throw IllegalStateException(tr("Gateway connection is unavailable."))
+                }
+                flushPendingDetaches(target)
                 // Reading and re-encoding a file is disk and bitmap work, not
                 // the main thread's (iOS does the same detached).
                 val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
                 deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths)
+                report(true)
             } catch (t: Throwable) {
-                stagedImages.forEach { path -> runCatching { connection.detachImage(target, path) } }
+                val failedDetaches = if (target.isNotBlank()) detachOrRemember(target, stagedImages) else emptyList()
+                val baseError = when (t) {
+                    is AttachmentTooLarge, is PendingDetachException -> t.message.orEmpty()
+                    else -> trf("Attachment failed: %s", reason(t))
+                }
+                val errorText = if (t !is PendingDetachException && (failedDetaches.isNotEmpty() || hasPendingDetaches(target))) {
+                    "$baseError ${tr("Couldn't clear the failed image from the server. Later messages are paused until it clears.")}"
+                } else {
+                    baseError
+                }
                 applyImmediate { s ->
                     s.copy(
                         messages = s.messages.filterNot { it.id == localId },
-                        error = if (t is AttachmentTooLarge) t.message.orEmpty()
-                        else trf("Attachment failed: %s", reason(t)),
+                        error = errorText,
                         busy = wasBusy,
                     )
                 }
-                _composer.value = draft
-                _replyReference.value = reference
-                _attachments.value = attachments
-                pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
-                refreshSuggestions(draft)
+                if (restoreOnFailure) {
+                    _composer.value = draft
+                    _replyReference.value = reference
+                    _attachments.value = attachments
+                    pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
+                    refreshSuggestions(draft)
+                } else if (deleteOnFailure) {
+                    attachments.forEach { AttachmentStaging.delete(it) }
+                }
+                report(false)
                 if (t is CancellationException) throw t
+            }
+        }
+        if (onDelivered != null || deleteOnFailure) {
+            job.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    if (!entered.get() && deleteOnFailure) attachments.forEach { AttachmentStaging.delete(it) }
+                    report(false)
+                }
             }
         }
     }
@@ -1616,7 +1699,9 @@ class ChatViewModel(
                         ?: throw failed(attachment)
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
-                        connection.attachImage(target, base64, prepared.name)?.let { images += it }
+                        val path = connection.attachImage(target, base64, prepared.name)?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: throw IllegalStateException(tr("The server didn't return an image path."))
+                        images += path
                     } catch (e: RpcError) {
                         if (e.code != 4016 && e.code != 4018) throw e
                         val dataUrl = "data:" + prepared.mimeType + ";base64," + base64
@@ -1631,11 +1716,64 @@ class ChatViewModel(
                 }
             }
         } catch (t: Throwable) {
-            images.forEach { path -> runCatching { connection.detachImage(target, path) } }
+            detachOrRemember(target, images)
             throw t
         }
         return StagedUploads(references, images)
     }
+
+    private fun pendingDetachKeys(target: String): Set<DetachKey> {
+        val dashboard = dashboardIdProvider().orEmpty()
+        val profileKey = activeProfile.trim().lowercase()
+        return trackedSessionIds(target).mapTo(LinkedHashSet()) { DetachKey(dashboard, profileKey, it) }
+    }
+
+    private fun hasPendingDetaches(target: String): Boolean =
+        PendingImageDetaches.paths(connection, pendingDetachKeys(target)).isNotEmpty()
+
+    /** Attempts `image.detach` for [paths]; keeps any that fail so later prompts cannot pick them up. */
+    private suspend fun detachOrRemember(target: String, paths: Collection<String>): List<String> {
+        if (paths.isEmpty() || target.isBlank()) return emptyList()
+        val liveTarget = ids.live ?: target
+        val keys = pendingDetachKeys(target) + pendingDetachKeys(liveTarget)
+        val failed = mutableListOf<String>()
+        withContext(NonCancellable) {
+            for (path in paths) {
+                try {
+                    connection.detachImage(liveTarget, path)
+                    PendingImageDetaches.remove(connection, keys, path)
+                } catch (_: Throwable) {
+                    PendingImageDetaches.add(connection, keys, path)
+                    failed += path
+                }
+            }
+        }
+        return failed
+    }
+
+    /** Retries pending remote detaches before submitting a prompt; blocks submission if any fail. */
+    private suspend fun flushPendingDetaches(target: String) {
+        if (target.isBlank()) return
+        val liveTarget = ids.live ?: target
+        val keys = pendingDetachKeys(target) + pendingDetachKeys(liveTarget)
+        val pending = PendingImageDetaches.paths(connection, keys)
+        if (pending.isEmpty()) return
+        for (path in pending) {
+            try {
+                connection.detachImage(liveTarget, path)
+                PendingImageDetaches.remove(connection, keys, path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RpcSocketClosedException) {
+                throw e
+            } catch (_: Throwable) {
+                throw PendingDetachException()
+            }
+        }
+    }
+
+    private class PendingDetachException :
+        IllegalStateException(tr("Couldn't clear a failed image from the server. Try again before sending."))
 
     private fun sendOrHold(
         draft: String,
@@ -1677,8 +1815,12 @@ class ChatViewModel(
                     )
                     return@launch
                 }
-                applyImmediate {
-                    it.copy(error = failureMessage(mode, t), busy = false)
+                applyImmediate { s ->
+                    if (t is PendingDetachException) {
+                        s.copy(messages = s.messages.filterNot { it.id == localId }, error = failureMessage(mode, t), busy = false)
+                    } else {
+                        s.copy(error = failureMessage(mode, t), busy = false)
+                    }
                 }
                 _composer.value = draft                      // keep the text in the composer
                 _replyReference.value = reference
@@ -1690,14 +1832,22 @@ class ChatViewModel(
     /** One delivery of a message in [mode]: the RPC each composer action names. */
     private suspend fun deliver(target: String, mode: HeldSendMode, text: String, images: List<String> = emptyList(), submissionId: String? = null) {
         when (mode) {
-            HeldSendMode.Send -> submitTurn(target, text, images, submissionId)
-            HeldSendMode.Queue -> connection.sendQueued(target, text, images, submissionId)
+            HeldSendMode.Send -> {
+                flushPendingDetaches(target)
+                submitTurn(target, text, images, submissionId)
+            }
+            HeldSendMode.Queue -> {
+                flushPendingDetaches(target)
+                connection.sendQueued(target, text, images, submissionId)
+            }
             HeldSendMode.Steer -> {
+                flushPendingDetaches(target)
                 if (connection.redirect(target, text) == RedirectOutcome.Rejected) {
                     submitTurn(target, text, images, submissionId)
                 }
             }
             HeldSendMode.Interrupt -> {
+                flushPendingDetaches(target)
                 connection.interrupt(target)
                 submitTurn(target, text, images, submissionId)
             }
@@ -1722,6 +1872,7 @@ class ChatViewModel(
     }
 
     private fun failureMessage(mode: HeldSendMode, t: Throwable): String {
+        if (t is PendingDetachException) return t.message.orEmpty()
         if (mode == HeldSendMode.Queue &&
             t.message.orEmpty().contains("queued", ignoreCase = true)
         ) {
@@ -3116,6 +3267,7 @@ class ChatViewModel(
                     if (!HeldSends.flushPendingSettlements(key).allPersisted) {
                         applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
                     } else {
+                        runCatching { flushPendingDetaches(ids.live ?: ids.stored) }
                         val batch = HeldSends.all(key).takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
                         if (batch.isNotEmpty()) {
                             deliverHeld(batch, ids.live ?: ids.stored)
@@ -3426,11 +3578,11 @@ class ChatViewModel(
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
-            val dashboardProfile = credentials?.profile
+            val dashboardProfile = profile?.trim()?.ifEmpty { null } ?: credentials?.profile
             val initialMessages = if (cache != null && dashboard != null && dashboardProfile != null) {
                 val cached = cache.loadTranscript(dashboard, dashboardProfile, stored)?.messages.orEmpty()
                     .filterNot { HermesNotice.levelFromDisplayKind(it.displayKind) != null }
-                cache.localNotes.mergeInto(dashboard, profile?.ifBlank { null } ?: dashboardProfile, setOf(stored), cached)
+                cache.localNotes.mergeInto(dashboard, dashboardProfile, setOf(stored), cached)
             } else {
                 emptyList()
             }
@@ -3475,7 +3627,7 @@ class ChatViewModel(
                 source = ChatSource.New(cwd = cwd, profile = profile),
                 cache = cache,
                 cacheDashboard = credentials?.baseUrl,
-                cacheProfile = credentials?.profile,
+                cacheProfile = profile?.trim()?.ifEmpty { null } ?: credentials?.profile,
                 onNotificationEvent = onNotificationEvent,
                 screenQuestions = screenQuestions,
                 dashboardIdProvider = dashboardIdProvider,
@@ -4380,6 +4532,39 @@ object HeldSends {
 
 /** A file past the attachment limit, refused with the ceiling's own words. */
 class AttachmentTooLarge(message: String) : Exception(message)
+
+private data class DetachKey(val dashboardId: String, val profile: String, val sessionId: String)
+
+/** Shared per-connection pending `image.detach` registry so reopening a chat keeps blocked sends gated. */
+private object PendingImageDetaches {
+    private val byConnection = java.util.WeakHashMap<ConduitConnection, MutableMap<DetachKey, MutableSet<String>>>()
+
+    @Synchronized
+    fun add(connection: ConduitConnection, keys: Set<DetachKey>, path: String) {
+        if (keys.isEmpty() || path.isBlank()) return
+        val map = byConnection.getOrPut(connection) { mutableMapOf() }
+        for (key in keys) map.getOrPut(key) { LinkedHashSet() }.add(path)
+    }
+
+    @Synchronized
+    fun remove(connection: ConduitConnection, keys: Set<DetachKey>, path: String) {
+        val map = byConnection[connection] ?: return
+        for (key in keys) {
+            val set = map[key] ?: continue
+            set.remove(path)
+            if (set.isEmpty()) map.remove(key)
+        }
+        if (map.isEmpty()) byConnection.remove(connection)
+    }
+
+    @Synchronized
+    fun paths(connection: ConduitConnection, keys: Set<DetachKey>): List<String> {
+        val map = byConnection[connection] ?: return emptyList()
+        return LinkedHashSet<String>().apply {
+            for (key in keys) map[key]?.let(::addAll)
+        }.toList()
+    }
+}
 
 /** How a held message goes out once the connection is back. */
 enum class HeldSendMode { Send, Queue, Steer, Interrupt }

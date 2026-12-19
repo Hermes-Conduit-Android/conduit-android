@@ -61,5 +61,33 @@ data class ConduitSessionLink(
 
         private fun isToken(value: String) =
             TOKEN.matches(value) && value != "." && value != ".."
+
+        /** Parses `conduit://new?profile=<token>`, returning the validated profile or null when absent/invalid. */
+        internal fun parseProfileToken(value: String?): String? =
+            value?.trim()?.takeIf { isToken(it) }
+    }
+}
+
+/** A `conduit://new` link with an optional validated `profile` query parameter (without switching credentials). */
+data class ConduitNewLink(val profile: String?) {
+    companion object {
+        fun parse(uri: String): ConduitNewLink? = runCatching {
+            val parsed = URI(uri)
+            if (parsed.scheme?.lowercase() != "conduit" || parsed.host?.lowercase() != "new") return null
+            if (parsed.rawUserInfo != null || parsed.port != -1 || parsed.rawFragment != null) return null
+            val path = parsed.path.orEmpty()
+            if (path.isNotEmpty() && path != "/") return null
+            var profile: String? = null
+            parsed.rawQuery?.takeIf { it.isNotEmpty() }?.split("&")?.forEach { part ->
+                val eq = part.indexOf('=')
+                if (eq < 0) return@forEach
+                val name = URLDecoder.decode(part.substring(0, eq), "UTF-8")
+                val value = URLDecoder.decode(part.substring(eq + 1), "UTF-8")
+                if (name == "profile" && value.isNotEmpty() && profile == null) {
+                    profile = ConduitSessionLink.parseProfileToken(value) ?: return null
+                }
+            }
+            ConduitNewLink(profile)
+        }.getOrNull()
     }
 }

@@ -28,61 +28,55 @@ class ChatOnScreenSync(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private data class Claim(val profile: String, val sessionIds: List<String>, val owner: Any? = null) {
+        val key: ClaimKey get() = ClaimKey(profile, sessionIds)
+    }
+    private data class ClaimKey(val profile: String, val sessionIds: List<String>)
+
     private val lock = Any()
     private val sendMutex = Mutex()
     private var holdJob: Job? = null
-    private var currentProfile: String? = null
-    private var currentSessionIds: List<String> = emptyList()
+    private var releaseJob: Job? = null
+    private var base: Claim? = null
+    private var overlay: Claim? = null
+    private var active: ClaimKey? = null
+    private val pendingReleases = LinkedHashSet<ClaimKey>()
     private var generation: Long = 0L
+    private var dashboardEpoch: Long = 0L
 
     @Volatile
     private var unsupportedUntilMs: Long = 0L
 
     /** Starts/updates the on-screen hold for [sessionIds] in [profile]. */
     fun show(profile: String?, sessionIds: Collection<String>) {
-        val clean = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SESSION_IDS)
-        if (clean.isEmpty()) {
-            clear()
-            return
-        }
-        val targetProfile = profile?.trim()?.ifEmpty { null } ?: DirectHostPushWatcher.DEFAULT_PROFILE
         synchronized(lock) {
-            if (currentProfile == targetProfile && currentSessionIds == clean && holdJob?.isActive == true) {
-                return
-            }
-            holdJob?.cancel()
-            generation += 1L
-            val gen = generation
-            currentProfile = targetProfile
-            currentSessionIds = clean
-            holdJob = scope.launch {
-                while (isActive) {
-                    sendHold(targetProfile, clean, HOLD_SECONDS, expectedGeneration = gen)
-                    delay(RENEW_INTERVAL_MS)
-                }
-            }
+            base = claim(profile, sessionIds)
+            applyActiveLocked()
         }
     }
 
-    /** Releases the current on-screen hold (`hold_s = 0`). */
-    fun clear() {
-        val releaseProfile: String
-        val releaseIds: List<String>
-        val gen: Long
+    /** A full-screen overlay chat (the assistant) above [show]; it shadows [show] until cleared. */
+    fun showOverlay(owner: Any?, profile: String?, sessionIds: Collection<String>) {
         synchronized(lock) {
-            holdJob?.cancel()
-            holdJob = null
-            releaseProfile = currentProfile ?: return
-            releaseIds = currentSessionIds
-            currentProfile = null
-            currentSessionIds = emptyList()
-            generation += 1L
-            gen = generation
+            val next = claim(profile, sessionIds)
+            if (next != null) overlay = next.copy(owner = owner)
+            else if (overlay?.owner === owner) overlay = null
+            applyActiveLocked()
         }
-        if (releaseIds.isNotEmpty()) {
-            scope.launch {
-                sendHold(releaseProfile, releaseIds, 0, expectedGeneration = gen)
-            }
+    }
+
+    fun clearOverlay(owner: Any? = null) {
+        synchronized(lock) {
+            if (owner == null || overlay?.owner === owner) overlay = null
+            applyActiveLocked()
+        }
+    }
+
+    /** Releases the base on-screen hold (`hold_s = 0`) when no overlay is active. */
+    fun clear() {
+        synchronized(lock) {
+            base = null
+            applyActiveLocked()
         }
     }
 
@@ -92,9 +86,68 @@ class ChatOnScreenSync(
         synchronized(lock) {
             holdJob?.cancel()
             holdJob = null
-            currentProfile = null
-            currentSessionIds = emptyList()
+            releaseJob?.cancel()
+            releaseJob = null
+            base = null
+            overlay = null
+            active = null
+            pendingReleases.clear()
             generation += 1L
+            dashboardEpoch += 1L
+        }
+    }
+
+    private fun claim(profile: String?, sessionIds: Collection<String>): Claim? {
+        val clean = sessionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SESSION_IDS)
+        if (clean.isEmpty()) return null
+        val targetProfile = profile?.trim()?.ifEmpty { null } ?: DirectHostPushWatcher.DEFAULT_PROFILE
+        return Claim(targetProfile, clean)
+    }
+
+    private fun applyActiveLocked() {
+        val next = (overlay ?: base)?.key
+        if (next == active && (next == null || holdJob?.isActive == true)) return
+        val previous = active
+        // Queue every superseded hold so later transitions cannot drop or cancel its release.
+        if (previous != null && previous != next) pendingReleases.add(previous)
+        if (next != null) pendingReleases.remove(next)
+        holdJob?.cancel()
+        holdJob = null
+        active = next
+        generation += 1L
+        val gen = generation
+        val epoch = dashboardEpoch
+        if (pendingReleases.isNotEmpty() && releaseJob?.isActive != true) {
+            releaseJob = scope.launch { drainPendingReleases(epoch) }
+        }
+        if (next == null) return
+        val waitForReleases = releaseJob
+        holdJob = scope.launch {
+            waitForReleases?.join()
+            while (isActive) {
+                sendHold(next.profile, next.sessionIds, HOLD_SECONDS, expectedEpoch = epoch, expectedGeneration = gen)
+                delay(RENEW_INTERVAL_MS)
+            }
+        }
+    }
+
+    private suspend fun drainPendingReleases(expectedEpoch: Long) {
+        while (true) {
+            val next = synchronized(lock) {
+                if (dashboardEpoch != expectedEpoch) {
+                    pendingReleases.clear()
+                    releaseJob = null
+                    return@synchronized null
+                }
+                while (pendingReleases.isNotEmpty()) {
+                    val first = pendingReleases.first()
+                    pendingReleases.remove(first)
+                    if (first != active) return@synchronized first
+                }
+                releaseJob = null
+                null
+            } ?: break
+            sendHold(next.profile, next.sessionIds, 0, expectedEpoch = expectedEpoch, expectedGeneration = null)
         }
     }
 
@@ -102,9 +155,13 @@ class ChatOnScreenSync(
         profile: String,
         sessionIds: List<String>,
         holdSeconds: Int,
-        expectedGeneration: Long,
+        expectedEpoch: Long,
+        expectedGeneration: Long?,
     ) = sendMutex.withLock {
-        if (synchronized(lock) { generation != expectedGeneration }) return@withLock
+        val stale = synchronized(lock) {
+            dashboardEpoch != expectedEpoch || (expectedGeneration != null && generation != expectedGeneration)
+        }
+        if (stale) return@withLock
         if (!isSignedIn()) return@withLock
         val nowMs = clock()
         if (nowMs < unsupportedUntilMs) return@withLock

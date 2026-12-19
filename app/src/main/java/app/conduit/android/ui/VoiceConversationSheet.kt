@@ -113,6 +113,88 @@ class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
     override fun stop() = vm.stop()
 }
 
+/** Status title and detail for the active voice mode. */
+internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode): Pair<String, String> {
+    val state = controller.state
+    val paused = controller.isMicrophonePaused
+    val interrupt = controller.interruptAvailable
+    val connecting = controller.isConnecting
+    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val connectingTitle = if (voiceMode == VoiceMode.GeminiLive) {
+        tr("Connecting to Gemini Live…")
+    } else {
+        trf("Connecting to %s…", tr(voiceMode.title))
+    }
+    val title = when {
+        connecting -> connectingTitle
+        controller.isPushToTalk && controller.isPushToTalkHeld && state == VoiceState.Listening -> tr("Listening")
+        controller.isPushToTalk && state == VoiceState.Idle -> tr("Hold to talk")
+        live -> when {
+            state == VoiceState.Speaking -> tr("Speaking")
+            paused -> tr("Microphone paused")
+            state == VoiceState.Listening || state == VoiceState.Idle -> tr("Listening")
+            state == VoiceState.Thinking || state == VoiceState.Transcribing -> tr("Thinking")
+            else -> tr("Voice needs attention")
+        }
+        else -> tr(VoiceStatusCopy.title(state, paused, interrupt))
+    }
+    val detail = when {
+        connecting -> ""
+        state is VoiceState.Failed -> tr(state.detail)
+        controller.isPushToTalk && state == VoiceState.Idle ->
+            tr("Hold to talk, let go to send. Close ends the voice session.")
+        live -> ""
+        else -> tr(VoiceStatusCopy.detail(state, paused, interrupt))
+    }
+    return title to detail
+}
+
+/** Builds the voice controller for the current [VoiceMode] over a [ChatViewModel]. */
+internal fun createVoiceCall(
+    context: android.content.Context,
+    app: ConduitApp,
+    viewModel: ChatViewModel,
+    pendingPictureKind: () -> SharedPictureKind? = { null },
+): VoiceCall {
+    val mode = app.voicePrefs.voiceMode
+    val liveProvider = mode.liveProvider
+    val chatPort = ChatVoicePort(viewModel)
+    return if (mode == VoiceMode.LocalLive) {
+        // Before the provider check: Local Live has no live provider (it runs its own session).
+        LocalLiveConversationController(
+            client = app.localLiveClient,
+            chat = chatPort,
+            openRelay = { listener -> app.openLocalLiveRelay(listener) },
+            runtimeId = { viewModel.ids.live ?: viewModel.ids.stored },
+            redirectTurn = { text ->
+                if (viewModel.state.value.busy) {
+                    viewModel.steer(text)
+                    LocalLiveRedirectResult.Redirected
+                } else {
+                    LocalLiveRedirectResult.NotRunning
+                }
+            },
+        )
+    } else if (liveProvider != null) {
+        GeminiLiveConversationController(
+            prefs = app.voicePrefs,
+            tokens = app.liveTokens(liveProvider),
+            chat = chatPort,
+            languageTag = { java.util.Locale.getDefault().toLanguageTag() },
+            openRelay = { listener -> app.openGrokRelay(listener) },
+            pendingPictureKind = pendingPictureKind,
+        )
+    } else {
+        VoiceConversationController(
+            context = context,
+            prefs = app.voicePrefs,
+            backend = { app.voiceBackend },
+            chat = chatPort,
+            words = { DictationCustomWords.load(context) },
+        )
+    }
+}
+
 /**
  * Asks to open the voice conversation as soon as the next chat is on screen
  * (the gold voice button on the tab bar has no chat of its own yet: iOS opens
@@ -125,8 +207,25 @@ object VoiceLaunch {
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun request(profile: String? = null, dashboardId: String? = null) { pending.request(profile, dashboardId) }
-    fun take(profile: String? = null, dashboardId: String? = null): Boolean = pending.take(profile, dashboardId) != null
+    /** A live-call handoff targeting a specific stored session id; consumed on that chat only. */
+    val sessionRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    fun request(profile: String? = null, dashboardId: String? = null, sessionId: String? = null) {
+        pending.request(profile, dashboardId, sessionId)
+    }
+
+    fun matchesPending(profile: String? = null, dashboardId: String? = null, sessionId: String? = null): Boolean =
+        pending.matchesPending(profile, dashboardId, sessionId)
+
+    fun take(profile: String? = null, dashboardId: String? = null, sessionId: String? = null): Boolean =
+        pending.take(profile, dashboardId, sessionId) != null
+
+    fun takeMatching(
+        profile: String? = null,
+        dashboardId: String? = null,
+        sessionIds: Collection<String>,
+    ): Boolean = pending.takeMatching(profile, dashboardId, sessionIds) != null
+
     fun clear() = pending.clear()
 }
 
@@ -156,7 +255,7 @@ internal fun formatCallClock(seconds: Int): String {
  * do this: the suspending block returns at once, the node stops waiting for
  * events, and the hit test falls through to the content underneath.
  */
-private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
             // Final pass: children have already had Initial and Main, so their
@@ -188,43 +287,7 @@ fun VoiceConversationSheet(
     val app = context.applicationContext as ConduitApp
     val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
     val controller: VoiceCall = remember(viewModel) {
-        val mode = app.voicePrefs.voiceMode
-        val liveProvider = mode.liveProvider
-        if (mode == VoiceMode.LocalLive) {
-            // Before the provider check: Local Live has no live provider (it runs its own session).
-            LocalLiveConversationController(
-                client = app.localLiveClient,
-                chat = ChatVoicePort(viewModel),
-                openRelay = { listener -> app.openLocalLiveRelay(listener) },
-                runtimeId = { viewModel.ids.live ?: viewModel.ids.stored },
-                redirectTurn = { text ->
-                    // Words said over a reply steer the running turn, as a typed message would.
-                    if (viewModel.state.value.busy) {
-                        viewModel.steer(text)
-                        LocalLiveRedirectResult.Redirected
-                    } else {
-                        LocalLiveRedirectResult.NotRunning
-                    }
-                },
-            )
-        } else if (liveProvider != null) {
-            GeminiLiveConversationController(
-                prefs = app.voicePrefs,
-                tokens = app.liveTokens(liveProvider),
-                chat = ChatVoicePort(viewModel),
-                languageTag = { java.util.Locale.getDefault().toLanguageTag() },
-                openRelay = { listener -> app.openGrokRelay(listener) },
-                pendingPictureKind = { latestPendingScreenshot.value?.kind },
-            )
-        } else {
-            VoiceConversationController(
-                context = context,
-                prefs = app.voicePrefs,
-                backend = { app.voiceBackend },
-                chat = ChatVoicePort(viewModel),
-                words = { DictationCustomWords.load(context) },
-            )
-        }
+        createVoiceCall(context, app, viewModel) { latestPendingScreenshot.value?.kind }
     }
     val liveController = controller as? GeminiLiveConversationController
     var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
@@ -277,16 +340,7 @@ fun VoiceConversationSheet(
     var showTranscript by remember { mutableStateOf(false) }
 
     val state = controller.state
-    val paused = controller.isMicrophonePaused
-    val interrupt = controller.interruptAvailable
     val connecting = controller.isConnecting
-
-    // One title while a live call opens: names the mode that is opening.
-    val connectingTitle = if (voiceMode == VoiceMode.GeminiLive) {
-        tr("Connecting to Gemini Live…")
-    } else {
-        trf("Connecting to %s…", tr(voiceMode.title))
-    }
 
     // Call clock ticks once per second while the session is open and not failed (iOS V2CallHeaderTitle).
     var elapsedSeconds by remember(controller) { mutableIntStateOf(0) }
@@ -346,7 +400,6 @@ fun VoiceConversationSheet(
                 live = live,
                 animateOrb = animateOrb,
                 connecting = connecting,
-                connectingTitle = connectingTitle,
                 elapsedSeconds = elapsedSeconds,
                 transcript = transcript,
                 showTranscript = showTranscript,
@@ -377,7 +430,6 @@ private fun VoiceCallScreen(
     live: Boolean,
     animateOrb: Boolean,
     connecting: Boolean,
-    connectingTitle: String,
     elapsedSeconds: Int,
     transcript: List<CallTranscriptEntry>,
     showTranscript: Boolean,
@@ -425,28 +477,7 @@ private fun VoiceCallScreen(
         else -> 0f
     }
 
-    val statusTitle = when {
-        connecting -> connectingTitle
-        controller.isPushToTalk && controller.isPushToTalkHeld && state == VoiceState.Listening -> tr("Listening")
-        controller.isPushToTalk && state == VoiceState.Idle -> tr("Hold to talk")
-        live -> when {
-            state == VoiceState.Speaking -> tr("Speaking")
-            paused -> tr("Microphone paused")
-            state == VoiceState.Listening || state == VoiceState.Idle -> tr("Listening")
-            state == VoiceState.Thinking || state == VoiceState.Transcribing -> tr("Thinking")
-            else -> tr("Voice needs attention")
-        }
-        else -> tr(VoiceStatusCopy.title(state, paused, interruptAvailable))
-    }
-
-    val statusDetail = when {
-        connecting -> ""
-        state is VoiceState.Failed -> tr(state.detail)
-        controller.isPushToTalk && state == VoiceState.Idle ->
-            tr("Hold to talk, let go to send. Close ends the voice session.")
-        live -> ""
-        else -> tr(VoiceStatusCopy.detail(state, paused, interruptAvailable))
-    }
+    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode)
 
     val displayProfile = profileName.trim().ifEmpty { "Hermes" }
     val headerTitle = if (live) tr("Voice call") else tr("Voice conversation")
@@ -916,65 +947,31 @@ private fun CallControlButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(66.dp)
-            .alpha(if (enabled) 1f else 0.4f),
+        modifier = Modifier.width(66.dp).alpha(if (enabled) 1f else 0.4f),
     ) {
-        when (style) {
-            CallControlStyle.Normal -> {
-                ConduitGlassControl(
-                    onClick = onClick,
-                    enabled = enabled,
-                    cornerRadius = 30.dp,
-                    modifier = Modifier
-                        .size(60.dp)
-                        .semantics { contentDescription = label },
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = ConduitColors.TextPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+        if (style == CallControlStyle.Normal) {
+            ConduitGlassControl(
+                onClick = onClick,
+                enabled = enabled,
+                cornerRadius = 30.dp,
+                modifier = Modifier.size(60.dp).semantics { contentDescription = label },
+            ) {
+                Icon(icon, contentDescription = null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(24.dp))
             }
-            CallControlStyle.Selected -> {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(ConduitColors.TextPrimary, CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                        .semantics { contentDescription = label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = ConduitColors.Background,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-            CallControlStyle.Destructive -> {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(ConduitColors.Destructive, CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                        .semantics { contentDescription = label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+        } else {
+            val fill = if (style == CallControlStyle.Destructive) ConduitColors.Destructive else ConduitColors.TextPrimary
+            val tint = if (style == CallControlStyle.Destructive) Color.White else ConduitColors.Background
+            Box(
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(fill, CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.height(6.dp))

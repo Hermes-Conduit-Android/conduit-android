@@ -378,6 +378,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Bei Hermes ist auf dem Server ein Problem aufgetreten. Prüfe die Hermes-Logs und versuche es dann erneut."</string>
     <string name="l_29c5ff60169d" formatted="false">"Ort hinzufügen"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit verbindet sich mit einem Hermes-Dashboard, das du (oder dein Assistent) selbst betreibst. Das Dashboard muss laufen, bevor Conduit es erreichen kann."</string>
+    <string name="l_2a20c7503389" formatted="false">"Unterhaltung"</string>
     <string name="l_2a343badeac3" formatted="false">"Fortlaufende Unterhaltung"</string>
     <string name="l_2a37335eebda" formatted="false">"Herz"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Anrufe pro Tag: %s"</string>
@@ -1247,6 +1248,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Anzeigename"</string>
     <string name="l_8dbe80503c12" formatted="false">"Installierte Engine für das Kontextmanagement."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Beginnen mit"</string>
     <string name="l_8dcfd206afe1" formatted="false">"%s konnte nicht gelesen werden."</string>
     <string name="l_8e1381665797" formatted="false">"In deinen Kontakten"</string>
     <string name="l_8e3df45a49db" formatted="false">"Kopiert"</string>
@@ -1960,6 +1962,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Einmal"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Ablehnen nicht möglich: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Stummschaltung aufheben"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Lesen und hinzufügen"</string>
     <string name="l_da24830f1f70" formatted="false">"Gestern"</string>
     <string name="l_da33ddcb584a" formatted="false">"Lehrer"</string>
@@ -2211,6 +2214,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Nicht relevant"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse hat mich erinnert: %s\n\nLass uns das jetzt erledigen."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sitzung"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Mikrofon stummschalten"</string>
     <string name="l_f8492cc1deac" formatted="false">"Anmelden"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Jetzt komprimieren"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse hat mich erinnert: %s\n\nDas kam bei der Arbeit an einer Kanban-Aufgabe auf. Such die Aufgabe auf dem Board, und wenn sie feststeckt, bring sie wieder in Gang."</string>

@@ -370,6 +370,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Hermes mengalami masalah di server. Periksa log Hermes, lalu coba lagi."</string>
     <string name="l_29c5ff60169d" formatted="false">"Tambah tempat"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit terhubung ke dasbor Hermes yang Anda (atau asisten Anda) jalankan sendiri. Dasbor harus aktif sebelum Conduit dapat menjangkaunya."</string>
+    <string name="l_2a20c7503389" formatted="false">"Percakapan"</string>
     <string name="l_2a343badeac3" formatted="false">"Percakapan Berkelanjutan"</string>
     <string name="l_2a37335eebda" formatted="false">"Jantung"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Panggilan per hari: %s"</string>
@@ -1226,6 +1227,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nama Tampilan"</string>
     <string name="l_8dbe80503c12" formatted="false">"Mesin pengelolaan konteks yang terinstal."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Mulai dengan"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Tidak dapat membaca %s."</string>
     <string name="l_8e1381665797" formatted="false">"Ada di kontak Anda"</string>
     <string name="l_8e3df45a49db" formatted="false">"Disalin"</string>
@@ -1931,6 +1933,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Sekali"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Tidak dapat menolak: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Bunyikan mikrofon"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Baca dan tambah"</string>
     <string name="l_da24830f1f70" formatted="false">"Kemarin"</string>
     <string name="l_da33ddcb584a" formatted="false">"Guru"</string>
@@ -2180,6 +2183,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Tidak relevan"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mengingatkan saya: %s\n\nMari selesaikan sekarang."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sesi"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Bisukan mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Masuk"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Kompres sekarang"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mengingatkan saya: %s\n\nIni muncul saat mengerjakan sebuah tugas Kanban. Cari tugasnya di papan, dan jika macet, jalankan lagi."</string>

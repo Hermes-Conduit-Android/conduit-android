@@ -350,6 +350,13 @@ dismissed only when you view or act on the specific thread they belong to:
   delivered reply, failure, and missed-call notifications for that chat while
   leaving pending approvals and questions active until answered. Archiving or
   deleting a chat clears all notifications for that chat.
+- **Assistant overlay:** the chat open in the assistant overlay counts as on
+  screen, including a new chat whose session resolves after the first send. Its
+  exact session, profile, and dashboard clear delivered reply notifications and
+  suppress new reply/failure notifications while the overlay is active; other
+  chats still notify. Dismissing the overlay, opening the chat or a live call in
+  Conduit, turning the screen off, or a new assistant launch releases that hold,
+  so background chats notify normally again.
 - **Approvals and questions:** answering an approval, finishing a clarify
   prompt, or answering/dismissing an **Asked you** coordination question
   dismisses that waiting notification (and any failed-answer retry notice).
@@ -700,6 +707,89 @@ chat uses the same choice):
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings.
+
+### Default digital assistant (Android)
+
+Conduit can be Android's **Digital assistant app** (API 26–36, no root or
+system privileges). Open **Settings > Voice > Digital assistant** to see
+whether it is **Active**, tap **Set as default assistant** (or **Open
+assistant settings** for the universal voice-input/default-apps screen), and
+**Try assistant overlay**. The same overlay opens from the power-button long
+press, Home long press, corner swipe, hardware `KEYCODE_ASSIST`, Bluetooth
+headset `ACTION_VOICE_COMMAND`, or `ACTION_ASSIST`.
+
+The overlay is an unbounded fade-to-black bottom gradient over the current app,
+excluded from recents, that opens with a fast non-blocking full-screen prismatic
+wave transition (an undulating gold/blue liquid-light wave with chromatic
+dispersion, trailing aurora wake, and bezel catchlights sweeping across the
+display while the bottom canvas and orb settle into place, collapsing to a
+gentle opacity fade under Reduce Motion). It starts a
+conversation in a new chat by default (or a
+bot's Bot Chat, configurable with the bot/profile picker locally without
+switching the dashboard's active credentials) and reuses Conduit's shared
+connection, `ChatViewModel`, dictation/TTS stack, markdown rendering, and
+attachments. Turns sent from the overlay start background progress tracking via
+`handleChatNotification` / `LiveTurnController`; while the overlay is open its
+chat is treated as on screen for reply notifications, so a reply to the
+assistant conversation does not also post a "Hermes finished responding"
+notification (actionable approval/input waiting alerts that the overlay cannot
+answer are not suppressed locally). Closing the overlay or opening the chat in
+Conduit lifts that hold so progress and completion notifications work normally
+for background turns.
+
+- **Dictation-first voice loop or keyboard.** Start in voice dictation or with
+  the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
+  center flanked by a microphone mute/unmute button and a **Live** button. Live
+  spoken words appear above the orb as you talk, submit to Hermes when you
+  pause, and push upward into a fading Conduit text-message conversation (accent
+  user bubbles and full-width markdown replies) as Hermes responds and reads its
+  reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
+  The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
+  finishes (tapping the mic button toggles manual mute or interrupts speech).
+  Dictation releases the microphone when the overlay leaves the foreground and
+  resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
+  open the conversation in Conduit, or tap **Live** to open a live voice call in
+  that conversation inside Conduit (preserving all five voice modes: `Classic`,
+  `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
+  same unbounded gradient and conversation stream with an inline working orb and
+  a **Speak replies** toggle.
+- **Ask about the screen (opt-in per turn).** When **Offer screen context** is
+  on, both the voice and keyboard views show **Screenshot** and **Screen text**
+  buttons above the chat for content delivered by the system assist framework
+  (and show a direct link to Android's Digital assistant settings if Android's
+  own screen text or screenshot toggles are turned off). Collection is skipped
+  when **Offer screen context** is off, when signed out, when App Lock is
+  locked, or on the lock screen. Unsent captures stay in memory only, and
+  nothing is written to disk or sent until you enable a chip for that turn and
+  submit (a failed screenshot upload deletes the local staged file; on
+  current gateways it never carries over to the next prompt because each
+  submit names its attached paths, and when a server returns a path whose
+  `image.detach` fails Conduit blocks later prompts in that chat until the
+  detach succeeds; on older gateways that hold staged images implicitly, an
+  upload that fails before returning a path cannot be detached remotely and
+  may remain staged for the next prompt in that chat). Password, PIN,
+  OTP/payment autofill fields, and hidden views are skipped in **extracted
+  screen text** when apps mark their input type or autofill hints;
+  **screenshots are not redacted** and may contain anything visible on screen.
+  Only `http`/`https` URLs are kept, and screen text is capped at 8,000
+  characters. Submitted screen text and screenshots go to your Hermes server
+  with your prompt, and your server may pass them on to its configured model
+  providers under their policies (submitted screen text also becomes part of
+  the saved conversation and transcript cache). `FLAG_SECURE` windows return
+  no screenshot.
+- **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
+  **Unlock Conduit** gate with no chat history, connection, or screen context
+  until unlocked. Signed-out installs show **Conduit isn't signed in** with
+  **Open Conduit**. With **Allow on lock screen** on and App Lock off, the
+  overlay may open from the lock screen as a voice-only new chat with no
+  history, profile switcher, or screen context; otherwise Keyguard is dismissed
+  before UI appears. Swiping up to Conduit and tapping **Live** dismiss Keyguard
+  first, and screen-off / lockscreen events stop voice capture and dismiss the
+  overlay. If microphone permission is denied, the mic button retries the
+  permission request instead of leaving an inactive control.
+- **Platform limits.** There is no screen-off hardware hotword (privileged
+  `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and
+  `RoleManager` role prompts vary by OEM.
 
 ### Wake phrase
 

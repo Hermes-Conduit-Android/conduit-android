@@ -180,6 +180,10 @@ object VisibleChat {
     @Volatile
     private var shown: Shown? = null
 
+    /** A full-screen overlay chat (the assistant) above [shown]; it shadows [shown] until cleared. */
+    @Volatile
+    private var overlay: Shown? = null
+
     @Volatile
     private var beside: Shown? = null
 
@@ -200,6 +204,23 @@ object VisibleChat {
 
     fun clear(owner: Any? = null) {
         if (owner == null || shown?.owner === owner) shown = null
+    }
+
+    fun showOverlay(
+        live: String?,
+        stored: String?,
+        profile: String?,
+        extraSessionIds: Collection<String> = emptyList(),
+        workRef: String? = null,
+        dashboardId: String? = null,
+        owner: Any? = null,
+    ) {
+        val next = buildShown(listOfNotNull(live, stored) + extraSessionIds, profile, workRef, dashboardId, owner)
+        if (next != null) overlay = next else if (overlay?.owner === owner) overlay = null
+    }
+
+    fun clearOverlay(owner: Any? = null) {
+        if (owner == null || overlay?.owner === owner) overlay = null
     }
 
     fun showBeside(
@@ -249,8 +270,15 @@ object VisibleChat {
         val incomingIds = (listOfNotNull(sessionId, storedSessionId) + alternateSessionIds).cleanSet()
         val cleanProfile = profile.clean()
         val cleanWork = workRef.clean()
-        return matchesSurface(shown, incomingIds, cleanProfile, cleanWork, cleanDash) ||
-            (!isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
+        val primary = overlay ?: shown
+        // Overlay cannot answer approvals or input prompts, so only suppress non-waiting alerts.
+        val primaryMatches = if (overlay != null && isWaiting) {
+            false
+        } else {
+            matchesSurface(primary, incomingIds, cleanProfile, cleanWork, cleanDash)
+        }
+        return primaryMatches ||
+            (overlay == null && !isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
     }
 
     private fun buildShown(

@@ -1,0 +1,313 @@
+package app.conduit.android.assistant
+
+import android.app.Application
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.conduit.android.data.AppStrings
+import app.conduit.android.data.ChatState
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Role as MessageRole
+import app.conduit.android.ui.ConduitTypography
+import app.conduit.android.ui.LiquidOrbFramePolicy
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Semantic Compose UI tests for the floating assistant overlay on a 360x640dp phone viewport. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")
+class AssistantSheetUiTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private val scrimMatcher = SemanticsMatcher("has Close assistant click label") {
+        it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Close assistant"
+    }
+
+    @Before fun setUp() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = true }
+    @After fun tearDown() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = false }
+
+    private fun setOverlay(
+        reduceMotion: Boolean = true,
+        onClose: () -> Unit = {},
+        onSwipeUp: (() -> Unit)? = null,
+        emphasizeTrigger: Boolean = true,
+        content: @Composable ColumnScope.() -> Unit,
+    ) = composeRule.setContent {
+        MaterialTheme(typography = ConduitTypography) {
+            AssistantScaffold(true, reduceMotion, onClose, onSwipeUp, emphasizeTrigger = emphasizeTrigger, content = content)
+        }
+    }
+
+    private fun advance(ms: Long) { composeRule.mainClock.advanceTimeBy(ms); composeRule.waitForIdle() }
+
+    @Test fun `floating gate card shows action and closes via button`() {
+        var actions = 0; var closes = 0
+        setOverlay(reduceMotion = false, onClose = { closes++ }) {
+            AssistantGateBody("Conduit isn't signed in", "Sign in to Conduit to use the assistant.", "Open Conduit", { actions++ }, { closes++ })
+        }
+        composeRule.onNodeWithText("Conduit isn't signed in").assertIsDisplayed()
+        composeRule.onNodeWithText("Sign in to Conduit to use the assistant.").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Conduit").assertIsDisplayed().performClick()
+        assertEquals(1, actions)
+        composeRule.onNodeWithContentDescription("Close").assertIsDisplayed().performClick()
+        assertEquals(1, closes)
+    }
+
+    @Test fun `floating scaffold honors Reduce Motion and dismisses via scrim`() {
+        var closes = 0
+        setOverlay(reduceMotion = true, onClose = { closes++ }) {
+            AssistantGateBody("Unlock Conduit", "Unlock with biometrics to use the assistant.", "Unlock Conduit", {}, { closes++ })
+        }
+        composeRule.onNodeWithText("Unlock with biometrics to use the assistant.").assertIsDisplayed().performClick()
+        assertEquals(0, closes)
+        composeRule.onNodeWithContentDescription("Close").assertIsDisplayed()
+        composeRule.onNode(scrimMatcher).performClick()
+        assertEquals(1, closes)
+    }
+
+    @Test fun `parseScreenContextBubble extracts app badge and user question`() {
+        parseScreenContextBubble("Hello Hermes").let { assertNull(it.screenContextApp); assertEquals("Hello Hermes", it.body) }
+        parseScreenContextBubble("[Screen context — App: Browser | URL: https://example.com]\nOrder total: $42\n\nWhat is the total?").let {
+            assertEquals("Browser", it.screenContextApp); assertEquals("What is the total?", it.body)
+        }
+        parseScreenContextBubble("[Screen context — App: Notes]\nGrocery list").let {
+            assertEquals("Notes", it.screenContextApp); assertEquals("", it.body)
+        }
+    }
+
+    @Test fun `unbounded dictation stage shows conversation chips above chat orb controls and swipe up`() {
+        var micToggles = 0; var interrupts = 0; var liveClicks = 0; var openConduitClicks = 0
+        var attachShot by mutableStateOf(false); var attachText by mutableStateOf(false)
+        var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Listening)
+
+        setOverlay(onSwipeUp = { openConduitClicks++ }) {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    chatState = ChatState(
+                        messages = listOf(
+                            ChatMessage(id = "u1", role = MessageRole.User, text = "Summarize my meeting"),
+                            ChatMessage(id = "a1", role = MessageRole.Assistant, text = "You agreed to ship Friday."),
+                        ),
+                    ),
+                    dictationPhase = phase, isListeningReady = true, micLevel = 0.4f, liveTranscript = "What about next week?",
+                    reduceMotion = true, canAttachScreenshot = true, canAttachText = true, attachScreenshot = attachShot, attachText = attachText,
+                ),
+                actions = AssistantStageActions(
+                    onToggleScreenshot = { attachShot = !attachShot }, onToggleText = { attachText = !attachText },
+                    onToggleMic = { micToggles++ }, onInterruptSpeech = { interrupts++ },
+                    onOpenLiveCall = { liveClicks++ }, onOpenInConduit = { openConduitClicks++ },
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Screenshot").assertIsDisplayed().assertIsNotSelected().performClick()
+        composeRule.onNodeWithText("Screenshot").assertIsSelected()
+        composeRule.onNodeWithText("Screen text").assertIsDisplayed().assertIsNotSelected().performClick()
+        composeRule.onNodeWithText("Screen text").assertIsSelected()
+
+        composeRule.onNodeWithText("Summarize my meeting").assertIsDisplayed()
+        composeRule.onNodeWithText("You agreed to ship Friday.").assertIsDisplayed()
+        composeRule.onNodeWithText("What about next week?").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Mute microphone").assertIsDisplayed().performClick()
+        assertEquals(1, micToggles)
+        composeRule.onNodeWithContentDescription("Open live call in Conduit").assertIsDisplayed().performClick()
+        assertEquals(1, liveClicks)
+
+        phase = AssistantDictationPhase.Speaking
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Hermes is speaking · Mic muted").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Unmute microphone").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Interrupt").assertIsDisplayed().performClick()
+        assertEquals(1, interrupts)
+
+        composeRule.onNodeWithText("Swipe up to open in Conduit").assertIsDisplayed().performClick()
+        assertEquals(1, openConduitClicks)
+        composeRule.onRoot().performTouchInput { swipeUp(startY = centerY, endY = top + 10f, durationMillis = 120) }
+        composeRule.waitForIdle()
+        assertEquals(2, openConduitClicks)
+    }
+
+    @Test fun `unbounded keyboard stage renders conversation chips composer and voice switch`() {
+        var voiceClicks = 0; var submitClicks = 0
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    mode = AssistantMode.Keyboard, headerTitle = "Hermes",
+                    chatState = ChatState(
+                        messages = listOf(
+                            ChatMessage(id = "u1", role = MessageRole.User, text = "Quick question"),
+                            ChatMessage(id = "a1", role = MessageRole.Assistant, text = "Here is the answer."),
+                        ),
+                    ),
+                    reduceMotion = true, canAttachScreenshot = true, canAttachText = true, draft = "Follow up",
+                ),
+                actions = AssistantStageActions(
+                    onModeChange = { if (it == AssistantMode.Voice) voiceClicks++ },
+                    onSubmitTyped = { submitClicks++ },
+                ),
+            )
+        }
+        listOf("Screenshot", "Screen text", "Speak replies", "Quick question", "Here is the answer.").forEach {
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+        composeRule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+        assertEquals(1, submitClicks)
+        composeRule.onNodeWithContentDescription("Voice").assertIsDisplayed().performClick()
+        assertEquals(1, voiceClicks)
+    }
+
+    @Test fun `trigger frame sweeps full screen with RTL symmetry and collapses under Reduce Motion`() {
+        val start = AssistantTriggerFrame.evaluate(0f, reduceMotion = false)
+        assertEquals(AssistantTriggerFrame.WAVE_START_Y, start.waveFrontY, 0.001f)
+        assertEquals(0f, start.waveAlpha, 0.001f)
+        assertEquals(0f, start.dispersion, 0.001f)
+        assertEquals(0f, start.edgeGlowAlpha, 0.001f)
+        assertEquals(0f, start.veilSweep, 0.001f)
+        assertEquals(0f, start.backdropBloom, 0.001f)
+        assertEquals(0f, start.orbWakeAlpha, 0.001f)
+
+        val lower = AssistantTriggerFrame.evaluate(0.14f, reduceMotion = false)
+        val mid = AssistantTriggerFrame.evaluate(0.32f, reduceMotion = false)
+        val upper = AssistantTriggerFrame.evaluate(0.62f, reduceMotion = false)
+        assertTrue(lower.waveFrontY in 0.45f..0.85f)
+        assertTrue(mid.waveFrontY in 0.10f..0.45f)
+        assertTrue(upper.waveFrontY < 0f)
+        assertTrue(lower.waveFrontY > mid.waveFrontY && mid.waveFrontY > upper.waveFrontY)
+        assertTrue(lower.waveAlpha > 0.9f && mid.waveAlpha > 0.9f && upper.waveAlpha < mid.waveAlpha)
+        assertTrue(mid.dispersion > 0.7f && mid.edgeGlowAlpha > 0.7f)
+        assertTrue(lower.orbWakeAlpha > 0.6f && mid.backdropBloom > 0.6f)
+
+        val leftY = AssistantTriggerFrame.crestYAt(0f, mid, 1f)
+        val centerY = AssistantTriggerFrame.crestYAt(0.5f, mid, 1f)
+        val rightY = AssistantTriggerFrame.crestYAt(1f, mid, 1f)
+        assertTrue(centerY < (leftY + rightY) * 0.5f)
+        assertTrue(AssistantTriggerFrame.trailingRippleYAt(0.5f, mid, 1f) > centerY + 0.08f)
+        for (nx in listOf(0f, 0.2f, 0.35f, 0.5f, 0.8f, 1f)) {
+            assertEquals(AssistantTriggerFrame.crestYAt(nx, mid, 1f), AssistantTriggerFrame.crestYAt(1f - nx, mid, -1f), 0.0001f)
+            assertEquals(AssistantTriggerFrame.trailingRippleYAt(nx, mid, 1f), AssistantTriggerFrame.trailingRippleYAt(1f - nx, mid, -1f), 0.0001f)
+        }
+        assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(1f, reduceMotion = false))
+        for (s in listOf(0f, 0.15f, 0.4f, 0.8f, 1f)) assertEquals(AssistantTriggerFrame.Settled, AssistantTriggerFrame.evaluate(s, reduceMotion = true))
+    }
+
+    @Test fun `trigger animation replays on fresh generation cancels on dismiss and ignores mode or phase changes`() {
+        composeRule.mainClock.autoAdvance = false
+        var generation by mutableIntStateOf(0); var visible by mutableStateOf(true)
+        var mode by mutableStateOf(AssistantMode.Voice); var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Listening)
+        var motionRef: AssistantTriggerMotion? = null
+
+        composeRule.setContent {
+            val m = mode; val p = phase
+            motionRef = rememberAssistantTriggerMotion(visible, generation, reduceMotion = false, emphasizeTrigger = true)
+            assertTrue(m == AssistantMode.Voice || m == AssistantMode.Keyboard)
+            assertTrue(p.toString().isNotEmpty())
+        }
+        advance(140L)
+        val motion = motionRef!!
+        assertTrue(motion.triggerProgress in 0.08f..0.60f)
+        val activeFrame = AssistantTriggerFrame.evaluate(motion.triggerProgress, reduceMotion = false)
+        assertTrue(activeFrame.waveAlpha > 0.7f && activeFrame.waveFrontY in 0.15f..0.85f)
+        assertTrue(motion.orbScale > ORB_IGNITION_START_SCALE)
+
+        advance(650L)
+        assertEquals(1f, motion.triggerProgress, 0.01f); assertEquals(1f, motion.fadeAlpha, 0.01f); assertEquals(1f, motion.orbScale, 0.02f)
+
+        composeRule.runOnIdle { phase = AssistantDictationPhase.Speaking; mode = AssistantMode.Keyboard }
+        composeRule.waitForIdle(); advance(80L)
+        assertEquals(1f, motion.triggerProgress, 0.001f); assertEquals(1f, motion.orbScale, 0.001f)
+
+        composeRule.runOnIdle { mode = AssistantMode.Voice; phase = AssistantDictationPhase.Thinking }
+        composeRule.waitForIdle(); advance(80L)
+        assertEquals(1f, motion.triggerProgress, 0.001f); assertEquals(1f, motion.orbScale, 0.001f)
+
+        composeRule.runOnIdle { generation = 1 }; composeRule.waitForIdle(); composeRule.mainClock.advanceTimeByFrame(); composeRule.waitForIdle()
+        assertEquals(0f, motion.triggerProgress, 0.01f)
+        advance(140L)
+        assertTrue("expected active replay progress, got ${motion.triggerProgress}", motion.triggerProgress in 0.08f..0.60f)
+
+        composeRule.runOnIdle { visible = false }; composeRule.waitForIdle(); composeRule.mainClock.advanceTimeByFrame(); composeRule.waitForIdle()
+        assertEquals(1f, motion.triggerProgress, 0.01f)
+        advance(300L)
+        assertEquals(0f, motion.fadeAlpha, 0.01f)
+    }
+
+    @Test fun `trigger animation honors Reduce Motion and skips wave on non-ready gate`() {
+        composeRule.mainClock.autoAdvance = false
+        var generation by mutableIntStateOf(0); var emphasizeGate by mutableStateOf(false)
+        var reducedRef: AssistantTriggerMotion? = null; var gateRef: AssistantTriggerMotion? = null
+
+        composeRule.setContent {
+            reducedRef = rememberAssistantTriggerMotion(true, generation, reduceMotion = true, emphasizeTrigger = true)
+            gateRef = rememberAssistantTriggerMotion(true, generation, reduceMotion = false, emphasizeTrigger = emphasizeGate)
+        }
+        advance(80L)
+        val reduced = reducedRef!!; val gate = gateRef!!
+        assertEquals(1f, reduced.triggerProgress, 0.001f); assertEquals(1f, reduced.riseProgress, 0.001f); assertEquals(1f, reduced.orbScale, 0.001f)
+        assertTrue(reduced.fadeAlpha in 0.05f..0.95f)
+        assertEquals(1f, gate.triggerProgress, 0.001f); assertEquals(1f, gate.orbScale, 0.001f)
+
+        advance(300L)
+        assertEquals(1f, reduced.fadeAlpha, 0.01f); assertEquals(1f, gate.fadeAlpha, 0.01f)
+
+        composeRule.runOnIdle { emphasizeGate = true }; composeRule.waitForIdle(); advance(80L)
+        assertEquals(1f, gate.triggerProgress, 0.001f); assertEquals(1f, gate.orbScale, 0.001f)
+
+        composeRule.runOnIdle { generation = 1 }; composeRule.waitForIdle(); composeRule.mainClock.advanceTimeByFrame(); composeRule.waitForIdle()
+        advance(80L)
+        assertEquals(1f, reduced.triggerProgress, 0.001f); assertEquals(1f, reduced.riseProgress, 0.001f); assertEquals(1f, reduced.orbScale, 0.001f)
+        assertTrue(reduced.fadeAlpha in 0.05f..0.95f)
+    }
+
+    @Test fun `context snapshot extension runs once per token while open`() {
+        val base = System.currentTimeMillis()
+        var nowCalls = 0
+        val store = AssistantContextStore(nowMs = { nowCalls++; base + nowCalls }, ttlMs = 60_000)
+        var snapshot: AssistantContextSnapshot? = null
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { snapshot = rememberAssistantContextSnapshot(store, "token-loop") }
+        composeRule.runOnIdle { store.beginSession("token-loop", expectAssist = false, expectScreenshot = false) }
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.waitForIdle()
+        assertNotNull(snapshot)
+        val callsAfterOpen = nowCalls
+        repeat(6) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.waitForIdle()
+        assertEquals(callsAfterOpen, nowCalls)
+    }
+
+    @Test fun `full-screen wave never blocks controls or upper scrim mid-flight`() {
+        composeRule.mainClock.autoAdvance = false
+        var micClicks = 0; var liveClicks = 0; var closeClicks = 0
+        var attachShot by mutableStateOf(false)
+
+        setOverlay(reduceMotion = false, onClose = { closeClicks++ }) {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes", dictationPhase = AssistantDictationPhase.Listening, isListeningReady = true,
+                    micLevel = 0.2f, canAttachScreenshot = true, attachScreenshot = attachShot,
+                ),
+                actions = AssistantStageActions(
+                    onToggleScreenshot = { attachShot = !attachShot }, onToggleMic = { micClicks++ },
+                    onOpenLiveCall = { liveClicks++ }, onClose = { closeClicks++ },
+                ),
+            )
+        }
+        composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.onNodeWithText("Screenshot").performClick()
+        composeRule.onNodeWithContentDescription("Mute microphone").performClick()
+        composeRule.onNodeWithContentDescription("Open live call in Conduit").performClick()
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNode(scrimMatcher).performTouchInput { click(Offset(centerX, top + 24f)) }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertTrue(attachShot); assertEquals(1, micClicks); assertEquals(1, liveClicks); assertEquals(2, closeClicks)
+    }
+}

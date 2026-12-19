@@ -503,6 +503,7 @@
     <string name="l_29c4ebb45106" formatted="false">"解散群组聊天"</string>
     <string name="l_29c5ff60169d" formatted="false">"添加地点"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit 连接的是你自己（或你的智能体）运行的 Hermes 仪表盘。仪表盘必须先启动，Conduit 才能访问它。"</string>
+    <string name="l_2a20c7503389" formatted="false">"对话"</string>
     <string name="l_2a343badeac3" formatted="false">"连续对话"</string>
     <string name="l_2a37335eebda" formatted="false">"心脏"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"每天来电次数：%s"</string>
@@ -1665,6 +1666,7 @@
     <string name="l_8da2959d3753" formatted="false">"连接尚未打开"</string>
     <string name="l_8dbe80503c12" formatted="false">"已安装的上下文管理引擎。"</string>
     <string name="l_8dc208f8ebe8" formatted="false">"插件"</string>
+    <string name="l_8dc3261b7747" formatted="false">"开始方式"</string>
     <string name="l_8dcfd206afe1" formatted="false">"无法读取 %s。"</string>
     <string name="l_8e1381665797" formatted="false">"在你的通讯录中"</string>
     <string name="l_8e3df45a49db" formatted="false">"已复制"</string>
@@ -2614,6 +2616,7 @@
     <string name="l_d9cd377026b0" formatted="false">"%s：%s"</string>
     <string name="l_d9f8096f8823" formatted="false">"女性 · 英国"</string>
     <string name="l_d9fb64e46192" formatted="false">"无法拒绝：%s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"取消麦克风静音"</string>
     <string name="l_da16e5ae58e1" formatted="false">"读取和添加"</string>
     <string name="l_da24830f1f70" formatted="false">"昨天"</string>
     <string name="l_da33ddcb584a" formatted="false">"教师"</string>
@@ -2950,6 +2953,7 @@
     <string name="l_f7d9e1abb23c" formatted="false">"Firebase 设置已保存到这部手机。"</string>
     <string name="l_f7f1997c6cd1" formatted="false">"会话"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"读取聊天、跟踪承诺，并在 Pulse 界面显示卡片。"</string>
+    <string name="l_f83cc9942f62" formatted="false">"静音麦克风"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即检查聊天"</string>
     <string name="l_f8492cc1deac" formatted="false">"登录"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"立即压缩"</string>

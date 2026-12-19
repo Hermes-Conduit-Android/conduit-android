@@ -378,6 +378,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Hermes sunucuda bir sorunla karşılaştı. Hermes günlüklerini denetleyip yeniden deneyin."</string>
     <string name="l_29c5ff60169d" formatted="false">"Yer ekle"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit, sizin (veya asistanınızın) kendi çalıştırdığı bir Hermes paneline bağlanır. Conduit'in ona ulaşabilmesi için panelin çalışıyor olması gerekir."</string>
+    <string name="l_2a20c7503389" formatted="false">"Konuşma"</string>
     <string name="l_2a343badeac3" formatted="false">"Sürekli Konuşma"</string>
     <string name="l_2a37335eebda" formatted="false">"Kalp"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Günde arama: %s"</string>
@@ -1247,6 +1248,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Görünen Ad"</string>
     <string name="l_8dbe80503c12" formatted="false">"Yüklü bağlam yönetimi motoru."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Eklenti"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Şununla başla"</string>
     <string name="l_8dcfd206afe1" formatted="false">"%s okunamadı."</string>
     <string name="l_8e1381665797" formatted="false">"Kişilerinizde"</string>
     <string name="l_8e3df45a49db" formatted="false">"Kopyalandı"</string>
@@ -1960,6 +1962,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Bir kez"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Reddedilemedi: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Mikrofonun sesini aç"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Okuma ve ekleme"</string>
     <string name="l_da24830f1f70" formatted="false">"Dün"</string>
     <string name="l_da33ddcb584a" formatted="false">"Öğretmen"</string>
@@ -2211,6 +2214,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Alakasız"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse bana hatırlattı: %s\n\nŞimdi halledelim."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Oturum"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Mikrofonun sesini kapat"</string>
     <string name="l_f8492cc1deac" formatted="false">"Giriş Yap"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Şimdi sıkıştır"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse bana hatırlattı: %s\n\nBu bir Kanban görevi üzerinde çalışılırken çıktı. Görevi panoda bul, takıldıysa yeniden yürüt."</string>

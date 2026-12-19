@@ -65,6 +65,8 @@ NON_EXPORTED_COMPONENTS = {
 }
 
 PERMISSION_GATED_COMPONENTS = {
+    ".assistant.ConduitVoiceInteractionService": "android.permission.BIND_VOICE_INTERACTION",
+    ".assistant.ConduitVoiceInteractionSessionService": "android.permission.BIND_VOICE_INTERACTION",
     ".calls.ConduitConnectionService": "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
     ".launch.AskScreenTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
     ".launch.ConduitTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",

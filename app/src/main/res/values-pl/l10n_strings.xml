@@ -394,6 +394,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"Wystąpił problem z Hermesem na serwerze. Sprawdź dzienniki Hermesa i spróbuj ponownie."</string>
     <string name="l_29c5ff60169d" formatted="false">"Dodaj miejsce"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit łączy się z panelem Hermes, który uruchamiasz samodzielnie (lub robi to Twój asystent). Panel musi działać, zanim Conduit będzie mógł się z nim połączyć."</string>
+    <string name="l_2a20c7503389" formatted="false">"Rozmowa"</string>
     <string name="l_2a343badeac3" formatted="false">"Ciągła rozmowa"</string>
     <string name="l_2a37335eebda" formatted="false">"Serce"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Połączenia na dzień: %s"</string>
@@ -1289,6 +1290,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Nazwa wyświetlana"</string>
     <string name="l_8dbe80503c12" formatted="false">"Zainstalowany silnik zarządzania kontekstem."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Wtyczka"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Zacznij od"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Nie udało się odczytać pliku %s."</string>
     <string name="l_8e1381665797" formatted="false">"W Twoich kontaktach"</string>
     <string name="l_8e3df45a49db" formatted="false">"Skopiowano"</string>
@@ -2018,6 +2020,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Raz"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Nie udało się odmówić: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Wyłącz wyciszenie mikrofonu"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Odczyt i dodawanie"</string>
     <string name="l_da24830f1f70" formatted="false">"Wczoraj"</string>
     <string name="l_da33ddcb584a" formatted="false">"Nauczyciel"</string>
@@ -2273,6 +2276,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Nieistotne"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mi przypomniał: %s\n\nZałatwmy to teraz."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sesja"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Wycisz mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Zaloguj się"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Kompresuj teraz"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mi przypomniał: %s\n\nPojawiło się to przy pracy nad zadaniem Kanban. Znajdź zadanie na tablicy, a jeśli utknęło, uruchom je ponownie."</string>

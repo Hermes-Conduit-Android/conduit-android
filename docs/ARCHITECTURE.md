@@ -18,6 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -47,7 +48,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`, with `LocalChatNoteStore` scoped alongside it), `BotPictureStore`,
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
-  `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), sealed sharing
+  `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), default-assistant state
+  (`AssistantContextStore`, cleared on sign-out and dashboard switch, and device-local `AssistantPrefs`, whose profile pointer
+  resets with the dashboard), sealed sharing
   (`LocationController`, `HealthController`, `PhoneSyncController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
   and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
   dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported
@@ -311,9 +314,11 @@ records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, 
 `clearForRoom`, `clearForPulse`) scopes to the active dashboard and reconciles/hydrates surviving entries from Android's
 `NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
 transports. `VisibleChat` tracks the active chat (including canonical Bot Chat aliases and `workRef`), the wide-screen
-`BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), and any open
-`GroupRoomScreen` independently (with dashboard and owner guards) so incoming pushes never interrupt the surface currently on
-screen.
+`BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), an assistant
+overlay slot that shadows the base chat while the overlay is active (suppressing only non-waiting reply pushes since the
+overlay cannot answer approval/input cards), and any open `GroupRoomScreen` independently (with
+dashboard and owner guards) so incoming pushes never interrupt the surface currently on screen. `ChatOnScreenSync` layers the
+same overlay claim over the base host hold, queues every superseded claim for sequential `hold_s = 0` release before renewing the next hold, and restores or releases the base hold when the overlay clears.
 
 **Ongoing turn-progress notifications:** `LiveTurnController` (`push/LiveTurnController.kt`) paired with the pure JVM reducer,
 17-category tool classifier, 2-second urgent-bypass throttle, and two-strike `session.active_list` absence reconciler
@@ -368,6 +373,48 @@ falls back to its full-screen ringing notification (and rings as a plain notific
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
 `ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
 `MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.
+
+## Default digital assistant (Android)
+
+`assistant/` makes Conduit selectable as Android's Digital assistant app on API 26–36. The manifest registers
+`ConduitVoiceInteractionService` (permission-gated by `BIND_VOICE_INTERACTION`, metadata `res/xml/voice_interaction_service.xml`),
+the headless `ConduitVoiceInteractionSessionService`, and `ConduitRecognitionService` (metadata `res/xml/recognition_service.xml`),
+plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`, `excludeFromRecents`,
+`Theme.Conduit.AssistantOverlay`). All components share the app's single process, so they reuse the one `OkHttpClient`,
+`Connection`, `AppLock`, `CredentialStore`, `VoicePrefs`, and `ChatViewModel` stack.
+
+- **Hybrid session → activity.** `ConduitVoiceInteractionSession` calls `setUiEnabled(false)` in `onPrepareShow`, starts a
+  one-slot token in `AssistantContextStore` (30 s unconsumed TTL, extended to 5 min while the overlay stays open, no Intent
+  extras), and launches `AssistantActivity` immediately via `startAssistantActivity`. It stays alive briefly (4 s ceiling,
+  finishing early once expected callbacks arrive) to receive `onHandleAssist(AssistState)` / `onHandleScreenshot(Bitmap?)`,
+  skipping Conduit's own overlay and preserving focused-window preference without dropping multi-window fallbacks, then
+  extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password, PIN, OTP/card autofill fields;
+  `http`/`https` URLs only; 8,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
+  is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and `ACTION_SCREEN_OFF` stop voice
+  capture immediately and dismiss the overlay.
+- **Delegate recognition service.** AOSP requires a `recognitionService` in the voice-interaction metadata. `ConduitRecognitionService`
+  forwards one listening session to the highest-priority *other* installed `RecognitionService` (same ordering and self-exclusion
+  as `SpeechRecognizers.makers()`, which also skips `"system default"` when `Settings.Secure.voice_recognition_service` names
+  Conduit) and fails cleanly with `ERROR_CLIENT` when none exists, preventing recursion and keeping system dictation working.
+- **Overlay and gating.** `AssistantActivity` enforces sign-in, App Lock, and Keyguard policy before creating a `ChatViewModel`:
+  signed-out shows an Open Conduit gate; biometric-app-locked shows an Unlock gate; Keyguard is dismissed unless *Allow on lock
+  screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
+  chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `AssistantTriggerAnimation.kt`)
+  renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 540 ms
+  non-blocking full-screen prismatic wave transition (AGSL `RuntimeShader` on API 33+ with a Canvas path fallback on API 26–32,
+  unified `AssistantTriggerMotion` replaying per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in
+  **Screenshot** and **Screen text** buttons above a soft-edge-fading Conduit conversation stream and a centered `LiquidOrb`
+  flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
+  `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
+  capture while the activity is stopped). Swiping up
+  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials); tapping **Live** adds a `VoiceLaunch.request`
+  handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
+  wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,
+  1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,
+  `AssistantActivity` tracks the chat's session IDs, registers an overlay claim in `VisibleChat` and `ChatOnScreenSync`, clears
+  delivered non-waiting notifications for that chat, and marks the chat on screen; closing, screen-off, a new launch, or opening
+  in Conduit releases the claim. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
+  also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
 
 ## Rendering, BotWork, and sealed phone data
 

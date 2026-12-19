@@ -503,6 +503,7 @@
     <string name="l_29c4ebb45106" formatted="false">"解散群組聊天"</string>
     <string name="l_29c5ff60169d" formatted="false">"新增地點"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit 會連線到由你（或你的助理）自行執行的 Hermes 儀表板。儀表板必須先啟動，Conduit 才能連上。"</string>
+    <string name="l_2a20c7503389" formatted="false">"對話"</string>
     <string name="l_2a343badeac3" formatted="false">"連續對話"</string>
     <string name="l_2a37335eebda" formatted="false">"心臟"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"每天來電次數：%s"</string>
@@ -1665,6 +1666,7 @@
     <string name="l_8da2959d3753" formatted="false">"連線尚未開啟"</string>
     <string name="l_8dbe80503c12" formatted="false">"已安裝的上下文管理引擎。"</string>
     <string name="l_8dc208f8ebe8" formatted="false">"外掛"</string>
+    <string name="l_8dc3261b7747" formatted="false">"開始方式"</string>
     <string name="l_8dcfd206afe1" formatted="false">"無法讀取 %s。"</string>
     <string name="l_8e1381665797" formatted="false">"在你的聯絡人中"</string>
     <string name="l_8e3df45a49db" formatted="false">"已拷貝"</string>
@@ -2614,6 +2616,7 @@
     <string name="l_d9cd377026b0" formatted="false">"%s：%s"</string>
     <string name="l_d9f8096f8823" formatted="false">"女性 · 英國"</string>
     <string name="l_d9fb64e46192" formatted="false">"無法拒絕：%s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"取消麥克風靜音"</string>
     <string name="l_da16e5ae58e1" formatted="false">"讀取和加入"</string>
     <string name="l_da24830f1f70" formatted="false">"昨天"</string>
     <string name="l_da33ddcb584a" formatted="false">"老師"</string>
@@ -2950,6 +2953,7 @@
     <string name="l_f7d9e1abb23c" formatted="false">"Firebase 設定已儲存在此手機上。"</string>
     <string name="l_f7f1997c6cd1" formatted="false">"工作階段"</string>
     <string name="l_f7fa38c5d78d" formatted="false">"讀取聊天、追蹤承諾，並在 Pulse 畫面顯示卡片。"</string>
+    <string name="l_f83cc9942f62" formatted="false">"將麥克風靜音"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即檢查聊天"</string>
     <string name="l_f8492cc1deac" formatted="false">"登入"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"立即壓縮"</string>

@@ -394,6 +394,7 @@
     <string name="l_29a10ae9cad4" formatted="false">"На сервере Hermes возникла проблема. Проверьте журналы Hermes и повторите попытку."</string>
     <string name="l_29c5ff60169d" formatted="false">"Добавить место"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit подключается к дашборду Hermes, который вы (или ваш ассистент) запускаете сами. Дашборд должен работать, чтобы Conduit мог к нему подключиться."</string>
+    <string name="l_2a20c7503389" formatted="false">"Разговор"</string>
     <string name="l_2a343badeac3" formatted="false">"Непрерывный разговор"</string>
     <string name="l_2a37335eebda" formatted="false">"Сердце"</string>
     <string name="l_2a3b928d0bf3" formatted="false">"Звонков в день: %s"</string>
@@ -1289,6 +1290,7 @@
     <string name="l_8d6b34815ba4" formatted="false">"Отображаемое имя"</string>
     <string name="l_8dbe80503c12" formatted="false">"Установленный движок управления контекстом."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Плагин"</string>
+    <string name="l_8dc3261b7747" formatted="false">"Способ ввода"</string>
     <string name="l_8dcfd206afe1" formatted="false">"Не удалось прочитать файл %s."</string>
     <string name="l_8e1381665797" formatted="false">"В ваших контактах"</string>
     <string name="l_8e3df45a49db" formatted="false">"Скопировано"</string>
@@ -2018,6 +2020,7 @@
     <string name="l_d9c768782ea8" formatted="false">"Однократно"</string>
     <string name="l_d9cd377026b0" formatted="false">"%s: %s"</string>
     <string name="l_d9fb64e46192" formatted="false">"Не удалось отказаться: %s"</string>
+    <string name="l_da15692ca2d5" formatted="false">"Включить микрофон"</string>
     <string name="l_da16e5ae58e1" formatted="false">"Чтение и добавление"</string>
     <string name="l_da24830f1f70" formatted="false">"Вчера"</string>
     <string name="l_da33ddcb584a" formatted="false">"Учитель"</string>
@@ -2273,6 +2276,7 @@
     <string name="l_f7810b2678d7" formatted="false">"Неактуально"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse напомнил мне: %s\n\nДавай займёмся этим сейчас."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Сеанс"</string>
+    <string name="l_f83cc9942f62" formatted="false">"Выключить микрофон"</string>
     <string name="l_f8492cc1deac" formatted="false">"Войти"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Сжать сейчас"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse напомнил мне: %s\n\nЭто всплыло в работе над задачей Kanban. Найди задачу на доске и, если она застряла, запусти её снова."</string>
