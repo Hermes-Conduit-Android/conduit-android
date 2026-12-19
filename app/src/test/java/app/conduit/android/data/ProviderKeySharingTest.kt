@@ -29,27 +29,38 @@ class ProviderKeySharingTest {
 
     private lateinit var server: MockWebServer
     private val sent = CopyOnWriteArrayList<Sent>()
+    private val lock = Any()
     private val poolBodies = mutableMapOf<String, MutableList<String>>()
     private val failures = mutableSetOf<String>()
+    private val failCounts = mutableMapOf<String, Int>()
 
     @Before
     fun setUp() {
         sent.clear()
-        poolBodies.clear()
-        failures.clear()
+        synchronized(lock) {
+            poolBodies.clear()
+            failures.clear()
+            failCounts.clear()
+        }
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val method = request.method.orEmpty()
                 val path = request.path.orEmpty()
                 sent += Sent(method, path, request.body.readUtf8())
-                if ("$method $path" in failures) {
-                    return MockResponse().setResponseCode(500).setBody("boom")
-                }
                 val url = request.requestUrl
                 val basePath = url?.encodedPath.orEmpty()
                 val profile = url?.queryParameter("profile") ?: "default"
-                return when {
+                return synchronized(lock) {
+                    val once = failCounts["$method $path"] ?: 0
+                    if (once > 0) {
+                        if (once == 1) failCounts.remove("$method $path") else failCounts["$method $path"] = once - 1
+                        return@synchronized MockResponse().setResponseCode(500).setBody("boom")
+                    }
+                    if ("$method $path" in failures) {
+                        return@synchronized MockResponse().setResponseCode(500).setBody("boom")
+                    }
+                    when {
                     method == "GET" && basePath == "/api/credentials/pool" -> {
                         val bodies = poolBodies[profile]
                         val body = when {
@@ -63,6 +74,7 @@ class ProviderKeySharingTest {
                     method == "DELETE" && basePath.startsWith("/api/credentials/pool/") -> MockResponse().setBody("{}")
                     method == "DELETE" && basePath == "/api/env" -> MockResponse().setBody("{}")
                     else -> MockResponse().setResponseCode(404).setBody("unexpected $method $path")
+                    }
                 }
             }
         }
@@ -76,8 +88,13 @@ class ProviderKeySharingTest {
 
     private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
-    private fun row(id: String, index: Int, authType: String = "api_key") =
-        PoolRow(id = id, index = index, label = "L", source = "config", authType = authType)
+    private fun row(
+        id: String,
+        index: Int,
+        authType: String = "api_key",
+        label: String = "L",
+        source: String = "config",
+    ) = PoolRow(id = id, index = index, label = label, source = source, authType = authType)
 
     private fun poolBody(vararg entries: PoolRow): String =
         """{"providers":[{"provider":"anthropic","entries":[${
@@ -87,11 +104,15 @@ class ProviderKeySharingTest {
         }]}]}"""
 
     private fun setPool(profile: String, vararg bodies: String) {
-        poolBodies[profile] = bodies.toMutableList()
+        synchronized(lock) { poolBodies[profile] = bodies.toMutableList() }
     }
 
     private fun fail(method: String, path: String) {
-        failures += "$method $path"
+        synchronized(lock) { failures += "$method $path" }
+    }
+
+    private fun failNext(method: String, path: String, times: Int = 1) {
+        synchronized(lock) { failCounts["$method $path"] = times }
     }
 
     private fun sharing(
@@ -139,8 +160,6 @@ class ProviderKeySharingTest {
                 "DELETE /api/credentials/pool/anthropic/2?profile=default",
                 "DELETE /api/credentials/pool/anthropic/1?profile=default",
                 "GET /api/credentials/pool?profile=work",
-                "DELETE /api/credentials/pool/anthropic/2?profile=work",
-                "DELETE /api/credentials/pool/anthropic/1?profile=work",
                 "DELETE /api/env",
             ),
             sentLines(),
@@ -224,17 +243,16 @@ class ProviderKeySharingTest {
                 "DELETE /api/credentials/pool/anthropic/2?profile=work",
                 "DELETE /api/credentials/pool/anthropic/1?profile=work",
                 "GET /api/credentials/pool?profile=personal",
-                "DELETE /api/credentials/pool/anthropic/1?profile=personal",
                 "DELETE /api/env",
                 "DELETE /api/env?profile=work",
             ),
             sentLines(),
         )
         assertEquals(1, sent.count { it.path == "/api/credentials/pool?profile=work" })
-        val mainEnv = obj(sent[11].body)
+        val mainEnv = obj(sent[10].body)
         assertEquals("ANTHROPIC_API_KEY", mainEnv["key"]!!.jsonPrimitive.content)
         assertEquals("default", mainEnv["profile"]!!.jsonPrimitive.content)
-        val ownEnv = obj(sent[12].body)
+        val ownEnv = obj(sent[11].body)
         assertEquals("WORK_ANTHROPIC_API_KEY", ownEnv["key"]!!.jsonPrimitive.content)
         assertEquals("work", ownEnv["profile"]!!.jsonPrimitive.content)
     }
@@ -485,6 +503,180 @@ class ProviderKeySharingTest {
 
         val removeOk = sharing.removeSharedKey("anthropic", listOf(row("a", 1)))
         assertFalse(removeOk)
+    }
+
+
+    @Test
+    fun `shareKey deletes stale shared-label copies on other profiles only`() = runBlocking {
+        setPool("default", poolBody(row("a", 1)), poolBody(row("a", 1), row("new", 2)))
+        setPool(
+            "work",
+            poolBody(
+                row("stale", 1, label = ProviderKeySharing.SHARED_KEY_LABEL),
+                row("keep", 2, label = "Other"),
+            ),
+        )
+        val sharing = sharing(profiles = { listOf("default", "work") })
+
+        val ok = sharing.shareKey(
+            profile = "default",
+            provider = "anthropic",
+            sharedRows = listOf(row("a", 1)),
+            profileRows = emptyList(),
+            apiKey = "sk-new",
+        )
+
+        assertTrue(ok)
+        assertEquals(
+            listOf(
+                "GET /api/credentials/pool?profile=default",
+                "POST /api/credentials/pool?profile=default",
+                "GET /api/credentials/pool?profile=default",
+                "GET /api/credentials/pool?profile=default",
+                "DELETE /api/credentials/pool/anthropic/1?profile=default",
+                "GET /api/credentials/pool?profile=work",
+                "GET /api/credentials/pool?profile=work",
+                "DELETE /api/credentials/pool/anthropic/1?profile=work",
+            ),
+            sentLines(),
+        )
+    }
+
+    @Test
+    fun `shareKey post-add pool read failure still cleans shared rows and env and returns false`() = runBlocking {
+        setPool("default", poolBody(row("a", 1)), poolBody(row("a", 1), row("new", 2)))
+        failNext("GET", "/api/credentials/pool?profile=default")
+        val sharing = sharing(envVars = { _, _ -> listOf("ANTHROPIC_API_KEY") })
+
+        val ok = sharing.shareKey(
+            profile = "default",
+            provider = "anthropic",
+            sharedRows = listOf(row("a", 1)),
+            profileRows = emptyList(),
+            apiKey = "sk-new",
+        )
+
+        assertFalse(ok)
+        assertTrue(sent.any { it.method == "POST" && it.path == "/api/credentials/pool?profile=default" })
+        assertTrue(sent.any { it.method == "DELETE" && it.path == "/api/credentials/pool/anthropic/1?profile=default" })
+        assertTrue(sent.any { it.method == "DELETE" && it.path == "/api/env" })
+    }
+
+    @Test
+    fun `shareKey profiles failure returns false and still removes env`() = runBlocking {
+        setPool("default", poolBody(row("a", 1)), poolBody(row("a", 1), row("new", 2)))
+        val sharing = sharing(
+            envVars = { profile, _ -> if (profile == "default") listOf("ANTHROPIC_API_KEY") else emptyList() },
+            profiles = { throw IOException("profiles unavailable") },
+        )
+
+        val ok = sharing.shareKey(
+            profile = "default",
+            provider = "anthropic",
+            sharedRows = listOf(row("a", 1)),
+            profileRows = emptyList(),
+            apiKey = "sk-new",
+        )
+
+        assertFalse(ok)
+        assertTrue(sent.any { it.method == "DELETE" && it.path == "/api/env" })
+    }
+
+    @Test
+    fun `shareKey ignores env mirror rows and api_key case differences`() = runBlocking {
+        setPool(
+            "default",
+            """{"providers":[{"provider":"anthropic","entries":[
+                {"id":"a","index":1,"label":"L","source":"config","auth_type":"API_KEY"},
+                {"id":"env1","index":2,"label":"ANTHROPIC_API_KEY","source":"env:ANTHROPIC_API_KEY","auth_type":"api_key"}
+            ]}]}""",
+            """{"providers":[{"provider":"anthropic","entries":[
+                {"id":"a","index":1,"label":"L","source":"config","auth_type":"API_KEY"},
+                {"id":"env1","index":2,"label":"ANTHROPIC_API_KEY","source":"env:ANTHROPIC_API_KEY","auth_type":"api_key"},
+                {"id":"new","index":3,"label":"Conduit (all profiles)","source":"config","auth_type":"api_key"}
+            ]}]}""",
+        )
+        val sharing = sharing()
+
+        val ok = sharing.shareKey(
+            profile = "default",
+            provider = "anthropic",
+            sharedRows = listOf(row("a", 1, authType = "API_KEY")),
+            profileRows = emptyList(),
+            apiKey = "sk-new",
+        )
+
+        assertTrue(ok)
+        assertFalse(sent.any { it.path.startsWith("/api/credentials/pool/anthropic/2") })
+        assertFalse(sent.any { it.path.startsWith("/api/credentials/pool/anthropic/3") })
+        assertEquals(
+            listOf(
+                "GET /api/credentials/pool?profile=default",
+                "POST /api/credentials/pool?profile=default",
+                "GET /api/credentials/pool?profile=default",
+                "GET /api/credentials/pool?profile=default",
+                "DELETE /api/credentials/pool/anthropic/1?profile=default",
+            ),
+            sentLines(),
+        )
+    }
+
+    @Test
+    fun `overrideKey leaves env mirror rows alone`() = runBlocking {
+        setPool(
+            "work",
+            """{"providers":[{"provider":"anthropic","entries":[
+                {"id":"env1","index":1,"label":"ANTHROPIC_API_KEY","source":"env:ANTHROPIC_API_KEY","auth_type":"api_key"},
+                {"id":"o1","index":2,"label":"L","source":"config","auth_type":"api_key"}
+            ]}]}""",
+        )
+        val sharing = sharing()
+
+        val ok = sharing.overrideKey(
+            profile = "work",
+            provider = "anthropic",
+            sharedRows = emptyList(),
+            profileRows = listOf(
+                row("env1", 1, source = "env:ANTHROPIC_API_KEY"),
+                row("o1", 2),
+            ),
+            apiKey = "sk-own",
+        )
+
+        assertTrue(ok)
+        assertTrue(sent.any { it.method == "DELETE" && it.path == "/api/credentials/pool/anthropic/2?profile=work" })
+        assertFalse(sent.any { it.path.startsWith("/api/credentials/pool/anthropic/1") })
+    }
+
+    @Test
+    fun `shareKey normalizes profile names and deduplicates others`() = runBlocking {
+        setPool("default", poolBody(row("a", 1)), poolBody(row("a", 1), row("new", 2)))
+        setPool("work", poolBody(row("w1", 1)))
+        setPool("personal", EMPTY_POOL)
+        val sharing = sharing(
+            envVars = { profile, _ ->
+                when (profile) {
+                    "default" -> listOf("ANTHROPIC_API_KEY")
+                    "work" -> listOf("WORK_ANTHROPIC_API_KEY")
+                    else -> emptyList()
+                }
+            },
+            profiles = { listOf(" DEFAULT ", "WORK", "", " personal ", "Personal") },
+        )
+
+        val ok = sharing.shareKey(
+            profile = " work ",
+            provider = "anthropic",
+            sharedRows = listOf(row("a", 1)),
+            profileRows = listOf(row("w1", 1)),
+            apiKey = "sk-new",
+        )
+
+        assertTrue(ok)
+        assertEquals(1, sent.count { it.path == "/api/credentials/pool?profile=work" })
+        assertEquals(1, sent.count { it.path == "/api/credentials/pool?profile=personal" })
+        assertEquals(1, sent.count { it.path == "/api/env" })
+        assertEquals(1, sent.count { it.path == "/api/env?profile=work" })
     }
 
     private companion object {

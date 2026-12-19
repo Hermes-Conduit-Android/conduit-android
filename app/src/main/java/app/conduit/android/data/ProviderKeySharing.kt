@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import kotlinx.coroutines.CancellationException
+import java.util.Locale
 
 /**
  * Provider key-sharing write flows: save a key for every profile (shared) or
@@ -25,34 +26,45 @@ class ProviderKeySharing(
         profileRows: List<PoolRow>,
         apiKey: String,
     ): Boolean {
+        val invoking = normalizeProfile(profile)
         val before = poolApiKeyIds("default", provider, shared = true)
         api.addPoolKey("default", provider, apiKey, SHARED_KEY_LABEL, shared = true)
-        val newId = poolApiKeyIds("default", provider, shared = true).firstOrNull { it !in before }
-        val replaced = (sharedRows.map { it.id } + profileRows.map { it.id })
-            .filter { it != newId }
-            .distinct()
+        var newId: String? = null
+        var ok = bestEffort {
+            newId = poolApiKeyIds("default", provider, shared = true).firstOrNull { it !in before }
+        }
 
-        var ok = true
-        val mainDeleted = deleteRowsBestEffort("default", provider, replaced, shared = true)
-        ok = ok && mainDeleted
-        val invoking = profile.trim()
-        if (invoking != "default" && invoking.isNotBlank()) {
-            val ownDeleted = deleteRowsBestEffort(invoking, provider, replaced, shared = false)
-            ok = ok && ownDeleted
-        }
-        val others = profiles()
-            .map { it.trim() }
-            .filter { it.isNotBlank() && it != "default" && it != invoking }
-            .distinct()
-        for (other in others) {
-            val otherDeleted = deleteRowsBestEffort(other, provider, replaced, shared = false)
-            ok = ok && otherDeleted
-        }
-        val mainEnvRemoved = removeEnvBestEffort("default", provider)
-        ok = ok && mainEnvRemoved
+        val sharedIds = sharedRows.map { it.id }.filter { it != newId }.distinct()
+        ok = ok && deleteRowsBestEffort("default", provider, sharedIds, shared = true)
+
         if (invoking != "default") {
-            val ownEnvRemoved = removeEnvBestEffort(profile, provider)
-            ok = ok && ownEnvRemoved
+            val ownIds = ownRowIds(sharedRows, profileRows, exclude = newId)
+            ok = ok && deleteRowsBestEffort(invoking, provider, ownIds, shared = false)
+        }
+
+        var others = emptyList<String>()
+        val listed = bestEffort {
+            others = profiles()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !isDefault(it) && !it.equals(invoking, ignoreCase = true) }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+        }
+        ok = ok && listed
+        for (other in others) {
+            var deleted = true
+            val cleaned = bestEffort {
+                val staleIds = poolApiKeyRows(other, provider, shared = false)
+                    .filter { it.label == SHARED_KEY_LABEL && it.id != newId }
+                    .map { it.id }
+                    .distinct()
+                deleted = deleteRowsBestEffort(other, provider, staleIds, shared = false)
+            }
+            ok = ok && cleaned && deleted
+        }
+
+        ok = ok && removeEnvBestEffort("default", provider)
+        if (invoking != "default") {
+            ok = ok && removeEnvBestEffort(invoking, provider)
         }
         return ok
     }
@@ -65,13 +77,14 @@ class ProviderKeySharing(
         profileRows: List<PoolRow>,
         apiKey: String,
     ): Boolean {
-        if (profile.trim() == "default") {
-            return shareKey(profile, provider, sharedRows, profileRows, apiKey)
+        val target = normalizeProfile(profile)
+        if (target == "default") {
+            return shareKey(target, provider, sharedRows, profileRows, apiKey)
         }
-        api.addPoolKey(profile, provider, apiKey, OWN_KEY_LABEL, shared = false)
+        api.addPoolKey(target, provider, apiKey, OWN_KEY_LABEL, shared = false)
         val oldOwnIds = ownRowIds(sharedRows, profileRows)
-        val deleted = deleteRowsBestEffort(profile, provider, oldOwnIds, shared = false)
-        val envRemoved = removeEnvBestEffort(profile, provider)
+        val deleted = deleteRowsBestEffort(target, provider, oldOwnIds, shared = false)
+        val envRemoved = removeEnvBestEffort(target, provider)
         return deleted && envRemoved
     }
 
@@ -82,10 +95,11 @@ class ProviderKeySharing(
         sharedRows: List<PoolRow>,
         profileRows: List<PoolRow>,
     ): Boolean {
-        if (profile.trim() == "default") return true
+        val target = normalizeProfile(profile)
+        if (target == "default") return true
         val oldOwnIds = ownRowIds(sharedRows, profileRows)
-        val deleted = deleteRowsBestEffort(profile, provider, oldOwnIds, shared = false)
-        val envRemoved = removeEnvBestEffort(profile, provider)
+        val deleted = deleteRowsBestEffort(target, provider, oldOwnIds, shared = false)
+        val envRemoved = removeEnvBestEffort(target, provider)
         return deleted && envRemoved
     }
 
@@ -104,16 +118,25 @@ class ProviderKeySharing(
         return deleted && envRemoved
     }
 
-    private suspend fun poolApiKeyIds(profile: String, provider: String, shared: Boolean): List<String> =
+    private suspend fun poolApiKeyRows(profile: String, provider: String, shared: Boolean): List<PoolRow> =
         api.pool(profile, shared = shared)
-            .filter { it.provider == provider }
+            .filter { it.provider.equals(provider, ignoreCase = true) }
             .flatMap { it.rows }
-            .filter { it.authType == "api_key" }
-            .map { it.id }
+            .filter { it.authType.equals("api_key", ignoreCase = true) && !it.isEnvMirror }
 
-    private fun ownRowIds(sharedRows: List<PoolRow>, profileRows: List<PoolRow>): List<String> {
+    private suspend fun poolApiKeyIds(profile: String, provider: String, shared: Boolean): List<String> =
+        poolApiKeyRows(profile, provider, shared).map { it.id }
+
+    private fun ownRowIds(
+        sharedRows: List<PoolRow>,
+        profileRows: List<PoolRow>,
+        exclude: String? = null,
+    ): List<String> {
         val sharedIds = sharedRows.mapTo(mutableSetOf()) { it.id }
-        return profileRows.map { it.id }.filter { it !in sharedIds }.distinct()
+        return profileRows
+            .filter { it.id !in sharedIds && it.id != exclude && !it.isEnvMirror }
+            .map { it.id }
+            .distinct()
     }
 
     private suspend fun deleteRowsBestEffort(
@@ -149,6 +172,16 @@ class ProviderKeySharing(
     } catch (e: Exception) {
         false
     }
+
+    private fun normalizeProfile(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.isEmpty() || isDefault(trimmed)) "default" else trimmed
+    }
+
+    private fun isDefault(profile: String): Boolean = profile.equals("default", ignoreCase = true)
+
+    private val PoolRow.isEnvMirror: Boolean
+        get() = source.startsWith("env:", ignoreCase = true)
 
     companion object {
         const val SHARED_KEY_LABEL = "Conduit (all profiles)"
