@@ -40,4 +40,60 @@ class SpeechRecognizersSelfGuardTest {
     @Test fun `no other recognizer leaves nothing to proxy`() {
         assertTrue(SpeechRecognizers.otherRecognitionServices(listOf(ownService), own, "$own/.assistant.ConduitRecognitionService").isEmpty())
     }
+
+    @Test fun `default assistant prefers fast explicit recognizers ahead of on-device AiAi`() {
+        val plan = SpeechRecognizers.makerPlan(
+            hasRecognition = true,
+            hasOnDevice = true,
+            installed = listOf(ownService, tts, system, other, google),
+            ownPackage = own,
+            voiceRecognitionSetting = "$own/.assistant.ConduitRecognitionService",
+        )
+        assertEquals(
+            listOf(
+                SpeechRecognizers.MakerSpec.Explicit(google),
+                SpeechRecognizers.MakerSpec.Explicit(other),
+                SpeechRecognizers.MakerSpec.OnDevice,
+                SpeechRecognizers.MakerSpec.Explicit(system),
+                SpeechRecognizers.MakerSpec.Explicit(tts),
+            ),
+            plan,
+        )
+    }
+
+    @Test fun `non-self system default avoids duplicating configured service before on-device`() {
+        val plan = SpeechRecognizers.makerPlan(
+            hasRecognition = true,
+            hasOnDevice = true,
+            installed = listOf(ownService, tts, system, google),
+            ownPackage = own,
+            voiceRecognitionSetting = "${google.packageName}/${google.className}",
+        )
+        assertEquals(
+            listOf(
+                SpeechRecognizers.MakerSpec.SystemDefault,
+                SpeechRecognizers.MakerSpec.OnDevice,
+                SpeechRecognizers.MakerSpec.Explicit(system),
+                SpeechRecognizers.MakerSpec.Explicit(tts),
+            ),
+            plan,
+        )
+    }
+
+    @Test fun `AiAi-only device still offers on-device recognizer first when Conduit is default assistant`() {
+        val plan = SpeechRecognizers.makerPlan(
+            hasRecognition = true,
+            hasOnDevice = true,
+            installed = listOf(ownService, system),
+            ownPackage = own,
+            voiceRecognitionSetting = "$own/.assistant.ConduitRecognitionService",
+        )
+        assertEquals(
+            listOf(
+                SpeechRecognizers.MakerSpec.OnDevice,
+                SpeechRecognizers.MakerSpec.Explicit(system),
+            ),
+            plan,
+        )
+    }
 }

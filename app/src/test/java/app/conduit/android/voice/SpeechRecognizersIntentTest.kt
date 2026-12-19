@@ -18,7 +18,7 @@ class SpeechRecognizersIntentTest {
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    @Test fun dictationAndVoiceTurnIntentsEnableFormattingAndSegmentedSessions() {
+    @Test fun dictationAndVoiceTurnIntentsOptimizeLatencyAndScopeSegmentedSessions() {
         val dictation = SpeechRecognizers.buildIntent(
             context = app,
             profile = SpeechRecognizerProfile.Dictation,
@@ -26,7 +26,7 @@ class SpeechRecognizersIntentTest {
             languageTag = "en-US",
         )
         assertEquals(
-            RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY,
+            RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY,
             dictation.getStringExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING),
         )
         assertEquals(
@@ -44,12 +44,17 @@ class SpeechRecognizersIntentTest {
 
         val voiceTurn = SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.VoiceTurn, emptyList(), "en-US")
         assertEquals(
-            RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY,
+            RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY,
             voiceTurn.getStringExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING),
         )
+        assertNull(voiceTurn.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION))
         assertEquals(
-            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-            voiceTurn.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION),
+            SpeechRecognizerProfile.VoiceTurn.completeSilenceMillis.toInt(),
+            voiceTurn.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, -1),
+        )
+        assertEquals(
+            SpeechRecognizerProfile.VoiceTurn.minimumLengthMillis.toInt(),
+            voiceTurn.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, -1),
         )
 
         val wake = SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.Wake, emptyList(), "en-US")

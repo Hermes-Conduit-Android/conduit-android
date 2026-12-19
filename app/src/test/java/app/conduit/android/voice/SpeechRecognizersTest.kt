@@ -47,15 +47,17 @@ class SpeechRecognizersTest {
         assertTrue(dictation.possiblyCompleteSilenceMillis >= 5_000L)
         assertTrue(dictation.minimumLengthMillis >= 10_000L)
         assertTrue(dictation.enableFormatting)
+        assertEquals(RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY, dictation.formattingStrategy)
         assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, dictation.segmentedSessionExtra)
 
         val voiceTurn = SpeechRecognizerProfile.VoiceTurn
         assertTrue(voiceTurn.partialResults)
-        assertEquals(2_200L, voiceTurn.completeSilenceMillis)
-        assertEquals(1_800L, voiceTurn.possiblyCompleteSilenceMillis)
-        assertTrue(voiceTurn.minimumLengthMillis >= 6_000L)
+        assertEquals(1_200L, voiceTurn.completeSilenceMillis)
+        assertEquals(900L, voiceTurn.possiblyCompleteSilenceMillis)
+        assertEquals(1_500L, voiceTurn.minimumLengthMillis)
         assertTrue(voiceTurn.enableFormatting)
-        assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, voiceTurn.segmentedSessionExtra)
+        assertEquals(RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY, voiceTurn.formattingStrategy)
+        assertEquals(null, voiceTurn.segmentedSessionExtra)
 
         val manual = SpeechRecognizerProfile.VoiceTurnManual
         assertTrue(manual.partialResults)
@@ -63,6 +65,7 @@ class SpeechRecognizersTest {
         assertEquals(60_000L, manual.possiblyCompleteSilenceMillis)
         assertEquals(60_000L, manual.minimumLengthMillis)
         assertTrue(manual.enableFormatting)
+        assertEquals(RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY, manual.formattingStrategy)
         assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, manual.segmentedSessionExtra)
 
         val wake = SpeechRecognizerProfile.Wake
@@ -71,6 +74,7 @@ class SpeechRecognizersTest {
         assertEquals(25_000L, wake.possiblyCompleteSilenceMillis)
         assertEquals(25_000L, wake.minimumLengthMillis)
         assertFalse(wake.enableFormatting)
+        assertEquals(null, wake.formattingStrategy)
         assertEquals(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, wake.segmentedSessionExtra)
     }
 
