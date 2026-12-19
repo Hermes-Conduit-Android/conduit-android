@@ -240,7 +240,10 @@ class ConduitApp : Application() {
                 connection.dashboardPluginRequest(method, path, profile, query, body)
             },
             profile = { connection.savedCredentials()?.profile ?: "default" },
-            openSocket = { path, profile, listener -> connection.openAudioSocket(path, profile, listener) },
+            openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
+                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
+            },
+            dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
         )
     }
 
@@ -335,6 +338,15 @@ class ConduitApp : Application() {
     /** The reply being read aloud, shared by every chat and the player bar. */
     lateinit var readAloud: app.conduit.android.voice.ReadAloudController
         private set
+
+    private fun stopReadAloudOnMain() {
+        if (!::readAloud.isInitialized) return
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            readAloud.stop()
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { readAloud.stop() }
+        }
+    }
 
     /** The dashboard and profile Conduit is signed in to now: where location and health may go. */
     private fun sharingDestination(): app.conduit.android.location.LocationBinding? {
@@ -444,6 +456,7 @@ class ConduitApp : Application() {
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
+        readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
         appUpdater = app.conduit.android.update.AppUpdateController(
             context = this,
@@ -634,6 +647,12 @@ class ConduitApp : Application() {
             )
         }
         connection.onBotRosterLoaded = { snapshot ->
+            val dashboardUrl = currentDashboardScope()
+            if (dashboardUrl.isNotEmpty()) {
+                appScope.launch(Dispatchers.IO) {
+                    if (currentDashboardScope() == dashboardUrl) chatCache.saveBots(dashboardUrl, snapshot)
+                }
+            }
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) {
                 pushStore.directKnownProfiles = names
@@ -793,6 +812,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
             assistantContext.clear()
             assistantPrefs.conversationProfile = null
             DiagLog.beginChat()
@@ -811,6 +832,8 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
             assistantContext.clear()
             assistantPrefs.conversationProfile = null
             DiagLog.beginChat()
@@ -824,7 +847,11 @@ class ConduitApp : Application() {
             appScope.launch { shortcutInbox.drainShortcutInbox() }
             phoneSyncController.onDashboardChanged()
         }
-        connection.onProfileChanged = hermesInboxStore::onProfileChanged
+        connection.onProfileChanged = { profile ->
+            hermesInboxStore.onProfileChanged(profile)
+            voiceBackend.onDestinationChanged()
+            stopReadAloudOnMain()
+        }
         syncDirectNotificationRuntime()
 
         // Staged files outlive their drafts (a sent bubble previews from

@@ -263,6 +263,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Image für das Terminal-Backend Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Fristen aus Kurzbefehlen"</string>
     <string name="l_1b207649d626" formatted="false">"Ortsregeln"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Die Verbindung zu deinem Sprachserver wurde unterbrochen."</string>
     <string name="l_1b48d3f01424" formatted="false">"Finanzen"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Vorschau wird geladen …"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Ersatzmodelle konnten nicht gesichert werden: %s"</string>
@@ -1285,6 +1286,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Cache-Lesevorgänge"</string>
     <string name="l_91e490478662" formatted="false">"Alle Bots"</string>
     <string name="l_92020dc477cd" formatted="false">"Nutzt den Browser"</string>
+    <string name="l_92038f97bef5" formatted="false">"Dein Sprachserver hat selbst geantwortet, statt die Antwort vorzulesen. Stelle seine Modelladresse auf die aus den Spracheinstellungen von Conduit ein."</string>
     <string name="l_9204ef26ef47" formatted="false">"Nur hinzufügen"</string>
     <string name="l_92185dc52f71" formatted="false">"Fehlt"</string>
     <string name="l_922f2408f356" formatted="false">"Zeilenlängenlimit"</string>
@@ -1423,6 +1425,7 @@
     <string name="l_9f95be10e354" formatted="false">"Sprachmodus"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s hat dich zu %s eingeladen"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Senden fehlgeschlagen: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Der Sprachstream konnte nicht geöffnet werden."</string>
     <string name="l_a0cd77418402" formatted="false">"Limit für Terminalausgabe"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Zweck"</string>
     <string name="l_a0fe89f445e4" formatted="false">"EINGABE NÖTIG"</string>
@@ -1510,6 +1513,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Nachricht an den Raum"</string>
     <string name="l_a9b59783a976" formatted="false">"Sprachunterhaltung"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Wie die anderen Bots"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Zeitüberschreitung beim Hermes-Sprachstreaming."</string>
     <string name="l_aa635ccc5316" formatted="false">"Ein nativer Client für dein Hermes-Gateway, gemacht für Touch."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Mittlere Wirkung"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes darf mich anrufen"</string>
@@ -1534,6 +1538,7 @@
     <string name="l_ac16243638e5" formatted="false">"Keine Mitteilungen mittags"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Pausiere das Mikrofon, wann immer du eine Pause brauchst."</string>
     <string name="l_ac60fda7090f" formatted="false">"Offiziell"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Dein Sprachserver hat aufgehört zu sprechen."</string>
     <string name="l_ac7f958cc028" formatted="false">"Erledigen"</string>
     <string name="l_ac9041e76816" formatted="false">"Automatisch"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Arbeitet mit Dateien"</string>
@@ -1689,6 +1694,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Zugewiesen an"</string>
     <string name="l_bb335b57677e" formatted="false">"Nächste 30 Tage"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"DEINE ANTWORT"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Antwortet mit der eigenen Stimme deines Sprachservers, sodass ein Server zuhört und spricht. Erfordert Plugin 0.42 oder neuer."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Bei einer Nachricht, die niemanden nennt, ist jedes Mitglied an der Reihe."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Schließen"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Noch keine Antwort"</string>
@@ -2037,6 +2043,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Reasoning"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Überprüfung"</string>
     <string name="l_e2a595c2a822" formatted="false">"Die Bots, die du auswählst."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Die Verbindung zur Hermes-Sprachausgabe wurde unterbrochen."</string>
     <string name="l_e3170917c018" formatted="false">"Der Kurzbefehl wurde abgebrochen."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Branch kopieren"</string>
     <string name="l_e3427c887eca" formatted="false">"Es gibt keinen Text zum Senden. Gib „An Hermes senden“ eine Nachricht."</string>
@@ -2164,6 +2171,7 @@
     <string name="l_f25178a76077" formatted="false">"Pausiert: Aktualisiere das Conduit-Plug-in auf diesem Host, um deinen Kalender und den iPhone-Status zu teilen."</string>
     <string name="l_f264604373df" formatted="false">"Im Hintergrund"</string>
     <string name="l_f27a59a10c21" formatted="false">"Es konnte nicht gewählt werden, wer antwortet, daher antworten alle."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Dein Sprachserver konnte die Antwort nicht sprechen."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Bild nicht verfügbar"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Diese Frage ist nicht mehr aktiv."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Schule"</string>
@@ -2285,4 +2293,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Wird hinzugefügt …"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Andere Profile"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Komprimierung"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Die Sprachanfrage konnte nicht codiert werden."</string>
 </resources>

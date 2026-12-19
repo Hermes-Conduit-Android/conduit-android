@@ -1,6 +1,7 @@
 package app.conduit.android.voice
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,7 +49,7 @@ class VoiceConversationController(
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener = VoiceListener(context, backend)
-    private val speaker = ReplySpeaker(context, backend)
+    private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
 
     override var state: VoiceState by mutableStateOf(VoiceState.Idle)
         private set
@@ -65,6 +66,9 @@ class VoiceConversationController(
     override var level by mutableFloatStateOf(0f)
         private set
 
+    /** 0…1, Hermes' or the speech server's streamed voice level while it plays. */
+    override val outputLevel: Float get() = speaker.outputLevel
+
     /** What was said and what Hermes answered, newest last, for the call screen. */
     override var lastHeard by mutableStateOf("")
         private set
@@ -72,6 +76,7 @@ class VoiceConversationController(
         private set
 
     private var watcherJob: Job? = null
+    private var turnInFlight = false
     private var silences = 0
 
     override val interruptAvailable: Boolean get() = state == VoiceState.Speaking && !isOutputMuted
@@ -107,6 +112,12 @@ class VoiceConversationController(
         isPushToTalkHeld = true
         pressedAt = System.currentTimeMillis()
         isMicrophonePaused = false
+        watcherJob?.cancel()
+        watcherJob = null
+        if (turnInFlight) {
+            turnInFlight = false
+            chat.stop()
+        }
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
@@ -165,7 +176,7 @@ class VoiceConversationController(
         }
     }
 
-    private fun submit(text: String) {
+    internal fun submit(text: String) {
         lastHeard = text
         state = VoiceState.Thinking
         var before = 0
@@ -173,43 +184,83 @@ class VoiceConversationController(
         // The rows at the moment of sending: the answer is what comes after them.
         watcherJob = scope.launch {
             var watcher: VoiceTurnWatcher? = null
+            var requestedStopForOldTurn = false
+            var forwarded = ""
+            var stream: ReplySpeaker.Stream? = null
+            fun beginIfNeeded() {
+                if (stream != null) return
+                if (!isActive || isOutputMuted) return
+                // Flush any deferred speech-recognizer chime-tail mute before TTS/Hermes starts speaking.
+                listener.restoreAudioNow()
+                state = VoiceState.Speaking
+                stream = speaker.beginStream(
+                    // Voice conversations always play at normal speed (iOS Settings > Read Aloud).
+                    output = prefs.speechOutput,
+                    rate = 1f,
+                    onEnd = { outcome ->
+                        when (outcome) {
+                            is ReplySpeaker.Outcome.Failed -> state = VoiceState.Failed(outcome.message)
+                            ReplySpeaker.Outcome.Stopped -> stream = null
+                            ReplySpeaker.Outcome.Finished -> afterSpeech()
+                        }
+                    },
+                )
+            }
+            fun appendReply(reply: String) {
+                if (reply.isEmpty() || reply == forwarded) return
+                if (!isActive || isOutputMuted || isPushToTalkHeld) return
+                val delta = if (reply.startsWith(forwarded)) reply.substring(forwarded.length) else if (forwarded.isEmpty()) reply else ""
+                if (delta.isEmpty()) return
+                forwarded = reply
+                lastReply = reply
+                beginIfNeeded()
+                stream?.append(delta)
+            }
             chat.updates.collect { (messages, busy) ->
-                if (watcher == null) {
+                val observing = watcher
+                if (observing == null) {
+                    if (busy) {
+                        // Wait for an interrupted prior turn to settle before submitting
+                        // the next utterance so its completion cannot settle this watcher.
+                        if (!requestedStopForOldTurn) {
+                            requestedStopForOldTurn = true
+                            turnInFlight = false
+                            chat.stop()
+                        }
+                        return@collect
+                    }
                     before = messages.size
                     watcher = VoiceTurnWatcher(before)
+                    turnInFlight = true
                     chat.send(text)
                     return@collect
                 }
-                val result = watcher!!.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
+                val reply = VoiceTurnWatcher.replyAfter(messages, before)
+                appendReply(reply)
+                val result = observing.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
+                turnInFlight = false
+                lastReply = result.text
+                if (result.text.isBlank() || isOutputMuted || !isActive) {
+                    stream?.cancel()
+                    watcherJob?.cancel()
+                    afterSpeech()
+                    return@collect
+                }
+                if (stream == null) appendReply(result.text)
+                if (stream == null && result.text.isNotEmpty()) {
+                    // Muted or inactive: nothing to speak.
+                    watcherJob?.cancel()
+                    afterSpeech()
+                    return@collect
+                }
+                if (result.text.startsWith(forwarded) && result.text.length > forwarded.length) {
+                    stream?.append(result.text.substring(forwarded.length))
+                    forwarded = result.text
+                }
+                stream?.finish()
                 watcherJob?.cancel()
-                answered(result.text)
             }
         }
-    }
-
-    private fun answered(reply: String) {
-        lastReply = reply
-        if (!isActive) return
-        if (reply.isBlank() || isOutputMuted) {
-            afterSpeech()
-            return
-        }
-        // Flush any deferred speech-recognizer chime-tail mute before TTS/Hermes starts speaking.
-        listener.restoreAudioNow()
-        state = VoiceState.Speaking
-        speaker.speak(
-            text = reply,
-            useHermes = prefs.speaksWithHermes,
-            // Voice conversations always play at normal speed (iOS Settings > Read Aloud).
-            rate = 1f,
-            onEnd = { outcome ->
-                when (outcome) {
-                    is ReplySpeaker.Outcome.Failed -> state = VoiceState.Failed(outcome.message)
-                    ReplySpeaker.Outcome.Stopped -> Unit
-                    ReplySpeaker.Outcome.Finished -> afterSpeech()
-                }
-            },
-        )
     }
 
     private fun afterSpeech() {
@@ -219,8 +270,12 @@ class VoiceConversationController(
 
     /** Stops Hermes' speech and starts listening right away. */
     override fun interrupt() {
-        if (state == VoiceState.Thinking) chat.stop()
+        if (state == VoiceState.Thinking || turnInFlight) {
+            turnInFlight = false
+            chat.stop()
+        }
         watcherJob?.cancel()
+        watcherJob = null
         listen()
     }
 
@@ -242,7 +297,9 @@ class VoiceConversationController(
     override fun close() {
         isActive = false
         isListeningReady = false
+        turnInFlight = false
         watcherJob?.cancel()
+        watcherJob = null
         listener.cancel()
         speaker.stop()
         level = 0f
