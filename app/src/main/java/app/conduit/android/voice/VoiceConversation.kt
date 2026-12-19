@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.proto.ChatMessage
@@ -46,6 +47,9 @@ class VoiceConversationController(
     private val backend: () -> VoiceBackend?,
     private val chat: VoiceChatPort,
     private val words: () -> List<String> = { emptyList() },
+    private val preferCommunication: () -> Boolean = { ConduitCallManager.hasActiveTelecomCall() },
+    private val isCallAudioPending: () -> Boolean = { ConduitCallManager.isAudioPending() },
+    private val awaitCallAudio: suspend () -> Unit = { ConduitCallManager.awaitAudioReady() },
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener = VoiceListener(context, backend)
@@ -76,6 +80,7 @@ class VoiceConversationController(
         private set
 
     private var watcherJob: Job? = null
+    private var audioReadyJob: Job? = null
     private var turnInFlight = false
     private var silences = 0
 
@@ -134,6 +139,8 @@ class VoiceConversationController(
             state = VoiceState.Transcribing
             listener.finishManual()
         } else {
+            audioReadyJob?.cancel()
+            audioReadyJob = null
             listener.cancel()
             level = 0f
             state = VoiceState.Idle
@@ -152,9 +159,24 @@ class VoiceConversationController(
 
     private fun startListening(at: String, manual: Boolean) {
         isListeningReady = false
+        audioReadyJob?.cancel()
+        audioReadyJob = null
         val engine = prefs.voiceMessageEngine()
-        Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
-        listener.listen(engine, words(), manual = manual) { result -> handle(result, manual = manual) }
+        val callAudio = preferCommunication()
+        Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine preferCommunication=$callAudio")
+        if (isCallAudioPending()) {
+            audioReadyJob = scope.launch {
+                awaitCallAudio()
+                if (!isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
+                listener.listen(engine, words(), manual = manual, preferCommunication = preferCommunication()) { result ->
+                    handle(result, manual = manual)
+                }
+            }
+            return
+        }
+        listener.listen(engine, words(), manual = manual, preferCommunication = callAudio) { result ->
+            handle(result, manual = manual)
+        }
     }
 
     private fun handle(result: VoiceListener.Result, manual: Boolean) {
@@ -281,6 +303,8 @@ class VoiceConversationController(
 
     /** Pauses microphone capture while keeping the voice session open. */
     override fun pauseMicrophone() {
+        audioReadyJob?.cancel()
+        audioReadyJob = null
         listener.cancel()
         level = 0f
         isListeningReady = false
@@ -298,6 +322,8 @@ class VoiceConversationController(
         isActive = false
         isListeningReady = false
         turnInFlight = false
+        audioReadyJob?.cancel()
+        audioReadyJob = null
         watcherJob?.cancel()
         watcherJob = null
         listener.cancel()

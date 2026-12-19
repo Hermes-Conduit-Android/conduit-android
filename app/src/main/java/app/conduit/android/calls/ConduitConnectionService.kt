@@ -4,7 +4,10 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -82,6 +85,19 @@ class ConduitCallConnection(
     /** Ended once: the call's close arrives from the phone's UI and from the voice screen. */
     private var ended = false
 
+    /** Whether speaker routing was requested for this answered call. */
+    private var wantsSpeaker = false
+
+    /** Whether a speaker route request has already been issued to Telecom. */
+    private var speakerRouteRequested = false
+
+    /** Previous audio state saved only when falling back to AudioManager directly (API < 34). */
+    private var savedAudioMode: Int? = null
+    private var savedSpeakerphoneOn: Boolean? = null
+
+    /** Latest available Telecom endpoints on API 34+. */
+    private var availableEndpoints: List<CallEndpoint> = emptyList()
+
     init {
         setConnectionProperties(PROPERTY_SELF_MANAGED)
         setConnectionCapabilities(CAPABILITY_SUPPORT_HOLD or CAPABILITY_HOLD or CAPABILITY_MUTE)
@@ -109,6 +125,9 @@ class ConduitCallConnection(
     fun answerByUser() {
         if (ended || answered) return
         answered = true
+        if (!ring.isTest) {
+            ConduitCallManager.markAudioPending(ring.notificationId)
+        }
         setActive()
         IncomingCalls(context).cancelRinging(ring)
         if (ring.isTest) {
@@ -168,27 +187,128 @@ class ConduitCallConnection(
         finish(DisconnectCause(DisconnectCause.LOCAL))
     }
 
+    override fun onCallAudioStateChanged(state: CallAudioState?) {
+        if (ended || !answered || state == null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (wantsSpeaker && !speakerRouteRequested) {
+            if (state.route != CallAudioState.ROUTE_SPEAKER &&
+                (state.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) != 0
+            ) {
+                speakerRouteRequested = true
+                @Suppress("DEPRECATION")
+                setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+                return
+            }
+        }
+        if (!wantsSpeaker ||
+            state.route == CallAudioState.ROUTE_SPEAKER ||
+            (state.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) == 0
+        ) {
+            ConduitCallManager.markAudioReady(ring.notificationId)
+        }
+    }
+
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        this.availableEndpoints = availableEndpoints
+        if (!ended && answered && wantsSpeaker && !speakerRouteRequested) {
+            requestSpeakerEndpointIfAvailable(availableEndpoints)
+        }
+    }
+
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (ended || !answered) return
+        val hasSpeaker = availableEndpoints.any { it.endpointType == CallEndpoint.TYPE_SPEAKER }
+        if (!wantsSpeaker || callEndpoint.endpointType == CallEndpoint.TYPE_SPEAKER || !hasSpeaker) {
+            ConduitCallManager.markAudioReady(ring.notificationId)
+        }
+    }
+
     /**
      * "Start on the speaker" (iOS moves the answered call's route before its
-     * audio starts): the connection's own route where Android 14 lets a
-     * connection set it, the phone's speaker below that.
+     * audio starts): on Android 14+ requests [CallEndpoint.TYPE_SPEAKER] via
+     * Telecom once available; on older releases uses [setAudioRoute] or saves
+     * and sets [AudioManager] mode/speakerphone so [finish] restores them.
      */
     private fun startOnSpeaker() {
-        if (!HermesCallPrefs(context).startsOnSpeaker) return
+        wantsSpeaker = HermesCallPrefs(context).startsOnSpeaker
+        if (!wantsSpeaker) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            setAudioRoute(CallAudioState.ROUTE_SPEAKER)
-        } else {
-            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            @Suppress("DEPRECATION")
-            audio.isSpeakerphoneOn = true
+            if (availableEndpoints.isNotEmpty()) {
+                requestSpeakerEndpointIfAvailable(availableEndpoints)
+            }
+            return
         }
+        @Suppress("DEPRECATION")
+        val audioState = callAudioState
+        if (audioState != null && (audioState.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) != 0) {
+            speakerRouteRequested = true
+            if (audioState.route == CallAudioState.ROUTE_SPEAKER) {
+                ConduitCallManager.markAudioReady(ring.notificationId)
+            } else {
+                @Suppress("DEPRECATION")
+                setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+            }
+            return
+        }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (savedAudioMode == null) savedAudioMode = audio.mode
+        @Suppress("DEPRECATION")
+        if (savedSpeakerphoneOn == null) savedSpeakerphoneOn = audio.isSpeakerphoneOn
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        @Suppress("DEPRECATION")
+        audio.isSpeakerphoneOn = true
+        ConduitCallManager.markAudioReady(ring.notificationId)
+    }
+
+    private fun requestSpeakerEndpointIfAvailable(endpoints: List<CallEndpoint>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val speaker = endpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_SPEAKER }
+        if (speaker == null) {
+            ConduitCallManager.markAudioReady(ring.notificationId)
+            return
+        }
+        if (currentCallEndpoint?.endpointType == CallEndpoint.TYPE_SPEAKER) {
+            speakerRouteRequested = true
+            ConduitCallManager.markAudioReady(ring.notificationId)
+            return
+        }
+        speakerRouteRequested = true
+        requestCallEndpointChange(
+            speaker,
+            context.mainExecutor,
+            object : OutcomeReceiver<Void, CallEndpointException> {
+                override fun onResult(result: Void?) {
+                    ConduitCallManager.markAudioReady(ring.notificationId)
+                }
+
+                override fun onError(error: CallEndpointException) {
+                    Log.w("ConduitCalls", "couldn't switch call audio to speaker: ${error.message}")
+                    ConduitCallManager.markAudioReady(ring.notificationId)
+                }
+            },
+        )
+    }
+
+    private fun restoreFallbackAudioIfNeeded() {
+        val prevMode = savedAudioMode
+        val prevSpeaker = savedSpeakerphoneOn
+        savedAudioMode = null
+        savedSpeakerphoneOn = null
+        if (prevMode == null && prevSpeaker == null) return
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        @Suppress("DEPRECATION")
+        if (prevSpeaker != null) audio.isSpeakerphoneOn = prevSpeaker
+        if (prevMode != null) audio.mode = prevMode
     }
 
     private fun finish(cause: DisconnectCause, cancelRinging: Boolean = true) {
         if (ended) return
         ended = true
+        ConduitCallManager.clearAudio(ring.notificationId)
         ConduitCallManager.unregister(ring.notificationId)
+        restoreFallbackAudioIfNeeded()
         setDisconnected(cause)
         destroy()
         if (cancelRinging) IncomingCalls(context).cancelRinging(ring)

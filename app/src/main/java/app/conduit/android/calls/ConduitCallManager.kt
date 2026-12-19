@@ -11,6 +11,8 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A call from Hermes as a real Android call, ported from the CallKit half of
@@ -33,6 +35,9 @@ object ConduitCallManager {
 
     /** The calls ringing or on, by their notification id (the id a call's buttons share). */
     private val connections = HashMap<Int, ConduitCallConnection>()
+
+    /** The answered call waiting for Telecom to finish initial audio-route setup, if any. */
+    private val audioPendingCallId = MutableStateFlow<Int?>(null)
 
     @Volatile
     private var registered = false
@@ -92,10 +97,45 @@ object ConduitCallManager {
         return true
     }
 
+    /** Whether a Hermes Telecom connection is currently registered (ringing or active). */
+    fun hasActiveTelecomCall(): Boolean =
+        synchronized(connections) { connections.isNotEmpty() }
+
     /** Whether a Hermes Telecom call or any other phone call is active. */
     fun hasActiveCall(context: Context? = null): Boolean =
-        synchronized(connections) { connections.isNotEmpty() } ||
+        hasActiveTelecomCall() ||
             (context != null && IncomingCalls(context).inCall())
+
+    internal fun markAudioPending(callId: Int) {
+        audioPendingCallId.value = callId
+    }
+
+    internal fun markAudioReady(callId: Int) {
+        if (audioPendingCallId.value == callId) {
+            audioPendingCallId.value = null
+        }
+    }
+
+    internal fun clearAudio(callId: Int) {
+        markAudioReady(callId)
+    }
+
+    /** True while an answered Telecom call is waiting for its initial audio route to settle. */
+    fun isAudioPending(): Boolean = audioPendingCallId.value != null
+
+    /**
+     * Waits briefly for an answered Telecom call's audio route to settle before
+     * opening the microphone. Returns immediately when no call is pending.
+     */
+    suspend fun awaitAudioReady(timeoutMs: Long = AUDIO_READY_TIMEOUT_MS): Boolean {
+        if (audioPendingCallId.value == null) return true
+        return withTimeoutOrNull(timeoutMs) {
+            audioPendingCallId.first { it == null }
+            true
+        } ?: false
+    }
+
+    private const val AUDIO_READY_TIMEOUT_MS = 1_500L
 
     private fun live(callId: Int): ConduitCallConnection? = synchronized(connections) { connections[callId] }
 
@@ -151,6 +191,14 @@ object CallVoiceStart {
         if (!_pending.value.containsKey(sessionId)) return null
         val callId = _pending.value[sessionId]
         _pending.value = _pending.value - sessionId
+        Pending(callId)
+    }
+
+    /** Takes the first call waiting for any id in [sessionIds], once; null when nothing waits. */
+    fun takeMatching(sessionIds: Collection<String>): Pending? = synchronized(lock) {
+        val matched = sessionIds.firstOrNull { it.isNotBlank() && _pending.value.containsKey(it) } ?: return null
+        val callId = _pending.value[matched]
+        _pending.value = _pending.value - matched
         Pending(callId)
     }
 

@@ -68,7 +68,7 @@ class CallActionReceiver : BroadcastReceiver() {
         // Android may refuse to open an app from the background; the call
         // then keeps ringing until it is answered by hand.
         try {
-            context.startActivity(IncomingCalls(context).answerIntent(ring))
+            context.startActivity(IncomingCalls(context).answerIntent(ring, startVoice = true))
         } catch (t: Throwable) {
             Log.w("ConduitCalls", "couldn't answer a call automatically", t)
         }

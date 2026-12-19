@@ -123,4 +123,41 @@ class VoiceConversationTest {
             controller.release()
         }
     }
+
+    @Test fun `start waits for pending Telecom call audio before listening and cancels cleanly if paused`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = VoicePrefs(app)
+        prefs.pushToTalk = false
+        val chat = FakeChatPort()
+        val gate = CompletableDeferred<Unit>()
+        var awaited = false
+        val controller = VoiceConversationController(
+            context = app,
+            prefs = prefs,
+            backend = { null },
+            chat = chat,
+            preferCommunication = { true },
+            isCallAudioPending = { true },
+            awaitCallAudio = {
+                awaited = true
+                gate.await()
+            },
+        )
+        try {
+            controller.start()
+            ShadowLooper.idleMainLooper()
+            assertTrue(awaited)
+            assertEquals(VoiceState.Listening, controller.state)
+
+            // Pausing before audio readiness completes prevents mic start after the gate opens.
+            controller.pauseMicrophone()
+            assertEquals(VoiceState.Idle, controller.state)
+            gate.complete(Unit)
+            ShadowLooper.idleMainLooper()
+            assertEquals(VoiceState.Idle, controller.state)
+        } finally {
+            if (!gate.isCompleted) gate.complete(Unit)
+            controller.release()
+        }
+    }
 }

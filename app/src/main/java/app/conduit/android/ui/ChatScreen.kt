@@ -393,6 +393,10 @@ fun ChatScreen(
      * opened any other way.
      */
     answeredCall: Int? = null,
+    /** Increments whenever an answered call (Telecom or notification fallback) requests voice. */
+    answeredCallNonce: Long = 0L,
+    /** Clears the answered-call request once the voice sheet closes. */
+    onConsumeAnsweredCall: () -> Unit = {},
     /**
      * Opens the Artifacts screen on this chat: its every id (live and stored),
      * and its folder for the Folder screen's way in.
@@ -440,7 +444,9 @@ fun ChatScreen(
             )
         ) voiceOpen = true
     }
-    LaunchedEffect(answeredCall) { if (answeredCall != null) voiceOpen = true }
+    LaunchedEffect(answeredCall, answeredCallNonce) {
+        if (answeredCall != null || answeredCallNonce > 0L) voiceOpen = true
+    }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composerText by viewModel.composer.collectAsStateWithLifecycle()
@@ -2011,6 +2017,7 @@ fun ChatScreen(
             profileName = agentName,
             onClose = {
                 voiceOpen = false
+                onConsumeAnsweredCall()
                 if (pendingScreenshot != null) focusComposerNonce++
             },
             pendingScreenshot = pendingScreenshotEntry,
