@@ -444,6 +444,14 @@
             android:name=".messages.MessageReplyActionReceiver"
             android:exported="false" />
 
+        <!-- Launches the SMS composer from a compose-draft notification and marks the draft sent. -->
+        <activity
+            android:name=".messages.MessageComposeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Focus state updates from Tasker / Modes & Routines (app.conduit.android.action.SET_FOCUS).
              Exported for automation apps; gated by the per-install broadcast token so untrusted apps
              cannot spoof Focus or silence incoming calls. -->

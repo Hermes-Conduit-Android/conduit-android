@@ -1,6 +1,7 @@
 package app.conduit.android.messages
 
 import android.app.Application
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -48,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -89,11 +91,25 @@ class MessageManifestAndUiTest {
             PackageManager.GET_META_DATA,
         )
         assertFalse(receiver.exported)
+        val composeActivity = pm.getActivityInfo(
+            ComponentName(app.packageName, MessageComposeActivity::class.java.name),
+            PackageManager.GET_META_DATA,
+        )
+        assertFalse(composeActivity.exported)
 
         val perms = pm.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
         assertFalse("android.permission.READ_SMS" in perms)
         assertFalse("android.permission.RECEIVE_SMS" in perms)
         assertFalse("android.permission.SEND_SMS" in perms)
+
+        // Keyguard lock alone (with AppLock unlocked) must report device locked.
+        val km = app.getSystemService(KeyguardManager::class.java)
+        val shadowKm = Shadows.shadowOf(km)
+        shadowKm.setKeyguardLocked(false)
+        assertFalse(isDeviceLocked(app, appLockLocked = false))
+        shadowKm.setKeyguardLocked(true)
+        assertTrue(isDeviceLocked(app, appLockLocked = false))
+        shadowKm.setKeyguardLocked(false)
     }
 
     @Test
@@ -103,16 +119,19 @@ class MessageManifestAndUiTest {
         assertFalse(prefs.autoReplyEnabled)
         assertTrue(prefs.includeAppointmentNotifications)
         assertTrue(prefs.offerInAssistant)
+        assertFalse(prefs.autoAttachOnIntent)
 
         prefs.handlingMode = MessageHandlingMode.BotChat
         prefs.targetProfile = "muse"
         prefs.autoReplyEnabled = true
+        prefs.autoAttachOnIntent = true
         prefs.autoReplyTrustedSenders = MessagePrefs.parseTrustedSenders("Mom, Alex\nDr. Smith")
 
         val reloaded = MessagePrefs(app)
         assertEquals(MessageHandlingMode.BotChat, reloaded.handlingMode)
         assertEquals("muse", reloaded.targetProfile)
         assertTrue(reloaded.autoReplyEnabled)
+        assertTrue(reloaded.autoAttachOnIntent)
         assertEquals(setOf("Mom", "Alex", "Dr. Smith"), reloaded.autoReplyTrustedSenders)
     }
 
@@ -202,6 +221,15 @@ class MessageManifestAndUiTest {
         messages = listOf(historyMsg, liveMsg.copy(id = "srv-2"))
         composeRule.waitForIdle()
         assertTrue(bridge.drafts.value.isEmpty())
+
+        // A new turn producing the exact same reply text MUST create a fresh draft.
+        busy = true
+        composeRule.waitForIdle()
+        messages = listOf(historyMsg, liveMsg.copy(id = "srv-2"), liveMsg.copy(id = "live-3"))
+        busy = false
+        composeRule.waitForIdle()
+        assertEquals(1, bridge.drafts.value.size)
+        assertEquals("Goodnight!", bridge.drafts.value[0].replyText)
     }
 
     @Test

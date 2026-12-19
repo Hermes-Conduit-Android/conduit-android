@@ -806,15 +806,15 @@ notifications — and reply directly through Android's native inline notificatio
   kept or sent to Hermes. Conduit's own notifications, ongoing notifications,
   and group summaries are ignored. Recent messages stay in RAM only (up to 30
   messages, 6-hour TTL) and clear on sign-out, dashboard switch, or **Clear**.
-- **Assistant overlay and chat (`Messages` chip + auto-detection).** When
+- **Assistant overlay (`Messages` chip) and optional chat auto-attach.** When
   **Offer recent messages in assistant** is on and the phone is unlocked, the
   digital assistant overlay shows a **Messages** chip alongside **Screenshot**
-  and **Screen text** when recent messages are in memory, and both the
-  assistant overlay and chats automatically include recent messages, picked
-  people (including relation labels from **Calendar & phone**), and reply
-  instructions whenever your prompt asks Hermes to read, reply to, or send a
-  text message. Turning **Offer recent messages in assistant** off stops both
-  the chip and automatic prompt enrichment.
+  and **Screen text** when recent messages are in memory; nothing is attached
+  unless you turn the chip on for that turn. A separate opt-in toggle,
+  **Auto-attach for texting requests** (off by default), automatically attaches
+  recent messages and picked people (including relation labels from **Calendar &
+  phone**) across chats and the assistant when a prompt explicitly asks to text,
+  SMS, or check phone messages.
 - **Composing new texts vs. replying inline.** Replies to an active replyable
   notification send directly through Android's `RemoteInput`. Starting a new
   text when no notification is active resolves the recipient from picked people
@@ -826,21 +826,23 @@ notifications — and reply directly through Android's native inline notificatio
   - **Off** (default): keeps recent messages in RAM only for on-demand use in
     the assistant overlay.
   - **Inbox**: seals and logs incoming texts and appointment alerts silently to
-    your Shortcuts inbox (`kind = message` or `notification`) with no automatic
-    Hermes turns.
+    your Shortcuts inbox (`kind = message` or `notification`) while unlocked,
+    with no automatic Hermes turns.
   - **Bot Chat**: coalesces rapid texts into one prompt to your chosen bot's
-    Bot Chat (falling back to a `"Phone messages"` chat if needed) so Hermes
-    can extract upcoming appointments, add them to your Android calendar when
-    **Calendar & phone** sync is on (triggering an immediate `PhoneSync` pass
-    after the turn), message you a heads-up, and draft replies.
+    Bot Chat (falling back to a `"Phone messages"` chat if needed) while
+    unlocked so Hermes can extract upcoming appointments, add them to your
+    Android calendar when **Calendar & phone** sync is on (triggering an
+    immediate `PhoneSync` pass after the turn), message you a heads-up, and
+    draft replies.
 - **Confirm by default, with optional auto-reply.** When Hermes replies with a
   `text_reply` block, Conduit strips the raw block from the transcript/TTS and
   shows an editable confirmation card (**Send reply** / **Dismiss**) in the
-  assistant overlay, app-wide overlay, or private Android notification. An
-  opt-in **Auto-send replies without asking** toggle lets Conduit send replies
-  immediately over `RemoteInput`, guarded by App Lock, group-chat blocking,
-  automated-sender / shortcode blocking, OTP filtering, per-conversation and
-  global rate limits, and an optional exact-match trusted-senders allowlist.
+  assistant overlay, app-wide overlay, or private Android notification (never
+  posted while the phone is locked). An opt-in **Auto-send replies without
+  asking** toggle lets Conduit send replies immediately over `RemoteInput`,
+  guarded by App Lock and Keyguard lock, group-chat blocking, automated-sender /
+  shortcode blocking, OTP filtering, per-conversation and global rate limits,
+  and an optional exact-match trusted-senders allowlist.
 
 ### Wake phrase
 

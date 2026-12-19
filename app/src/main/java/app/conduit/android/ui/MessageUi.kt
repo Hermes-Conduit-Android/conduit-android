@@ -45,26 +45,29 @@ fun ObserveMessageReplyDrafts(
     val last = remember(messages) {
         messages.lastOrNull { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
     }
+    val assistantCount = remember(messages) {
+        messages.count { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
+    }
     var primed by remember(key) { mutableStateOf(false) }
     var sawActiveTurn by remember(key) { mutableStateOf(false) }
     var handledKey by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(busy, streaming) {
         if (busy || streaming) sawActiveTurn = true
     }
-    LaunchedEffect(last?.id, last?.text, busy, streaming, sawActiveTurn) {
+    LaunchedEffect(last?.id, last?.text, assistantCount, busy, streaming, sawActiveTurn) {
         val msg = last
+        val turnKey = msg?.let { "$assistantCount:${it.text.trim()}" }
         if (!primed) {
             primed = true
-            if (!busy && !streaming && msg != null) handledKey = msg.text.trim()
+            if (!busy && !streaming && turnKey != null) handledKey = turnKey
             return@LaunchedEffect
         }
-        if (msg == null || busy || streaming || !sawActiveTurn) return@LaunchedEffect
-        val fingerprint = msg.text.trim()
-        if (handledKey == fingerprint) return@LaunchedEffect
+        if (msg == null || turnKey == null || busy || streaming || !sawActiveTurn) return@LaunchedEffect
+        if (handledKey == turnKey) return@LaunchedEffect
         if (MessagePrompt.parseReplies(msg.text).isNotEmpty()) {
-            handledKey = fingerprint
+            handledKey = turnKey
             sawActiveTurn = false
-            bridge.handleHermesReply(msg.text, postNotificationForPending = false)
+            bridge.handleHermesReply(msg.text, postNotificationForPending = false, sourceKey = "ui:$turnKey")
         }
     }
 }
@@ -75,7 +78,9 @@ fun MessageReplyOverlay(bridge: MessageBridge, modifier: Modifier = Modifier) {
     val drafts by bridge.drafts.collectAsState()
     val pending = remember(drafts) { drafts.firstOrNull { !it.sent } }
     var lastShown by remember { mutableStateOf<MessageReplyDraft?>(null) }
-    if (pending != null) lastShown = pending
+    LaunchedEffect(pending) {
+        if (pending != null) lastShown = pending
+    }
     val reduceMotion = rememberReduceMotion()
     Box(
         modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 6.dp),
@@ -176,6 +181,7 @@ fun MessageSettingsScreen(onBack: () -> Unit, onOpenPhoneSettings: (() -> Unit)?
     var roster by remember { mutableStateOf<Map<String, BotProfile>>(emptyMap()) }
     var includeAppointments by remember { mutableStateOf(prefs.includeAppointmentNotifications) }
     var offerInAssistant by remember { mutableStateOf(prefs.offerInAssistant) }
+    var autoAttachOnIntent by remember { mutableStateOf(prefs.autoAttachOnIntent) }
     var autoReply by remember { mutableStateOf(prefs.autoReplyEnabled) }
     var trustedInput by remember { mutableStateOf(MessagePrefs.formatTrustedSenders(prefs.autoReplyTrustedSenders)) }
     var trustedSaved by remember { mutableStateOf(false) }
@@ -291,11 +297,20 @@ fun MessageSettingsScreen(onBack: () -> Unit, onOpenPhoneSettings: (() -> Unit)?
                 ConduitHairlineDivider(insetStart = 14.dp)
                 SettingsToggleRow(
                     title = tr("Offer recent messages in assistant"),
-                    subtitle = tr("Show a Messages chip in the digital assistant overlay so you can ask Hermes to read or reply to recent texts."),
+                    subtitle = tr("Show a Messages chip in the digital assistant overlay. Nothing is sent unless you turn the chip on for that turn."),
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = ConduitColors.Voice,
                     checked = offerInAssistant,
                     onCheckedChange = { offerInAssistant = it; prefs.offerInAssistant = it },
+                )
+                ConduitHairlineDivider(insetStart = 14.dp)
+                SettingsToggleRow(
+                    title = tr("Auto-attach for texting requests"),
+                    subtitle = tr("Off by default. Automatically attach recent messages and picked people across chats and the assistant when you ask to text, SMS, or check phone messages."),
+                    icon = Icons.Rounded.Sms,
+                    iconTint = ConduitColors.Accent,
+                    checked = autoAttachOnIntent,
+                    onCheckedChange = { autoAttachOnIntent = it; prefs.autoAttachOnIntent = it },
                 )
             }
         }

@@ -63,6 +63,10 @@ class MessagePrefs(context: Context) {
         get() = prefs.getBoolean("offerInAssistant", true)
         set(v) = prefs.edit().putBoolean("offerInAssistant", v).apply()
 
+    var autoAttachOnIntent: Boolean
+        get() = prefs.getBoolean("autoAttachOnIntent", false)
+        set(v) = prefs.edit().putBoolean("autoAttachOnIntent", v).apply()
+
     var autoReplyEnabled: Boolean
         get() = prefs.getBoolean("autoReplyEnabled", false)
         set(v) = prefs.edit().putBoolean("autoReplyEnabled", v).apply()
@@ -206,6 +210,31 @@ internal fun smsComposerIntent(phoneNumber: String?, body: String): Intent {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
+/**
+ * Transparent activity trampoline launched by a compose notification's "Open Messages" action.
+ * Using `PendingIntent.getActivity` satisfies Android 12+ notification trampoline rules while
+ * enforcing lock-screen checks and marking the draft sent in [MessageBridge].
+ */
+class MessageComposeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val draftId = intent?.getStringExtra(MessageReplyActionReceiver.EXTRA_DRAFT_ID)?.trim()?.takeIf { it.isNotEmpty() }
+        val app = applicationContext as? ConduitApp
+        if (draftId != null && app != null) {
+            val draft = app.messageBridge.draftById(draftId)
+            if (draft != null) {
+                if (isDeviceLocked(this, app.appLock.locked.value)) {
+                    MessageReplyNotifier(this).notifyError(draft, tr("Unlock your phone to open this draft."))
+                } else {
+                    val err = app.messageBridge.sendDraft(draftId)
+                    if (err != null) MessageReplyNotifier(this).notifyError(draft, err)
+                }
+            }
+        }
+        finish()
+    }
+}
+
 /** Handles Send and Dismiss actions tapped on a pending message-reply notification. */
 class MessageReplyActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -264,11 +293,13 @@ internal class MessageReplyNotifier(private val context: Context) {
             val open = openAppIntent(id, piFlags)
             builder.setContentIntent(open)
             if (draft.isCompose) {
-                // Launch the SMS app directly via an Activity PendingIntent to avoid Android 12+ trampoline blocks.
+                // Route through MessageComposeActivity via PendingIntent.getActivity so Android 12+
+                // allows opening the SMS app while MessageBridge marks the draft sent.
                 val composePi = PendingIntent.getActivity(
                     context,
                     id + 1,
-                    smsComposerIntent(draft.phoneNumber, draft.replyText),
+                    Intent(context, MessageComposeActivity::class.java)
+                        .putExtra(MessageReplyActionReceiver.EXTRA_DRAFT_ID, draft.id),
                     piFlags,
                 )
                 builder.addAction(0, tr("Open Messages"), composePi)
@@ -356,12 +387,14 @@ internal fun createMessageBridge(app: ConduitApp, prefs: MessagePrefs, isSignedI
                 trustedSenders = prefs.autoReplyTrustedSenders,
                 calendarEnabled = app.phoneSyncController.preferences.value.calendar.adds,
                 signedIn = isSignedIn(),
-                locked = app.appLock.locked.value,
+                locked = isDeviceLocked(app, app.appLock.locked.value),
             )
         },
         logToInbox = { app.shortcutInbox.logShortcutEvent(it) },
         forwardToBotChat = { profile, prompt -> forwardMessagesToBotChat(app, profile, prompt) },
-        onAfterBotTurn = { if (!app.appLock.locked.value) app.phoneSyncController.onPhoneChangesPush() },
+        onAfterBotTurn = {
+            if (!isDeviceLocked(app, app.appLock.locked.value)) app.phoneSyncController.onPhoneChangesPush()
+        },
         notifyDraft = notifier::notify,
         cancelDraftNotification = notifier::cancel,
         openSmsComposer = { phone, body ->
@@ -380,7 +413,7 @@ internal fun createMessageBridge(app: ConduitApp, prefs: MessagePrefs, isSignedI
         resolveContact = { resolveMessageContact(app, it) },
     )
     MessageBridge.enrichOutboundPrompt = { rawText, payload ->
-        if (!isDeviceLocked(app, app.appLock.locked.value) && isSignedIn() && prefs.offerInAssistant) {
+        if (!isDeviceLocked(app, app.appLock.locked.value) && isSignedIn() && prefs.autoAttachOnIntent) {
             bridge.buildContextPrompt(question = payload, forceAttach = false, intentText = rawText)
         } else payload
     }

@@ -143,7 +143,7 @@ object MessageFilter {
         if (!isMessaging && !isAppointment) return null
 
         val sender = cleanSender.ifEmpty { cleanTitle ?: cleanApp }
-        val hash = Objects.hash(raw.notificationKey, sender.lowercase(Locale.ROOT), text, raw.timestampMs / 10_000L)
+        val hash = Objects.hash(raw.notificationKey, sender.lowercase(Locale.ROOT), text, raw.timestampMs)
         return IncomingMessage(
             id = "msg_${hash.toUInt().toString(16)}",
             notificationKey = raw.notificationKey,
@@ -176,14 +176,14 @@ object MessagePrompt {
 
     private val TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
     private val INTENT_RE = Regex(
-        """\b(texts|texting|text\s+messages?|sms|imessage|whatsapp|signal|telegram|dms?)\b""" +
-            """|\b(text|txt|message)\s+(to\s+|back\b|me\b|my\b|him\b|her\b|them\b|mom\b|dad\b|wife\b|husband\b|girlfriend\b|boyfriend\b|partner\b|boss\b|\+?\d)""" +
-            """|\b(send|write|draft|compose|shoot)\s+(a\s+|an\s+|me\s+)?(text|sms|message)\b""" +
-            """|\b(read|check|show|any|new|unread|recent|latest)\s+(my\s+|of\s+my\s+)?(texts|text\s+messages|messages|notifications)\b""" +
-            """|\b(reply|respond)\s+(to|back)\b""",
+        """\b(texts|texting|text\s+messages?|sms|imessage|whatsapp|signal|telegram)\b""" +
+            """|\b(text|txt)\s+(to\s+|back\b|me\b|my\b|him\b|her\b|them\b|mom\b|dad\b|wife\b|husband\b|girlfriend\b|boyfriend\b|partner\b|\+?\d)""" +
+            """|\b(send|write|draft|compose)\s+(a\s+|an\s+|me\s+)?(text|sms|text\s+message)\b""" +
+            """|\b(read|check|show|any|new|unread|recent|latest)\s+(my\s+|of\s+my\s+)?(texts|text\s+messages?|phone\s+messages?|sms)\b""" +
+            """|\b(reply|respond)\s+(to|back\s+to)\s+(the\s+|my\s+|that\s+)?(text|sms|whatsapp|signal|telegram)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val PROPER_NAME_TEXT_RE = Regex("""\b(?:text|txt|message)\s+[A-Z][a-z]+(?:\s|$|[,.:;!?])""")
+    private val PROPER_NAME_TEXT_RE = Regex("""\b(?:text|txt)\s+[A-Z][a-z]+(?:\s|$|[,.:;!?])""")
     private val BLOCK_RE = Regex("```text_reply\\s*\\n([\\s\\S]*?)\\n?```", RegexOption.IGNORE_CASE)
 
     fun looksLikeMessageRequest(text: String): Boolean {
@@ -240,8 +240,8 @@ object MessagePrompt {
     fun stripContextHeader(text: String): String {
         if (!text.startsWith(HEADER_PREFIX)) return text
         val endHeader = text.indexOf(']').takeIf { it > HEADER_PREFIX.length } ?: return text
-        val from = text.lastIndexOf(INSTRUCTIONS_END).let {
-            if (it >= endHeader) it + INSTRUCTIONS_END.length else endHeader + 1
+        val from = text.indexOf(INSTRUCTIONS_END, endHeader + 1).let {
+            if (it >= 0) it + INSTRUCTIONS_END.length else endHeader + 1
         }
         val split = text.indexOf("\n\n", from)
         return if (split >= 0) text.substring(split + 2).trim() else ""
@@ -340,6 +340,7 @@ class MessageBridge(
     private val lock = Any()
     private val flushMutex = Mutex()
     private val entries = LinkedHashMap<String, IncomingMessage>()
+    private val activeNotifKeys = HashSet<String>()
     private val seenNotifContent = LinkedHashSet<String>()
     private val replySenders = HashMap<String, (String) -> String?>()
     private val draftEntries = LinkedHashMap<String, MessageReplyDraft>()
@@ -363,15 +364,21 @@ class MessageBridge(
         if (replySender != null && message.canReply) replySenders[message.notificationKey] = replySender
         else if (!message.canReply) replySenders.remove(message.notificationKey)
 
-        val contentKey = "${message.notificationKey}|${message.sender.lowercase(Locale.ROOT)}|${message.text}"
-        val existing = entries.values.lastOrNull { prev ->
-            prev.packageName.equals(message.packageName, true) &&
-                prev.sender.equals(message.sender, true) &&
-                prev.text == message.text &&
-                (prev.notificationKey == message.notificationKey ||
-                    kotlin.math.abs(message.timestampMs - prev.timestampMs) < DEDUPE_WINDOW_MS)
-        }
-        val duplicate = existing != null || contentKey in seenNotifContent
+        // Match re-posts of the same still-active notification (unchanged sender, text, and timestamp)
+        // without suppressing genuine repeat texts (newer timestamp or posted after removal).
+        val contentKey = "${message.notificationKey}|${message.sender.lowercase(Locale.ROOT)}|${message.text}|${message.timestampMs}"
+        val isActiveKey = message.notificationKey in activeNotifKeys
+        val existing = if (isActiveKey) {
+            entries.values.lastOrNull { prev ->
+                prev.notificationKey == message.notificationKey &&
+                    prev.packageName.equals(message.packageName, true) &&
+                    prev.sender.equals(message.sender, true) &&
+                    prev.text == message.text &&
+                    prev.timestampMs == message.timestampMs
+            }
+        } else null
+        val duplicate = existing != null || (isActiveKey && contentKey in seenNotifContent)
+        activeNotifKeys += message.notificationKey
         seenNotifContent.remove(contentKey)
         seenNotifContent.add(contentKey)
         while (seenNotifContent.size > MAX_SEEN_KEYS) seenNotifContent.remove(seenNotifContent.first())
@@ -389,6 +396,7 @@ class MessageBridge(
     }
 
     fun markNotificationRemoved(notificationKey: String) = synchronized(lock) {
+        activeNotifKeys.remove(notificationKey)
         replySenders.remove(notificationKey)
         seenNotifContent.removeAll { it.startsWith("$notificationKey|") }
         var changed = false
@@ -454,15 +462,20 @@ class MessageBridge(
         if (!forceAttach && !MessagePrompt.looksLikeMessageRequest(intentText)) question
         else MessagePrompt.buildAssistantContext(recentMessages(), question, contacts = knownContacts())
 
-    suspend fun handleHermesReply(replyText: String, postNotificationForPending: Boolean = false): List<MessageReplyDraft> {
+    suspend fun handleHermesReply(
+        replyText: String,
+        postNotificationForPending: Boolean = false,
+        sourceKey: String? = null,
+    ): List<MessageReplyDraft> {
         val parsed = MessagePrompt.parseReplies(replyText)
         if (parsed.isEmpty()) return emptyList()
         val cfg = config()
+        val canNotifyPending = postNotificationForPending && !cfg.locked
         val result = mutableListOf<MessageReplyDraft>()
         for (item in parsed) {
-            val dedupeKey = "${item.messageId.orEmpty()}|${item.to.orEmpty().lowercase(Locale.ROOT)}|${item.phone.orEmpty()}|${item.message}"
-            val alreadyProcessed = synchronized(lock) { dedupeKey in processedReplyKeys }
-            if (alreadyProcessed) continue
+            val contentKey = "${item.messageId.orEmpty()}|${item.to.orEmpty().lowercase(Locale.ROOT)}|${item.phone.orEmpty()}|${item.message}"
+            val scopedKey = sourceKey?.takeIf { it.isNotBlank() }?.let { "$it|$contentKey" }
+            if (scopedKey != null && synchronized(lock) { scopedKey in processedReplyKeys }) continue
 
             // Explicit phone without a message id starts a private SMS instead of fuzzy-matching an active chat.
             val target = if (item.messageId == null && !item.phone.isNullOrBlank()) null
@@ -470,7 +483,7 @@ class MessageBridge(
 
             if (target != null && target.canReply) {
                 val draft = addDraft(target = target, replyText = item.message) ?: continue
-                markReplyProcessed(dedupeKey)
+                scopedKey?.let(::markReplyProcessed)
                 val reservedAt = tryReserveAutoSend(target, item.message, cfg)
                 if (reservedAt != null) {
                     val outcome = sendDraftInternal(draft.id, item.message, autoSent = true)
@@ -480,11 +493,11 @@ class MessageBridge(
                         result += sent
                     } else {
                         rollbackAutoSend(target, reservedAt)
-                        if (outcome is SendOutcome.Failed && postNotificationForPending) notifyDraft(draft, true)
+                        if (outcome is SendOutcome.Failed && canNotifyPending) notifyDraft(draft, true)
                         result += draft
                     }
                 } else {
-                    if (postNotificationForPending) notifyDraft(draft, true)
+                    if (canNotifyPending) notifyDraft(draft, true)
                     result += draft
                 }
             } else {
@@ -494,8 +507,8 @@ class MessageBridge(
                     ?: contact?.phoneNumber?.takeIf(PhonePerson::isDialable)
                 val recipient = contact?.name ?: item.to ?: target?.displaySender ?: phone ?: tr("New message")
                 val draft = addDraft(recipient = recipient, phoneNumber = phone, replyText = item.message) ?: continue
-                markReplyProcessed(dedupeKey)
-                if (postNotificationForPending) notifyDraft(draft, true)
+                scopedKey?.let(::markReplyProcessed)
+                if (canNotifyPending) notifyDraft(draft, true)
                 result += draft
             }
         }
@@ -593,6 +606,7 @@ class MessageBridge(
             pendingBatch.clear()
             val ids = draftEntries.keys.toList()
             entries.clear()
+            activeNotifKeys.clear()
             seenNotifContent.clear()
             replySenders.clear()
             draftEntries.clear()
@@ -654,7 +668,7 @@ class MessageBridge(
         while (processedReplyKeys.size > MAX_PROCESSED_REPLIES) processedReplyKeys.remove(processedReplyKeys.first())
     }
 
-    private suspend fun flushBatch() = flushMutex.withLock {
+    private suspend fun flushBatch(): Unit = flushMutex.withLock {
         val thisJob = currentCoroutineContext()[Job]
         val (batch, flushGen) = synchronized(lock) {
             if (pendingBatch.isEmpty()) return
@@ -683,7 +697,8 @@ class MessageBridge(
             if (!stillValid || outcome == null) return
             onAfterBotTurn()
             if (outcome is ShortcutSendOutcome.Answered) {
-                handleHermesReply(outcome.reply, postNotificationForPending = true)
+                val batchKey = "batch:${batch.joinToString(",") { it.id }}"
+                handleHermesReply(outcome.reply, postNotificationForPending = true, sourceKey = batchKey)
             }
         } finally {
             synchronized(lock) {

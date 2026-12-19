@@ -287,7 +287,7 @@ class AssistantActivity : FragmentActivity() {
         val useText = attachScreenText && screen?.hasContent == true && !lockScreenMode
         val useShot = attachScreenshot && snapshot?.screenshot != null && !lockScreenMode
         val withScreen = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
-        val useMsgs = !lockScreenMode && (attachMessages || (app?.messagePrefs?.offerInAssistant == true && MessagePrompt.looksLikeMessageRequest(text)))
+        val useMsgs = !lockScreenMode && (attachMessages || (app?.messagePrefs?.autoAttachOnIntent == true && MessagePrompt.looksLikeMessageRequest(text)))
         val outbound = if (useMsgs) app?.messageBridge?.buildContextPrompt(withScreen, attachMessages, intentText = text) ?: withScreen else withScreen
         if (outbound.isBlank() && !useShot) return
         errorMessage = null
