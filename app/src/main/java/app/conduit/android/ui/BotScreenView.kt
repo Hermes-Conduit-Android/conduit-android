@@ -14,16 +14,21 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,7 +40,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,14 +51,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,16 +79,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -117,8 +119,33 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.ui.orbs.ConduitOrb
+import app.conduit.android.ui.orbs.OrbSize
+import app.conduit.android.ui.orbs.OrbState
+import app.conduit.android.ui.theme.AccentButtonStyle
+import app.conduit.android.ui.theme.AppearanceSettings
+import app.conduit.android.ui.theme.ConduitAccentButton
+import app.conduit.android.ui.theme.ConduitBackdrop
+import app.conduit.android.ui.theme.ConduitCapsuleIconButton
+import app.conduit.android.ui.theme.ConduitCircleButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitDropdownMenu
+import app.conduit.android.ui.theme.ConduitEmptyState
+import app.conduit.android.ui.theme.ConduitGlassControl
+import app.conduit.android.ui.theme.ConduitLiveDot
+import app.conduit.android.ui.theme.ConduitRadius
+import app.conduit.android.ui.theme.ConduitReadableWidth
+import app.conduit.android.ui.theme.ConduitSettingsCard
+import app.conduit.android.ui.theme.ConduitSpacing
+import app.conduit.android.ui.theme.ConduitTopBar
+import app.conduit.android.ui.theme.ConfirmationDialog
+import app.conduit.android.ui.theme.ReadableContentWidth
+import app.conduit.android.ui.theme.SettingsNoticeBanner
+import app.conduit.android.ui.theme.conduitMenuItemColors
+import app.conduit.android.ui.theme.conduitPressable
+import app.conduit.android.ui.theme.rememberReduceMotion
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,9 +227,20 @@ fun BotScreenScreen(
 
     BackHandler(enabled = !showsFullScreen, onBack = onBack)
     if (model == null) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
-            ScreenHeader(bot.displayLabel, onBack)
-            Text(tr("Not connected to Hermes."), color = ConduitColors.TextSecondary)
+        ConduitBackdrop(drifts = false) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                ConduitTopBar(
+                    title = trf("%s's Screen", bot.displayLabel),
+                    onBack = onBack,
+                )
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    ConduitEmptyState(
+                        icon = ConduitIcons.Desktop,
+                        title = trf("%s's Screen", bot.displayLabel),
+                        description = tr("Not connected to Hermes."),
+                    )
+                }
+            }
         }
         return
     }
@@ -239,12 +277,13 @@ fun BotScreenScreen(
         }
     }
 
-    val movableViewer = remember(model, bot.displayLabel) {
-        movableContentOf { currentState: BotScreenUiState, mod: Modifier ->
+    val movableViewer = remember(model) {
+        movableContentOf { currentState: BotScreenUiState, currentBotLabel: String, isFullScreen: Boolean, mod: Modifier ->
             ScreenViewerFrame(
                 model = model,
                 state = currentState,
-                botLabel = bot.displayLabel,
+                botLabel = currentBotLabel,
+                isFullScreen = isFullScreen,
                 modifier = mod,
             )
         }
@@ -261,143 +300,229 @@ fun BotScreenScreen(
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
-            ScreenHeader(bot.displayLabel, onBack)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (val availability = state.availability) {
-                    BotScreenAvailability.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                    BotScreenAvailability.Unsupported -> Message(
-                        tr("No screen on this host"),
-                        tr("A bot's screen needs Hermes on a Linux host and a recent Hermes."),
-                    )
-                    is BotScreenAvailability.Failed -> {
-                        Message(tr("Couldn't read the screen"), availability.message)
-                        TextButton(onClick = { scope.launch { model.load() } }) { Text(tr("Try Again")) }
-                    }
-                    BotScreenAvailability.Available -> when (val status = state.status) {
-                        null -> Unit
-                        else -> when {
-                            state.isInstalling || state.installLog.isNotEmpty() -> InstallProgress(
-                                status = status,
-                                state = state,
-                                onAnswerSudo = { pwd -> scope.launch { model.answerSudo(pwd) } },
-                                onContinue = { scope.launch { model.continueAfterInstall() } },
+    ConduitBackdrop(drifts = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+                ConduitTopBar(
+                    title = trf("%s's Screen", bot.displayLabel),
+                    onBack = onBack,
+                )
+                ReadableContentWidth(
+                    maxWidth = ConduitReadableWidth.SETTINGS_BASE,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                start = ConduitSpacing.ScreenHorizontal,
+                                end = ConduitSpacing.ScreenHorizontal,
+                                top = 8.dp,
+                                bottom = 20.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+                    ) {
+                        when (val availability = state.availability) {
+                            BotScreenAvailability.Loading -> LoadingState()
+                            BotScreenAvailability.Unsupported -> ConduitEmptyState(
+                                icon = ConduitIcons.Desktop,
+                                title = tr("No screen on this host"),
+                                description = tr("A bot's screen needs Hermes on a Linux host and a recent Hermes."),
+                                modifier = Modifier.padding(top = 48.dp),
                             )
-                            status.imageSwitch != null -> ImageSwitchCard(
-                                image = status.imageSwitch,
-                                busy = state.busy,
-                                onApprove = { scope.launch { model.switchImage(approve = true) } },
-                                onKeep = { scope.launch { model.switchImage(approve = false) } },
+                            is BotScreenAvailability.Failed -> ConduitEmptyState(
+                                icon = ConduitIcons.WarningTriangle,
+                                title = tr("Couldn't read the screen"),
+                                description = availability.message,
+                                actionLabel = tr("Try Again"),
+                                actionIcon = ConduitIcons.Refresh,
+                                onAction = { scope.launch { model.load() } },
+                                modifier = Modifier.padding(top = 48.dp),
                             )
-                            !status.isInstalled -> InstallCard(status, state.busy) { scope.launch { model.install() } }
-                            !status.isRunning -> OffCard(status.blocker, state.busy, screenUse, chatSessionIds) { scope.launch { model.start() } }
-                            else -> LiveView(
-                                model = model,
-                                state = state,
-                                aspectRatio = status.aspectRatio,
-                                botLabel = bot.displayLabel,
-                                screenUse = screenUse,
-                                chatSessionIds = chatSessionIds,
-                                showsFullScreen = showsFullScreen,
-                                viewer = { mod -> movableViewer(state, mod) },
-                                onOpenFullScreen = { showsFullScreen = true },
-                                onStop = { confirmsStop = true },
-                                typeBar = typeBarSlot,
+                            BotScreenAvailability.Available -> when (val status = state.status) {
+                                null -> Unit
+                                else -> when {
+                                    state.isInstalling || state.installLog.isNotEmpty() -> InstallProgress(
+                                        status = status,
+                                        state = state,
+                                        onAnswerSudo = { pwd -> scope.launch { model.answerSudo(pwd) } },
+                                        onContinue = { scope.launch { model.continueAfterInstall() } },
+                                    )
+                                    status.imageSwitch != null -> ImageSwitchCard(
+                                        image = status.imageSwitch,
+                                        busy = state.busy,
+                                        onApprove = { scope.launch { model.switchImage(approve = true) } },
+                                        onKeep = { scope.launch { model.switchImage(approve = false) } },
+                                    )
+                                    !status.isInstalled -> InstallCard(status, state.busy) { scope.launch { model.install() } }
+                                    !status.isRunning -> OffCard(status.blocker, state.busy, screenUse, chatSessionIds) { scope.launch { model.start() } }
+                                    else -> LiveView(
+                                        model = model,
+                                        state = state,
+                                        aspectRatio = status.aspectRatio,
+                                        botLabel = bot.displayLabel,
+                                        screenUse = screenUse,
+                                        chatSessionIds = chatSessionIds,
+                                        showsFullScreen = showsFullScreen,
+                                        viewer = { mod -> movableViewer(state, bot.displayLabel, false, mod) },
+                                        onOpenFullScreen = { showsFullScreen = true },
+                                        onStop = { confirmsStop = true },
+                                        typeBar = typeBarSlot,
+                                    )
+                                }
+                            }
+                        }
+                        state.error?.let { error ->
+                            SettingsNoticeBanner(
+                                message = error,
+                                isError = true,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = tr("Dismiss error"),
+                                ) { model.dismissError() },
+                                trailing = {
+                                    Icon(
+                                        imageVector = ConduitIcons.Xmark,
+                                        contentDescription = null,
+                                        tint = ConduitColors.TextSecondary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
                             )
                         }
+                        Spacer(Modifier.height(ConduitSpacing.MD))
                     }
                 }
-                state.error?.let {
-                    Text(
-                        it,
-                        color = ConduitColors.Destructive,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clickable { model.dismissError() },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
             }
-        }
 
-        val runningStatus = state.status
-        if (showsFullScreen && runningStatus != null && runningStatus.isRunning) {
-            BotScreenFullScreenOverlay(
-                model = model,
-                state = state,
-                aspectRatio = runningStatus.aspectRatio,
-                botName = bot.name,
-                viewer = { mod -> movableViewer(state, mod) },
-                typeBar = typeBarSlot,
-                onExit = { showsFullScreen = false },
-            )
+            val runningStatus = state.status
+            if (showsFullScreen && runningStatus != null && runningStatus.isRunning) {
+                BotScreenFullScreenOverlay(
+                    model = model,
+                    state = state,
+                    aspectRatio = runningStatus.aspectRatio,
+                    botName = bot.name,
+                    viewer = { mod -> movableViewer(state, bot.displayLabel, true, mod) },
+                    typeBar = typeBarSlot,
+                    onExit = { showsFullScreen = false },
+                )
+            }
         }
     }
 
     if (confirmsStop) {
-        AlertDialog(
-            onDismissRequest = { confirmsStop = false },
-            title = { Text(tr("Stop the screen?")) },
-            text = { Text(tr("The bot's open windows close. It starts again the next time it's needed.")) },
-            confirmButton = {
-                TextButton(onClick = { confirmsStop = false; scope.launch { model.stop() } }) {
-                    Text(tr("Stop Screen"), color = ConduitColors.Destructive)
-                }
+        ConfirmationDialog(
+            title = tr("Stop the screen?"),
+            message = tr("The bot's open windows close. It starts again the next time it's needed."),
+            confirmLabel = tr("Stop Screen"),
+            isDestructive = true,
+            onConfirm = {
+                confirmsStop = false
+                scope.launch { model.stop() }
             },
-            dismissButton = { TextButton(onClick = { confirmsStop = false }) { Text(tr("Cancel")) } },
+            onDismiss = { confirmsStop = false },
         )
     }
 }
 
-private fun Modifier.borderedBox(fill: Color, radius: Dp = 10.dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    return clip(shape).background(fill).border(0.5.dp, ConduitColors.CardStroke, shape)
+@Composable
+private fun Modifier.codeSurface(): Modifier {
+    val shape = RoundedCornerShape(14.dp)
+    val fill = if (AppearanceSettings.isDark) ConduitColors.Background.copy(alpha = 0.72f) else ConduitColors.Surface
+    return clip(shape).background(fill, shape).border(0.5.dp, ConduitColors.CardStroke, shape)
 }
 
 @Composable
-private fun ScreenHeader(botLabel: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-            Icon(ConduitIcons.ChevronBack, tr("Back"), tint = ConduitColors.TextPrimary, modifier = Modifier.size(20.dp))
-        }
-        Text(trf("%s's Screen", botLabel), color = ConduitColors.TextPrimary, style = MaterialTheme.typography.titleLarge)
+private fun ScreenCard(content: @Composable ColumnScope.() -> Unit) {
+    ConduitSettingsCard(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(ConduitSpacing.ScreenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+            content = content,
+        )
     }
 }
 
 @Composable
-private fun Message(title: String, detail: String, icon: ImageVector? = null) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(20.dp))
-            Text(title, color = ConduitColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+private fun LoadingState() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+    ) {
+        ConduitOrb(state = OrbState.Working, size = OrbSize.Px64, displaySize = 44.dp)
+        Text(
+            text = tr("Loading…"),
+            color = ConduitColors.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun CardHeader(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    tint: Color = ConduitColors.Accent,
+) {
+    val badgeShape = RoundedCornerShape(9.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.MD),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(badgeShape)
+                .background(tint.copy(alpha = 0.14f), badgeShape)
+                .border(0.5.dp, tint.copy(alpha = 0.25f), badgeShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         }
-        Text(detail, color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
+            Text(title, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
+            Text(detail, color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
 private fun InstallCard(status: BotScreenStatus, busy: Boolean, onInstall: () -> Unit) {
-    Message(
-        title = tr("The screen isn't set up on this host yet"),
-        detail = tr("Installing adds a small desktop and its packages on the Hermes host (about 1 GB of disk). Hermes asks for the host's password if it needs one."),
-        icon = ConduitIcons.Desktop,
-    )
-    if (status.missing.isNotEmpty()) {
-        Text(status.missing.joinToString(", "), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
-    }
-    ScreenButton(
-        text = tr("Install on Host"),
-        icon = ConduitIcons.ArrowDownCircle,
-        enabled = !busy && status.installCommand != null,
-        onClick = onInstall,
-    )
-    val command = status.installCommand
-    if (command == null) {
-        Text(tr("This host has no package manager Hermes knows (apt, dnf or pacman)."), color = ConduitColors.Attention, style = MaterialTheme.typography.bodySmall)
-    } else {
-        CommandBox(command)
+    ScreenCard {
+        CardHeader(
+            icon = ConduitIcons.Desktop,
+            title = tr("The screen isn't set up on this host yet"),
+            detail = tr("Installing adds a small desktop and its packages on the Hermes host (about 1 GB of disk). Hermes asks for the host's password if it needs one."),
+        )
+        if (status.missing.isNotEmpty()) {
+            Text(
+                text = status.missing.joinToString(", "),
+                color = ConduitColors.TextSecondary,
+                style = ConduitCodeTextStyle,
+                modifier = Modifier.fillMaxWidth().codeSurface().padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        ConduitAccentButton(
+            label = tr("Install on Host"),
+            icon = ConduitIcons.ArrowDownCircle,
+            enabled = !busy && status.installCommand != null,
+            onClick = onInstall,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        )
+        val command = status.installCommand
+        if (command == null) {
+            SettingsNoticeBanner(
+                message = tr("This host has no package manager Hermes knows (apt, dnf or pacman)."),
+            )
+        } else {
+            CommandBox(command)
+        }
     }
 }
 
@@ -416,54 +541,84 @@ private fun InstallProgress(
         if (pwd.isNotEmpty()) onAnswerSudo(pwd)
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (state.isInstalling) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ConduitColors.Accent)
-        Text(
-            if (state.isInstalling) tr("Installing on the host…") else tr("Install finished"),
-            color = ConduitColors.TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium,
-        )
-    }
-
-    if (state.sudoRequestId != null) {
-        Column(Modifier.fillMaxWidth().borderedBox(ConduitColors.Surface, 12.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("The host's sudo password"), color = ConduitColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Text(tr("It goes to the Hermes host only, for this install, and isn't kept."), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenTextField(
-                    value = sudoPassword,
-                    onValueChange = { sudoPassword = it },
-                    placeholder = tr("Password"),
-                    secret = true,
-                    onSend = ::submitSudo,
-                    modifier = Modifier.weight(1f),
-                )
-                ScreenButton(text = tr("Send"), enabled = sudoPassword.isNotEmpty(), fullWidth = false, onClick = ::submitSudo)
+    ScreenCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (state.isInstalling) {
+                ConduitOrb(state = OrbState.Working, size = OrbSize.Px20, displaySize = 20.dp)
+            } else {
+                val succeeded = status.isInstalled && state.error == null
+                val icon = if (succeeded) ConduitIcons.CheckCircle else ConduitIcons.WarningTriangle
+                val tint = when {
+                    succeeded -> ConduitColors.Success
+                    state.error != null -> ConduitColors.Destructive
+                    else -> ConduitColors.Attention
+                }
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             }
-            TextButton(onClick = { sudoPassword = ""; onAnswerSudo("") }) {
-                Text(tr("Cancel Install"), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Text(
+                if (state.isInstalling) tr("Installing on the host…") else tr("Install finished"),
+                color = ConduitColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+
+        if (state.sudoRequestId != null) {
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(ConduitSpacing.MD),
+                    verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+                ) {
+                    Text(tr("The host's sudo password"), color = ConduitColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(tr("It goes to the Hermes host only, for this install, and isn't kept."), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                        ScreenTextField(
+                            value = sudoPassword,
+                            onValueChange = { sudoPassword = it },
+                            placeholder = tr("Password"),
+                            secret = true,
+                            onSend = ::submitSudo,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ConduitAccentButton(
+                            label = tr("Send"),
+                            style = AccentButtonStyle.TONAL,
+                            enabled = sudoPassword.isNotEmpty(),
+                            onClick = ::submitSudo,
+                            modifier = Modifier.heightIn(min = 44.dp),
+                        )
+                    }
+                    ConduitAccentButton(
+                        label = tr("Cancel Install"),
+                        style = AccentButtonStyle.DESTRUCTIVE,
+                        onClick = { sudoPassword = ""; onAnswerSudo("") },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    )
+                }
             }
         }
-    }
 
-    val listState = rememberLazyListState()
-    LaunchedEffect(state.installLog.size) {
-        if (state.installLog.isNotEmpty()) listState.animateScrollToItem(state.installLog.lastIndex)
-    }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxWidth().height(220.dp).borderedBox(ConduitColors.CardFill).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        itemsIndexed(state.installLog) { _, line ->
-            Text(line, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        val listState = rememberLazyListState()
+        LaunchedEffect(state.installLog.size) {
+            if (state.installLog.isNotEmpty()) listState.animateScrollToItem(state.installLog.lastIndex)
         }
-    }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().height(220.dp).codeSurface().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            itemsIndexed(state.installLog) { _, line ->
+                Text(line, color = ConduitColors.TextPrimary, style = ConduitCodeTextStyle)
+            }
+        }
 
-    if (!state.isInstalling) {
-        ScreenButton(text = tr("Continue"), enabled = true, fullWidth = false, onClick = onContinue)
-        if (!status.isInstalled && status.installCommand != null) CommandBox(status.installCommand)
+        if (!state.isInstalling) {
+            ConduitAccentButton(
+                label = tr("Continue"),
+                onClick = onContinue,
+                modifier = Modifier.heightIn(min = 44.dp),
+            )
+            if (!status.isInstalled && status.installCommand != null) CommandBox(status.installCommand)
+        }
     }
 }
 
@@ -473,62 +628,112 @@ private fun CommandBox(command: String) {
     val view = LocalView.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("Or run this on the host:"), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
-        Row(Modifier.fillMaxWidth().borderedBox(ConduitColors.CardFill).padding(10.dp), verticalAlignment = Alignment.Top) {
-            SelectionContainer(Modifier.weight(1f)) {
-                Text(command, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        Row(
+            modifier = Modifier.fillMaxWidth().codeSurface().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+        ) {
+            SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(command, color = ConduitColors.TextPrimary, style = ConduitCodeTextStyle)
             }
-            IconButton(
+            ConduitCircleButton(
+                icon = ConduitIcons.Copy,
+                contentDescription = tr("Copy Command"),
+                tint = ConduitColors.Accent,
+                iconSize = 18.dp,
                 onClick = {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("command", command))
                     Haptics.success(view)
                 },
-                modifier = Modifier.size(44.dp),
-            ) {
-                Icon(ConduitIcons.Copy, tr("Copy Command"), tint = ConduitColors.Accent, modifier = Modifier.size(18.dp))
-            }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImageSwitchCard(image: BotScreenStatus.ImageSwitch, busy: Boolean, onApprove: () -> Unit, onKeep: () -> Unit) {
+    ScreenCard {
+        CardHeader(
+            icon = ConduitIcons.PackageBox,
+            title = tr("The bot's sandbox needs the desktop image"),
+            detail = trf(
+                "Its sandbox runs %s. The screen needs %s. Switching keeps its files; packages installed inside it come back on use.",
+                image.current,
+                image.target,
+            ),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+        ) {
+            ConduitAccentButton(
+                label = tr("Switch Image"),
+                enabled = !busy,
+                onClick = onApprove,
+                modifier = Modifier.heightIn(min = 44.dp),
+            )
+            ConduitAccentButton(
+                label = tr("Keep Current Image"),
+                style = AccentButtonStyle.TONAL,
+                enabled = !busy,
+                onClick = onKeep,
+                modifier = Modifier.heightIn(min = 44.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun ImageSwitchCard(image: BotScreenStatus.ImageSwitch, busy: Boolean, onApprove: () -> Unit, onKeep: () -> Unit) {
-    Message(
-        title = tr("The bot's sandbox needs the desktop image"),
-        detail = trf(
-            "Its sandbox runs %s. The screen needs %s. Switching keeps its files; packages installed inside it come back on use.",
-            image.current,
-            image.target,
-        ),
-        icon = ConduitIcons.PackageBox,
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        ScreenButton(text = tr("Switch Image"), enabled = !busy, fullWidth = false, onClick = onApprove)
-        ScreenButton(text = tr("Keep Current Image"), enabled = !busy, fill = null, fullWidth = false, onClick = onKeep)
-    }
-}
-
-@Composable
 private fun OffCard(blocker: String?, busy: Boolean, screenUse: BotScreenUse?, chatSessionIds: Set<String>, onStart: () -> Unit) {
-    Message(
-        title = tr("The screen is off"),
-        detail = tr("It starts when you start it here, and stops after a while nobody uses it."),
-        icon = ConduitIcons.Desktop,
-    )
-    if (blocker != null) Text(blocker, color = ConduitColors.Attention, style = MaterialTheme.typography.bodySmall)
-    else ScreenButton(text = tr("Start Screen"), icon = ConduitIcons.Play, enabled = !busy, onClick = onStart)
-    UseLine(screenUse, chatSessionIds)
+    ScreenCard {
+        CardHeader(
+            icon = ConduitIcons.Desktop,
+            title = tr("The screen is off"),
+            detail = tr("It starts when you start it here, and stops after a while nobody uses it."),
+        )
+        if (blocker != null) {
+            SettingsNoticeBanner(message = blocker)
+        } else {
+            ConduitAccentButton(
+                label = tr("Start Screen"),
+                icon = ConduitIcons.Play,
+                enabled = !busy,
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            )
+        }
+        UseLine(screenUse, chatSessionIds)
+    }
 }
 
 @Composable
 private fun ControlChip(state: BotScreenUiState, botLabel: String) {
-    val (dotColor, label) = when {
-        state.iHold -> ConduitColors.Destructive to tr("You're in control")
-        state.someoneElseHolds -> ConduitColors.Attention to tr("Someone else is in control")
-        else -> ConduitColors.Success to trf("%s is in control", botLabel)
+    val (tone, icon, label) = when {
+        state.iHold -> Triple(ConduitColors.Destructive, ConduitIcons.HandTap, tr("You're in control"))
+        state.someoneElseHolds -> Triple(ConduitColors.Attention, ConduitIcons.People, tr("Someone else is in control"))
+        else -> Triple(ConduitColors.Success, null, trf("%s is in control", botLabel))
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-        Text(label, color = ConduitColors.TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(tone.copy(alpha = 0.15f), CircleShape)
+            .border(0.5.dp, tone.copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(14.dp))
+        } else {
+            ConduitLiveDot(color = tone, size = 8.dp, pulsing = state.stream == BotScreenStream.Live, bordered = false)
+        }
+        Text(
+            text = label,
+            color = ConduitColors.TextPrimary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -576,13 +781,16 @@ private fun LiveView(
     ControlChip(state, botLabel)
 
     if (showsFullScreen) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 120.dp).borderedBox(ConduitColors.CardFill),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(ConduitIcons.Expand, contentDescription = null, tint = ConduitColors.TextSecondary, modifier = Modifier.size(18.dp))
-            Text(tr("Showing in full screen"), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        ConduitSettingsCard(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(ConduitIcons.Expand, contentDescription = null, tint = ConduitColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    Text(tr("Showing in full screen"), color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
     } else {
         viewer(Modifier.fillMaxWidth().aspectRatio(aspectRatio))
@@ -595,41 +803,46 @@ private fun LiveView(
 
     UseLine(screenUse, chatSessionIds)
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        ScreenButton(
-            text = if (state.iHold) tr("Hand Back") else tr("Take Over"),
+    Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        ConduitAccentButton(
+            label = if (state.iHold) tr("Hand Back") else tr("Take Over"),
             icon = if (state.iHold) ConduitIcons.HandBack else ConduitIcons.HandTap,
+            style = if (state.iHold) AccentButtonStyle.PRIMARY else AccentButtonStyle.DESTRUCTIVE,
             enabled = if (state.iHold) !state.busy else live,
-            fill = if (state.iHold) ConduitColors.Accent else ConduitColors.Destructive,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
             onClick = {
                 Haptics.tap(view)
                 scope.launch { if (state.iHold) model.handBack() else model.takeOver() }
             },
         )
-        IconButton(onClick = onOpenFullScreen, enabled = live, modifier = Modifier.size(44.dp)) {
-            Icon(ConduitIcons.Expand, tr("Full Screen"), tint = ConduitColors.TextPrimary.copy(alpha = if (live) 1f else 0.4f), modifier = Modifier.size(20.dp))
-        }
-        Box {
-            IconButton(onClick = { moreOpen = true }, enabled = !state.busy, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    ConduitIcons.EllipsisCircle,
-                    tr("More"),
-                    tint = ConduitColors.TextPrimary.copy(alpha = if (!state.busy) 1f else 0.4f),
-                    modifier = Modifier.size(22.dp),
+        ConduitControlCapsule {
+            ConduitCapsuleIconButton(
+                icon = ConduitIcons.Expand,
+                contentDescription = tr("Full Screen"),
+                enabled = live,
+                onClick = onOpenFullScreen,
+            )
+            Box {
+                ConduitCapsuleIconButton(
+                    icon = ConduitIcons.EllipsisCircle,
+                    contentDescription = tr("More"),
+                    enabled = !state.busy,
+                    onClick = { moreOpen = true },
                 )
-            }
-            ConduitDropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                if (state.someoneElseHolds) {
+                ConduitDropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                    if (state.someoneElseHolds) {
+                        DropdownMenuItem(
+                            text = { Text(tr("Hand Back for Them")) },
+                            colors = conduitMenuItemColors(),
+                            onClick = { moreOpen = false; scope.launch { model.handBack(force = true) } },
+                        )
+                    }
                     DropdownMenuItem(
-                        text = { Text(tr("Hand Back for Them")) },
-                        onClick = { moreOpen = false; scope.launch { model.handBack(force = true) } },
+                        text = { Text(tr("Stop Screen")) },
+                        colors = conduitMenuItemColors(destructive = true),
+                        onClick = { moreOpen = false; onStop() },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(tr("Stop Screen"), color = ConduitColors.Destructive) },
-                    onClick = { moreOpen = false; onStop() },
-                )
             }
         }
     }
@@ -642,6 +855,7 @@ private fun ScreenViewerFrame(
     model: BotScreenModel,
     state: BotScreenUiState,
     botLabel: String,
+    isFullScreen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -649,7 +863,7 @@ private fun ScreenViewerFrame(
     var resetZoom by remember(model) { mutableIntStateOf(0) }
     var webViewKey by remember(model) { mutableIntStateOf(0) }
     var rendererCrashed by remember(model) { mutableStateOf(false) }
-    val cornerRadius = 10.dp
+    val cornerRadius = if (isFullScreen) 0.dp else 10.dp
     val cornerRadiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     val screenLabel = trf("%s's Screen", botLabel)
 
@@ -681,16 +895,20 @@ private fun ScreenViewerFrame(
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(14.dp),
             ) {
                 Text(stream.reason, color = Color.White, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                ScreenButton(text = tr("Reconnect"), enabled = true, fullWidth = false) {
-                    if (rendererCrashed) {
-                        rendererCrashed = false
-                        isZoomed = false
-                        model.detach()
-                        webViewKey++
-                    } else {
-                        scope.launch { model.attach() }
-                    }
-                }
+                ConduitAccentButton(
+                    label = tr("Reconnect"),
+                    onClick = {
+                        if (rendererCrashed) {
+                            rendererCrashed = false
+                            isZoomed = false
+                            model.detach()
+                            webViewKey++
+                        } else {
+                            scope.launch { model.attach() }
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp),
+                )
             }
             BotScreenStream.Live -> Unit
         }
@@ -769,7 +987,7 @@ private fun BotScreenFullScreenOverlay(
             }
         }
         if (fullScreenTyping && state.iHold) {
-            Column(Modifier.fillMaxWidth().background(ConduitColors.Surface).padding(12.dp)) { typeBar(false) }
+            Column(Modifier.fillMaxWidth().background(ConduitColors.ComposerSurface).padding(ConduitSpacing.MD)) { typeBar(false) }
         }
     }
 }
@@ -819,6 +1037,8 @@ private fun FullScreenCircleButton(
     selected: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val reduceMotion = rememberReduceMotion()
+    val interactionSource = remember { MutableInteractionSource() }
     val alpha = if (enabled) 1f else 0.45f
     val bg = when {
         selected -> Color.White.copy(alpha = alpha)
@@ -827,43 +1047,26 @@ private fun FullScreenCircleButton(
     }
     val fg = (if (selected) Color.Black else Color.White).copy(alpha = alpha)
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick)
+        Modifier
+            .size(44.dp)
+            .conduitPressable(
+                interactionSource = interactionSource,
+                enabled = enabled,
+                reduceMotion = reduceMotion,
+            )
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = fg.copy(alpha = 0.16f)),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun ScreenButton(
-    text: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    fill: Color? = ConduitColors.Accent,
-    fullWidth: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val alpha = if (enabled) 1f else 0.45f
-    val contentColor = (if (fill != null) ConduitColors.markColorOn(fill) else ConduitColors.Accent).copy(alpha = alpha)
-    val surface = if (fill != null) {
-        Modifier.clip(RoundedCornerShape(12.dp)).background(fill.copy(alpha = alpha))
-    } else {
-        Modifier.borderedBox(ConduitColors.Surface, 12.dp)
-    }
-    Row(
-        modifier
-            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .heightIn(min = 44.dp)
-            .then(surface)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (fill != null) 16.dp else 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
-        Text(text, color = contentColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -876,7 +1079,16 @@ private fun ScreenTextField(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.borderedBox(ConduitColors.ComposerSurface, 12.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
+    val shape = RoundedCornerShape(ConduitRadius.ReplyChip)
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(shape)
+            .background(ConduitColors.ComposerSurface, shape)
+            .border(1.dp, ConduitColors.ComposerStroke, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
         if (value.isEmpty()) Text(placeholder, color = ConduitColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
         BasicTextField(
             value = value,
@@ -911,8 +1123,8 @@ private fun TypeBar(
         onTypedChange("")
         if (text.isNotEmpty()) model.type(text)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
             ScreenTextField(
                 value = typed,
                 onValueChange = onTypedChange,
@@ -921,24 +1133,41 @@ private fun TypeBar(
                 onSend = ::sendTyped,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onToggleSecret, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    if (secret) ConduitIcons.Eye else ConduitIcons.EyeOff,
-                    contentDescription = if (secret) tr("Show Typing") else tr("Hide Typing"),
-                    tint = ConduitColors.Accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            ScreenButton(text = tr("Send"), enabled = typed.isNotEmpty(), fill = null, fullWidth = false, onClick = ::sendTyped)
+            ConduitCircleButton(
+                icon = if (secret) ConduitIcons.Eye else ConduitIcons.EyeOff,
+                contentDescription = if (secret) tr("Show Typing") else tr("Hide Typing"),
+                tint = ConduitColors.Accent,
+                onClick = onToggleSecret,
+            )
+            ConduitAccentButton(
+                label = tr("Send"),
+                style = AccentButtonStyle.TONAL,
+                enabled = typed.isNotEmpty(),
+                onClick = ::sendTyped,
+                modifier = Modifier.heightIn(min = 44.dp),
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM), modifier = Modifier.fillMaxWidth()) {
             listOf(
                 BotScreenKey.Enter to tr("Return"),
                 BotScreenKey.Tab to tr("Tab"),
                 BotScreenKey.Backspace to tr("Delete"),
                 BotScreenKey.Escape to tr("Esc"),
             ).forEach { (key, label) ->
-                ScreenButton(label, enabled = true, fill = null, modifier = Modifier.weight(1f)) { model.press(key) }
+                ConduitGlassControl(
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    cornerRadius = 14.dp,
+                    onClick = { model.press(key) },
+                ) {
+                    Text(
+                        text = label,
+                        color = ConduitColors.TextPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Text(
@@ -946,7 +1175,7 @@ private fun TypeBar(
             color = ConduitColors.TextSecondary,
             style = MaterialTheme.typography.bodySmall,
         )
-        if (showSpacer) Spacer(Modifier.height(12.dp))
+        if (showSpacer) Spacer(Modifier.height(ConduitSpacing.MD))
     }
 }
 
@@ -966,8 +1195,22 @@ private fun BotScreenWebView(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val owner = LocalLifecycleOwner.current
     val page = remember(model) { WebBotScreenPage(model, scope) }
     var lastResetZoom by remember(page) { mutableIntStateOf(resetZoom) }
+
+    DisposableEffect(owner, page) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                page.webView?.let {
+                    it.onResume()
+                    it.resumeTimers()
+                }
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
 
     AndroidView(
         modifier = modifier,
@@ -979,26 +1222,35 @@ private fun BotScreenWebView(
                 isVerticalScrollBarEnabled = false
                 settings.apply {
                     javaScriptEnabled = true
-                    blockNetworkLoads = true
+                    blockNetworkLoads = false
+                    blockNetworkImage = false
                     loadsImagesAutomatically = true
                     allowFileAccess = false
                     allowContentAccess = false
-                    domStorageEnabled = false
+                    domStorageEnabled = true
                     setSupportZoom(false)
                     builtInZoomControls = false
-                    useWideViewPort = false
+                    useWideViewPort = true
                     loadWithOverviewMode = false
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?) = false
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                        if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                            Log.w(TAG, "viewer JS error line ${consoleMessage.lineNumber()}: ${consoleMessage.message()}")
+                        val level = consoleMessage.messageLevel()
+                        if (level == ConsoleMessage.MessageLevel.ERROR || level == ConsoleMessage.MessageLevel.WARNING) {
+                            Log.w(TAG, "viewer JS $level line ${consoleMessage.lineNumber()}: ${consoleMessage.message()}")
+                            if (level == ConsoleMessage.MessageLevel.ERROR) page.recordError(consoleMessage.message())
                         }
                         return true
                     }
                 }
                 webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                        if (request.url.path == "/favicon.ico") {
+                            WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        } else {
+                            WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                         onRenderProcessGone()
@@ -1009,10 +1261,13 @@ private fun BotScreenWebView(
                 addJavascriptInterface(page, JS_BRIDGE_NAME)
                 page.webView = this
                 onResume()
+                resumeTimers()
                 val raw = ctx.assets.open("botscreen/viewer.html").bufferedReader().use { it.readText() }
-                loadDataWithBaseURL("https://conduit.invalid/", buildBotScreenHtml(raw), "text/html", "utf-8", null)
+                loadDataWithBaseURL(BOT_SCREEN_BASE_URL, buildBotScreenHtml(raw), "text/html", "utf-8", null)
             }
-            BotScreenZoomContainer(ctx, webView)
+            BotScreenZoomContainer(ctx, webView).apply {
+                onViewportResized = { page.syncViewport() }
+            }
         },
         update = { container ->
             container.oneFingerPans = oneFingerPans
@@ -1027,6 +1282,7 @@ private fun BotScreenWebView(
             val view = container.webView
             page.gone()
             container.onZoomChanged = null
+            container.onViewportResized = null
             container.removeView(view)
             view.removeJavascriptInterface(JS_BRIDGE_NAME)
             view.stopLoading()
@@ -1044,12 +1300,24 @@ internal fun buildBotScreenHtml(rawHtml: String): String =
 
 private const val TAG = "BotScreen"
 private const val JS_BRIDGE_NAME = "ConduitBotScreen"
+private const val BOT_SCREEN_BASE_URL = "https://appassets.androidplatform.net/"
 private val mainHandler = Handler(Looper.getMainLooper())
 
 internal const val BOT_SCREEN_SHIM =
     "window.webkit={messageHandlers:{screen:{postMessage:function(o){$JS_BRIDGE_NAME.post(JSON.stringify(o));}}}};" +
         "try{delete window.VideoDecoder;}catch(e){}" +
-        "if(typeof window.VideoDecoder==='function'){try{window.VideoDecoder.isConfigSupported=function(){return Promise.resolve({supported:false});};}catch(e){}}"
+        "if(typeof window.VideoDecoder==='function'){try{window.VideoDecoder.isConfigSupported=function(){return Promise.resolve({supported:false});};}catch(e){}}" +
+        "try{var d=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(d&&d.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){if(typeof v==='string')v=v.replace(/^data:\\s+/i,'data:');d.set.call(this,v);}});}}catch(e){}" +
+        "window.onerror=function(m,s,l){console.error('viewer error: '+m+(l?' @'+l:''));};" +
+        "window.addEventListener('unhandledrejection',function(e){console.error('viewer rejection: '+(e&&e.reason&&e.reason.message||e&&e.reason||e));});"
+
+private const val VIEWPORT_SYNC_JS =
+    "(function(){window.dispatchEvent(new Event('resize'));" +
+        "var s=document.getElementById('screen');if(!s)return;" +
+        "var r=s.getBoundingClientRect(),c=s.querySelector('canvas');" +
+        "if(r.width>0&&r.height>0&&c&&(c.style.width==='0px'||c.style.height==='0px')){" +
+        "s.style.width=Math.max(1,Math.floor(r.width)-1)+'px';" +
+        "requestAnimationFrame(function(){s.style.width='';});}})()"
 
 internal class WebBotScreenPage(
     private val model: BotScreenModel,
@@ -1060,10 +1328,31 @@ internal class WebBotScreenPage(
     @Volatile var webView: WebView? = null
     @Volatile private var ready = false
     @Volatile private var gone = false
+    @Volatile private var pendingViewportSync = false
+    @Volatile private var lastError: String? = null
+
+    fun recordError(message: String) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty() || trimmed.contains("Failed to load resource: the server responded with a status of 403")) return
+        lastError = trimmed
+    }
+
+    fun syncViewport() {
+        postToMain(Runnable {
+            if (gone) return@Runnable
+            if (ready) {
+                pendingViewportSync = false
+                webView?.let { evalJs(it, VIEWPORT_SYNC_JS) }
+            } else {
+                pendingViewportSync = true
+            }
+        })
+    }
 
     fun gone(crashed: Boolean = false) {
         gone = true
         ready = false
+        pendingViewportSync = false
         if (crashed) model.pageRenderProcessGone(this) else model.pageGone(this)
         webView = null
     }
@@ -1085,13 +1374,20 @@ internal class WebBotScreenPage(
         when (message) {
             BotScreenPageMessage.Ready -> {
                 ready = true
+                if (pendingViewportSync) {
+                    pendingViewportSync = false
+                    webView?.let { evalJs(it, VIEWPORT_SYNC_JS) }
+                }
                 scope.launch { if (!gone) model.pageReady(this@WebBotScreenPage) }
             }
             is BotScreenPageMessage.Send -> model.pageSent(message.base64, message.stream)
-            is BotScreenPageMessage.Connected -> model.pageConnected(message.stream)
+            is BotScreenPageMessage.Connected -> {
+                model.pageConnected(message.stream)
+                syncViewport()
+            }
             is BotScreenPageMessage.Close -> model.pageClosedStream(message.stream)
             is BotScreenPageMessage.Failed -> model.pageFailed(message.reason, message.stream)
-            is BotScreenPageMessage.Disconnected -> Unit
+            is BotScreenPageMessage.Disconnected -> model.pageDisconnected(message.clean, message.stream, lastError)
         }
     }
 
@@ -1099,7 +1395,10 @@ internal class WebBotScreenPage(
         postToMain(Runnable { if (!gone && ready) webView?.let { evalJs(it, script) } })
     }
 
-    override fun startStream(viewOnly: Boolean, tag: Int) = call("conduitScreen.start({viewOnly: $viewOnly, stream: $tag})")
+    override fun startStream(viewOnly: Boolean, tag: Int) {
+        lastError = null
+        call("conduitScreen.start({viewOnly: $viewOnly, stream: $tag})")
+    }
     override fun streamOpened() = call("conduitScreen.opened()")
     override fun streamData(base64: String) = call("conduitScreen.data('$base64')")
     override fun streamClosed(code: Int) = call("conduitScreen.closed($code, '')")

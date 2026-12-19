@@ -337,6 +337,44 @@ class BotScreenTest {
     }
 
     @Test
+    fun `stream buffer default piece size is 64 KB and splits larger payloads`() {
+        assertEquals(64 * 1024, BotScreenStreamBuffer.DEFAULT_PIECE_BYTES)
+        val buffer = BotScreenStreamBuffer()
+        val payload = ByteArray(BotScreenStreamBuffer.DEFAULT_PIECE_BYTES * 2 + 10) { it.toByte() }
+        buffer.append(payload)
+        val pieces = buffer.markOpenedAndDrain()
+        assertEquals(3, pieces.size)
+        val reassembled = pieces.flatMap { java.util.Base64.getDecoder().decode(it).toList() }.toByteArray()
+        assertTrue(payload.contentEquals(reassembled))
+    }
+
+    @Test
+    fun `unclean page disconnect transitions to Lost while clean disconnect is benign`() = runBlocking {
+        val host = FakeHost(); val page = FakePage(); val model = model(host)
+        model.load(); model.pageReady(page)
+        model.pageConnected(page.tag)
+        assertEquals(BotScreenStream.Live, model.state.value.stream)
+
+        // Clean disconnect stays benign.
+        model.pageDisconnected(clean = true, tag = page.tag, reason = "ignored")
+        assertEquals(BotScreenStream.Live, model.state.value.stream)
+
+        // Stale tag is ignored.
+        model.pageDisconnected(clean = false, tag = page.tag + 1, reason = "stale")
+        assertEquals(BotScreenStream.Live, model.state.value.stream)
+
+        // Unclean disconnect with a reason surfaces it and detaches the socket.
+        model.pageDisconnected(clean = false, tag = page.tag, reason = "RFB failure: unsupported")
+        assertEquals(BotScreenStream.Lost("RFB failure: unsupported"), model.state.value.stream)
+        assertTrue(host.sockets[0].closed)
+
+        // Unclean disconnect with blank reason falls back to the generic lost message.
+        model.attach()
+        model.pageDisconnected(clean = false, tag = page.tag, reason = "   ")
+        assertEquals(BotScreenStream.Lost("The screen's stream was lost."), model.state.value.stream)
+    }
+
+    @Test
     fun `synchronous onOpen inside opener still delivers streamOpened after socket is bound`() = runBlocking {
         val host = FakeHost().apply { openSynchronously = true }
         val page = FakePage()
