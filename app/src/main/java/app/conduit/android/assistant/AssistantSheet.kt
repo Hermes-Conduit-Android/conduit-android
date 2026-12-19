@@ -37,6 +37,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.*
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.*
+import app.conduit.android.phone.PhoneAutoAdded
+import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.*
 import app.conduit.android.proto.Role as MessageRole
 import app.conduit.android.ui.*
@@ -71,9 +73,18 @@ internal data class AssistantStageState(
     val canAttachScreenshot: Boolean = false, val canAttachText: Boolean = false, val attachScreenshot: Boolean = false,
     val attachText: Boolean = false, val systemContextBlocked: Boolean = false, val waitingForContext: Boolean = false,
     val draft: String = "", val sendingPrompt: Boolean = false, val speakTypedReplies: Boolean = false,
+    val phoneChangePrompt: PhoneChangePrompt? = null, val phoneChangeWaiting: Int = 0,
+    val phoneAutoAdded: PhoneAutoAdded? = null,
 ) {
     val isAutoMuted: Boolean get() = dictationPhase == AssistantDictationPhase.Speaking
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
+    private val pendingApproval: Approval? get() = chatState.approval?.takeIf { !lockScreenMode && it.status == ApprovalStatus.Pending }
+    val hasPendingConfirmation: Boolean get() = !lockScreenMode && (phoneChangePrompt != null || pendingApproval != null)
+    val draftMatchesConfirmation: Boolean
+        get() = !lockScreenMode && !(attachText && canAttachText) && !(attachScreenshot && canAttachScreenshot) && when {
+            phoneChangePrompt != null -> parsePhoneConfirmation(draft, phoneChangePrompt.change) != null
+            else -> pendingApproval?.let { parseApprovalConfirmation(draft, it) != null } == true
+        }
 }
 
 internal data class AssistantStageActions(
@@ -83,6 +94,8 @@ internal data class AssistantStageActions(
     val onModeChange: (AssistantMode) -> Unit = {}, val onClose: () -> Unit = {},
     val onDraftChange: (String) -> Unit = {}, val onToggleSpeakTyped: () -> Unit = {},
     val onSubmitTyped: () -> Unit = {}, val onStopChat: () -> Unit = {},
+    val onAnswerPhoneChange: (Boolean) -> Unit = {}, val onUndoAutoAdded: () -> Unit = {},
+    val onDismissAutoAdded: () -> Unit = {}, val onAnswerApproval: (String) -> Unit = {},
 )
 
 @Composable
@@ -161,11 +174,38 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         return
     }
     val chat = session.chat
+    val view = LocalView.current
     val state by chat.state.collectAsStateWithLifecycle()
     val roster by chat.botRoster.collectAsStateWithLifecycle()
     val rosterByName = remember(roster) { roster.associateBy { it.name } }
     val prefs = app.assistantPrefs
     val lock = activity.lockScreenMode
+    val phoneController = app.phoneSyncController
+    val phoneUi by phoneController.uiState.collectAsStateWithLifecycle()
+    val phonePrompts by phoneController.prompts.collectAsStateWithLifecycle()
+    val phoneAutoAdded by phoneController.autoAdded.collectAsStateWithLifecycle()
+    val onBoundDashboard = phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
+    val pendingPhonePrompt = if (onBoundDashboard) phonePrompts.firstOrNull() else null
+    val visiblePhone = if (lock) null else pendingPhonePrompt
+    val visibleAutoAdded = if (onBoundDashboard && !lock) phoneAutoAdded else null
+    val canCheckPhoneChanges = !lock && onBoundDashboard && phoneUi.preferences.takesChanges
+    LaunchedEffect(visibleAutoAdded?.id) { visibleAutoAdded?.let { delay(8_000L); phoneController.dismissAutoAdded(it) } }
+    LaunchedEffect(chat, state.busy, canCheckPhoneChanges) {
+        if (!canCheckPhoneChanges) return@LaunchedEffect
+        if (!state.busy) { phoneController.checkPendingChanges(); return@LaunchedEffect }
+        delay(2_000L)
+        while (true) { if (phoneController.prompts.value.isEmpty()) phoneController.checkPendingChanges(); delay(4_000L) }
+    }
+    val pendingApproval = state.approval?.takeIf { !lock && it.status == ApprovalStatus.Pending }
+    val confirmationKey: Any? = visiblePhone?.id?.let { "p:$it" } ?: pendingApproval
+    val latestConfirm = rememberUpdatedState<(String) -> Boolean>({ raw ->
+        val approved = when {
+            visiblePhone != null -> parsePhoneConfirmation(raw, visiblePhone.change)?.also { phoneController.answerChange(visiblePhone, it) }
+            pendingApproval != null -> parseApprovalConfirmation(raw, pendingApproval)?.let { chat.answerApproval(it); it != "deny" }
+            else -> null
+        }
+        if (approved != null) { if (approved) Haptics.success(view) else Haptics.selection(view); true } else false
+    })
     var mode by remember(chat, lock) { mutableStateOf(if (!lock && prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice) }
     val store = activity.contextStore
     val snapshot = rememberAssistantContextSnapshot(store, activity.token)
@@ -209,10 +249,11 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         }
     }
     val controller = remember(chat, mode) {
-        if (mode == AssistantMode.Voice) AssistantDictationController.create(context, app.voicePrefs, { app.voiceBackend }, voicePort, { DictationCustomWords.load(context) }) { app.readAloud.stop() }
+        if (mode == AssistantMode.Voice) AssistantDictationController.create(context, app.voicePrefs, { app.voiceBackend }, voicePort, { DictationCustomWords.load(context) }, { app.readAloud.stop() }) { latestConfirm.value(it) }
         else null
     }
     dictationRef = controller
+    LaunchedEffect(controller, confirmationKey) { controller?.setConfirmationKey(confirmationKey) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasMicPermission = granted
@@ -285,6 +326,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             controller?.level ?: 0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
+            pendingPhonePrompt, if (pendingPhonePrompt != null) phonePrompts.size else 0, visibleAutoAdded,
         ),
         AssistantStageActions(
             onToggleScreenshot = {
@@ -309,15 +351,18 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
             onSubmitTyped = {
                 val q = draft.trim()
-                if (q.isNotEmpty() || useText || useShot) {
+                if (q.isNotEmpty() && !useText && !useShot && latestConfirm.value(q)) {
+                    draft = ""
+                } else if (!state.busy && (q.isNotEmpty() || useText || useShot)) {
                     priorReplyId = lastAssistant?.id ?: ""
-                    activity.sendPrompt(q, useText, useShot, onSent = {
-                        draft = ""
-                        clearContext()
-                    })
+                    activity.sendPrompt(q, useText, useShot, onSent = { draft = ""; clearContext() })
                 }
             },
             onStopChat = chat::stop,
+            onAnswerPhoneChange = { ok -> if (!lock) pendingPhonePrompt?.let { phoneController.answerChange(it, ok) } },
+            onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
+            onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },
+            onAnswerApproval = chat::answerApproval,
         ),
         headerLeading = { BotPictureFace(rosterByName[session.profile] ?: BotProfile(name = session.profile), 28.dp, pictures) },
         profileSwitcher = if (canSwitchProfile) {
@@ -335,7 +380,7 @@ internal fun AssistantReadyStage(
 ) {
     val context = LocalContext.current; val view = LocalView.current
     val motion = LocalAssistantTriggerMotion.current; val reduce = state.reduceMotion
-    val needsAttention = state.chatState.approval?.status == ApprovalStatus.Pending ||
+    val needsAttention = (state.lockScreenMode && (state.chatState.approval?.status == ApprovalStatus.Pending || state.phoneChangePrompt != null)) ||
         state.chatState.clarifies.any { it.needsAnswer } || state.chatState.inputPrompts.any { it.isAnswerable }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
@@ -373,6 +418,11 @@ internal fun AssistantReadyStage(
         if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
 
         AssistantConversationStream(state, actions.onOpenInConduit)
+        if (!state.lockScreenMode) {
+            state.phoneAutoAdded?.let { PhoneAutoAddedBanner(it, actions.onUndoAutoAdded, actions.onDismissAutoAdded) }
+            state.phoneChangePrompt?.let { PhoneChangeCard(it, maxOf(1, state.phoneChangeWaiting), actions.onAnswerPhoneChange) }
+            state.chatState.approval?.let { ApprovalCard(it, actions.onAnswerApproval) }
+        }
         if (state.mode == AssistantMode.Voice) DictationOrbDock(state, actions, motion) else AssistantKeyboardComposer(state, actions, motion)
     }
 }
@@ -466,7 +516,10 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
         }
     }
     val hasContent = messages.isNotEmpty() || showPending || liveWords.isNotBlank() || showThinking || showTranscribing
-    Box(Modifier.fillMaxWidth().heightIn(min = if (hasContent) 72.dp else 28.dp, max = if (voice) 300.dp else 240.dp).nestedScroll(swipeNested).conduitSoftEdgeFade(top = 44.dp, bottom = 10.dp), contentAlignment = Alignment.BottomStart) {
+    val hasCard = !state.lockScreenMode && (state.phoneChangePrompt != null || state.chatState.approval != null || state.phoneAutoAdded != null)
+    val minHeight = if (hasContent) 72.dp else if (hasCard) 0.dp else 28.dp
+    val maxHeight = if (hasCard) (if (voice) 180.dp else 120.dp) else if (voice) 300.dp else 240.dp
+    Box(Modifier.fillMaxWidth().heightIn(min = minHeight, max = maxHeight).nestedScroll(swipeNested).conduitSoftEdgeFade(top = 44.dp, bottom = 10.dp), contentAlignment = Alignment.BottomStart) {
         Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD, Alignment.Bottom)) {
             messages.forEachIndexed { i, msg ->
                 when (msg.role) {
@@ -535,7 +588,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
         phase == AssistantDictationPhase.Thinking -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Hermes is thinking"))
         phase == AssistantDictationPhase.Transcribing -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Transcribing"))
         warmingUp -> Triple(LiquidOrbState.LISTENING, 0.65f, tr("Starting microphone…"))
-        listeningLive -> Triple(LiquidOrbState.LISTENING, 1.0f, tr("Listening"))
+        listeningLive -> Triple(LiquidOrbState.LISTENING, 1.0f, if (state.hasPendingConfirmation) tr("Listening · Say yes or no") else tr("Listening"))
         state.isManuallyMuted -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Mic muted"))
         else -> Triple(LiquidOrbState.IDLE, 0.78f, tr("Tap mic to speak"))
     }
@@ -620,25 +673,27 @@ private fun AssistantKeyboardComposer(state: AssistantStageState, actions: Assis
     val view = LocalView.current; val focusRequester = remember { FocusRequester() }; val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
     val busy = state.chatState.busy
-    val sendEnabled = busy || (!state.sendingPrompt && (state.draft.isNotBlank() || (state.attachText && state.canAttachText) || (state.attachScreenshot && state.canAttachScreenshot)))
+    val confirmWithDraft = busy && state.hasPendingConfirmation && state.draft.isNotBlank()
+    val showStop = busy && !confirmWithDraft
+    val sendEnabled = showStop || (!state.sendingPrompt && if (confirmWithDraft) state.draftMatchesConfirmation else state.draft.isNotBlank() || (state.attachText && state.canAttachText) || (state.attachScreenshot && state.canAttachScreenshot))
     val sendAlpha by animateFloatAsState(if (sendEnabled) 1f else 0.45f, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendAlpha")
-    val sendFill by animateColorAsState(if (busy) ConduitColors.Error else ConduitColors.Accent, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendFill")
+    val sendFill by animateColorAsState(if (showStop) ConduitColors.Error else ConduitColors.Accent, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendFill")
     val shape = RoundedCornerShape(ConduitRadius.Composer)
 
     Column(Modifier.fillMaxWidth().triggerChrome(motion, state.reduceMotion, 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
         Row(Modifier.fillMaxWidth().clip(shape).background(ConduitColors.ComposerSurface, shape).border(1.dp, ConduitColors.ComposerStroke, shape).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ComposerButton(Icons.Outlined.Mic, 19.dp, ConduitColors.CardFill, ConduitColors.TextSecondary, tr("Voice"), state.reduceMotion) { Haptics.tap(view); actions.onModeChange(AssistantMode.Voice) }
             Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp)) {
-                if (state.draft.isEmpty()) Text(tr("Ask anything…"), style = MaterialTheme.typography.bodyLarge, color = ConduitColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (state.draft.isEmpty()) Text(if (state.hasPendingConfirmation) tr("Type yes or no…") else tr("Ask anything…"), style = MaterialTheme.typography.bodyLarge, color = ConduitColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     value = state.draft, onValueChange = actions.onDraftChange, modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ConduitColors.TextPrimary), cursorBrush = SolidColor(ConduitColors.Accent), maxLines = 4,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (sendEnabled && !busy) { Haptics.tap(view); actions.onSubmitTyped() } }),
+                    keyboardActions = KeyboardActions(onSend = { if (sendEnabled && !showStop) { Haptics.tap(view); actions.onSubmitTyped() } }),
                 )
             }
-            ComposerButton(if (busy) ConduitIcons.Stop else ConduitIcons.Send, 17.dp, sendFill, if (busy) Color.White else ConduitColors.OnAccent, if (busy) tr("Stop") else tr("Send"), state.reduceMotion, sendEnabled, sendAlpha) {
-                Haptics.tap(view); if (busy) actions.onStopChat() else actions.onSubmitTyped()
+            ComposerButton(if (showStop) ConduitIcons.Stop else ConduitIcons.Send, 17.dp, sendFill, if (showStop) Color.White else ConduitColors.OnAccent, if (showStop) tr("Stop") else tr("Send"), state.reduceMotion, sendEnabled, sendAlpha) {
+                Haptics.tap(view); if (showStop) actions.onStopChat() else actions.onSubmitTyped()
             }
         }
         SwipeUpConduitHint(state.reduceMotion, actions.onOpenInConduit)

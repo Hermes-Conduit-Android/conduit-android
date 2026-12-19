@@ -1,0 +1,71 @@
+package app.conduit.android.assistant
+
+import app.conduit.android.data.AppStrings
+import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeFields
+import app.conduit.android.proto.Approval
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class AssistantConfirmationTest {
+    @Before fun setUp() { AppStrings.resolver = null }
+    @After fun tearDown() { AppStrings.resolver = null }
+
+    private val timerChange = PhoneChange(
+        id = "chg-timer-1",
+        kind = PhoneChange.Kind.SET_TIMER,
+        fields = PhoneChangeFields(seconds = 300),
+    )
+
+    private val cancelAlarmChange = PhoneChange(
+        id = "chg-alarm-cancel",
+        kind = PhoneChange.Kind.CANCEL_ALARM,
+        alarmId = "alarm-1",
+    )
+
+    private fun approval(choices: List<String>? = listOf("once", "session", "always", "deny")) = Approval(
+        sessionId = "s1",
+        requestId = "req-1",
+        command = "rm -rf build",
+        description = "Clean build directory",
+        choices = choices,
+    )
+
+    @Test fun `timer phone change parses affirmative negative curly apostrophe and verb phrases`() {
+        for (phrase in listOf("yes", "Yes.", "  Yeah! ", "y", "ok", "Confirm", "Allow", "Start", "Start it.", "Start the timer!", "Yes, please.")) {
+            assertEquals("expected approve for '$phrase'", true, parsePhoneConfirmation(phrase, timerChange))
+        }
+        for (phrase in listOf("no", "No.", "n", "Not now", "Cancel", "Deny", "Don't.", "Don\u2019t.", "Never mind!", "No, thanks.")) {
+            assertEquals("expected deny for '$phrase'", false, parsePhoneConfirmation(phrase, timerChange))
+        }
+        for (phrase in listOf("", "   ", "Actually make it 10 minutes", "Yes, and set another one", "Start a 10 minute timer", "No, make it 3 minutes")) {
+            assertNull("expected null for '$phrase'", parsePhoneConfirmation(phrase, timerChange))
+        }
+    }
+
+    @Test fun `cancel alarm card avoids bare cancel ambiguity`() {
+        assertNull(parsePhoneConfirmation("cancel", cancelAlarmChange))
+        assertNull(parsePhoneConfirmation("Cancel.", cancelAlarmChange))
+        assertEquals(true, parsePhoneConfirmation("Cancel alarm", cancelAlarmChange))
+        assertEquals(true, parsePhoneConfirmation("Yes", cancelAlarmChange))
+        assertEquals(false, parsePhoneConfirmation("Not now", cancelAlarmChange))
+    }
+
+    @Test fun `approval card parses once session always deny and respects offered choices`() {
+        val full = approval()
+        assertEquals("once", parseApprovalConfirmation("Yes.", full))
+        assertEquals("once", parseApprovalConfirmation("Once", full))
+        assertEquals("session", parseApprovalConfirmation("This session", full))
+        assertEquals("always", parseApprovalConfirmation("Always", full))
+        assertEquals("deny", parseApprovalConfirmation("No", full))
+        assertEquals("deny", parseApprovalConfirmation("Cancel", full))
+
+        val restricted = approval(choices = listOf("once", "deny"))
+        assertEquals("once", parseApprovalConfirmation("Yes", restricted))
+        assertNull(parseApprovalConfirmation("Always", restricted))
+        assertNull(parseApprovalConfirmation("This session", restricted))
+        assertEquals("deny", parseApprovalConfirmation("Deny", restricted))
+    }
+}
