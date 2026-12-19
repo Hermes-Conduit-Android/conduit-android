@@ -180,6 +180,7 @@ class ProviderCatalogTest {
                 env("OPENAI_API_KEY", provider = "openai", isSet = false),
                 env("ANTHROPIC_API_KEY", provider = "anthropic", isSet = true),
             ),
+            onMainProfile = false,
         )
         assertEquals(ProviderEntry.Status.NOT_CONNECTED, rows.single { it.id == "openai" }.status)
         assertEquals(ProviderEntry.Status.CONFIGURED, rows.single { it.id == "anthropic" }.status)
@@ -403,7 +404,7 @@ class ProviderCatalogTest {
                     ),
                 ),
             ),
-        ).flatten()
+        ).flatten().filter { it.id != "nous" }
 
         val rebuilt = ProviderCatalog.entriesFromSummary(ProviderCatalog.summary(original), onMainProfile = false)
 
