@@ -60,6 +60,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     // send
     var sendError: Throwable? = null
+    var sendHandler: (suspend (id: String, text: String, images: List<String>, submissionId: String?) -> Unit)? = null
     val sendCalls = mutableListOf<Pair<String, String>>()   // (id, text)
     val sendImages = mutableListOf<List<String>>()   // the staged picture paths of each send
     val queuedSendImages = mutableListOf<List<String>>()   // the same, for each queued send
@@ -225,7 +226,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return createSessionResult
     }
 
-    override suspend fun resume(stored: String, profile: String?): Resumed {
+    override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
         resumeCalls += stored
         resumeProfiles += profile
         // A turn that ends while the answer is on its way: the phone's event
@@ -244,15 +245,28 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return Resumed(ChatIds(live = "live-$stored", stored = stored), resumeMessages, resumeRunning)
     }
 
-    override suspend fun send(id: String, text: String, images: List<String>) {
+    val sendSubmissionIds = mutableListOf<String?>()
+    val queuedSendSubmissionIds = mutableListOf<String?>()
+
+    override suspend fun send(
+        id: String,
+        text: String,
+        images: List<String>,
+        submissionId: String?,
+        expectedGeneration: Int?,
+        profile: String?,
+    ) {
         sendCalls += id to text
         sendImages += images
+        sendSubmissionIds += submissionId
+        sendHandler?.invoke(id, text, images, submissionId)
         sendError?.let { throw it }
     }
 
-    override suspend fun sendQueued(id: String, text: String, images: List<String>) {
+    override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) {
         queuedSendCalls += id to text
         queuedSendImages += images
+        queuedSendSubmissionIds += submissionId
         if (queuedSendErrors.isNotEmpty()) queuedSendErrors.removeAt(0)?.let { throw it }
         queuedSendError?.let { throw it }
     }

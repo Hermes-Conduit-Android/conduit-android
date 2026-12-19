@@ -282,4 +282,25 @@ class NotificationAutoDismissTest {
         relay.clearQuestion("mira", "Q42")
         assertFalse(relayQId in activeIds())
     }
+
+    @Test
+    fun clearForWorkstreamCancelsTaggedOutboxNotifications() {
+        val notifier = PushNotifier(context, InMemoryPushStore(), MemorySeenStore(), dashboardIdProvider = { "dash-w" })
+        val entry = app.conduit.android.ui.HeldSends.Held(
+            id = "outbox-ws-1",
+            text = "retry me",
+            mode = app.conduit.android.ui.HeldSendMode.Send,
+            profile = "mira",
+            dashboard = "https://a.example",
+            dashboardId = "dash-w",
+        )
+        assertTrue(notifier.postOutboxFailure("ws-session-1", entry, "refused"))
+        val expectedTag = PushNotifier.outboxFailureTag(entry.id)
+        assertTrue(manager.activeNotifications.any { it.id == PushNotifier.OUTBOX_FAILURE_NOTIFICATION_ID && it.tag == expectedTag })
+
+        // Fresh PushNotifier simulates process death; clearForWorkstream must preserve tags and cancel the outbox alert.
+        val restarted = PushNotifier(context, InMemoryPushStore(), MemorySeenStore(), dashboardIdProvider = { "dash-w" })
+        restarted.clearForWorkstream("mira", "W1", sessionIds = listOf("ws-session-1"), includeWorkWait = true)
+        assertFalse(manager.activeNotifications.any { it.id == PushNotifier.OUTBOX_FAILURE_NOTIFICATION_ID && it.tag == expectedTag })
+    }
 }

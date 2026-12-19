@@ -322,6 +322,10 @@ object Parse {
             } else {
                 null
             }
+            val submissionId = nonBlank(stringOf(obj["submission_id"]))
+                ?: nonBlank(stringOf(obj["submissionId"]))
+                ?: nonBlank(stringOf(metadata?.get("submission_id")))
+                ?: nonBlank(stringOf(metadata?.get("submissionId")))
             val incoming = ChatMessage(
                 id = id,
                 role = role,
@@ -335,6 +339,7 @@ object Parse {
                     ?: if (isSteerRow && role == Role.User) STEER_KIND
                     else if (isRefusedRow && role == Role.User) CONTENT_REFUSED_KIND
                     else null,
+                submissionId = submissionId,
             )
 
             // Hermes stores a turn's steps as several assistant rows with the

@@ -130,13 +130,20 @@ interface ConduitConnection {
      * [profile] is the chat's own profile when it isn't the dashboard's (a
      * bot's chat lives in the bot profile's state.db).
      */
-    suspend fun resume(stored: String, profile: String? = null): Resumed
+    suspend fun resume(stored: String, profile: String? = null, expectedGeneration: Int? = null): Resumed
 
     /** `prompt.submit {session_id (live), text[, attachments]}`; [images] are the staged picture paths. */
-    suspend fun send(id: String, text: String, images: List<String> = emptyList())
+    suspend fun send(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+        expectedGeneration: Int? = null,
+        profile: String? = null,
+    )
 
     /** `prompt.submit {session_id, text, queued: true}`: the next turn, after the running one. */
-    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList())
+    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null)
 
     /** `session.redirect {session_id, text[, execution_generation]}`: steer the running turn. */
     suspend fun redirect(id: String, text: String): RedirectOutcome
@@ -481,11 +488,18 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun createSessionIn(cwd: String, profile: String?): ChatIds =
         inner.createSessionIn(cwd, profile)
-    override suspend fun resume(stored: String, profile: String?): Resumed =
-        inner.resume(stored, profile)
-    override suspend fun send(id: String, text: String, images: List<String>) = inner.send(id, text, images)
-    override suspend fun sendQueued(id: String, text: String, images: List<String>) =
-        inner.sendQueued(id, text, images)
+    override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed =
+        inner.resume(stored, profile, expectedGeneration)
+    override suspend fun send(
+        id: String,
+        text: String,
+        images: List<String>,
+        submissionId: String?,
+        expectedGeneration: Int?,
+        profile: String?,
+    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile)
+    override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) =
+        inner.sendQueued(id, text, images, submissionId)
     override suspend fun redirect(id: String, text: String): RedirectOutcome = inner.redirect(id, text)
     override suspend fun busyInputMode(): BusyInputMode = inner.busyInputMode()
     override suspend fun react(id: String, target: ReactionTarget, emoji: String?): ReactionResult =
