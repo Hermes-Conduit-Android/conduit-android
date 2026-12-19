@@ -210,10 +210,6 @@ class ChatViewModel(
     @Volatile
     private var hasResumed = source == null
 
-    /** Staged image paths whose remote `image.detach` failed after a send failure. */
-    private val pendingDetachImages = LinkedHashSet<String>()
-    private val pendingDetachLock = Any()
-
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
     private var runningInboxCheckJob: Job? = null
 
@@ -1326,6 +1322,7 @@ class ChatViewModel(
         val target = ids.live ?: ids.stored
         viewModelScope.launch {
             try {
+                flushPendingDetaches(target)
                 val outcome = connection.redirect(target, outbound)
                 if (outcome == RedirectOutcome.Rejected) {
                     try {
@@ -1428,6 +1425,7 @@ class ChatViewModel(
         val target = ids.live ?: ids.stored
         viewModelScope.launch {
             try {
+                flushPendingDetaches(target)
                 connection.interrupt(target)
                 try {
                     submitTurn(target, outbound)
@@ -1596,7 +1594,7 @@ class ChatViewModel(
                     is AttachmentTooLarge, is PendingDetachException -> t.message.orEmpty()
                     else -> trf("Attachment failed: %s", reason(t))
                 }
-                val errorText = if (t !is PendingDetachException && (failedDetaches.isNotEmpty() || hasPendingDetaches())) {
+                val errorText = if (t !is PendingDetachException && (failedDetaches.isNotEmpty() || hasPendingDetaches(target))) {
                     "$baseError ${tr("Couldn't clear the failed image from the server. Later messages are paused until it clears.")}"
                 } else {
                     baseError
@@ -1688,20 +1686,28 @@ class ChatViewModel(
         return StagedUploads(references, images)
     }
 
-    private fun hasPendingDetaches(): Boolean = synchronized(pendingDetachLock) { pendingDetachImages.isNotEmpty() }
+    private fun pendingDetachKeys(target: String): Set<DetachKey> {
+        val dashboard = dashboardIdProvider().orEmpty()
+        val profileKey = activeProfile.trim().lowercase()
+        return trackedSessionIds(target).mapTo(LinkedHashSet()) { DetachKey(dashboard, profileKey, it) }
+    }
+
+    private fun hasPendingDetaches(target: String): Boolean =
+        PendingImageDetaches.paths(connection, pendingDetachKeys(target)).isNotEmpty()
 
     /** Attempts `image.detach` for [paths]; keeps any that fail so later prompts cannot pick them up. */
     private suspend fun detachOrRemember(target: String, paths: Collection<String>): List<String> {
         if (paths.isEmpty() || target.isBlank()) return emptyList()
         val liveTarget = ids.live ?: target
+        val keys = pendingDetachKeys(target) + pendingDetachKeys(liveTarget)
         val failed = mutableListOf<String>()
         withContext(NonCancellable) {
             for (path in paths) {
                 try {
                     connection.detachImage(liveTarget, path)
-                    synchronized(pendingDetachLock) { pendingDetachImages.remove(path) }
+                    PendingImageDetaches.remove(connection, keys, path)
                 } catch (_: Throwable) {
-                    synchronized(pendingDetachLock) { pendingDetachImages.add(path) }
+                    PendingImageDetaches.add(connection, keys, path)
                     failed += path
                 }
             }
@@ -1711,13 +1717,15 @@ class ChatViewModel(
 
     /** Retries pending remote detaches before submitting a prompt; blocks submission if any fail. */
     private suspend fun flushPendingDetaches(target: String) {
-        val pending = synchronized(pendingDetachLock) { pendingDetachImages.toList() }
-        if (pending.isEmpty()) return
+        if (target.isBlank()) return
         val liveTarget = ids.live ?: target
+        val keys = pendingDetachKeys(target) + pendingDetachKeys(liveTarget)
+        val pending = PendingImageDetaches.paths(connection, keys)
+        if (pending.isEmpty()) return
         for (path in pending) {
             try {
                 connection.detachImage(liveTarget, path)
-                synchronized(pendingDetachLock) { pendingDetachImages.remove(path) }
+                PendingImageDetaches.remove(connection, keys, path)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RpcSocketClosedException) {
@@ -1769,8 +1777,12 @@ class ChatViewModel(
                     )
                     return@launch
                 }
-                applyImmediate {
-                    it.copy(error = failureMessage(mode, t), busy = false)
+                applyImmediate { s ->
+                    if (t is PendingDetachException) {
+                        s.copy(messages = s.messages.filterNot { it.id == localId }, error = failureMessage(mode, t), busy = false)
+                    } else {
+                        s.copy(error = failureMessage(mode, t), busy = false)
+                    }
                 }
                 _composer.value = draft                      // keep the text in the composer
                 _replyReference.value = reference
@@ -1796,14 +1808,14 @@ class ChatViewModel(
                 connection.sendQueued(target, text, images)
             }
             HeldSendMode.Steer -> {
+                flushPendingDetaches(target)
                 if (connection.redirect(target, text) == RedirectOutcome.Rejected) {
-                    flushPendingDetaches(target)
                     submitTurn(target, text, images)
                 }
             }
             HeldSendMode.Interrupt -> {
-                connection.interrupt(target)
                 flushPendingDetaches(target)
+                connection.interrupt(target)
                 submitTurn(target, text, images)
             }
         }
@@ -3581,6 +3593,39 @@ object HeldSends {
 
 /** A file past the attachment limit, refused with the ceiling's own words. */
 class AttachmentTooLarge(message: String) : Exception(message)
+
+private data class DetachKey(val dashboardId: String, val profile: String, val sessionId: String)
+
+/** Shared per-connection pending `image.detach` registry so reopening a chat keeps blocked sends gated. */
+private object PendingImageDetaches {
+    private val byConnection = java.util.WeakHashMap<ConduitConnection, MutableMap<DetachKey, MutableSet<String>>>()
+
+    @Synchronized
+    fun add(connection: ConduitConnection, keys: Set<DetachKey>, path: String) {
+        if (keys.isEmpty() || path.isBlank()) return
+        val map = byConnection.getOrPut(connection) { mutableMapOf() }
+        for (key in keys) map.getOrPut(key) { LinkedHashSet() }.add(path)
+    }
+
+    @Synchronized
+    fun remove(connection: ConduitConnection, keys: Set<DetachKey>, path: String) {
+        val map = byConnection[connection] ?: return
+        for (key in keys) {
+            val set = map[key] ?: continue
+            set.remove(path)
+            if (set.isEmpty()) map.remove(key)
+        }
+        if (map.isEmpty()) byConnection.remove(connection)
+    }
+
+    @Synchronized
+    fun paths(connection: ConduitConnection, keys: Set<DetachKey>): List<String> {
+        val map = byConnection[connection] ?: return emptyList()
+        return LinkedHashSet<String>().apply {
+            for (key in keys) map[key]?.let(::addAll)
+        }.toList()
+    }
+}
 
 /** How a held message goes out once the connection is back. */
 enum class HeldSendMode { Send, Queue, Steer, Interrupt }
