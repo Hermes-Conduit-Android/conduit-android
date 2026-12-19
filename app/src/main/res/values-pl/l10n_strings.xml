@@ -271,6 +271,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Obraz używany, gdy backendem terminala jest Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Terminy ze Skrótów"</string>
     <string name="l_1b207649d626" formatted="false">"Reguły miejsc"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Utracono połączenie z Twoim serwerem mowy."</string>
     <string name="l_1b48d3f01424" formatted="false">"Finanse"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Wczytywanie podglądu…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Nie udało się zapisać modeli zapasowych: %s"</string>
@@ -1329,6 +1330,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Odczyty z pamięci podręcznej"</string>
     <string name="l_91e490478662" formatted="false">"Wszystkie boty"</string>
     <string name="l_92020dc477cd" formatted="false">"Używa przeglądarki"</string>
+    <string name="l_92038f97bef5" formatted="false">"Serwer mowy odpowiedział sam zamiast przeczytać odpowiedź. Ustaw jego adres modelu na ten z ustawień głosu w Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Tylko dodawanie"</string>
     <string name="l_92185dc52f71" formatted="false">"Brak pliku"</string>
     <string name="l_922f2408f356" formatted="false">"Limit długości wiersza"</string>
@@ -1469,6 +1471,7 @@
     <string name="l_9f95be10e354" formatted="false">"Tryb głosowy"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s zaprosił(a) Cię do pokoju %s"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Nie udało się wysłać: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Nie udało się otworzyć strumienia mowy."</string>
     <string name="l_a0cd77418402" formatted="false">"Limit wyniku terminala"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Cel"</string>
     <string name="l_a0fe89f445e4" formatted="false">"WYMAGANE DANE"</string>
@@ -1560,6 +1563,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Napisz do pokoju"</string>
     <string name="l_a9b59783a976" formatted="false">"Rozmowa głosowa"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Taki sam jak u innych botów"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Przekroczono limit czasu strumieniowania mowy Hermesa."</string>
     <string name="l_aa635ccc5316" formatted="false">"Natywny klient Twojej bramy Hermes, zaprojektowany z myślą o dotyku."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Umiarkowany wpływ"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes może do mnie dzwonić"</string>
@@ -1584,6 +1588,7 @@
     <string name="l_ac16243638e5" formatted="false">"Bez powiadomień w środku dnia"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Wstrzymaj mikrofon, gdy potrzebujesz przerwy."</string>
     <string name="l_ac60fda7090f" formatted="false">"Oficjalna"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Serwer mowy przestał mówić."</string>
     <string name="l_ac7f958cc028" formatted="false">"Rozwiąż"</string>
     <string name="l_ac9041e76816" formatted="false">"Automatycznie"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Pracuje na plikach"</string>
@@ -1743,6 +1748,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Przypisano do"</string>
     <string name="l_bb335b57677e" formatted="false">"Następne 30 dni"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"TWOJA ODPOWIEDŹ"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Odpowiada własnym głosem serwera mowy, więc jeden serwer słucha i mówi. Wymaga wtyczki 0.42 lub nowszej."</string>
     <string name="l_bbf6a7415f87" formatted="false">"Przy wiadomości, która nikogo nie wskazuje, każdy członek dostaje swoją turę."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Zamknij"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Brak odpowiedzi"</string>
@@ -2097,6 +2103,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Rozumowanie"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Przegląd"</string>
     <string name="l_e2a595c2a822" formatted="false">"Boty, które wybierzesz."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Utracono połączenie z mową Hermesa."</string>
     <string name="l_e3170917c018" formatted="false">"Skrót został anulowany."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Kopiuj gałąź"</string>
     <string name="l_e3427c887eca" formatted="false">"Brak tekstu do wysłania. Podaj wiadomość akcji Wyślij do Hermesa."</string>
@@ -2226,6 +2233,7 @@
     <string name="l_f25178a76077" formatted="false">"Wstrzymane: zaktualizuj wtyczkę Conduit na tym hoście, aby udostępniać kalendarz i stan iPhone’a."</string>
     <string name="l_f264604373df" formatted="false">"W tle"</string>
     <string name="l_f27a59a10c21" formatted="false">"Nie udało się wybrać, kto odpowie, więc odpowiedzą wszyscy."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Serwer mowy nie mógł przeczytać odpowiedzi."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Obraz niedostępny"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"To pytanie nie jest już aktywne."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Szkoła"</string>
@@ -2351,4 +2359,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Dodawanie…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Inne profile"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Kompaktowanie"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Nie udało się zakodować żądania mowy."</string>
 </resources>

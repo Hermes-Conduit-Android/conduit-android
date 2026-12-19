@@ -343,6 +343,7 @@
     <string name="l_1b207649d626" formatted="false">"地點規則"</string>
     <string name="l_1b32ffb12ac9" formatted="false">"上次輪換：%s"</string>
     <string name="l_1b3b4717dd7b" formatted="false">"Hermes 沒有回應。"</string>
+    <string name="l_1b41ab75a328" formatted="false">"與你的語音伺服器的連線已中斷。"</string>
     <string name="l_1b48d3f01424" formatted="false">"財務"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"正在載入預覽…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"無法儲存備用模型：%s"</string>
@@ -1708,6 +1709,7 @@
     <string name="l_91b8396d82c1" formatted="false">"快取讀取"</string>
     <string name="l_91e490478662" formatted="false">"所有機器人"</string>
     <string name="l_92020dc477cd" formatted="false">"正在使用瀏覽器"</string>
+    <string name="l_92038f97bef5" formatted="false">"你的語音伺服器自己作答，而沒有朗讀回覆。請將其模型位址設為 Conduit 語音設定中的位址。"</string>
     <string name="l_9204ef26ef47" formatted="false">"僅加入"</string>
     <string name="l_92185dc52f71" formatted="false">"遺失"</string>
     <string name="l_922f2408f356" formatted="false">"單行長度上限"</string>
@@ -1890,6 +1892,7 @@
     <string name="l_9fd4c6e4bc77" formatted="false">"傳送失敗：%s"</string>
     <string name="l_9fd94edfb687" formatted="false">"新增 %s 行，移除 %s 行"</string>
     <string name="l_a02107c35fb1" formatted="false">"目前登入"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"無法打開語音串流。"</string>
     <string name="l_a08f306e71c7" formatted="false">"無法開啟 Android 套件安裝程式。"</string>
     <string name="l_a0a01d07c52f" formatted="false">"立即壓縮"</string>
     <string name="l_a0cd77418402" formatted="false">"終端機輸出上限"</string>
@@ -2019,6 +2022,7 @@
     <string name="l_a9b59783a976" formatted="false">"語音對話"</string>
     <string name="l_a9ee82b9ece5" formatted="false">"%s 個新的"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"與其他機器人相同"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Hermes 語音串流逾時。"</string>
     <string name="l_aa635ccc5316" formatted="false">"為你的 Hermes 閘道打造、以觸控為優先的原生用戶端。"</string>
     <string name="l_aa7efffd67c6" formatted="false">"影響中等"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"允許 Hermes 打電話給我"</string>
@@ -2047,6 +2051,7 @@
     <string name="l_ac16243638e5" formatted="false">"午間不發通知"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"需要休息時，隨時可以暫停麥克風。"</string>
     <string name="l_ac60fda7090f" formatted="false">"官方"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"你的語音伺服器停止了朗讀。"</string>
     <string name="l_ac7f958cc028" formatted="false">"解決"</string>
     <string name="l_ac9041e76816" formatted="false">"自動"</string>
     <string name="l_ac9aa19f1c11" formatted="false">"無法開啟連結，請再試一次。"</string>
@@ -2239,6 +2244,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"指派給"</string>
     <string name="l_bb335b57677e" formatted="false">"未來 30 天"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"你的答案"</string>
+    <string name="l_bb95477b3e56" formatted="false">"用你的語音伺服器自己的聲音回覆，一台伺服器即可聽和說。需要外掛 0.42 或更新版本。"</string>
     <string name="l_bbf6a7415f87" formatted="false">"沒有點名任何人的訊息，每位成員都會輪流回答。"</string>
     <string name="l_bbfa4edb367c" formatted="false">"機器人首頁、新群組聊天與「提及機器人」都會依此順序排列；釘選的機器人始終排在最前。"</string>
     <string name="l_bbfa773e5a63" formatted="false">"關閉"</string>
@@ -2723,6 +2729,7 @@
     <string name="l_e29dca7dc0c7" formatted="false">"自動更新"</string>
     <string name="l_e2a595c2a822" formatted="false">"你選擇的機器人。"</string>
     <string name="l_e2b47dd5214f" formatted="false">"%s 個專案"</string>
+    <string name="l_e2f0216e3387" formatted="false">"與 Hermes 語音的連線已中斷。"</string>
     <string name="l_e3170917c018" formatted="false">"捷徑已取消。"</string>
     <string name="l_e33c3331ba3d" formatted="false">"拷貝分支"</string>
     <string name="l_e3427c887eca" formatted="false">"沒有可傳送的文字。請給「傳送給 Hermes」一則訊息。"</string>
@@ -2893,6 +2900,7 @@
     <string name="l_f264604373df" formatted="false">"在背景"</string>
     <string name="l_f277fd295763" formatted="false">"推播中繼器要求註冊驗證，但 Conduit 無法完成。請先關閉通知再重新開啟，然後再試一次。"</string>
     <string name="l_f27a59a10c21" formatted="false">"無法選出由誰回答，所以所有人都會回答。"</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"你的語音伺服器無法朗讀回覆。"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"影像無法使用"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"此問題已失效。"</string>
     <string name="l_f2f3d66a7978" formatted="false">"學校"</string>
@@ -3045,4 +3053,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"正在加入…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"其他設定檔"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"壓縮"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"無法編碼語音請求。"</string>
 </resources>

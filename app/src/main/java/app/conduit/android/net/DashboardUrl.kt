@@ -81,5 +81,15 @@ object DashboardUrl {
         return WS_SCHEME_PREFIX.replace(encoded, "$wsScheme://")
     }
 
+    /** True for explicit loopback hosts (`localhost`, `127.x.x.x`, `::1`) without DNS lookup. */
+    fun isLoopbackHost(host: String): Boolean {
+        val h = host.lowercase(java.util.Locale.ROOT).trim('[', ']').trimEnd('.')
+        if (h == "localhost" || h == "::1" || h == "0:0:0:0:0:0:0:1") return true
+        val parts = h.split('.')
+        return parts.size == 4 &&
+            parts[0] == "127" &&
+            parts.all { p -> p.isNotEmpty() && p.all { it.isDigit() } && (p.toIntOrNull() in 0..255) }
+    }
+
     private val WS_SCHEME_PREFIX = Regex("^https?://")
 }

@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -163,6 +167,8 @@ fun MessageItem(
     onRetry: (String) -> Unit = {},
     onPinReply: (String) -> Unit = {},
     onEditAndResend: (String) -> Unit = {},
+    onRetryFailedSend: (String) -> Unit = {},
+    onDismissFailedSend: (String) -> Unit = {},
     /** Only the chat's last reply offers Retry. */
     canRetry: Boolean = false,
     canRemove: Boolean = false,
@@ -214,8 +220,9 @@ fun MessageItem(
 ) {
     when (message.role) {
         Role.User -> {
-            val brief = remember(message.text, message.displayKind) {
-                if (message.displayKind == "steer") null else WorkstreamBrief.parseAny(message.text)
+            val brief = remember(message.text, message.displayKind, message.sendFailedError) {
+                if (message.displayKind == "steer" || message.sendFailedError != null) null
+                else WorkstreamBrief.parseAny(message.text)
             }
             if (brief != null) {
                 Column(
@@ -242,6 +249,8 @@ fun MessageItem(
                     onQuote = onQuote,
                     onReact = onReact,
                     onEditAndResend = onEditAndResend,
+                    onRetryFailedSend = onRetryFailedSend,
+                    onDismissFailedSend = onDismissFailedSend,
                     readPreview = readPreview,
                     isComplete = isComplete,
                     imageLoader = imageLoader,
@@ -601,6 +610,8 @@ private fun UserBubble(
     onQuote: (String) -> Unit,
     onReact: (String) -> Unit,
     onEditAndResend: (String) -> Unit,
+    onRetryFailedSend: (String) -> Unit,
+    onDismissFailedSend: (String) -> Unit,
     readPreview: (suspend (String) -> String?)?,
     isComplete: Boolean,
     imageLoader: coil3.ImageLoader?,
@@ -727,7 +738,26 @@ private fun UserBubble(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        if (message.pending) {
+        if (message.sendFailedError != null) {
+            FlowRow(
+                modifier = Modifier.padding(end = 4.dp, top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ConduitColors.Error, modifier = Modifier.size(16.dp))
+                Text(tr("Failed to send"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.Error)
+                TextButton(
+                    onClick = { onRetryFailedSend(message.id) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) { Text(tr("Retry"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.Accent) }
+                TextButton(
+                    onClick = { onDismissFailedSend(message.id) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) { Text(tr("Dismiss"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary) }
+            }
+        } else if (message.pending) {
             Text(
                 text = tr("Sends when connected"),
                 style = MaterialTheme.typography.labelSmall,

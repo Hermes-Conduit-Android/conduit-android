@@ -22,7 +22,12 @@ class SharingStorage(context: Context, private val name: String = NAME) {
 
     fun get(key: String): String? = prefs.getString(key, null)
     fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+    fun putSync(key: String, value: String): Boolean = prefs.edit().putString(key, value).commit()
+    fun putAllSync(values: Map<String, String>): Boolean = prefs.edit().apply {
+        values.forEach { (k, v) -> putString(k, v) }
+    }.commit()
     fun remove(key: String) { prefs.edit().remove(key).apply() }
+    fun removeSync(key: String): Boolean = prefs.edit().remove(key).commit()
 
     fun getJson(key: String): JsonElement? = get(key)?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
     fun putJson(key: String, value: JsonElement) = put(key, value.toString())

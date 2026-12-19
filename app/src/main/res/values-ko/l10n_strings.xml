@@ -259,6 +259,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"터미널 백엔드가 Daytona일 때 사용하는 이미지입니다."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"단축어에서 가져온 기한"</string>
     <string name="l_1b207649d626" formatted="false">"장소 규칙"</string>
+    <string name="l_1b41ab75a328" formatted="false">"음성 서버와의 연결이 끊어졌어요."</string>
     <string name="l_1b48d3f01424" formatted="false">"금융"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"미리보기 불러오는 중…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"대체 모델을 저장할 수 없습니다: %s"</string>
@@ -1263,6 +1264,7 @@
     <string name="l_91b8396d82c1" formatted="false">"캐시 읽기"</string>
     <string name="l_91e490478662" formatted="false">"모든 봇"</string>
     <string name="l_92020dc477cd" formatted="false">"브라우저 사용 중"</string>
+    <string name="l_92038f97bef5" formatted="false">"음성 서버가 답장을 읽지 않고 직접 답했습니다. 모델 주소를 Conduit 음성 설정에 있는 주소로 설정하세요."</string>
     <string name="l_9204ef26ef47" formatted="false">"추가만"</string>
     <string name="l_92185dc52f71" formatted="false">"파일 없음"</string>
     <string name="l_922f2408f356" formatted="false">"줄 길이 한도"</string>
@@ -1400,6 +1402,7 @@
     <string name="l_9f95be10e354" formatted="false">"음성 모드"</string>
     <string name="l_9fbffbe87246" formatted="false">"%1$s이(가) %2$s에 초대했어요"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"보내기 실패: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"음성 스트림을 열 수 없어요."</string>
     <string name="l_a0cd77418402" formatted="false">"터미널 출력 한도"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"목적"</string>
     <string name="l_a0fe89f445e4" formatted="false">"입력 필요"</string>
@@ -1485,6 +1488,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"방에 메시지 보내기"</string>
     <string name="l_a9b59783a976" formatted="false">"음성 대화"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"다른 봇과 동일"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Hermes 음성 스트리밍 시간이 초과됐어요."</string>
     <string name="l_aa635ccc5316" formatted="false">"Hermes 게이트웨이를 위한 터치 중심의 네이티브 클라이언트."</string>
     <string name="l_aa7efffd67c6" formatted="false">"보통 효과"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes가 나에게 전화할 수 있음"</string>
@@ -1509,6 +1513,7 @@
     <string name="l_ac16243638e5" formatted="false">"한낮에는 알림 없음"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"쉬고 싶을 때는 언제든지 마이크를 일시 정지하세요."</string>
     <string name="l_ac60fda7090f" formatted="false">"공식"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"음성 서버가 말하기를 멈췄습니다."</string>
     <string name="l_ac7f958cc028" formatted="false">"해결"</string>
     <string name="l_ac9041e76816" formatted="false">"자동"</string>
     <string name="l_acaa1f9e891f" formatted="false">"파일 작업 중"</string>
@@ -1662,6 +1667,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"할당 대상"</string>
     <string name="l_bb335b57677e" formatted="false">"향후 30일"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"내 답변"</string>
+    <string name="l_bb95477b3e56" formatted="false">"음성 서버의 목소리로 답장하므로 서버 하나가 듣고 말합니다. 플러그인 0.42 이상이 필요합니다."</string>
     <string name="l_bbf6a7415f87" formatted="false">"아무도 지정하지 않은 메시지에는 모든 멤버가 차례로 답해요."</string>
     <string name="l_bbfa773e5a63" formatted="false">"닫기"</string>
     <string name="l_bbfaa95d436a" formatted="false">"아직 답변 없음"</string>
@@ -2007,6 +2013,7 @@
     <string name="l_e272c597fd1f" formatted="false">"추론"</string>
     <string name="l_e29a79fe0c34" formatted="false">"검토"</string>
     <string name="l_e2a595c2a822" formatted="false">"내가 선택한 봇."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Hermes 음성과의 연결이 끊겼어요."</string>
     <string name="l_e3170917c018" formatted="false">"단축어가 취소되었습니다."</string>
     <string name="l_e33c3331ba3d" formatted="false">"브랜치 복사"</string>
     <string name="l_e3427c887eca" formatted="false">"보낼 텍스트가 없습니다. Hermes에 보내기에 메시지를 넣으세요."</string>
@@ -2133,6 +2140,7 @@
     <string name="l_f25178a76077" formatted="false">"일시 정지됨: 캘린더와 iPhone 상태를 공유하려면 이 호스트의 Conduit 플러그인을 업데이트하세요."</string>
     <string name="l_f264604373df" formatted="false">"백그라운드에서"</string>
     <string name="l_f27a59a10c21" formatted="false">"답할 멤버를 고르지 못해 모두가 답해요."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"음성 서버가 답장을 읽어 주지 못했습니다."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"이미지를 표시할 수 없음"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"이 질문은 더 이상 활성 상태가 아니에요."</string>
     <string name="l_f2f3d66a7978" formatted="false">"학교"</string>
@@ -2252,4 +2260,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"추가 중…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"다른 프로필"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"압축"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"음성 요청을 인코딩할 수 없어요."</string>
 </resources>

@@ -88,8 +88,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## Packages
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
-  profiles, sessions, prompts, approvals); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
-  (`data/ChatCache.kt`) is the offline copy of the chat list and opened chats; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
+  profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
+  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `DiagLog` (`data/DiagLog.kt`) keeps the
   in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
@@ -117,7 +118,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`push/`**. Pairing, transport resolution, notification drawing, E2E envelopes (`NotificationE2E`, sealed `conduit_e2e`). All
   transports converge on `PushNotifier.handle` (`push/PushNotifier.kt`); entry points are `ConduitMessagingService` (FCM),
   `UnifiedPushReceiver`/`UnifiedPushRaiseService`/`UnifiedPushConnector` (UnifiedPush), and the Direct pieces
-  (`DirectHostPushWatcher`, `DirectNotificationService`, `DirectPushJobService`, `DirectBootReceiver`). See "Push transports" below
+  (`DirectHostPushWatcher`, `DirectNotificationService`, `DirectPushJobService`, `DirectBootReceiver`), plus background
+  outbox delivery (`OutboxDrainJobService`, `OutboxRetryReceiver`). See "Push transports" below
   and [`relay/README.md`](../relay/README.md) for the relay side.
 - **`voice/`** + **`voice/live/`**. Classic turn-based loop, dictation, read-aloud, wake phrase; `VoiceMode` (`voice/VoiceMode.kt`)
   names Classic, Gemini Live, Qwen Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider
@@ -219,14 +221,16 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
 - **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
   `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
-  for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream` path handling, Grok/Local Live
-  plugin sockets).
+  for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
+  socket, and Grok/Local Live plugin sockets).
 - **Sign-in** is decided once from `GET /api/auth/providers` (`net/DashboardAuth.kt` discovery + `net/DashboardSignIn.kt` →
   `DashboardSignInDecision`, seven cases: `Password`, `PasswordOrBrowser`, `Browser`, `LegacyBrowser`, `SessionTokenOnly`,
   `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
   `AuthMode` (`net/DashboardAuth.kt`) carries it: `Token` (pre-issued, header `X-Hermes-Session-Token`, ws `?token=`; loopback uses
   `mode = null` and scrapes `__HERMES_SESSION_TOKEN__` from `GET /` fresh per connect), `Password` (`POST /auth/password-login`
-  cookies → `POST /api/auth/ws-ticket`), `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
+  cookies → `POST /api/auth/ws-ticket`; `Connection` caches the discovered provider and session cookies in memory for the active
+  dashboard credentials so reconnects and side sockets mint tickets in 1 RTT, falling back to login — and re-probing providers if
+  refused — on auth rejection while clearing the cache on sign-out, dashboard switch, or credential change), `Bearer` (native PKCE via `net/NativeOAuth.kt` loopback callback,
   `POST /auth/native/token`, refreshed at `/auth/native/refresh`; the bearer then mints the ws-ticket), or `CookieSession`
   (sanitized dashboard-origin cookies harvested by `ui/LegacyBrowserSignInSheet.kt` from an embedded WebView sign-in sheet;
   sent as `Cookie` on REST and used to mint `/api/auth/ws-ticket`, with rotated `Set-Cookie` persisted per dashboard in
@@ -261,6 +265,36 @@ The transport in between sees routing fields only.
 - **Direct Connection**: no relay or Google services; `DirectHostPushWatcher` (`push/DirectHostPushWatcher.kt`) polls the signed-in
   dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
+- **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
+  `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
+  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails — except revocation via
+  `clear()`/`clearDashboard()`, which always revokes in memory, cancels scheduling, purges or rewrites any retained unmigrated
+  `held-sends.json` plaintext file, falls back to `removeSync` on `clear()`, and records a pending disk purge to replay on
+  recovery — recovering failed post-RPC settlement writes without repeating acknowledged RPCs, deferring `rekey()` while either
+  session key is actively claimed by a drain or has a `Sending` entry and waking waiting screens via `rekeyWaiters` on destination
+  `releaseDrain()`, and migrating legacy plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker — rolling back
+  unmigrated legacy entries on commit failure and retrying on I/O read errors — before best-effort deletion) with stable
+  `submission_id` values (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`,
+  `Failed`), crash recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL (enforced on
+  read/selection even if disk prune fails), and a 200-entry cap.
+  `OutboxDrainController` serializes drains across `SocketState.Open`, `connection.reconnected`, `connection.onSignedIn` (after
+  socket ownership commits), `NetworkCallback.onAvailable`, `appLock.locked` unlock transitions, `OutboxDrainJobService`
+  (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed while the active dashboard has `Pending` or
+  in-flight `Sending` work, healthy credentials, and App Lock unlocked), and `OutboxRetryReceiver` (persisting `Failed` →
+  `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking `drainNow()` without `goAsync()`).
+  Drains fail closed when signed out, defer under App Lock or terminal authentication errors (`BadCredentials` / `SessionExpired`)
+  without restarting the rejected sign-in, wake reconnects safely via `Connection.ensureConnecting` (serialized with `signOut()`),
+  pin `resume`/`send` RPCs to the committed dashboard socket generation (`Connection.openSocketGeneration`, `RpcSocket.call(...,
+  expectedGeneration)`) and explicit entry profile, reconcile `possiblySent` entries by confirmed `submission_id` match via
+  `HeldSends.reconcileArrived` (marking ambiguous text-only matches without `submission_id` proof as `Failed` with in-chat
+  Retry/Dismiss and off-screen failure notification rather than auto-resending or leaving them stuck `Pending`), skip open chats
+  (re-arming when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications (`outbox:<entryId>`,
+  id `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared by tag-preserving `clearForChat`/`clearForWorkstream`,
+  dashboard switch, and Sign Out).
+  `connection.onSignedOut` leaves held entries intact so `switchDashboard()` preserves other dashboards' queues; Sign Out calls
+  `HeldSends.clear()`, removing a dashboard calls `HeldSends.clearDashboard(url)`, and replacing saved credentials at the same
+  dashboard URL with a different account identity fires `connection.onDashboardCredentialsReplaced` to require durable revocation
+  of that dashboard's outbox and failure notifications before committing replacement credentials or exposing the new socket.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
@@ -303,8 +337,16 @@ phone (`ConduitApp`).
 
 - **Classic**: `voice/VoiceConversation.kt` over `data/HermesVoiceApi.kt` (`VoiceBackend`). Live transcription is built:
   `voice/HermesLiveTranscription.kt` streams to `/api/audio/transcribe-stream` (`PATH`, via `VoiceBackend.openLiveTranscription` /
-  `Connection.openAudioSocket`). **Not ported:** streaming `speak-stream` TTS over that socket (replies are spoken from whole
-  recordings) and **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
+  `Connection.openAudioSocket`). Streaming speech is built too: `voice/HermesSpeechStream.kt` speaks over `/api/audio/speak-stream`,
+  `voice/SpeechServerSpeechStream.kt` speaks through the user's speech server over
+  `/api/plugins/conduit_push/local-live/socket?mode=speak`, and `voice/FallbackSpeechStream.kt` drops back to one-shot
+  `/api/audio/speak` and then on-device `TextToSpeech` before any audio played. `voice/ReplySpeaker.kt` plays streamed PCM16 through
+  `voice/PcmStreamPlayer.kt` (`AudioTrack` with live speed, pause/resume, bounded PCM queue, and clean drain), encoded fallback clips through
+  `MediaPlayer`, and phone speech through `TextToSpeech`; `voice/VoicePrefs.kt` stores `VoiceSpeechOutput` (`This phone`, `Hermes`,
+  `Speech server`). Streaming speech sockets require `wss://` (or loopback) via `DashboardHttp.openSocket(..., requireSecure = true)`
+  while existing display and live-relay sockets preserve private-network HTTP; speech-server sentences are buffered within a bounded
+  PCM verification budget before playback. Audio sockets use OkHttp 10 s pings (`DashboardHttp.openSocket(..., pingIntervalMs)`) and a
+  20 s post-finish idle timer. **Not ported:** **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
   [`docs/superpowers/TODO.md`](superpowers/TODO.md)).
 - **Gemini Live** (`voice/live/GeminiLiveProtocol.kt`), **Qwen Live** (`voice/live/QwenLiveProtocol.kt`), **Grok Live**
   (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in

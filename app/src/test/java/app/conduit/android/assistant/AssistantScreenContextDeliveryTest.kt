@@ -336,7 +336,7 @@ class AssistantScreenContextDeliveryTest {
         var shouldFail = true
         val base = FakeConnection().apply { state.value = SocketState.Closed }
         val conn = object : ConduitConnection by base {
-            override suspend fun resume(stored: String, profile: String?): Resumed {
+            override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
                 if (shouldFail) throw IllegalStateException("offline")
                 return Resumed(ids = ChatIds("live-bot", "stored-bot"), messages = emptyList(), running = false)
             }
@@ -363,9 +363,16 @@ class AssistantScreenContextDeliveryTest {
         var failDetach = true
         val base = FakeConnection()
         val conn = object : ConduitConnection by base {
-            override suspend fun send(id: String, text: String, images: List<String>) {
+            override suspend fun send(
+                id: String,
+                text: String,
+                images: List<String>,
+                submissionId: String?,
+                expectedGeneration: Int?,
+                profile: String?,
+            ) {
                 if (failSend) throw IllegalStateException("send failed")
-                base.send(id, text, images)
+                base.send(id, text, images, submissionId, expectedGeneration, profile)
             }
             override suspend fun detachImage(id: String, path: String) {
                 base.detachImage(id, path)
@@ -385,17 +392,33 @@ class AssistantScreenContextDeliveryTest {
             assertEquals(1, base.detachImageCalls.size)
             assertTrue(base.sendCalls.isEmpty())
 
-            // Next plain prompt must be blocked while detach still fails.
+            // Next plain prompt must be blocked while detach still fails, without leaving a sent row.
             failSend = false
             chat.send("Plain blocked")
             awaitUntil { base.detachImageCalls.size == 2 }
             assertTrue(base.sendCalls.isEmpty())
+            assertTrue(chat.state.value.messages.none { it.text == "Plain blocked" })
+
+            // Steer and interrupt must also be blocked before calling redirect/interrupt/send.
+            chat.steer("Steer blocked")
+            awaitUntil { base.detachImageCalls.size == 3 }
+            chat.submitInMode("Interrupt blocked", BusyInputMode.Interrupt)
+            awaitUntil { base.detachImageCalls.size == 4 }
+            assertTrue(base.redirectCalls.isEmpty())
+            assertTrue(base.interruptCalls.isEmpty())
+            assertTrue(base.sendCalls.isEmpty())
+
+            // Reopening the same chat in a new ChatViewModel keeps the block until remote detach succeeds.
+            val reopened = ChatViewModel(conn, ChatIds("live-detach", "stored-detach"), ioDispatcher = Dispatchers.Unconfined)
+            reopened.send("Reopened blocked")
+            awaitUntil { base.detachImageCalls.size == 5 }
+            assertTrue(base.sendCalls.isEmpty())
 
             // Once remote detach succeeds, the plain prompt can proceed without the image.
             failDetach = false
-            chat.send("Plain allowed")
+            reopened.send("Plain allowed")
             awaitUntil { base.sendCalls.isNotEmpty() }
-            assertEquals(3, base.detachImageCalls.size)
+            assertEquals(6, base.detachImageCalls.size)
             assertEquals(listOf("live-detach" to "Plain allowed"), base.sendCalls)
             assertEquals(listOf(emptyList<String>()), base.sendImages)
         }

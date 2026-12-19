@@ -286,6 +286,19 @@ object MessagePrompt {
         if (!text.contains("text_reply", true)) text
         else BLOCK_RE.replace(text, "").replace(Regex("\n{3,}"), "\n\n").trim()
 
+    fun stripReplyBlocksForSpeech(text: String, streaming: Boolean = false): String {
+        val out = stripReplyBlocks(text)
+        if (!streaming) return out
+        val open = out.indexOf("```text_reply", ignoreCase = true)
+        if (open >= 0) return out.substring(0, open).trimEnd()
+        val fence = "```text_reply"
+        val lower = out.lowercase(Locale.ROOT)
+        for (len in minOf(fence.length - 1, lower.length) downTo 1) {
+            if (lower.endsWith(fence.substring(0, len))) return out.substring(0, out.length - len).trimEnd()
+        }
+        return out
+    }
+
     private fun StringBuilder.appendMessagesWithinBudget(messages: List<IncomingMessage>, zoneId: ZoneId) {
         var used = 0
         for (m in messages) {

@@ -52,6 +52,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -873,18 +874,19 @@ class ConnectionTest {
 
         val reconnected = async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
 
-        // Enqueue reconnect responses before closing so the fast retry never races the queue.
-        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
-        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login again
+        // Enqueue reconnect response: cached password cookie mints a fresh ticket in 1 RTT.
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T2"}""")) // fresh ticket
         val secondWs = FakeServer(respond = autoRespond())
         enqueueWs(secondWs)
 
+        val requestsBefore = server.requestCount
         // server drops the socket
         firstWs.closeServerSocket()
 
         withTimeout(5_000) { reconnected.await() }
         assertEquals(SocketState.Open, conn.state.value)
+        // Only the ws-ticket POST and the WebSocket upgrade hit the server.
+        assertEquals(requestsBefore + 2, server.requestCount)
     }
 
     @Test
@@ -956,9 +958,11 @@ class ConnectionTest {
         val conn = connection(delays = { 10 })
         conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
 
-        // drop; on reconnect, login now fails 401 -> BadCredentials stops loop
-        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
-        server.enqueue(MockResponse().setResponseCode(401)) // reconnect login fails
+        // drop; cached cookie is rejected (401), login with cached provider fails 401,
+        // re-probe sees the same provider -> BadCredentials stops loop.
+        server.enqueue(MockResponse().setResponseCode(401)) // ws-ticket rejects stale cookie
+        server.enqueue(MockResponse().setResponseCode(401)) // login fails
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // re-probe same provider
         firstWs.closeServerSocket()
 
         withTimeout(5_000) { while (conn.lastError.value !is AuthError.BadCredentials) delay(10) }
@@ -2929,6 +2933,512 @@ class ConnectionTest {
         assertEquals("cron-1", readParams["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals(true, readParams["read"]?.jsonPrimitive?.booleanOrNull)
         assertEquals("ops", readParams["profile"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `ensureConnecting resumes on cold start but never resurrects credentials after signOut`() = runBlocking {
+        val creds = tokenCreds()
+        store.save(creds)
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 10 })
+
+        conn.ensureConnecting()
+        withTimeout(5_000) { conn.state.first { it == SocketState.Open } }
+        assertEquals(creds, store.load())
+
+        conn.signOut()
+        assertEquals(SocketState.Closed, conn.state.value)
+        assertNull(store.load())
+
+        // Even a background caller holding a stale Credentials snapshot loaded before signOut cannot resurrect it.
+        conn.ensureConnecting { creds }
+        delay(150)
+        assertEquals(SocketState.Closed, conn.state.value)
+        assertNull(store.load())
+    }
+
+    @Test
+    fun `openSocketGeneration binds outbox resume and send to the active dashboard socket`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+
+        val genA = conn.openSocketGeneration(baseUrl())
+        assertNotNull(genA)
+        assertNull(conn.openSocketGeneration("https://other.example"))
+
+        // Switch/re-sign-in opens a new socket generation; calls pinned to genA fail before writing.
+        val secondWs = FakeServer(respond = autoRespond())
+        enqueueWs(secondWs)
+        conn.signIn(tokenCreds())
+        val genB = conn.openSocketGeneration(baseUrl())
+        assertNotNull(genB)
+        assertTrue(genB!! > genA!!)
+
+        var err: app.conduit.android.net.RpcSocketClosedException? = null
+        try {
+            conn.send("e7d5f071", "stale prompt", expectedGeneration = genA)
+        } catch (e: app.conduit.android.net.RpcSocketClosedException) {
+            err = e
+        }
+        assertEquals("connection changed", err?.message)
+        assertTrue(secondWs.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        conn.send("e7d5f071", "fresh prompt", expectedGeneration = genB)
+        assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `openSocketGeneration stays null while tentative sign-in to another dashboard is in flight`() = runBlocking {
+        val wsA = FakeServer(respond = autoRespond())
+        enqueueWs(wsA)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+        val scopeA = baseUrl()
+        assertNotNull(conn.openSocketGeneration(scopeA))
+
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            val wsB = FakeServer(respond = autoRespond())
+            val ticketGate = CompletableDeferred<Unit>()
+            serverB.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/api/auth/ws-ticket") -> {
+                            runBlocking { ticketGate.await() }
+                            MockResponse().setResponseCode(401)
+                        }
+                        path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(wsB)
+                        else -> MockResponse().setBody("""{"ok":true}""")
+                    }
+                }
+            }
+            val scopeB = serverB.url("/").toString().trimEnd('/')
+            val signInB = async {
+                runCatching {
+                    conn.signIn(Credentials(baseUrl = scopeB, mode = AuthMode.CookieSession("session=b"), profile = "default"))
+                }
+            }
+            // Wait until signIn(B) is in-flight; openSocketGeneration(A) must be null during tentative switch.
+            withTimeout(5_000) {
+                while (conn.openSocketGeneration(scopeA) != null) delay(5)
+            }
+            assertNull(conn.openSocketGeneration(scopeA))
+            assertNull(conn.openSocketGeneration(scopeB))
+
+            // Failed sign-in B before opening a new socket restores A's still-open socket binding.
+            ticketGate.complete(Unit)
+            signInB.await()
+            assertNotNull(conn.openSocketGeneration(scopeA))
+            assertNull(conn.openSocketGeneration(scopeB))
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
+    @Test
+    fun `terminal auth failure blocks ensureConnecting from looping on the same saved credentials`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        var ticketCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") -> {
+                        ticketCalls++
+                        if (ticketCalls == 1) MockResponse().setBody("""{"ticket":"T1"}""")
+                        else MockResponse().setResponseCode(401)
+                    }
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(firstWs)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection(delays = { 10 })
+        val creds = Credentials(baseUrl = baseUrl(), mode = AuthMode.CookieSession("session=stale"), profile = "default")
+        conn.signIn(creds)
+        assertFalse(conn.hasTerminalAuthError)
+
+        // Drop socket -> reconnect hits 401 -> terminal SessionExpired stops reconnect loop.
+        firstWs.closeServerSocket()
+        withTimeout(5_000) {
+            while (!conn.hasTerminalAuthError) delay(10)
+        }
+        assertEquals(AuthError.SessionExpired, conn.lastError.value)
+        val callsAfterTerminal = ticketCalls
+
+        // ensureConnecting() with the same failed credentials must NOT reconnect or clear lastError.
+        conn.ensureConnecting()
+        delay(150)
+        assertEquals(callsAfterTerminal, ticketCalls)
+        assertTrue(conn.hasTerminalAuthError)
+        assertEquals(AuthError.SessionExpired, conn.lastError.value)
+        assertEquals(creds, store.load())
+    }
+
+    @Test
+    fun `explicit default profile on send survives switchProfile to another profile on the same socket`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"live-1","resumed":"stored-1","running":false,"messages":[]}"""))
+        enqueueWs(ws)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds().copy(profile = "default"))
+        val gen = conn.openSocketGeneration(baseUrl())!!
+
+        conn.resume("stored-1", profile = "default", expectedGeneration = gen)
+        conn.switchProfile(tokenCreds().copy(profile = "work"))
+
+        // Pinned outbox send explicitly naming "default" must still send profile="default", not "work".
+        conn.send("live-1", "stay in default", submissionId = "sub-default-1", expectedGeneration = gen, profile = "default")
+        val submit = ws.jsonFrames.last { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+        assertEquals("default", submit["params"]?.jsonObject?.get("profile")?.jsonPrimitive?.contentOrNull)
+        assertEquals("sub-default-1", submit["params"]?.jsonObject?.get("submission_id")?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `replacement sign-in at the same URL notifies onDashboardCredentialsReplaced before exposing socket`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/providers") ->
+                        MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") || path.startsWith("/api/auth/login") ->
+                        MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=ok; Path=/").setBody("""{"ok":true}""")
+                    path.startsWith("/api/auth/ws-ticket") -> MockResponse().setBody("""{"ticket":"T1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection(delays = { 10 })
+        val replacedEvents = CopyOnWriteArrayList<Pair<String, Int?>>()
+        conn.onDashboardCredentialsReplaced = { scopeUrl ->
+            // Must run before the new socket generation is exposed to background drains.
+            replacedEvents += scopeUrl to conn.openSocketGeneration(scopeUrl)
+            true
+        }
+        val expectedScope = normalizeDashboardScope(baseUrl())
+
+        // Initial sign-in as alice does not fire replacement.
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("alice", "pw-1"), profile = "default"))
+        assertTrue(replacedEvents.isEmpty())
+
+        // Re-authenticating the same password username preserves that user's outbox.
+        conn.signIn(Credentials(baseUrl = "${baseUrl()}/", mode = AuthMode.Password("alice", "pw-2"), profile = "default"))
+        assertTrue(replacedEvents.isEmpty())
+
+        // Replacing with a different password username fires before exposing the new socket.
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("bob", "pw-3"), profile = "default"))
+        assertEquals(listOf(expectedScope to null), replacedEvents)
+        assertNotNull(conn.openSocketGeneration(expectedScope))
+
+        // Switching auth mode class (Password -> Token) and replacing Token with a different token both fire.
+        conn.signIn(tokenCreds(AuthMode.Token("tok-1")))
+        conn.signIn(tokenCreds(AuthMode.Token("tok-2")))
+        assertEquals(
+            listOf(expectedScope to null, expectedScope to null, expectedScope to null),
+            replacedEvents,
+        )
+        // Same token re-auth does not fire.
+        conn.signIn(tokenCreds(AuthMode.Token("tok-2")))
+        assertEquals(3, replacedEvents.size)
+    }
+
+    @Test
+    fun `replacement sign-in via RegistryCredentialStore wipes inactive saved dashboard outbox when account changes`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/providers") ->
+                        MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") || path.startsWith("/api/auth/login") ->
+                        MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=ok; Path=/").setBody("""{"ok":true}""")
+                    path.startsWith("/api/auth/ws-ticket") -> MockResponse().setBody("""{"ticket":"T1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            serverB.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path?.startsWith("/api/ws") == true) {
+                        MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    } else {
+                        MockResponse().setBody("""{"ok":true}""")
+                    }
+            }
+            val registry = DashboardRegistry(InMemoryRegistryStorage())
+            val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+            val conn = Connection(regStore, client, scope, delays = { 10 }).also { connections += it }
+            val replaced = CopyOnWriteArrayList<String>()
+            conn.onDashboardCredentialsReplaced = { replaced += it; true }
+
+            val urlA = baseUrl()
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            conn.signIn(Credentials(baseUrl = urlA, mode = AuthMode.Password("alice", "pw-1")))
+            conn.signIn(Credentials(baseUrl = urlB, mode = AuthMode.Token("tok-b")))
+            assertTrue(replaced.isEmpty())
+
+            // While B is active, replacing A's saved sign-in with bob still detects A's prior account and wipes A.
+            conn.signIn(Credentials(baseUrl = urlA, mode = AuthMode.Password("bob", "pw-2")))
+            assertEquals(listOf(normalizeDashboardScope(urlA)), replaced)
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
+    // --- slow-connection speedups ---
+
+    private inner class PasswordFixture(
+        val paths: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val sockets: CopyOnWriteArrayList<FakeServer> = CopyOnWriteArrayList(),
+        val cookies: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val loginProviders: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val providers: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+        val logins: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+        val tickets: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+    ) {
+        suspend fun reconnect(conn: Connection) {
+            paths.clear(); loginProviders.clear()
+            val rec = scope.async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+            sockets.last().closeServerSocket()
+            withTimeout(5_000) { rec.await() }
+        }
+    }
+
+    private fun installPasswordFixture(defaultProvider: String = "basic"): PasswordFixture = PasswordFixture().also { fx ->
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()).also(fx.sockets::add))
+                fx.paths += path
+                return when {
+                    path.startsWith("/api/auth/providers") -> fx.providers.poll()
+                        ?: MockResponse().setBody("""{"providers":[{"name":"$defaultProvider","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") -> {
+                        fx.loginProviders += Json.parseToJsonElement(request.body.readUtf8()).jsonObject["provider"]!!.jsonPrimitive.content
+                        fx.logins.poll() ?: MockResponse().addHeader("Set-Cookie", "hermes_session=s1; Path=/")
+                    }
+                    path.startsWith("/api/auth/ws-ticket") -> {
+                        fx.cookies += request.getHeader("Cookie").orEmpty()
+                        fx.tickets.poll() ?: MockResponse().setBody("""{"ticket":"T-ok"}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `resumeSaved connects immediately without waiting for backoff delay`() = runBlocking {
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 60_000L })
+        conn.resumeSaved(tokenCreds())
+        withTimeout(2_000) { conn.state.first { it == SocketState.Open } }
+        assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
+    fun `password reconnect reuses and rotates cookies then clears on signOut`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        val creds = Credentials(baseUrl(), AuthMode.Password("u", "p"), "default")
+        conn.signIn(creds)
+        assertEquals(listOf("/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s1", fx.cookies.last())
+
+        // First reconnect: 1 RTT and server rotates cookie to s2; second sends rotated s2.
+        fx.tickets += MockResponse().setBody("""{"ticket":"T2"}""").addHeader("Set-Cookie", "hermes_session=s2; Path=/")
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s1", fx.cookies.last())
+
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s2", fx.cookies.last())
+
+        // Sign out clears cached cookies: next sign-in performs full 3 RTTs again.
+        conn.signOut(); fx.paths.clear()
+        conn.signIn(creds)
+        assertEquals(listOf("/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+    }
+
+    @Test
+    fun `password reconnect falls back on 401 and reprobes on provider refusal`() = runBlocking {
+        val fx = installPasswordFixture(defaultProvider = "old-auth")
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl(), AuthMode.Password("u", "p"), "default"))
+
+        // 1) Stale cookie 401 -> falls back directly to cached provider login (no providers GET).
+        fx.tickets += MockResponse().setResponseCode(401)
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+        assertEquals(listOf("old-auth"), fx.loginProviders)
+
+        // 2) Stale cookie 401 + cached provider refused -> re-probes (surviving transient 502) and uses new provider.
+        fx.tickets += MockResponse().setResponseCode(401)
+        fx.logins += MockResponse().setResponseCode(401)
+        fx.providers += MockResponse().setResponseCode(502)
+        fx.providers += MockResponse().setBody("""{"providers":[{"name":"new-auth","supports_password":true}]}""")
+        fx.reconnect(conn)
+        assertEquals(
+            listOf("/api/auth/ws-ticket", "/auth/password-login", "/api/auth/providers", "/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"),
+            fx.paths,
+        )
+        assertEquals(listOf("old-auth", "new-auth"), fx.loginProviders)
+    }
+
+    @Test
+    fun `password reconnect preserves cached cookies on rate limit`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl(), AuthMode.Password("u", "p"), "default"))
+
+        fx.tickets += MockResponse().setResponseCode(429)
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket", "/api/auth/ws-ticket"), fx.paths)
+    }
+
+    @Test
+    fun `sessions fetches chat and cron pages in parallel and keeps chats when cron fails`() = runBlocking {
+        val chatArrived = CompletableDeferred<Unit>()
+        val cronArrived = CompletableDeferred<Unit>()
+        val ws = FakeServer(respond = autoRespond())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(ws)
+                if (!path.startsWith("/api/profiles/sessions")) return MockResponse().setResponseCode(404)
+                val isCron = path.contains("source=cron")
+                (if (isCron) cronArrived else chatArrived).complete(Unit)
+                // Both requests must be in flight together or this times out.
+                runBlocking { withTimeout(3_000) { (if (isCron) chatArrived else cronArrived).await() } }
+                return if (isCron) MockResponse().setResponseCode(500).setBody("""{"detail":"cron down"}""")
+                else MockResponse().setBody("""{"sessions":[{"id":"chat-1","profile":"default","message_count":1,"title":"Hello","source":"desktop"}]}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val result = withTimeout(5_000) { conn.sessions() }
+        assertEquals(listOf("chat-1"), result.map { it.id })
+    }
+
+    @Test
+    fun `replacement sign-in aborts without committing credentials when durable outbox revocation fails`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        val alice = Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("alice", "pw-1"), profile = "default")
+        val bob = Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("bob", "pw-2"), profile = "default")
+        conn.signIn(alice)
+        assertEquals(alice, store.load())
+
+        conn.onDashboardCredentialsReplaced = { false }
+        val err = runCatching { conn.signIn(bob) }.exceptionOrNull()
+        assertTrue("failed revocation must reject replacement sign-in with IOException", err is java.io.IOException)
+        assertEquals("previous account credentials must remain stored", alice, store.load())
+        assertNull("rejected replacement socket must not be exposed", conn.openSocketGeneration(baseUrl()))
+
+        // PasswordAuthCache was cleared: retrying bob after revocation succeeds runs a full fresh login.
+        conn.onDashboardCredentialsReplaced = { true }
+        fx.paths.clear()
+        conn.signIn(bob)
+        assertEquals(bob, store.load())
+        assertTrue(fx.paths.contains("/auth/password-login"))
+        assertNotNull(conn.openSocketGeneration(baseUrl()))
+    }
+
+    @Test
+    fun `in-flight reconnect auth failure does not reject newly edited Cloudflare Access credentials`() = runBlocking {
+        val oldAttemptStarted = CompletableDeferred<Unit>()
+        val releaseOldAttempt = CompletableDeferred<Unit>()
+        val firstWs = FakeServer(respond = autoRespond())
+        val secondWs = FakeServer(respond = autoRespond())
+        val wsCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val seenClientIds = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val cfId = request.getHeader("CF-Access-Client-Id").orEmpty()
+                if (path.startsWith("/api/auth/ws-ticket")) {
+                    seenClientIds += cfId
+                    if (cfId == "old-id" && wsCount.get() >= 1) {
+                        oldAttemptStarted.complete(Unit)
+                        runBlocking { withTimeout(5_000) { releaseOldAttempt.await() } }
+                        return MockResponse().setResponseCode(401)
+                    }
+                    return MockResponse().setBody("""{"ticket":"T-ok"}""")
+                }
+                if (path.startsWith("/api/ws")) {
+                    val n = wsCount.incrementAndGet()
+                    return MockResponse().withWebSocketUpgrade(if (n == 1) firstWs else secondWs)
+                }
+                return MockResponse().setBody("""{"ok":true}""")
+            }
+        }
+
+        val cfClient = client.newBuilder()
+            .addInterceptor(app.conduit.android.net.CloudflareAccessInterceptor { app.conduit.android.net.CloudflareAccessHolder.current })
+            .build()
+        val conn = Connection(store, cfClient, scope, delays = { 10 }).also { connections += it }
+        val initial = Credentials(
+            baseUrl = baseUrl(),
+            mode = AuthMode.CookieSession("session=ok"),
+            cfClientId = "old-id",
+            cfClientSecret = "old-secret",
+        )
+        conn.signIn(initial)
+
+        val reconnected = scope.async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+        firstWs.closeServerSocket()
+        withTimeout(5_000) { oldAttemptStarted.await() }
+
+        // User edits Cloudflare Access while the old reconnect attempt is still in flight.
+        conn.updateCloudflareAccess("new-id", "new-secret")
+        releaseOldAttempt.complete(Unit)
+
+        // Old 401 must NOT mark new-id as terminally rejected; reconnect succeeds with new-id.
+        withTimeout(5_000) { reconnected.await() }
+        assertFalse(conn.hasTerminalAuthError)
+        assertNull(conn.lastError.value)
+        assertEquals("new-id", store.load()?.cfClientId)
+        assertTrue(seenClientIds.contains("new-id"))
+        assertNotNull("openSocketGeneration must already be committed when reconnected emits", conn.openSocketGeneration(baseUrl()))
+    }
+
+    @Test
+    fun `openSocketGeneration is committed before onSignedIn and reconnected fire`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        val secondWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        enqueueWs(secondWs)
+
+        val conn = connection(delays = { 10 })
+        val signInGens = CopyOnWriteArrayList<Int?>()
+        conn.onSignedIn = { scopeUrl -> signInGens += conn.openSocketGeneration(scopeUrl) }
+
+        conn.signIn(tokenCreds())
+        assertEquals(1, signInGens.size)
+        assertNotNull("openSocketGeneration must be committed when onSignedIn fires", signInGens.single())
+
+        val reconnectGen = CompletableDeferred<Int?>()
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            conn.reconnected.first()
+            reconnectGen.complete(conn.openSocketGeneration(baseUrl()))
+        }
+        firstWs.closeServerSocket()
+        val gen = withTimeout(5_000) { reconnectGen.await() }
+        job.cancel()
+        assertNotNull("openSocketGeneration must be committed when reconnected fires", gen)
+        assertTrue(gen!! > signInGens.single()!!)
     }
 
     companion object {

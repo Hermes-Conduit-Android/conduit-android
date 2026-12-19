@@ -24,7 +24,9 @@ There are seven outcomes:
 1. **Password.** A provider advertises `"supports_password": true` and no
    interactive provider is in play. You sign in with username and password;
    Conduit logs in for session cookies, then mints a single-use WebSocket
-   ticket (`POST /api/auth/ws-ticket`) for the chat socket. No password is
+   ticket (`POST /api/auth/ws-ticket`) for the chat socket. Reconnects reuse
+   the in-memory session cookies to mint fresh tickets in one round-trip,
+   falling back to password login if the server rejects them. No password is
    sent beyond login. The username and password fields carry Android autofill
    hints, while the address, Cloudflare Access, and session-token fields opt
    out so password managers fill the right inputs.
@@ -303,15 +305,25 @@ device cannot scan, the sheet says to type or paste the address instead.
 ### Messages sent while offline
 
 A message sent while the connection is down waits in the chat ("Sends when
-connected"). Waiting messages are saved on the phone (`held-sends.json`,
-deleted on Sign Out), so they survive the app being closed. When the
-connection comes up, an open chat sends its own. For a chat no screen has
-open, the app resumes it and sends its plain messages in the order they were
-typed, only to the dashboard they were written for; each stays saved until
-its send returns. Steer, queue and interrupt messages, and one that may
-already have reached Hermes (a timeout or a dropped answer), wait for their
-chat, which checks the transcript before sending again. A chat opened while
-the app is sending its messages waits for it, so order holds.
+connected"). Waiting messages are stored encrypted on the phone
+(`EncryptedSharedPreferences` under `conduit_chat_outbox`, which is not
+backward-readable by older app versions; older plaintext `held-sends.json`
+files are migrated once on launch behind a durable completion marker before
+best-effort deletion, retried on subsequent launches if deletion fails), capped
+at 200 entries with a 7-day TTL, cleared on Sign Out, and wiped per dashboard
+when a dashboard is removed or replaced with a different account at the same
+address (switching dashboards preserves each dashboard's queued messages). When
+the connection comes up, an open chat sends its own. For a chat no screen has
+open, a background `JobScheduler` drain resumes it and sends its plain messages in the order they were typed, only to the dashboard
+they were written for, reusing a stable `submission_id` so retries dedupe on
+Hermes 0.23+. Messages stay saved until their send returns, and a mid-send
+crash is reconciled against the resumed transcript before retrying. Steer,
+queue, and interrupt messages wait for their chat. If a background send is
+refused permanently, the message stays in the chat marked **Failed to send**
+with **Retry** and **Dismiss** actions (and its draft and reply quote are
+restored into an empty composer); if the chat is off-screen, a local
+notification with a **Retry** action respects your lock-screen privacy
+setting.
 
 ### Thinking orbs (activity-mapped working states)
 
@@ -532,10 +544,13 @@ of each file) and **Live Pages** are **not ported**.
 ### Bots before the connection is up
 
 The bot roster is saved on the phone (`bots.json` in the offline chat copy,
-one per dashboard; Sign Out and Remove Dashboard delete it). A cold launch
-shows the saved bots at once, and the live roster replaces them once the
-socket opens. Tapping a bot before then opens the chat the roster names for
-it, so a message typed there waits ("Sends when connected") and goes out
+one per dashboard, normalized by URL; Sign Out and Remove Dashboard delete it)
+and updated whenever any screen fetches the live roster. A cold launch
+shows the saved bots at once in Bots, populates the Chats profile switcher,
+and seeds an opened chat's header name/avatar, `@mention` autocomplete, and
+model chip before the socket opens; the live roster replaces them once the
+connection is up. Tapping a bot before then opens the chat the roster names
+for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
 
 ### BotWork: workstreams beside the Bot Chat
@@ -661,7 +676,17 @@ chat uses the same choice):
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
   stop the reply. Works with any Hermes server; speech-to-text and voice
-  come from your Hermes setup.
+  come from your Hermes setup. Settings > Voice > **Speaks with** offers
+  **This phone**, **Hermes**, and **Speech server** (for a speech
+  server set up under Local Live). Classic voice and Read Aloud stream
+  replies as they arrive: Hermes speech over `/api/audio/speak-stream`,
+  your speech server over `/api/plugins/conduit_push/local-live/socket?mode=speak`,
+  or Android's own text-to-speech. Hermes speech that fails before any
+  audio falls back to one-shot `/api/audio/speak` and then the phone's
+  voice; the speech server falls back directly to the phone's voice (and
+  is cancelled when its transcript doesn't read back the reply), without
+  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  pings, and a 20-second post-finish idle window detects a stalled reply.
 - **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
   that hand work to Hermes. All three run over one Gemini-shaped live
   session with a per-provider adapter, using short-lived tokens your
@@ -890,9 +915,6 @@ shortcuts to Android's own call-delivery settings.
 
 ### Not yet ported (voice and calls)
 
-- **`speak-stream`.** Hermes' streaming speech socket is not ported: a
-  reply is spoken only once it has been made whole. (Live transcription
-  above is a different socket and is built.)
 - **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
   dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
   decision on Android.

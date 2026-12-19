@@ -120,6 +120,8 @@ class MessageBridgeTest {
         val reply = "Added your appointment.\n\n```text_reply\nid: msg_abc123\nmessage: C\n```"
         assertEquals(listOf(ParsedTextReply("msg_abc123", null, "C")), MessagePrompt.parseReplies(reply))
         assertEquals("Added your appointment.", MessagePrompt.stripReplyBlocks(reply))
+        assertEquals("Added your appointment.", MessagePrompt.stripReplyBlocksForSpeech("Added your appointment.\n\n```text_re", streaming = true))
+        assertEquals("Added your appointment.", MessagePrompt.stripReplyBlocksForSpeech("Added your appointment.\n\n```text_reply\nid: msg_1", streaming = true))
 
         assertTrue(MessagePrompt.looksLikeMessageRequest("text my girlfriend goodnight for me"))
         assertTrue(MessagePrompt.looksLikeMessageRequest("text Alex that I'm running late"))
