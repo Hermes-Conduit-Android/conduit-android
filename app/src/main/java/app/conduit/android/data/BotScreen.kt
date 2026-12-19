@@ -140,8 +140,8 @@ class BotScreenStreamBuffer(pieceBytes: Int = DEFAULT_PIECE_BYTES) {
     }
 
     companion object {
-        /** Max raw bytes per page call (~1.4 MB base64, matching iOS `BotScreenStreamBuffer.pieceBytes`). */
-        const val DEFAULT_PIECE_BYTES = 1 shl 20
+        /** Max raw bytes per page call (~87 KB base64) to stay within Android WebView evaluateJavascript IPC limits. */
+        const val DEFAULT_PIECE_BYTES = 64 * 1024
     }
 }
 

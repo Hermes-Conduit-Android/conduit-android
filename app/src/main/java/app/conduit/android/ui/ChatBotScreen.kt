@@ -1,21 +1,20 @@
 package app.conduit.android.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import app.conduit.android.data.BotScreenSupport
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.proto.BotProfile
-import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -68,15 +67,18 @@ internal fun ChatBotScreenDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(Modifier.fillMaxSize().background(ConduitColors.Background)) {
-            BotScreenScreen(
-                connection = connection,
-                bot = bot,
-                onBack = onDismiss,
-                botWorkStore = botWorkStore,
-                chatSessionIds = chatSessionIds,
-            )
+        val view = LocalView.current
+        DisposableEffect(view) {
+            (view.parent as? DialogWindowProvider)?.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+            onDispose {}
         }
+        BotScreenScreen(
+            connection = connection,
+            bot = bot,
+            onBack = onDismiss,
+            botWorkStore = botWorkStore,
+            chatSessionIds = chatSessionIds,
+        )
     }
 }
 

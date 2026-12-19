@@ -508,6 +508,10 @@ class BotScreenModel(
         _state.update { it.copy(stream = BotScreenStream.Lost(reason.ifEmpty { tr("The screen's stream was lost.") })) }
     }
 
+    fun pageDisconnected(clean: Boolean, tag: Int?, reason: String? = null) {
+        if (!clean) pageFailed(reason?.trim().orEmpty(), tag)
+    }
+
     private fun flushPieces(generation: Int, pieces: List<String>): Boolean {
         val activePage = page ?: return false
         for (piece in pieces) {

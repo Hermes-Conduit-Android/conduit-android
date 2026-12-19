@@ -30,6 +30,7 @@ internal class BotScreenZoomContainer(
     val zoom = BotScreenZoomState()
     var oneFingerPans: Boolean = true
     var onZoomChanged: ((Boolean) -> Unit)? = null
+    var onViewportResized: (() -> Unit)? = null
 
     private var lastReportedZoomed = false
     private var cornerRadiusPx = 0f
@@ -75,12 +76,23 @@ internal class BotScreenZoomContainer(
                 outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
             }
         }
-        clipToOutline = true
+        updateClipping()
+    }
+
+    private fun updateClipping() {
+        clipToOutline = cornerRadiusPx > 0f && width > 0 && height > 0
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        webView.onResume()
+        webView.resumeTimers()
     }
 
     fun setCornerRadiusPx(radiusPx: Float) {
         if (cornerRadiusPx != radiusPx) {
             cornerRadiusPx = radiusPx
+            updateClipping()
             invalidateOutline()
         }
     }
@@ -111,9 +123,12 @@ internal class BotScreenZoomContainer(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        updateClipping()
+        invalidateOutline()
         if (w > 0 && h > 0) {
             zoom.onSizeChanged(w.toFloat(), h.toFloat())
             placeWebView()
+            onViewportResized?.invoke()
         }
     }
 
