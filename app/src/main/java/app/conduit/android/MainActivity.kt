@@ -2,6 +2,7 @@ package app.conduit.android
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -12,6 +13,8 @@ import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import app.conduit.android.calls.ConduitCallManager
+import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
@@ -124,6 +127,9 @@ class MainActivity : FragmentActivity() {
     /** Set by a real stop: only a return from the background arms the quiet window. */
     private var enteredBackground = false
 
+    /** True only while presenting an answered call from Hermes above the lock screen. */
+    private var showingAnsweredCallOverLock = false
+
     /** Any touch or key restarts the backdrop drift's idle pause. */
     override fun onUserInteraction() {
         super.onUserInteraction()
@@ -158,6 +164,9 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         enteredBackground = true
+        if (showingAnsweredCallOverLock && !ConduitCallManager.hasActiveTelecomCall()) {
+            setAnsweredCallLockDisplay(false)
+        }
         val app = application as ConduitApp
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
@@ -183,6 +192,14 @@ class MainActivity : FragmentActivity() {
                 WidgetLaunchLink.create(app.conduit.android.launch.WidgetLaunchAction.NewChat)
                     ?.let { link -> WidgetLaunchBus.set(link) }
             }
+        }
+    }
+
+    private fun setAnsweredCallLockDisplay(enabled: Boolean) {
+        showingAnsweredCallOverLock = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(enabled)
+            setTurnScreenOn(enabled)
         }
     }
 
@@ -228,6 +245,11 @@ class MainActivity : FragmentActivity() {
         }
         if (answeredCall != null) {
             androidx.core.app.NotificationManagerCompat.from(this).cancel(answeredCall)
+        }
+        val startVoiceFromCall = answeredCall != null &&
+            intent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false)
+        if (startVoiceFromCall) {
+            setAnsweredCallLockDisplay(true)
         }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)

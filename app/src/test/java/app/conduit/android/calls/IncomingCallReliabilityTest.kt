@@ -1,0 +1,123 @@
+package app.conduit.android.calls
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.media.AudioManager
+import android.telecom.DisconnectCause
+import app.conduit.android.data.HermesCallPrefs
+import app.conduit.android.proto.HermesCallRequest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class IncomingCallReliabilityTest {
+
+    private val context: Context
+        get() = RuntimeEnvironment.getApplication()
+
+    private fun testRing(
+        id: String = "call_1",
+        sessionId: String? = "stored-1",
+    ) = IncomingCalls.Ring(
+        call = HermesCallRequest(
+            id = id,
+            kind = HermesCallRequest.Kind.Question,
+            title = "Test call",
+            sessionIds = listOfNotNull(sessionId, "live-1"),
+            reason = "Testing incoming call reliability.",
+        ),
+        botName = "Phoebie",
+        sessionId = sessionId,
+        profile = "default",
+        dashboardId = "dash-1",
+        line = "Incoming call",
+        sentAtMillis = System.currentTimeMillis(),
+    )
+
+    @Test
+    fun `notification fallback answer intent starts voice`() {
+        val ring = testRing()
+        IncomingCalls(context).showRingingUi(ring, viaTelecom = false)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val posted = shadowOf(manager).allNotifications.firstOrNull { it.category == android.app.Notification.CATEGORY_CALL }
+        assertNotNull("Expected ringing call notification", posted)
+        val savedIntent = shadowOf(posted!!.contentIntent).savedIntent
+        assertTrue(savedIntent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false))
+        assertEquals(ring.notificationId, savedIntent.getIntExtra(IncomingCalls.EXTRA_ANSWERED_CALL_NOTIFICATION, 0))
+    }
+
+    @Test
+    fun `CallVoiceStart takeMatching matches alternate session ids and preserves null callId`() {
+        CallVoiceStart.put("live-alt-42", null)
+        assertNull(CallVoiceStart.takeMatching(listOf("other-id")))
+
+        val taken = CallVoiceStart.takeMatching(listOf("stored-main", "live-alt-42"))
+        assertNotNull(taken)
+        assertNull(taken!!.callId)
+        assertNull(CallVoiceStart.takeMatching(listOf("live-alt-42")))
+    }
+
+    @Test
+    fun `audio readiness gate waits until marked ready and ignores stale call ids`() = runBlocking {
+        ConduitCallManager.markAudioPending(101)
+        assertTrue(ConduitCallManager.isAudioPending())
+
+        // Clearing a different call must not release the pending call.
+        ConduitCallManager.clearAudio(202)
+        assertTrue(ConduitCallManager.isAudioPending())
+
+        val waiter = async { ConduitCallManager.awaitAudioReady(timeoutMs = 2_000L) }
+        ConduitCallManager.markAudioReady(101)
+        assertTrue(waiter.await())
+        assertFalse(ConduitCallManager.isAudioPending())
+    }
+
+    @Test
+    fun `audio readiness gate times out cleanly if Telecom never reports route`() = runBlocking {
+        ConduitCallManager.markAudioPending(303)
+        try {
+            assertFalse(ConduitCallManager.awaitAudioReady(timeoutMs = 50L))
+        } finally {
+            ConduitCallManager.clearAudio(303)
+        }
+        assertFalse(ConduitCallManager.isAudioPending())
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `pre-API-34 speaker fallback restores AudioManager mode and speakerphone on finish`() {
+        val prefs = HermesCallPrefs(context)
+        prefs.startsOnSpeaker = true
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        audio.isSpeakerphoneOn = false
+
+        val ring = testRing(id = "call_restore_mode")
+        val connection = ConduitCallConnection(context, ring)
+        assertTrue(ConduitCallManager.hasActiveTelecomCall())
+
+        connection.answerByUser()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        assertTrue(audio.isSpeakerphoneOn)
+        assertFalse(ConduitCallManager.isAudioPending())
+
+        connection.endFromVoice()
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertFalse(audio.isSpeakerphoneOn)
+        assertFalse(ConduitCallManager.hasActiveTelecomCall())
+        assertEquals(DisconnectCause.LOCAL, connection.disconnectCause?.code)
+    }
+}

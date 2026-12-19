@@ -156,4 +156,33 @@ class MicInputPolicyTest {
         assertNull(capture.current())
         assertEquals(2, released.get())
     }
+
+    @Test
+    fun `active call source order prefers voice communication first`() {
+        assertEquals(
+            listOf(
+                android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                android.media.MediaRecorder.AudioSource.MIC,
+                android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            ),
+            MicInputPolicy.sources(preferCommunication = true),
+        )
+        assertEquals(MicInputPolicy.SOURCES, MicInputPolicy.sources(preferCommunication = false))
+    }
+
+    @Test
+    fun `single LSB noise stays below active mic threshold while speech exceeds it`() {
+        val oneLsb = ByteArray(3200)
+        oneLsb[0] = 1
+        oneLsb[1] = 0
+        assertTrue(PcmRecorder.rmsLevel(oneLsb, oneLsb.size) < MicInputPolicy.MIN_ACTIVE_LEVEL)
+
+        val speech = ByteArray(3200)
+        for (i in speech.indices step 2) {
+            val sample = if ((i / 2) % 2 == 0) 3000 else -3000
+            speech[i] = (sample and 0xFF).toByte()
+            speech[i + 1] = (sample shr 8).toByte()
+        }
+        assertTrue(PcmRecorder.rmsLevel(speech, speech.size) >= MicInputPolicy.MIN_ACTIVE_LEVEL)
+    }
 }
