@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.OutboxStatus
 import app.conduit.android.data.OutboxStorage
@@ -262,6 +263,20 @@ class ChatOutboxViewModelTest {
         }
         verifyPreservedSubmissionId { _, v ->
             v.submitInMode("interrupt fallback", app.conduit.android.data.BusyInputMode.Interrupt)
+        }
+    }
+
+    @Test
+    fun `orphaned ChatViewModel observer does not throw when Main is reset before HeldSends clear or unrelated session writes`() {
+        val conn = FakeConnection().apply { state.value = SocketState.Closed }
+        ChatViewModel(conn, ChatIds(live = "live-$stored", stored = stored))
+        Dispatchers.resetMain()
+        // Unrelated session updates do not notify the orphaned VM, and clear drops observers before bumping revision.
+        HeldSends.add("other-session", heldEntry("other-1", status = OutboxStatus.Pending))
+        HeldSends.clear()
+        runTest {
+            assertTrue(HeldSends.all(stored).isEmpty())
+            assertTrue(HeldSends.all("other-session").isEmpty())
         }
     }
 }

@@ -82,7 +82,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -529,12 +528,9 @@ class ChatViewModel(
             connection.reconnected.collect { onReconnected() }
         }
         // reflect background outbox delivery/failure updates immediately in an open chat
-        HeldSends.registerObserver(
-            this,
-            viewModelScope.launch {
-                HeldSends.revision.drop(1).collect { syncHeldRowsFromStore() }
-            },
-        )
+        HeldSends.registerObserver(this) {
+            viewModelScope.launch(Dispatchers.Main) { syncHeldRowsFromStore() }
+        }
         viewModelScope.launch { loadSlashCommands() }
         viewModelScope.launch { loadBusyInputMode() }
         loadModelCatalog(force = false)
@@ -3451,7 +3447,7 @@ object HeldSends {
     private val outboxJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val bySession = mutableMapOf<String, MutableList<Held>>()
     private val screens = mutableMapOf<Any, String>()
-    private val screenObservers = mutableMapOf<Any, Job>()
+    private val screenObservers = mutableMapOf<Any, () -> Unit>()
     private val ambiguousIds = mutableSetOf<String>()
     private val sending = MutableStateFlow<Set<String>>(emptySet())
     private val _revision = MutableStateFlow(0L)
@@ -3569,16 +3565,26 @@ object HeldSends {
         runCatching { target.putSync(STORAGE_KEY, outboxJson.encodeToString(bySession)) }.getOrDefault(false)
     } ?: true
 
-    private fun commitLocked(previous: Map<String, List<Held>>): Boolean {
+    private fun commitLocked(previous: Map<String, List<Held>>, sessionKey: String? = null): Boolean {
         if (!save()) {
             restoreLocked(previous)
             return false
         }
-        bumpRevision()
+        bumpRevision(sessionKey)
         return true
     }
 
-    private fun bumpRevision() { _revision.update { it + 1L } }
+    private fun bumpRevision(sessionKey: String? = null) {
+        _revision.update { it + 1L }
+        val observers = if (sessionKey == null) {
+            screenObservers.values.toList()
+        } else {
+            screenObservers.mapNotNull { (screen, observer) ->
+                if (screens[screen] == sessionKey) observer else null
+            }
+        }
+        observers.forEach { it() }
+    }
 
     private fun update(sessionKey: String, id: String, guard: (Held) -> Boolean = { true }, transform: (Held) -> Held): Boolean {
         val list = bySession[sessionKey] ?: return false
@@ -3586,7 +3592,7 @@ object HeldSends {
         if (index < 0 || !guard(list[index])) return false
         val prev = snapshotLocked()
         list[index] = transform(list[index])
-        return commitLocked(prev)
+        return commitLocked(prev, sessionKey)
     }
 
     internal fun Held.isRunnableFor(scope: String): Boolean =
@@ -3607,8 +3613,8 @@ object HeldSends {
         val prev = snapshotLocked()
         val list = bySession.getOrPut(sessionKey) { mutableListOf() }
         if (list.none { it.id == held.id }) list += held
-        pruneLocked(clock())
-        return commitLocked(prev)
+        val pruned = pruneLocked(clock())
+        return commitLocked(prev, if (pruned) null else sessionKey)
     }
 
     /** Held sends in the order they were typed, after pruning any expired entries. */
@@ -3652,7 +3658,7 @@ object HeldSends {
             }
         }
         if (list.isEmpty()) bySession.remove(sessionKey)
-        if (!commitLocked(prev)) return false
+        if (!commitLocked(prev, sessionKey)) return false
         ambiguousIds.remove(id)
         return true
     }
@@ -3719,9 +3725,9 @@ object HeldSends {
             }
         }
         if (list.isEmpty()) bySession.remove(sessionKey)
-        if (mutated && !commitLocked(prev)) return false
+        if (mutated && !commitLocked(prev, sessionKey)) return false
         ambiguousIds.addAll(newlyAmbiguous)
-        if (newlyAmbiguous.isNotEmpty() && !mutated) bumpRevision()
+        if (newlyAmbiguous.isNotEmpty() && !mutated) bumpRevision(sessionKey)
         return arrivedAny
     }
 
@@ -3793,7 +3799,7 @@ object HeldSends {
     fun showing(screen: Any, sessionKey: String?) {
         val previous = if (sessionKey.isNullOrBlank()) screens.remove(screen) else screens.put(screen, sessionKey)
         if (previous != null && previous != sessionKey && previous !in screens.values && !bySession[previous].isNullOrEmpty()) {
-            bumpRevision()
+            bumpRevision(previous)
         }
     }
 
@@ -3884,13 +3890,13 @@ object HeldSends {
     }
 
     @Synchronized
-    internal fun registerObserver(screen: Any, job: Job) {
-        screenObservers.put(screen, job)?.cancel()
+    internal fun registerObserver(screen: Any, observer: () -> Unit) {
+        screenObservers[screen] = observer
     }
 
     @Synchronized
     internal fun unregisterObserver(screen: Any) {
-        screenObservers.remove(screen)?.cancel()
+        screenObservers.remove(screen)
     }
 
     /** Sign Out wipes them as iOS does on an account change (and tests start clean). */
@@ -3904,7 +3910,6 @@ object HeldSends {
         }
         screens.clear()
         ambiguousIds.clear()
-        screenObservers.values.forEach { it.cancel() }
         screenObservers.clear()
         bumpRevision()
         return true
