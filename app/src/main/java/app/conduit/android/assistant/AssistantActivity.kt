@@ -59,7 +59,10 @@ class AssistantActivity : FragmentActivity() {
     internal val assistantPrefs by lazy { app?.assistantPrefs ?: AssistantPrefs(applicationContext) }
     internal val contextStore get() = AssistantActivityTestHooks.contextStore ?: app?.assistantContext
 
-    internal var gate by mutableStateOf(AssistantGate.Checking)
+    private var _gate by mutableStateOf(AssistantGate.Checking)
+    internal var gate: AssistantGate
+        get() = _gate
+        set(value) { _gate = value; syncKeepScreenOn() }
     private var _session by mutableStateOf<AssistantSession?>(null)
     internal var session: AssistantSession?
         get() = _session
@@ -126,6 +129,7 @@ class AssistantActivity : FragmentActivity() {
         super.onStart()
         visibleChatStarted = true
         syncVisibleChat()
+        syncKeepScreenOn()
     }
 
     override fun onResume() {
@@ -137,6 +141,7 @@ class AssistantActivity : FragmentActivity() {
         stopVoiceForDismiss()
         visibleChatStarted = false
         clearVisibleChat()
+        syncKeepScreenOn()
         super.onStop()
         app?.takeIf { !it.hasForegroundActivity() }?.connection?.enteredBackground()
     }
@@ -380,7 +385,11 @@ class AssistantActivity : FragmentActivity() {
     }
 
     internal fun stopVoiceForDismiss() { activeDictation?.close(); setVoiceActive(false) }
-    internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); contextStore?.clear(); finish() } }
+    internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); contextStore?.clear(); finish(); syncKeepScreenOn() } }
+
+    private fun syncKeepScreenOn() =
+        if (visibleChatStarted && gate == AssistantGate.Ready && !isFinishing && !isDestroyed) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
     private fun syncVisibleChat() {
         visibleChatJob?.cancel(); visibleChatJob = null
