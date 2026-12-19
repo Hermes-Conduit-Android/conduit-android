@@ -229,73 +229,35 @@ class SessionsViewModel(
             val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
             val shouldFetchProfiles = includeProfiles || _state.value.profiles.isEmpty()
             val prevProfiles = _state.value.profiles
-            val prevDone = _state.value.doneIds
             val readNow = nowMs()
-            val sessions: List<SessionSummary>
-            val fetchedProfiles: List<String>?
-            val done: Set<String>
-            val hostMutes: List<ChatMutes.Mute>?
-            var pulseSucceeded = false
-            var pulsePage: app.conduit.android.data.PulseFeedPage? = null
+            lateinit var sessions: List<SessionSummary>
+            var fetchedProfiles: List<String>? = null
+            lateinit var done: Set<String>
+            var hostMutes: List<ChatMutes.Mute>? = null
+            var pulseResult: Result<app.conduit.android.data.PulseFeedPage?>? = null
             coroutineScope {
-                val sessionsDeferred = async { connection.sessions() }
-                val profilesDeferred = if (shouldFetchProfiles) async { connection.profiles() } else null
-                val doneDeferred = async {
-                    try {
-                        connection.doneIds(current)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        // A host without the plugin keeps the marks this screen has.
-                        prevDone
-                    }
-                }
-                val mutesDeferred = mutesApi?.let { api ->
-                    async {
-                        try {
-                            api.read(readNow)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            // A host without the plugin keeps the mutes this screen has.
-                            null
-                        }
-                    }
-                }
-                // Pulse's home chat (iOS `rememberPulseHome`): learned from the
-                // feed so its row can stay out of the list. Pulse is gateway-wide,
-                // so we read it once per connection / pull-to-refresh rather than
-                // on every profile switch.
-                val pulseDeferred = if (includePulse) {
-                    async {
-                        try {
-                            pulsePage = connection.pulseApi()?.feed(proposals = false, looks = false)
-                            pulseSucceeded = true
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                        }
-                    }
-                } else {
-                    null
-                }
-                sessions = sessionsDeferred.await()
-                fetchedProfiles = profilesDeferred?.await()
-                done = doneDeferred.await()
-                hostMutes = mutesDeferred?.await()
-                pulseDeferred?.await()
+                val sessionsDef = async { connection.sessions() }
+                val profilesDef = if (shouldFetchProfiles) async { connection.profiles() } else null
+                // Hosts without the notifier/mutes/pulse plugins keep prior local state.
+                val doneDef = async { catchNonCancel(_state.value.doneIds) { connection.doneIds(current) } }
+                val mutesDef = mutesApi?.let { api -> async { catchNonCancel(null) { api.read(readNow) } } }
+                // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
+                val pulseDef = if (includePulse) async {
+                    runCatching { connection.pulseApi()?.feed(proposals = false, looks = false) }
+                        .onFailure { if (it is CancellationException) throw it }
+                } else null
+                sessions = sessionsDef.await()
+                fetchedProfiles = profilesDef?.await()
+                done = doneDef.await()
+                hostMutes = mutesDef?.await()
+                pulseResult = pulseDef?.await()
             }
-            val latestCurrent = connection.savedCredentials()?.profile ?: current
-            val orderedProfiles = if (shouldFetchProfiles) {
-                orderProfiles(fetchedProfiles.orEmpty(), prevProfiles.ifEmpty { listOf(latestCurrent) })
-            } else {
-                orderProfiles(prevProfiles, listOf(latestCurrent))
-            }
+            val orderedProfiles = orderProfiles(fetchedProfiles ?: prevProfiles, prevProfiles.ifEmpty { listOf(current) })
             val now = nowMs()
             val dashboardId = activeDashboardId()
             val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds)
-            if (includePulse && pulseSucceeded) {
-                pulsePage?.let { page ->
+            pulseResult?.onSuccess { page ->
+                if (page != null) {
                     pulseHomeChatId = page.homeChatId
                     pulseHomeProfile = page.profile
                 }
@@ -306,26 +268,26 @@ class SessionsViewModel(
             // Connection's one listing carries both, so split them here.
             rows = sessions.filterNot { SessionManagement.isCron(it) }
             cronRows = sessions.filter { SessionManagement.isCron(it) }
-            committedProfile = latestCurrent
+            committedProfile = current
             _state.update {
                 it.copy(
                     profiles = orderedProfiles,
-                    currentProfile = latestCurrent,
+                    currentProfile = current,
                     loading = false,
                     mutes = hostMutes?.let { list ->
-                        it.mutes.droppingEnded(now).replacing(list, latestCurrent, dashboardId)
+                        it.mutes.droppingEnded(now).replacing(list, current, dashboardId)
                     } ?: it.mutes,
                 )
             }
             publish(order = order, done = done)
-            profileSnapshots[latestCurrent] = ProfileSnapshot(
+            profileSnapshots[current] = ProfileSnapshot(
                 rows = rows,
                 cronRows = cronRows,
                 doneIds = done,
                 pinnedIds = order,
                 fetchedAtMs = nowMs(),
             )
-            cache?.saveList(dashboardKey(), latestCurrent, sessions)
+            cache?.saveList(dashboardKey(), current, sessions)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -367,13 +329,16 @@ class SessionsViewModel(
     /** Seeds the profile switcher strip from cached bot roster before the live catalog arrives. */
     private fun seedProfilesFromCache() {
         val dashboard = dashboardKey().takeIf { it.isNotBlank() } ?: return
-        val cachedProfiles = cache?.loadBots(dashboard)?.bots
-            ?.map { it.name.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
-        if (cachedProfiles.isEmpty()) return
-        val ordered = orderProfiles(cachedProfiles + committedProfile)
-        _state.update { it.copy(profiles = ordered) }
+        val cached = cache?.loadBots(dashboard)?.bots?.mapNotNull { it.name.trim().ifEmpty { null } }.orEmpty()
+        if (cached.isNotEmpty()) _state.update { it.copy(profiles = orderProfiles(cached + committedProfile)) }
+    }
+
+    private suspend fun <T> catchNonCancel(fallback: T, block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        fallback
     }
 
     private fun restoreSnapshot(profile: String): Boolean {

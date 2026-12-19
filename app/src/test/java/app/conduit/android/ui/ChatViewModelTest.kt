@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatState
@@ -23,6 +24,7 @@ import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.BotRosterParse
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.HermesNotice
@@ -35,6 +37,7 @@ import app.conduit.android.proto.Role
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -44,6 +47,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -2243,44 +2247,41 @@ class ChatViewModelTest {
         val root = Files.createTempDirectory("chat-bot-seed-test").toFile()
         try {
             val cache = ChatCache(root)
-            val roster = app.conduit.android.proto.BotRosterParse.roster(
-                kotlinx.serialization.json.Json.parseToJsonElement(
-                    """{"profiles":[{"name":"mira","display_name":"Mira","ui_meta":{"hermes-bots":{"title":"Mira AI"}},"model":"claude-sonnet-4","provider":"anthropic"},{"name":"atlas","display_name":"Atlas"}]}""",
-                ),
-            )!!
-            cache.saveBots("https://dash.example", roster)
+            cache.saveBots(
+                "https://dash.example",
+                BotRosterParse.roster(Json.parseToJsonElement("""{"profiles":[{"name":"mira","display_name":"Mira","ui_meta":{"hermes-bots":{"title":"Mira AI"}},"model":"claude-sonnet-4","provider":"anthropic"},{"name":"atlas","display_name":"Atlas"}]}"""))!!,
+            )
             val conn = FakeConnection().apply {
-                saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
+                saved = Credentials("https://dash.example", AuthMode.Token("t"), "default")
                 state.value = SocketState.Connecting
                 botRosterError = RpcSocketClosedException("closed")
             }
 
             val storedVm = ChatViewModel.forStored(conn, stored, cache = cache, profile = "mira")
-            // Immediately populated synchronously before any coroutine finishes.
-            assertEquals(listOf("mira", "atlas"), storedVm.botRoster.value.map { it.name })
+            val newVm = ChatViewModel.forNew(conn, profile = "mira", cache = cache)
+            for (vm in listOf(storedVm, newVm)) {
+                assertEquals(listOf("mira", "atlas"), vm.botRoster.value.map { it.name })
+                assertEquals("claude-sonnet-4", vm.modelState.value.model)
+                assertEquals("anthropic", vm.modelState.value.provider)
+            }
             assertEquals("Mira AI", storedVm.resolvedAgentName())
-            assertEquals("claude-sonnet-4", storedVm.modelState.value.model)
-            assertEquals("anthropic", storedVm.modelState.value.provider)
             storedVm.onComposerChange("@at")
             assertEquals(listOf("atlas"), storedVm.mentionSuggestions.value.map { it.tag })
 
-            val newVm = ChatViewModel.forNew(conn, profile = "mira", cache = cache)
-            assertEquals(listOf("mira", "atlas"), newVm.botRoster.value.map { it.name })
-            assertEquals("claude-sonnet-4", newVm.modelState.value.model)
-            assertEquals("anthropic", newVm.modelState.value.provider)
-
-            // Reconnecting refreshes the live roster even though cache already seeded _botRoster.
-            val liveRoster = app.conduit.android.proto.BotRosterParse.roster(
-                kotlinx.serialization.json.Json.parseToJsonElement(
-                    """{"profiles":[{"name":"mira","display_name":"Mira Live"}]}""",
-                ),
-            )!!
+            // Reconnecting refreshes both live roster and live model catalog despite cached seeds.
             conn.botRosterError = null
-            conn.botRosterResult = liveRoster
+            conn.botRosterResult = BotRosterParse.roster(Json.parseToJsonElement("""{"profiles":[{"name":"mira","display_name":"Mira Live"}]}"""))!!
+            conn.modelDefaultsResult = ProfileModelDefaults(
+                providers = listOf(ProviderInfo(name = "openai", displayName = "OpenAI", models = listOf(ModelInfo("gpt-5", "GPT-5", reasoningCapable = true)), isCurrent = true)),
+                model = "gpt-5",
+                provider = "openai",
+                reasoning = "medium",
+            )
             conn.state.value = SocketState.Open
             conn.emitReconnected()
             advanceUntilIdle()
             assertEquals("Mira Live", storedVm.botRoster.value.single().displayName)
+            assertTrue(storedVm.modelState.value.providers.any { it.name == "openai" })
         } finally {
             root.deleteRecursively()
         }
@@ -2288,28 +2289,20 @@ class ChatViewModelTest {
 
     @Test
     fun `onReconnected launches loadBusyInputMode concurrently without blocking roster refresh`() = runTest(dispatcher) {
-        val busyGate = kotlinx.coroutines.CompletableDeferred<app.conduit.android.data.BusyInputMode>()
-        val rosterCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val base = FakeConnection().apply {
-            saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
-            state.value = SocketState.Open
-        }
+        val busyGate = CompletableDeferred<BusyInputMode>()
+        val rosterCalled = CompletableDeferred<Unit>()
+        val base = FakeConnection().apply { saved = Credentials("https://dash.example", AuthMode.Token("t"), "default"); state.value = SocketState.Open }
         val conn = object : ConduitConnection by base {
-            override suspend fun busyInputMode(): app.conduit.android.data.BusyInputMode = busyGate.await()
-            override suspend fun botRoster(): BotRosterSnapshot? {
-                rosterCalled.complete(Unit)
-                return null
-            }
+            override suspend fun busyInputMode(): BusyInputMode = busyGate.await()
+            override suspend fun botRoster(): BotRosterSnapshot? { rosterCalled.complete(Unit); return null }
         }
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
-
         base.emitReconnected()
         advanceUntilIdle()
-        // Even while busyInputMode() is still suspended, roster refresh was already triggered.
         assertTrue(rosterCalled.isCompleted)
-        busyGate.complete(app.conduit.android.data.BusyInputMode.Steer)
+        busyGate.complete(BusyInputMode.Steer)
         advanceUntilIdle()
-        assertEquals(app.conduit.android.data.BusyInputMode.Steer, vm.busyInputMode.value)
+        assertEquals(BusyInputMode.Steer, vm.busyInputMode.value)
     }
 }

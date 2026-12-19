@@ -38,6 +38,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -820,12 +822,9 @@ class SessionsViewModelTest {
         val root = java.nio.file.Files.createTempDirectory("sessions-bot-seed-test").toFile()
         try {
             val cache = ChatCache(root)
-            val roster = BotRosterParse.roster(
-                Json.parseToJsonElement("""{"profiles":[{"name":"zeta"},{"name":"alpha"}]}"""),
-            )!!
+            val roster = BotRosterParse.roster(Json.parseToJsonElement("""{"profiles":[{"name":"zeta"},{"name":"alpha"}]}"""))!!
             cache.saveBots("https://dash.example", roster)
-            val conn = connection().apply { state.value = SocketState.Connecting }
-            val vm = SessionsViewModel(conn, store, cache = cache)
+            val vm = SessionsViewModel(connection().apply { state.value = SocketState.Connecting }, store, cache = cache)
             assertEquals(listOf("default", "alpha", "zeta"), vm.state.value.profiles)
         } finally {
             root.deleteRecursively()
@@ -835,77 +834,38 @@ class SessionsViewModelTest {
     @Test
     fun `reloadInternal fetches sessions profiles doneIds mutes and pulse in parallel`() = runTest {
         val server = MockWebServer()
-        val mutesArrived = CompletableDeferred<Unit>()
-        val pulseArrived = CompletableDeferred<Unit>()
-        val sessionsArrived = CompletableDeferred<Unit>()
-        val profilesArrived = CompletableDeferred<Unit>()
-        val doneArrived = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
-                val path = request.path.orEmpty()
-                return when {
-                    path.contains("mutes") -> {
-                        mutesArrived.complete(Unit)
-                        MockResponse().setResponseCode(200).setBody("""{"mutes":[]}""")
-                    }
-                    path.contains("pulse") -> {
-                        pulseArrived.complete(Unit)
-                        MockResponse().setResponseCode(200).setBody("""{"profile":"default","home_chat_id":"pulse-1"}""")
-                    }
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
+        server.enqueue(MockResponse().setBody("""{"profile":"default","home_chat_id":"pulse-1"}"""))
         server.start()
         try {
             val baseUrl = server.url("/").toString().trimEnd('/')
-            val http = DashboardHttp(baseUrl, AuthMode.Token("t"), OkHttpClient())
+            val started = mutableSetOf<String>()
+            val release = CompletableDeferred<Unit>()
             val mutesApi = ChatMutesApi(
-                request = { _, _, _ ->
-                    mutesArrived.complete(Unit)
-                    release.await()
-                    kotlinx.serialization.json.JsonObject(emptyMap())
-                },
+                request = { _, _, _ -> started += "mutes"; release.await(); JsonObject(emptyMap()) },
                 profile = { "default" },
             )
-            val pulseApi = PulseApi(http)
+            val pulseApi = PulseApi(DashboardHttp(baseUrl, AuthMode.Token("t"), OkHttpClient()))
             val base = connection(fixtureSessions()).apply {
-                saved = Credentials(baseUrl = baseUrl, mode = AuthMode.Token("t"), profile = "default")
+                saved = Credentials(baseUrl, AuthMode.Token("t"), "default")
             }
             val conn = object : ConduitConnection by base {
-                override suspend fun sessions(): List<SessionSummary> {
-                    sessionsArrived.complete(Unit)
-                    release.await()
-                    return base.sessions()
-                }
-                override suspend fun profiles(): List<String> {
-                    profilesArrived.complete(Unit)
-                    release.await()
-                    return listOf("default", "atlas")
-                }
-                override suspend fun doneIds(profile: String): Set<String> {
-                    doneArrived.complete(Unit)
-                    release.await()
-                    return setOf("s1")
-                }
+                override suspend fun sessions(): List<SessionSummary> { started += "sessions"; release.await(); return base.sessions() }
+                override suspend fun profiles(): List<String> { started += "profiles"; release.await(); return listOf("default", "atlas") }
+                override suspend fun doneIds(profile: String): Set<String> { started += "done"; release.await(); return setOf("s1") }
                 override fun pulseApi(): PulseApi = pulseApi
             }
             val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
-            // Advance until all 5 coroutines start without completing release.
             advanceTimeBy(1)
-            assertTrue(sessionsArrived.isCompleted)
-            assertTrue(profilesArrived.isCompleted)
-            assertTrue(doneArrived.isCompleted)
-            // HTTP calls execute on Dispatchers.IO; wait briefly for both to land.
-            val deadline = System.currentTimeMillis() + 3_000L
-            while ((!mutesArrived.isCompleted || !pulseArrived.isCompleted) && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
-            }
-            assertTrue("mutesApi.read should have started in parallel", mutesArrived.isCompleted)
-            assertTrue("pulseApi.feed should have started in parallel", pulseArrived.isCompleted)
+            assertEquals(setOf("sessions", "profiles", "done", "mutes"), started)
+            assertNotNull("pulseApi.feed should have started in parallel", server.takeRequest(3, TimeUnit.SECONDS))
 
             release.complete(Unit)
+            // pulseApi.feed runs on Dispatchers.IO; drain Main until reload finishes.
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (vm.state.value.reading && System.currentTimeMillis() < deadline) {
+                advanceUntilIdle()
+                Thread.sleep(5)
+            }
             advanceUntilIdle()
             assertEquals(listOf("default", "atlas"), vm.state.value.profiles)
             assertEquals(setOf("s1"), vm.state.value.doneIds)

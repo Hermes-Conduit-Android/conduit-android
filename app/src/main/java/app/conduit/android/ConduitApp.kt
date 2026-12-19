@@ -627,7 +627,7 @@ class ConduitApp : Application() {
             val dashboardUrl = currentDashboardScope()
             if (dashboardUrl.isNotEmpty()) {
                 appScope.launch(Dispatchers.IO) {
-                    chatCache.saveBots(dashboardUrl, snapshot)
+                    if (currentDashboardScope() == dashboardUrl) chatCache.saveBots(dashboardUrl, snapshot)
                 }
             }
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()

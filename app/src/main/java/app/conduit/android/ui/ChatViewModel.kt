@@ -495,6 +495,7 @@ class ChatViewModel(
     /** The bot roster @mentions resolve against, read when the chat opens. */
     @Volatile private var mentionRoster: List<app.conduit.android.proto.BotProfile> = emptyList()
     @Volatile private var liveRosterLoaded: Boolean = false
+    @Volatile private var liveModelCatalogLoaded: Boolean = false
 
     init {
         val cachedBots = cacheDashboard?.takeIf { it.isNotBlank() }?.let { cache?.loadBots(it)?.bots }.orEmpty()
@@ -999,6 +1000,7 @@ class ChatViewModel(
             }
             try {
                 val defaults = connection.modelDefaults()
+                if (defaults != null) liveModelCatalogLoaded = true
                 val isSeparateBot = !activeProfile.equals(profile, ignoreCase = true)
                 val botDetails = if (isSeparateBot) {
                     try {
@@ -2894,7 +2896,7 @@ class ChatViewModel(
                 }
                 viewModelScope.launch { loadBusyInputMode() }
                 if (!liveRosterLoaded || _botRoster.value.isEmpty()) loadMentionRoster()
-                if (_modelState.value.providers.isEmpty()) loadModelCatalog(force = false)
+                if (!liveModelCatalogLoaded || _modelState.value.providers.isEmpty()) loadModelCatalog(force = false)
             } catch (t: Throwable) {
                 if (!isSocketDown(t)) {
                     applyImmediate { it.copy(error = dashboardErrorMessage(t)) }

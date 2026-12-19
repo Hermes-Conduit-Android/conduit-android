@@ -285,19 +285,17 @@ class ChatCache(
         ensureMigrated()
         val normalized = normalizeDashboard(dashboard)
         if (normalized.isEmpty()) return
-        val keys = setOf(scopeKey(dashboard), scopeKey(normalized))
-        var forgotSnippets = false
-        for (key in keys) {
-            val directory = File(effectiveRoot ?: return, key)
-            directory.deleteRecursively()
-            legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }
-                ?.let { File(it, key).deleteRecursively() }
-            val prefix = directory.absolutePath + File.separator
-            val forgotten = latestSnippets.keys.filter { it.startsWith(prefix) }
-            forgotten.forEach { latestSnippets.remove(it) }
-            if (forgotten.isNotEmpty()) forgotSnippets = true
+        val rootDir = effectiveRoot ?: return
+        val legacy = legacyRoot?.takeIf { it.absolutePath != rootDir.absolutePath }
+        var forgot = false
+        for (key in setOf(scopeKey(dashboard), scopeKey(normalized))) {
+            val dir = File(rootDir, key)
+            dir.deleteRecursively()
+            legacy?.let { File(it, key).deleteRecursively() }
+            val prefix = dir.absolutePath + File.separator
+            if (latestSnippets.keys.removeAll { it.startsWith(prefix) }) forgot = true
         }
-        if (forgotSnippets) _snippetRevision.value += 1
+        if (forgot) _snippetRevision.value += 1
     }
 
     // ------------------------------------------------------------------
@@ -308,9 +306,8 @@ class ChatCache(
         File(scopeDirectory(dashboard, profile) ?: return null, LIST_FILE)
 
     private fun botsFile(dashboard: String): File? {
-        val normalized = normalizeDashboard(dashboard)
-        if (normalized.isEmpty()) return null
-        return File(File(effectiveRoot ?: return null, scopeKey(normalized)), BOTS_FILE)
+        val key = normalizeDashboard(dashboard).ifEmpty { return null }
+        return File(File(effectiveRoot ?: return null, scopeKey(key)), BOTS_FILE)
     }
 
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
