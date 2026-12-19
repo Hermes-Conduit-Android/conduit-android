@@ -304,13 +304,19 @@ class PhoneSyncEngine(
         if (existing != null && existing.change.kind == kind) answer(existing, approve = true)
     }
 
-    suspend fun answer(prompt: PhoneChangePrompt, approve: Boolean) {
+    suspend fun answer(prompt: PhoneChangePrompt, approve: Boolean) = answerAll(listOf(prompt), approve)
+
+    suspend fun answerAll(prompts: List<PhoneChangePrompt>, approve: Boolean) {
+        if (prompts.isEmpty()) return
+        val ids = prompts.map { it.id }.toSet()
         val session = synchronized(stateLock) {
-            _prompts.value = _prompts.value.filterNot { it.id == prompt.id }
+            _prompts.value = _prompts.value.filterNot { it.id in ids }
             turnOffs
         }
-        if (approve) applyNow(prompt.change, auto = false, expectedSession = session)
-        else recordResult(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession = session)
+        for (prompt in prompts) {
+            if (approve) applyNow(prompt.change, auto = false, expectedSession = session)
+            else recordResult(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession = session)
+        }
     }
 
     suspend fun undo(added: PhoneAutoAdded) {

@@ -951,17 +951,25 @@ months**; past events always reach back 7 days), which calendars to share,
 and whether notes, attendees, links, and attendee email addresses are
 included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
-syncs them under the same sealed schema (with a **Read only** option).
+syncs them under the same sealed schema (with a **Read only** option). You can
+view, mark complete, reopen, and delete saved reminders under **Saved reminders**
+in **Settings > Calendar & phone**.
 
 When Hermes proposes an event or reminder addition, edit, completion, or
-deletion, Conduit shows an app-wide confirmation card (**Add** / **Update**
-/ **Delete** / **Mark done**, or **Not now**) and reports an idempotent
-receipt back to the host so changes are never applied twice. Turning on
-**Add without asking** applies new events and reminders immediately with a
-dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
-suggestion cards, tapping **Add** or **Undo** pre-approves the host's
-returned change id for 15 minutes and syncs immediately so it applies without
-showing a second confirmation card.
+deletion, Conduit syncs right after a tool call or reply turn finishes (and
+when a verified `phone.changes` push arrives, on reconnect, or when opening
+the app) and shows an app-wide confirmation card (**Add** / **Update** /
+**Delete** / **Mark done**, or **Not now**). When multiple safe additions of
+the same kind are waiting (for example, several reminders at once), Conduit
+groups them into a single batch card with **Add all (N)** and **Not now**;
+updates, completions, and deletions always ask individually. For reminders, the
+card and banner explicitly note that they are stored inside Conduit. Every
+decision reports an idempotent receipt back to the host so changes are never
+applied twice. Turning on **Add without asking** applies new events and
+reminders immediately with a dismissible **Undo** banner; updates and deletions
+always ask. On **Pulse** suggestion cards, tapping **Add** or **Undo**
+pre-approves the host's returned change id for 15 minutes and syncs immediately
+so it applies without showing a second confirmation card.
 
 ### Phone services (**Settings > Calendar & phone**)
 

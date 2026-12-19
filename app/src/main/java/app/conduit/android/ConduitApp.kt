@@ -837,6 +837,9 @@ class ConduitApp : Application() {
                         sessionIds = connection.sessionAliases(event.sessionId),
                         requestId = event.requestId,
                     )
+                    is StreamEvent.ToolComplete, is StreamEvent.MessageComplete -> phoneSyncController.onTurnFinished()
+                    is StreamEvent.Busy -> if (!event.busy) phoneSyncController.onTurnFinished()
+                    is StreamEvent.Running -> if (!event.running) phoneSyncController.onTurnFinished()
                     else -> Unit
                 }
             }

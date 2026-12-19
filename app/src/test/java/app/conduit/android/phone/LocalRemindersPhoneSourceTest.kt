@@ -135,6 +135,35 @@ class LocalRemindersPhoneSourceTest {
     }
 
     @Test
+    fun `toggleCompleted and delete update store, sort open first, and fire onChanged`() = runBlocking {
+        var changes = 0
+        val source = LocalRemindersPhoneSource(
+            loadRaw = { null },
+            saveRaw = {},
+            now = { clock },
+            zone = { ZoneOffset.UTC },
+            onChanged = { changes += 1 },
+        )
+        val first = source.apply(change(PhoneChange.Kind.ADD_REMINDER, id = "c1", fields = mapOf("title" to "First")))
+        val second = source.apply(change(PhoneChange.Kind.ADD_REMINDER, id = "c2", fields = mapOf("title" to "Second")))
+        assertEquals(2, changes)
+
+        source.toggleCompleted(first)
+        assertEquals(3, changes)
+        assertEquals(listOf("Second", "First"), source.all().map { it.title })
+        assertTrue(source.all().last().completed)
+        assertNotNull(source.all().last().completedAtMillis)
+
+        source.toggleCompleted(first)
+        assertFalse(source.all().first { it.sharedId == first }.completed)
+        assertNull(source.all().first { it.sharedId == first }.completedAtMillis)
+
+        source.delete(second)
+        assertEquals(listOf(first), source.all().map { it.sharedId })
+        assertEquals(5, changes)
+    }
+
+    @Test
     fun `removeAdded removes newly added item and location alarm is refused`() = runBlocking {
         val source = newSource()
         val id = source.apply(change(PhoneChange.Kind.ADD_REMINDER, fields = mapOf("title" to "Temp")))

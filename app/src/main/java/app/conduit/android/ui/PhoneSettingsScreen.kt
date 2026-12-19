@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
@@ -362,6 +365,57 @@ fun PhoneSettingsScreen(
                                         }
                                     },
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (draft.reminders || ui.reminders.isNotEmpty()) {
+                item(key = "phone-saved-reminders") {
+                    SectionCard(title = tr("Saved reminders")) {
+                        if (ui.reminders.isEmpty()) {
+                            Text(
+                                text = tr("Reminders Hermes adds stay inside Conduit and appear here, not in another app."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ConduitColors.TextSecondary,
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            )
+                        } else {
+                            ui.reminders.forEachIndexed { index, reminder ->
+                                if (index > 0) ConduitHairlineDivider()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    SmallServiceIconButton(
+                                        icon = if (reminder.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = if (reminder.completed) tr("Reopen") else tr("Mark done"),
+                                        tint = if (reminder.completed) ConduitColors.Success else ConduitColors.TextSecondary,
+                                    ) {
+                                        Haptics.selection(view)
+                                        controller.toggleReminderCompleted(reminder.sharedId)
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = reminder.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (reminder.completed) ConduitColors.TextSecondary else ConduitColors.TextPrimary,
+                                            textDecoration = if (reminder.completed) TextDecoration.LineThrough else TextDecoration.None,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val meta = listOfNotNull(reminder.dueText?.takeIf { it.isNotBlank() }, reminder.notes?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                                        if (meta.isNotEmpty()) {
+                                            Text(meta, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    SmallServiceIconButton(Icons.Rounded.Delete, tr("Delete"), ConduitColors.Destructive) {
+                                        Haptics.selection(view)
+                                        controller.deleteReminder(reminder.sharedId)
+                                    }
+                                }
                             }
                         }
                     }

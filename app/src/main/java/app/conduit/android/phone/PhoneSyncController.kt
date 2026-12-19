@@ -29,7 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 enum class PhoneSyncReason {
-    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
+    CONNECTED, FOREGROUND, MESSAGE_SENT, TURN_FINISHED, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
 }
 
 data class PhoneCalendarRow(val id: String, val title: String, val nativeId: String?, val isReminder: Boolean)
@@ -42,6 +42,7 @@ data class PhoneSyncUiState(
     val lastError: String? = null,
     val deletePending: Boolean = false,
     val calendars: List<PhoneCalendarRow> = emptyList(),
+    val reminders: List<LocalRemindersPhoneSource.StoredReminder> = emptyList(),
     val people: List<PhonePerson> = emptyList(),
     val peopleProblems: Map<String, PhonePersonProblem> = emptyMap(),
     val contactsAccess: PhoneContactsAccess = PhoneContactsAccess.DENIED,
@@ -146,6 +147,7 @@ class PhoneSyncController(
 
     private var calendarDebounceJob: Job? = null
     private var calendarReloadJob: Job? = null
+    private var turnFinishedDebounceJob: Job? = null
 
     init {
         engine.onRanWithoutAsking = { runSync(PhoneSyncReason.ANSWERED) }
@@ -172,6 +174,7 @@ class PhoneSyncController(
         lastError = engine.lastError.value,
         deletePending = pendingDeletions.isNotEmpty(),
         calendars = if (engine.preferences.value.isOn) cachedCalendars else emptyList(),
+        reminders = remindersSource.all(),
         people = engine.people.value,
         peopleProblems = engine.peopleProblems.value,
         contactsAccess = contactsSource.access,
@@ -213,6 +216,16 @@ class PhoneSyncController(
         runCatching { alarmSource.cancel(id) }
         syncUi()
         if (engine.preferences.value.isOn && engine.preferences.value.alarms) launchSync(PhoneSyncReason.MANUAL)
+    }
+
+    fun toggleReminderCompleted(sharedId: String) {
+        runCatching { remindersSource.toggleCompleted(sharedId) }
+        syncUi()
+    }
+
+    fun deleteReminder(sharedId: String) {
+        runCatching { remindersSource.delete(sharedId) }
+        syncUi()
     }
 
     fun onAlarmsChanged() {
@@ -278,6 +291,8 @@ class PhoneSyncController(
             calendarDebounceJob = null
             calendarReloadJob?.cancel()
             calendarReloadJob = null
+            turnFinishedDebounceJob?.cancel()
+            turnFinishedDebounceJob = null
         }
     }
 
@@ -362,8 +377,11 @@ class PhoneSyncController(
         syncUi()
     }
 
-    fun answerChange(prompt: PhoneChangePrompt, approve: Boolean) {
-        scope.launch { engine.answer(prompt, approve); runSync(PhoneSyncReason.ANSWERED) }
+    fun answerChange(prompt: PhoneChangePrompt, approve: Boolean) = answerChanges(listOf(prompt), approve)
+
+    fun answerChanges(prompts: List<PhoneChangePrompt>, approve: Boolean) {
+        if (prompts.isEmpty()) return
+        scope.launch { engine.answerAll(prompts, approve); runSync(PhoneSyncReason.ANSWERED) }
     }
 
     fun undoAutoAdded(added: PhoneAutoAdded) {
@@ -393,6 +411,17 @@ class PhoneSyncController(
     }
 
     fun onMessageSent() { if (!isLocked()) launchSync(PhoneSyncReason.MESSAGE_SENT) }
+    fun onTurnFinished() {
+        val prefs = engine.preferences.value
+        if (isLocked() || !prefs.isOn || !prefs.takesChanges) return
+        synchronized(debounceLock) {
+            turnFinishedDebounceJob?.cancel()
+            turnFinishedDebounceJob = scope.launch {
+                delay(TURN_FINISHED_DEBOUNCE_MS)
+                runSync(PhoneSyncReason.TURN_FINISHED)
+            }
+        }
+    }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }
     fun syncNow() { if (!isLocked()) launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true) }
 
@@ -470,5 +499,6 @@ class PhoneSyncController(
         private val ROUTINE_REASONS = setOf(PhoneSyncReason.FOREGROUND, PhoneSyncReason.MESSAGE_SENT, PhoneSyncReason.CALENDAR_CHANGED)
         private const val ROUTINE_SPACING_MS = 30_000L
         private const val CALENDAR_CHANGE_DEBOUNCE_MS = 5_000L
+        private const val TURN_FINISHED_DEBOUNCE_MS = 1_000L
     }
 }
