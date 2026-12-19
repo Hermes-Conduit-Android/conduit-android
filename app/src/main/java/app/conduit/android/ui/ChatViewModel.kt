@@ -1817,7 +1817,7 @@ class ChatViewModel(
 
     /** Reflects background outbox status changes (delivery, failure, eviction, or external retry) into an open chat. */
     private fun syncHeldRowsFromStore() {
-        retryPendingRekey()
+        val rekeyed = retryPendingRekey()
         val key = heldKey
         if (key.isBlank()) return
         val entriesById = HeldSends.all(key).associateBy { it.id }
@@ -1849,6 +1849,7 @@ class ChatViewModel(
             }
         }
         if (changed) applyImmediate { it.copy(messages = updated) }
+        if (rekeyed) restoreHeldRows()
         newlyFailed.forEach(::maybeRestoreFailedDraft)
     }
 
@@ -2766,27 +2767,36 @@ class ChatViewModel(
         if (previousKey.isNotBlank() && nextKey.isNotBlank() && previousKey != nextKey) {
             if (HeldSends.rekey(previousKey, nextKey)) {
                 pendingRekeyFrom = null
+                HeldSends.registerRekeyWaiter(this, null)
                 HeldSends.showing(this, nextKey)
             } else {
                 pendingRekeyFrom = previousKey
+                HeldSends.registerRekeyWaiter(this, nextKey)
                 HeldSends.showing(this, previousKey)
             }
         } else {
+            if (pendingRekeyFrom == null) HeldSends.registerRekeyWaiter(this, null)
             HeldSends.showing(this, heldKey)
         }
     }
 
-    private fun retryPendingRekey() {
-        val from = pendingRekeyFrom ?: return
+    private fun retryPendingRekey(): Boolean {
+        val from = pendingRekeyFrom ?: return false
         val to = canonicalHeldKey
         if (to.isBlank() || from == to) {
             pendingRekeyFrom = null
+            HeldSends.registerRekeyWaiter(this, null)
             HeldSends.showing(this, heldKey)
-            return
+            return false
         }
-        if (HeldSends.rekey(from, to)) {
+        return if (HeldSends.rekey(from, to)) {
             pendingRekeyFrom = null
+            HeldSends.registerRekeyWaiter(this, null)
             HeldSends.showing(this, to)
+            true
+        } else {
+            HeldSends.registerRekeyWaiter(this, to)
+            false
         }
     }
 
@@ -3015,7 +3025,7 @@ class ChatViewModel(
     private fun onReconnected() {
         viewModelScope.launch {
             try {
-                var stillHeld: List<HeldSends.Held> = emptyList()
+                var settlementsPersisted = true
                 val wasUnopened = !hasResumed
                 withResumeGap {
                     // A chat whose open failed while the socket was down may
@@ -3030,7 +3040,7 @@ class ChatViewModel(
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     val key = heldKey
-                    HeldSends.flushPendingSettlements(key)
+                    settlementsPersisted = HeldSends.flushPendingSettlements(key).allPersisted
                     // A send that may have been written is resent only when the resumed
                     // transcript shows it did not arrive (iOS keeps such a send out of
                     // the transcript; AppState+PendingSend.swift:307-360, 367-391).
@@ -3042,7 +3052,7 @@ class ChatViewModel(
                         profile = activeProfile,
                         allowTextHeuristic = true,
                     )
-                    stillHeld = HeldSends.all(key)
+                    val stillHeld = HeldSends.all(key)
                     // Pending questions and private-input prompts go after the turn that asked
                     // them, before this phone's held rows.
                     val seededMessages = seedPendingPrompts(
@@ -3058,7 +3068,11 @@ class ChatViewModel(
                     // A send this phone still holds goes out below and keeps the
                     // chat busy the way sending does.
                     markDiagRunning(resumed.running)
-                    val deliverable = stillHeld.takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
+                    val deliverable = if (settlementsPersisted) {
+                        stillHeld.takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
+                    } else {
+                        emptyList()
+                    }
                     val busy = resumed.running || deliverable.isNotEmpty()
                     // continue an in-flight assistant message instead of a duplicate
                     val streaming = resumed.running && lastIsAssistant
@@ -3081,7 +3095,7 @@ class ChatViewModel(
                             messages = messages,
                             busy = busy,
                             streaming = streaming,
-                            error = null,
+                            error = if (settlementsPersisted) null else tr("Couldn't update queued message. Try again."),
                             // A resumed reply's later segment completes with only
                             // its own words; keep the text already saved above them.
                             segmentBase = if (streaming) seededMessages.lastOrNull()?.text?.length ?: 0 else 0,
@@ -3094,7 +3108,20 @@ class ChatViewModel(
                     stillHeld.forEach(::maybeRestoreFailedDraft)
                     notifyResumeSettled(resumed)
                 }
-                deliverHeld(stillHeld.takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }, ids.live ?: ids.stored)
+                if (settlementsPersisted) {
+                    retryPendingRekey()
+                    HeldSends.awaitIdle(heldKey)
+                    retryPendingRekey()
+                    val key = heldKey
+                    if (!HeldSends.flushPendingSettlements(key).allPersisted) {
+                        applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
+                    } else {
+                        val batch = HeldSends.all(key).takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
+                        if (batch.isNotEmpty()) {
+                            deliverHeld(batch, ids.live ?: ids.stored)
+                        }
+                    }
+                }
                 if (wasUnopened && source is ChatSource.Stored) {
                     markOpenedRead()
                     cacheTranscript()
@@ -3174,19 +3201,25 @@ class ChatViewModel(
                     )
                     return
                 }
+                val errorMsg = failureMessage(held.mode, t)
                 // As iOS: a send that fails is not left looking sent; its words
                 // come back to the composer and the row goes.
-                if (!HeldSends.settleDismissed(key, held.id)) {
-                    applyImmediate { it.copy(error = failureMessage(held.mode, t), busy = false) }
+                if (HeldSends.remove(key, held.id, wasDelivered = false)) {
+                    dropHeldRow(held.id)
+                    _composer.value = held.draftText ?: held.text
+                    _replyReference.value = held.replyQuote?.let {
+                        ComposerReplyReference(authorName = resolvedAgentName(), text = it)
+                    }
+                    refreshSuggestions(_composer.value)
+                    applyImmediate { it.copy(error = errorMsg, busy = false) }
                     return
                 }
-                dropHeldRow(held.id)
-                _composer.value = held.draftText ?: held.text
-                _replyReference.value = held.replyQuote?.let {
-                    ComposerReplyReference(authorName = resolvedAgentName(), text = it)
-                }
-                refreshSuggestions(_composer.value)
-                applyImmediate { it.copy(error = failureMessage(held.mode, t), busy = false) }
+                // Dismissal could not persist: settle as Failed so the draft stays recoverable with Retry/Dismiss.
+                val settledFailed = HeldSends.settleFailed(key, held.id, errorMsg)
+                val failedEntry = current.copy(status = OutboxStatus.Failed, errorMessage = errorMsg)
+                if (settledFailed) showHeldRow(failedEntry, clearBusy = true)
+                maybeRestoreFailedDraft(failedEntry)
+                applyImmediate { it.copy(error = errorMsg, busy = false) }
                 return
             }
         }
@@ -3527,7 +3560,7 @@ object HeldSends {
     }
 
     private sealed interface PendingSettlement {
-        data class Remove(val wasDelivered: Boolean) : PendingSettlement
+        data object RemoveDelivered : PendingSettlement
         data class MarkPending(val possiblySent: Boolean, val clearError: Boolean) : PendingSettlement
         data class MarkFailed(val errorMessage: String) : PendingSettlement
     }
@@ -3538,13 +3571,19 @@ object HeldSends {
         val failedEntries: List<Held> = emptyList(),
     )
 
+    internal data class ReconcileResult(
+        val arrivedAny: Boolean = false,
+        val ambiguousFailed: List<Held> = emptyList(),
+        val persisted: Boolean = true,
+    )
+
     private const val MAX_DELIVERED_IDS = 512
 
     private val outboxJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val bySession = mutableMapOf<String, MutableList<Held>>()
     private val screens = mutableMapOf<Any, String>()
+    private val rekeyWaiters = mutableMapOf<Any, String>()
     private val screenObservers = mutableMapOf<Any, () -> Unit>()
-    private val ambiguousIds = mutableSetOf<String>()
     private val pendingSettlements = mutableMapOf<Pair<String, String>, PendingSettlement>()
     private val deliveredIds = LinkedHashSet<String>()
     private val sending = MutableStateFlow<Set<String>>(emptySet())
@@ -3552,6 +3591,7 @@ object HeldSends {
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
     private var storage: OutboxStorage? = null
+    private var activeLegacyFile: File? = null
     private var clock: () -> Long = { System.currentTimeMillis() }
     private var pendingClearAll: Boolean = false
     private val pendingClearedDashboards = mutableSetOf<String>()
@@ -3565,10 +3605,17 @@ object HeldSends {
     fun useStorage(to: OutboxStorage?, legacyFile: File? = null, now: () -> Long = { System.currentTimeMillis() }) {
         storage = to
         clock = now
-        ambiguousIds.clear()
         pendingSettlements.clear()
         deliveredIds.clear()
-        if (to == null) return
+        if (to == null) {
+            activeLegacyFile = null
+            return
+        }
+        if (legacyFile != null) {
+            activeLegacyFile = legacyFile.takeIf { it.exists() }
+        } else {
+            activeLegacyFile = activeLegacyFile?.takeIf { it.exists() }
+        }
         val before = snapshotLocked()
         var dirty = pendingClearAll || pendingClearedDashboards.isNotEmpty()
         fun merge(entries: Map<String, List<Held>>, dirtyOnAdd: Boolean, map: (Held) -> Held) {
@@ -3597,7 +3644,7 @@ object HeldSends {
             val alreadyMigrated = runCatching { to.get(LEGACY_MIGRATED_KEY) == "true" }.getOrDefault(false)
             if (hasLegacy && alreadyMigrated) {
                 // Best-effort cleanup if a prior delete failed; never re-import already-migrated entries.
-                runCatching { legacyFile!!.delete() }
+                deleteLegacyFileLocked()
                 if (pruneLocked(clock())) dirty = true
                 if (dirty) save()
             } else if (hasLegacy) {
@@ -3625,9 +3672,11 @@ object HeldSends {
                         to.putAllSync(mapOf(STORAGE_KEY to encoded, LEGACY_MIGRATED_KEY to "true"))
                     }.getOrDefault(false)
                     if (migratedOk) {
-                        pendingClearAll = false
-                        pendingClearedDashboards.clear()
-                        runCatching { legacyFile!!.delete() }
+                        val legacyDeleted = deleteLegacyFileLocked()
+                        if (legacyDeleted) {
+                            pendingClearAll = false
+                            pendingClearedDashboards.clear()
+                        }
                     } else {
                         restoreLocked(preMigration)
                         if (pruneLocked(clock())) dirty = true
@@ -3691,23 +3740,76 @@ object HeldSends {
         return changed
     }
 
-    private fun replayPendingPurgeLocked(): Boolean {
-        if (!pendingClearAll && pendingClearedDashboards.isEmpty()) return true
-        val target = storage ?: run {
-            pendingClearAll = false
-            pendingClearedDashboards.clear()
+    private fun deleteLegacyFileLocked(): Boolean {
+        val file = activeLegacyFile ?: return true
+        if (!file.exists()) {
+            activeLegacyFile = null
             return true
         }
-        val persisted = if (pendingClearAll && bySession.isEmpty()) {
-            save() || runCatching { target.removeSync(STORAGE_KEY) }.getOrDefault(false)
+        runCatching { file.delete() }
+        if (!file.exists()) {
+            activeLegacyFile = null
+            return true
+        }
+        return false
+    }
+
+    private fun purgeLegacyDashboardLocked(target: String): Boolean {
+        val file = activeLegacyFile ?: return true
+        if (!file.exists()) {
+            activeLegacyFile = null
+            return true
+        }
+        val alreadyMigrated = storage?.let { runCatching { it.get(LEGACY_MIGRATED_KEY) == "true" }.getOrDefault(false) } == true
+        if (alreadyMigrated) return deleteLegacyFileLocked()
+        val raw = runCatching { file.readText() }.getOrNull() ?: return false
+        val parsed = runCatching { outboxJson.decodeFromString<Map<String, List<Held>>>(raw) }.getOrNull()
+            ?: return deleteLegacyFileLocked()
+        var matchedAny = false
+        val remaining = buildMap<String, List<Held>> {
+            parsed.forEach { (key, list) ->
+                val kept = list.filterNot { entry ->
+                    val matches = normalizeDashboardScope(entry.dashboard) == target
+                    if (matches) matchedAny = true
+                    matches
+                }
+                if (kept.isNotEmpty()) put(key, kept)
+            }
+        }
+        if (!matchedAny) return true
+        return if (remaining.isEmpty()) {
+            deleteLegacyFileLocked()
         } else {
-            save()
+            runCatching { ChatCache.writeAtomically(file, outboxJson.encodeToString(remaining)) }.getOrDefault(false)
         }
-        if (persisted) {
-            pendingClearAll = false
-            pendingClearedDashboards.clear()
+    }
+
+    private fun replayPendingPurgeLocked(): Boolean {
+        if (!pendingClearAll && pendingClearedDashboards.isEmpty()) return true
+        val target = storage
+        if (pendingClearAll) {
+            val legacyOk = deleteLegacyFileLocked()
+            val storageOk = if (target == null) {
+                true
+            } else if (bySession.isEmpty()) {
+                save() || runCatching { target.removeSync(STORAGE_KEY) }.getOrDefault(false)
+            } else {
+                save()
+            }
+            if (storageOk && legacyOk) {
+                pendingClearAll = false
+                pendingClearedDashboards.clear()
+                return true
+            }
+            return false
         }
-        return persisted
+        val failedDashboards = pendingClearedDashboards.filterNot { purgeLegacyDashboardLocked(it) }
+        val storageOk = if (target == null) true else save()
+        if (storageOk) {
+            pendingClearedDashboards.retainAll(failedDashboards.toSet())
+            return failedDashboards.isEmpty()
+        }
+        return false
     }
 
     private fun pruneAndPersistIfNeededLocked() {
@@ -3731,7 +3833,7 @@ object HeldSends {
     private fun save(): Boolean {
         val target = storage ?: return true
         val ok = runCatching { target.putSync(STORAGE_KEY, outboxJson.encodeToString(bySession)) }.getOrDefault(false)
-        if (ok) {
+        if (ok && (activeLegacyFile == null || !activeLegacyFile!!.exists())) {
             pendingClearAll = false
             pendingClearedDashboards.clear()
         }
@@ -3753,7 +3855,7 @@ object HeldSends {
             screenObservers.values.toList()
         } else {
             screenObservers.mapNotNull { (screen, observer) ->
-                if (screens[screen] == sessionKey) observer else null
+                if (screens[screen] == sessionKey || rekeyWaiters[screen] == sessionKey) observer else null
             }
         }
         observers.forEach { it() }
@@ -3783,14 +3885,12 @@ object HeldSends {
     internal fun Held.isRunnableFor(scope: String): Boolean =
         normalizeDashboardScope(dashboard) == scope &&
             mode == HeldSendMode.Send &&
-            status == OutboxStatus.Pending &&
-            id !in ambiguousIds
+            status == OutboxStatus.Pending
 
     internal fun Held.isActiveForSchedule(scope: String): Boolean =
         normalizeDashboardScope(dashboard) == scope &&
             mode == HeldSendMode.Send &&
-            (status == OutboxStatus.Pending || status == OutboxStatus.Sending) &&
-            id !in ambiguousIds
+            (status == OutboxStatus.Pending || status == OutboxStatus.Sending)
 
     @Synchronized
     fun add(sessionKey: String, held: Held): Boolean {
@@ -3840,7 +3940,6 @@ object HeldSends {
         if (list.isEmpty()) bySession.remove(sessionKey)
         if (!commitLocked(prev, sessionKey)) return false
         pendingSettlements.remove(sessionKey to id)
-        ambiguousIds.remove(id)
         if (wasDelivered) recordDeliveredLocked(id) else deliveredIds.remove(id)
         return true
     }
@@ -3850,17 +3949,7 @@ object HeldSends {
     internal fun settleDelivered(sessionKey: String, id: String): Boolean {
         if (remove(sessionKey, id, wasDelivered = true)) return true
         if (bySession[sessionKey]?.any { it.id == id } == true) {
-            pendingSettlements[sessionKey to id] = PendingSettlement.Remove(wasDelivered = true)
-        }
-        return false
-    }
-
-    /** Persists removal of a refused foreground send; records pending removal if disk write fails so it is never resent. */
-    @Synchronized
-    internal fun settleDismissed(sessionKey: String, id: String): Boolean {
-        if (remove(sessionKey, id, wasDelivered = false)) return true
-        if (bySession[sessionKey]?.any { it.id == id } == true) {
-            pendingSettlements[sessionKey to id] = PendingSettlement.Remove(wasDelivered = false)
+            pendingSettlements[sessionKey to id] = PendingSettlement.RemoveDelivered
         }
         return false
     }
@@ -3904,7 +3993,6 @@ object HeldSends {
         val prev = snapshotLocked()
         var deliveredCount = 0
         val newlyDeliveredIds = mutableListOf<String>()
-        val newlyRemovedIds = mutableListOf<String>()
         val newlyFailed = mutableListOf<Held>()
         var mutated = false
         for (compoundKey in matchingKeys) {
@@ -3914,15 +4002,10 @@ object HeldSends {
             if (index < 0) continue
             val entry = list[index]
             when (settlement) {
-                is PendingSettlement.Remove -> {
+                PendingSettlement.RemoveDelivered -> {
                     list.removeAt(index)
-                    if (!settlement.wasDelivered) {
-                        adjustPriorCountsAfterRemoval(list, index, entry.text.trim())
-                    } else {
-                        deliveredCount++
-                        newlyDeliveredIds += id
-                    }
-                    newlyRemovedIds += id
+                    deliveredCount++
+                    newlyDeliveredIds += id
                     mutated = true
                 }
                 is PendingSettlement.MarkPending -> {
@@ -3947,15 +4030,14 @@ object HeldSends {
         }
         matchingKeys.forEach(pendingSettlements::remove)
         newlyDeliveredIds.forEach(::recordDeliveredLocked)
-        ambiguousIds.removeAll(newlyRemovedIds)
         return SettlementFlushResult(allPersisted = true, deliveredCount = deliveredCount, failedEntries = newlyFailed)
     }
 
     /**
      * Reconciles `possiblySent` pending entries for [dashboardScope] and [profile] against resumed [messages].
-     * Prefers confirmed [ChatMessage.submissionId] identity matches; when no submission identity proves arrival,
-     * background drain ([allowTextHeuristic] = false) never retires an entry on a text match alone and instead
-     * retains it as ambiguous so unsent prompts are never silently deleted.
+     * Prefers confirmed [ChatMessage.submissionId] identity matches; when no submission identity proves arrival
+     * and text heuristic cannot confirm delivery, marks the entry [OutboxStatus.Failed] so it is never auto-resent
+     * or silently deleted while giving the user Retry/Dismiss actions in chat.
      */
     @Synchronized
     fun reconcileArrived(
@@ -3964,17 +4046,26 @@ object HeldSends {
         dashboardScope: String? = null,
         profile: String? = null,
         allowTextHeuristic: Boolean = false,
-    ): Boolean {
+    ): Boolean = reconcileArrivedDetailed(sessionKey, messages, dashboardScope, profile, allowTextHeuristic).arrivedAny
+
+    @Synchronized
+    internal fun reconcileArrivedDetailed(
+        sessionKey: String,
+        messages: List<ChatMessage>,
+        dashboardScope: String? = null,
+        profile: String? = null,
+        allowTextHeuristic: Boolean = false,
+    ): ReconcileResult {
         pruneAndPersistIfNeededLocked()
         val nowMs = clock()
-        val list = bySession[sessionKey] ?: return false
+        val list = bySession[sessionKey] ?: return ReconcileResult()
         val originScope = normalizeDashboardScope(dashboardScope)
         val originProfile = normalizeProfileScope(profile)
         fun matchesScope(entry: Held): Boolean =
             !isExpired(entry, nowMs) &&
                 normalizeDashboardScope(entry.dashboard) == originScope &&
                 normalizeProfileScope(entry.profile) == originProfile
-        if (list.none { it.possiblySent && it.status == OutboxStatus.Pending && matchesScope(it) }) return false
+        if (list.none { it.possiblySent && it.status == OutboxStatus.Pending && matchesScope(it) }) return ReconcileResult()
         val prev = snapshotLocked()
         val resumedUsers = messages.filter { it.role == Role.User && !it.pending && it.sendFailedError == null }
         val resumedSubmissionIds = resumedUsers.mapNotNullTo(HashSet()) { it.submissionId?.trim()?.takeIf { s -> s.isNotEmpty() } }
@@ -3982,7 +4073,7 @@ object HeldSends {
         var arrivedAny = false
         var mutated = false
         val retiredIds = mutableListOf<String>()
-        val newlyAmbiguous = mutableSetOf<String>()
+        val ambiguousFailed = mutableListOf<Held>()
         val iter = list.listIterator()
         while (iter.hasNext()) {
             val entry = iter.next()
@@ -4020,20 +4111,21 @@ object HeldSends {
                     mutated = true
                 }
                 else -> {
-                    // Matching text row exists without submissionId proof: keep held and stop draining this chat.
-                    newlyAmbiguous += entry.id
+                    // Matching text row exists without submissionId proof: mark Failed so the user can Retry or Dismiss.
+                    val failed = entry.copy(
+                        status = OutboxStatus.Failed,
+                        errorMessage = tr("Could not confirm delivery. Check above, then Retry or Dismiss."),
+                    )
+                    iter.set(failed)
+                    ambiguousFailed += failed
+                    mutated = true
                 }
             }
         }
         if (list.isEmpty()) bySession.remove(sessionKey)
-        if (mutated && !commitLocked(prev, sessionKey)) return false
-        retiredIds.forEach {
-            ambiguousIds.remove(it)
-            recordDeliveredLocked(it)
-        }
-        ambiguousIds.addAll(newlyAmbiguous)
-        if (newlyAmbiguous.isNotEmpty() && !mutated) bumpRevision(sessionKey)
-        return arrivedAny
+        if (mutated && !commitLocked(prev, sessionKey)) return ReconcileResult(persisted = false)
+        retiredIds.forEach(::recordDeliveredLocked)
+        return ReconcileResult(arrivedAny = arrivedAny, ambiguousFailed = ambiguousFailed, persisted = true)
     }
 
     @Synchronized
@@ -4062,18 +4154,16 @@ object HeldSends {
 
     /** Transitions a Failed entry back to Pending while keeping its stable [Held.submissionId]. */
     @Synchronized
-    fun retry(sessionKey: String, id: String): Boolean {
-        val ok = update(sessionKey, id, guard = { it.status == OutboxStatus.Failed }) {
+    fun retry(sessionKey: String, id: String): Boolean =
+        update(sessionKey, id, guard = { it.status == OutboxStatus.Failed }) {
             it.copy(status = OutboxStatus.Pending, possiblySent = false, errorMessage = null)
         }
-        if (ok) ambiguousIds.remove(id)
-        return ok
-    }
 
     /**
-     * Removes only the held entries belonging to [dashboardUrl] (normalized match).
-     * Always revokes matching entries in memory so disk-write failures never leave
-     * revoked work runnable; records a pending purge to replay when storage recovers.
+     * Removes only the held entries belonging to [dashboardUrl] (normalized match), including any
+     * unmigrated entries in a retained legacy plaintext file. Always revokes matching entries in
+     * memory so disk-write failures never leave revoked work runnable; records a pending purge to
+     * replay when storage recovers.
      */
     @Synchronized
     fun clearDashboard(dashboardUrl: String): Boolean {
@@ -4090,12 +4180,23 @@ object HeldSends {
             if (list.size != before) changed = true
             list.isEmpty()
         }
-        if (!changed && !pendingClearAll && target !in pendingClearedDashboards) return true
-        ambiguousIds.removeAll(removedIds)
+        val legacyOk = purgeLegacyDashboardLocked(target)
+        if (!changed && !pendingClearAll && target !in pendingClearedDashboards) {
+            if (!legacyOk) {
+                pendingClearedDashboards += target
+                bumpRevision()
+            }
+            return legacyOk
+        }
         pendingSettlements.keys.removeAll { it.second in removedIds }
         deliveredIds.removeAll(removedIds)
-        val persisted = save()
-        if (!persisted) pendingClearedDashboards += target
+        val storageOk = save()
+        val persisted = storageOk && legacyOk
+        if (persisted) {
+            pendingClearedDashboards.remove(target)
+        } else {
+            pendingClearedDashboards += target
+        }
         bumpRevision()
         return persisted
     }
@@ -4144,7 +4245,7 @@ object HeldSends {
     internal fun releaseDrain(sessionKey: String) {
         val wasClaimed = sessionKey in sending.value
         sending.update { it - sessionKey }
-        if (wasClaimed && sessionKey in screens.values) {
+        if (wasClaimed && (sessionKey in screens.values || sessionKey in rekeyWaiters.values)) {
             bumpRevision(sessionKey)
         }
     }
@@ -4229,6 +4330,11 @@ object HeldSends {
     }
 
     @Synchronized
+    internal fun registerRekeyWaiter(screen: Any, targetKey: String?) {
+        if (targetKey.isNullOrBlank()) rekeyWaiters.remove(screen) else rekeyWaiters[screen] = targetKey
+    }
+
+    @Synchronized
     internal fun registerObserver(screen: Any, observer: () -> Unit) {
         screenObservers[screen] = observer
     }
@@ -4236,27 +4342,30 @@ object HeldSends {
     @Synchronized
     internal fun unregisterObserver(screen: Any) {
         screenObservers.remove(screen)
+        rekeyWaiters.remove(screen)
     }
 
     /**
      * Sign Out wipes all held entries as iOS does on an account change (and tests start clean).
-     * Always revokes entries in memory and falls back to [OutboxStorage.removeSync] if [save]
-     * fails, recording a pending purge if disk revocation still fails.
+     * Always revokes entries in memory, deletes any retained legacy plaintext file, and falls back
+     * to [OutboxStorage.removeSync] if [save] fails, recording a pending purge if revocation fails.
      */
     @Synchronized
     fun clear(): Boolean {
         bySession.clear()
         screens.clear()
-        ambiguousIds.clear()
+        rekeyWaiters.clear()
         pendingSettlements.clear()
         deliveredIds.clear()
         screenObservers.clear()
+        val legacyCleared = deleteLegacyFileLocked()
         val target = storage
-        val persisted = if (target == null) {
+        val storageCleared = if (target == null) {
             true
         } else {
             save() || runCatching { target.removeSync(STORAGE_KEY) }.getOrDefault(false)
         }
+        val persisted = storageCleared && legacyCleared
         if (persisted) {
             pendingClearAll = false
             pendingClearedDashboards.clear()

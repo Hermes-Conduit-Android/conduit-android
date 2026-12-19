@@ -871,11 +871,15 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
-            HeldSends.clearDashboard(dashboardUrl)
+            val cleared = HeldSends.clearDashboard(dashboardUrl)
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
+            cleared
         }
-        connection.onSignedIn = { syncOutboxSchedule() }
+        connection.onSignedIn = {
+            syncOutboxSchedule()
+            if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
+        }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
@@ -999,9 +1003,10 @@ class ConduitApp : Application() {
                 }
             }
         }
-        // Log to Hermes and Calendar & phone sync catch up after a reconnect, and running turn notifications reconcile.
+        // Log to Hermes, Calendar & phone sync, and background outbox catch up after reconnect commits socket ownership.
         appScope.launch {
             connection.reconnected.collect {
+                outboxDrainController.drainNow()
                 shortcutInbox.drainShortcutInbox()
                 phoneSyncController.onConnected()
                 liveTurnController.recheckActiveProfiles()

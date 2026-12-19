@@ -434,4 +434,140 @@ class ChatOutboxViewModelTest {
         assertTrue(HeldSends.all(hookKey).isEmpty())
         assertEquals(listOf("rekey-live-1"), HeldSends.all(realStored).map { it.id })
     }
+
+    @Test
+    fun `onReconnected stops with error if settlement flush fails and delivers successor immediately once flush succeeds`() = runTest(dispatcher) {
+        val mem = object : OutboxStorage {
+            private val m = mutableMapOf<String, String>()
+            var failWrites = false
+            override fun get(key: String) = m[key]
+            override fun putSync(key: String, value: String): Boolean { if (failWrites) return false; m[key] = value; return true }
+            override fun removeSync(key: String): Boolean { if (failWrites) return false; m.remove(key); return true }
+        }
+        HeldSends.useStorage(mem)
+        HeldSends.add(stored, heldEntry("ack-a", status = OutboxStatus.Pending, subId = "sub-a"))
+        HeldSends.add(stored, heldEntry("next-b", status = OutboxStatus.Pending, subId = "sub-b"))
+
+        val (conn, vm) = openChat(socketState = SocketState.Open) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            sendHandler = { _, _, _, subId -> if (subId == "sub-a") mem.failWrites = true }
+        }
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("sub-a"), conn.sendSubmissionIds)
+        assertEquals(OutboxStatus.Sending, HeldSends.all(stored).first().status)
+
+        // Reconnect while storage is still failing: must show persistence error and NOT deliver B or repeat A.
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("sub-a"), conn.sendSubmissionIds)
+        assertNotNull(vm.state.value.error)
+
+        // Storage recovers: single reconnect flushes A's pending removal BEFORE batch selection and delivers B immediately.
+        mem.failWrites = false
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("sub-a", "sub-b"), conn.sendSubmissionIds)
+        assertTrue(HeldSends.all(stored).isEmpty())
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `refused foreground send keeps draft recoverable as Failed when dismissal cannot persist`() = runTest(dispatcher) {
+        val mem = object : OutboxStorage {
+            private val m = mutableMapOf<String, String>()
+            var failWrites = false
+            override fun get(key: String) = m[key]
+            override fun putSync(key: String, value: String): Boolean { if (failWrites) return false; m[key] = value; return true }
+            override fun removeSync(key: String): Boolean { if (failWrites) return false; m.remove(key); return true }
+        }
+        HeldSends.useStorage(mem)
+        HeldSends.add(stored, heldEntry("refused-1", status = OutboxStatus.Pending, subId = "sub-refused"))
+
+        val (conn, vm) = openChat(socketState = SocketState.Open) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            sendHandler = { _, _, _, _ ->
+                mem.failWrites = true
+                throw app.conduit.android.net.RpcError(4001, "message refused", null)
+            }
+        }
+        conn.emitReconnected()
+        advanceUntilIdle()
+
+        // Even though remove() failed to persist, the draft and reply quote are restored into the empty composer.
+        assertEquals("draft reply", vm.composer.value)
+        assertEquals("quoted line", vm.replyReference.value?.text)
+        assertNotNull(vm.state.value.error)
+
+        // When storage recovers, flushing settles the entry as Failed (never silently deleting it).
+        mem.failWrites = false
+        conn.emitReconnected()
+        advanceUntilIdle()
+        val persisted = HeldSends.all(stored).single()
+        assertEquals("refused-1", persisted.id)
+        assertEquals(OutboxStatus.Failed, persisted.status)
+        assertEquals("Failed to send: message refused", vm.state.value.messages.single { it.id == "refused-1" }.sendFailedError)
+    }
+
+    @Test
+    fun `ambiguous entry marked Failed offers in-chat Retry and Dismiss to unblock queued successors`() = runTest(dispatcher) {
+        HeldSends.add(stored, heldEntry("ambig-1", status = OutboxStatus.Pending, subId = "sub-ambig", possiblySent = true, priorMatchingUserCount = 0))
+        HeldSends.add(stored, heldEntry("after-2", status = OutboxStatus.Pending, subId = "sub-after"))
+
+        // Background reconciliation (allowTextHeuristic = false) sees matching text without submissionId proof -> marks Failed.
+        HeldSends.reconcileArrived(
+            stored,
+            listOf(ChatMessage("u1", Role.User, "rendered body")),
+            dashboardScope = "https://a.example",
+            profile = "default",
+            allowTextHeuristic = false,
+        )
+        assertEquals(OutboxStatus.Failed, HeldSends.all(stored).first().status)
+
+        val (conn, vm) = openChat(socketState = SocketState.Open) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+        }
+        val row = vm.state.value.messages.single { it.id == "ambig-1" }
+        assertEquals("Could not confirm delivery. Check above, then Retry or Dismiss.", row.sendFailedError)
+        assertFalse(row.pending)
+
+        // Dismissing the ambiguous Failed row unblocks and delivers the queued successor.
+        vm.dismissFailedOutbox("ambig-1")
+        advanceUntilIdle()
+        assertEquals(listOf("sub-after"), conn.sendSubmissionIds)
+        assertTrue(HeldSends.all(stored).isEmpty())
+    }
+
+    @Test
+    fun `open chat wakes immediately when drain releases destination key it is waiting to rekey into`() = runTest(dispatcher) {
+        val aliasKey = "alias-dest-waiter"
+        val canonicalKey = "20261218_canonical_dest"
+        HeldSends.add(aliasKey, heldEntry("alias-msg", status = OutboxStatus.Pending, subId = "sub-alias"))
+        HeldSends.add(canonicalKey, heldEntry("dest-msg", status = OutboxStatus.Pending, subId = "sub-dest"))
+
+        // Background drain claims ONLY the destination canonicalKey.
+        assertEquals(canonicalKey, HeldSends.claimForDrain("https://a.example", setOf(aliasKey)))
+
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Closed
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeResult = Resumed(ChatIds(live = "live-dest", stored = canonicalKey), emptyList(), running = false)
+        }
+        val vm = ChatViewModel.forStored(conn, aliasKey, ioDispatcher = dispatcher)
+        conn.state.value = SocketState.Open
+        vm.refresh()
+        advanceUntilIdle()
+
+        // Rekey into drain-claimed destination must defer, keeping aliasKey intact.
+        assertEquals(canonicalKey, vm.ids.stored)
+        assertEquals(listOf("alias-msg"), HeldSends.all(aliasKey).map { it.id })
+        assertEquals(listOf("dest-msg"), HeldSends.all(canonicalKey).map { it.id })
+
+        // Releasing drain on destination canonicalKey wakes the screen waiting to rekey into it.
+        HeldSends.releaseDrain(canonicalKey)
+        advanceUntilIdle()
+
+        assertTrue("aliasKey should be emptied immediately on destination drain release", HeldSends.all(aliasKey).isEmpty())
+        assertEquals(listOf("dest-msg", "alias-msg"), HeldSends.all(canonicalKey).map { it.id })
+    }
 }

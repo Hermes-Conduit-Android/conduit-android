@@ -393,18 +393,23 @@ class ChatOutboxTest {
         assertEquals(listOf("yes"), sent)
         assertTrue(HeldSends.all("s1").isEmpty())
 
-        // Matching text row WITHOUT matching submissionId (e.g. another client sent "yes") must NOT delete entry in background drain!
+        // Matching text row WITHOUT matching submissionId marks Failed with recovery guidance and notifies off-screen!
         sent.clear()
+        val ambiguousNotified = mutableListOf<String>()
         HeldSends.add("s-text-only", entry("phone-yes", text = "yes", possiblySent = true, submissionId = "sub-phone", priorMatchingUserCount = 0))
         assertEquals(
             DrainResult.Idle,
             controller(
                 resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
                 send = { _, text, _ -> sent += text },
+                onFailed = { key, failed, msg -> ambiguousNotified += "$key:${failed.id}:$msg" },
             ).drainOnce(),
         )
         assertTrue("ambiguous text-only match must not resend or delete", sent.isEmpty())
         assertTrue("entry must remain held as ambiguous", single("s-text-only").possiblySent)
+        assertEquals(OutboxStatus.Failed, single("s-text-only").status)
+        assertEquals("Could not confirm delivery. Check above, then Retry or Dismiss.", single("s-text-only").errorMessage)
+        assertEquals(listOf("s-text-only:phone-yes:Could not confirm delivery. Check above, then Retry or Dismiss."), ambiguousNotified)
         assertFalse("ambiguous entry must not loop JobScheduler", HeldSends.hasPendingForDashboard(dashA))
 
         // Confirmed submissionId match retires the entry without resending.
@@ -429,7 +434,7 @@ class ChatOutboxTest {
         assertTrue(sent.isEmpty())
         assertTrue(HeldSends.all("s1").isEmpty())
 
-        // Unknown baseline (null) with matching historical row: keep held and stop draining that chat.
+        // Unknown baseline (null) with matching historical row: mark Failed so user can Retry or Dismiss.
         HeldSends.add("s2", entry("legacy-yes", text = "yes", possiblySent = true, priorMatchingUserCount = null))
         assertEquals(
             DrainResult.Idle,
@@ -440,6 +445,7 @@ class ChatOutboxTest {
         )
         assertTrue(sent.isEmpty())
         assertTrue(single("s2").possiblySent)
+        assertEquals(OutboxStatus.Failed, single("s2").status)
         assertFalse("ambiguous unknown-baseline entry must not loop JobScheduler", HeldSends.hasPendingForDashboard(dashA))
 
         // Unknown baseline (null) with ZERO matching rows proves it did not arrive -> clears possiblySent and sends.
@@ -707,5 +713,81 @@ class ChatOutboxTest {
         assertTrue(HeldSends.rekey("old-key", "new-key"))
         assertTrue(HeldSends.all("old-key").isEmpty())
         assertEquals(listOf("e1"), HeldSends.all("new-key").map { it.id })
+    }
+
+    @Test
+    fun `clear and clearDashboard purge retained pre-migration legacy plaintext file and fail closed when deletion fails`() {
+        val storage = MemoryStorage()
+        // Multi-dashboard unmigrated legacy file retained after failed migration commit.
+        val legacy = File(root, HeldSends.LEGACY_FILE_NAME).apply {
+            writeText(
+                """{"s1":[{"id":"leg-a","text":"secret-a","mode":"Send","dashboard":"$dashA"}],
+                    "s2":[{"id":"leg-b","text":"keep-b","mode":"Send","dashboard":"$dashB"}]}""",
+            )
+        }
+        storage.failWrites = true
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 5_000_000L })
+        assertTrue(legacy.exists())
+
+        // clearDashboard(dashA) rewrites legacyFile without dashA while keeping dashB intact.
+        assertTrue(HeldSends.clearDashboard(dashA))
+        assertTrue(legacy.exists())
+        val afterA = legacy.readText()
+        assertFalse("dashA plaintext must be removed from legacy file", afterA.contains("secret-a"))
+        assertTrue("dashB plaintext must stay intact", afterA.contains("keep-b"))
+
+        // clearDashboard(dashB) deletes legacyFile completely once no entries remain.
+        assertTrue(HeldSends.clearDashboard(dashB))
+        assertFalse("legacy file should be deleted once all dashboards are purged", legacy.exists())
+
+        // clear() deletes an unmigrated legacy file on Sign Out.
+        legacy.writeText("""{"s1":[{"id":"leg-a2","text":"secret-a2","mode":"Send","dashboard":"$dashA"}]}""")
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 5_000_000L })
+        assertTrue(legacy.exists())
+        storage.failWrites = false
+        assertTrue(HeldSends.clear())
+        assertFalse("clear() must delete retained legacy plaintext file", legacy.exists())
+
+        // If retained legacy path cannot be deleted (non-empty directory), clear() fails closed and returns false.
+        val stuckLegacy = File(root, "stuck-legacy.json").apply {
+            mkdir()
+            File(this, "keep").writeText("occupied")
+        }
+        HeldSends.useStorage(storage, legacyFile = stuckLegacy, now = { 5_000_000L })
+        assertFalse("clear() must fail closed when legacy file cannot be deleted", HeldSends.clear())
+        assertFalse("clearDashboard() must fail closed when legacy file is unreadable", HeldSends.clearDashboard(dashA))
+    }
+
+    @Test
+    fun `ambiguous reconciliation suppresses notification when chat is visible and retries when disk write fails`() = runTest {
+        val storage = MemoryStorage()
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        HeldSends.add("s-vis", entry("vis-1", text = "yes", possiblySent = true, submissionId = "sub-vis", priorMatchingUserCount = 0))
+        val notified = mutableListOf<String>()
+
+        // Storage write failure during ambiguous reconciliation returns Retry without notifying or marking Failed.
+        storage.failWrites = true
+        assertEquals(
+            DrainResult.Retry,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
+                onFailed = { key, failed, _ -> notified += "$key:${failed.id}" },
+            ).drainOnce(),
+        )
+        assertEquals(OutboxStatus.Pending, single("s-vis").status)
+        assertTrue(notified.isEmpty())
+
+        // Once storage recovers and chat is visible, marks Failed without firing off-screen notification.
+        storage.failWrites = false
+        assertEquals(
+            DrainResult.Idle,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
+                isVisible = { key, _, _ -> key == "s-vis" },
+                onFailed = { key, failed, _ -> notified += "$key:${failed.id}" },
+            ).drainOnce(),
+        )
+        assertEquals(OutboxStatus.Failed, single("s-vis").status)
+        assertTrue("visible chat must suppress off-screen ambiguous failure notification", notified.isEmpty())
     }
 }

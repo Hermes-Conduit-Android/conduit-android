@@ -114,15 +114,19 @@ class OutboxDrainController(
             return if (deliveredAny) DrainResult.Delivered else DrainResult.Idle
         }
 
-        if (HeldSends.reconcileArrived(
-                key,
-                sanitizeMessages(resumed.messages),
-                dashboardScope = origin,
-                profile = explicitProfile,
-                allowTextHeuristic = false,
-            )
-        ) {
-            deliveredAny = true
+        val reconcile = HeldSends.reconcileArrivedDetailed(
+            key,
+            sanitizeMessages(resumed.messages),
+            dashboardScope = origin,
+            profile = explicitProfile,
+            allowTextHeuristic = false,
+        )
+        if (!reconcile.persisted) return DrainResult.Retry
+        if (reconcile.arrivedAny) deliveredAny = true
+        reconcile.ambiguousFailed.forEach { failed ->
+            if (!isChatVisible(key, failed.profile, failed.dashboardId)) {
+                onEntryFailed(key, failed, failed.errorMessage ?: tr("Failed to send"))
+            }
         }
         val live = (resumed.ids.live ?: resumed.ids.stored).trim().ifEmpty { return DrainResult.Retry }
         val resumedProfile = normalizeProfileScope(explicitProfile)

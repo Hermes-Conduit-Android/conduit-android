@@ -717,6 +717,58 @@ class RpcSocketTest {
         assertEquals(SocketState.Closed, s.state.value)
     }
 
+    @Test
+    fun `stale closeIfGeneration and old socket drop never cancel newer socket keepalive or fail its pending calls`() = runBlocking {
+        val listenerA = FakeServer() // never answers calls
+        val s = openSocket(listenerA, keepaliveIntervalMs = 50, pingTimeoutMs = 200)
+        val genA = s.openedGeneration
+        val serverSocketA = listenerA.awaitSocket()
+        val callA = scope.async { s.call("session.list", timeoutMs = 5_000, expectedGeneration = genA) }
+        withTimeout(5_000) { listenerA.frameSignal.receive() }
+
+        // Close generation A -> fails callA.
+        s.closeIfGeneration(genA)
+        assertFailsWith<RpcSocketClosedException> { withTimeout(5_000) { callA.await() } }
+
+        // Immediately open generation B with a delayed RPC response and active keepalive.
+        val releaseB = CompletableDeferred<Unit>()
+        lateinit var listenerB: FakeServer
+        listenerB = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "gateway.ping" -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+                "session.list" -> {
+                    scope.launch {
+                        releaseB.await()
+                        listenerB.socket?.send("""{"jsonrpc":"2.0","id":$id,"result":{"ok":true}}""")
+                    }
+                    null
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        server.enqueue(MockResponse().withWebSocketUpgrade(listenerB))
+        val genB = withTimeout(5_000) { s.openReturningGeneration(wsUrl()) }
+        listenerB.awaitSocket()
+
+        val callB = scope.async { s.call("session.list", timeoutMs = 5_000, expectedGeneration = genB) }
+        withTimeout(5_000) {
+            while (listenerB.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "session.list" }) delay(10)
+        }
+
+        // Stale closeIfGeneration(genA) and late server close on A must spare B's pending call AND keepalive.
+        s.closeIfGeneration(genA)
+        runCatching { serverSocketA.close(1000, "late") }
+        delay(120)
+        assertEquals(SocketState.Open, s.state.value)
+        assertFalse("B's pending call must still be active", callB.isCompleted)
+
+        releaseB.complete(Unit)
+        assertEquals("""{"ok":true}""", withTimeout(5_000) { callB.await() }.toString())
+        withTimeout(5_000) { while (listenerB.count("gateway.ping") < 2) delay(10) }
+        assertEquals(SocketState.Open, s.state.value)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

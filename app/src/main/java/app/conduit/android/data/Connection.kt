@@ -87,6 +87,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.Cookie
@@ -465,7 +466,23 @@ class Connection(
             previousForTarget != null && authIdentityChanged(previousForTarget.mode, c.mode)
         }
         if (credentialsReplaced) {
-            onDashboardCredentialsReplaced?.invoke(nextDashScope)
+            clearPasswordAuthCache()
+            val revoked = try {
+                onDashboardCredentialsReplaced?.invoke(nextDashScope) != false
+            } catch (t: Throwable) {
+                socket.closeIfGeneration(openedGen)
+                synchronized(lifecycleLock) {
+                    if (lifecycleGen == attemptGen) applyCloudflareAccess(store.load())
+                }
+                throw t
+            }
+            if (!revoked) {
+                socket.closeIfGeneration(openedGen)
+                synchronized(lifecycleLock) {
+                    if (lifecycleGen == attemptGen) applyCloudflareAccess(store.load())
+                }
+                throw IOException("Couldn't clear previous account's queued messages before switching accounts.")
+            }
         }
         val (previousDashboard, previousProfile, nextDashboard) = synchronized(lifecycleLock) {
             if (lifecycleGen != attemptGen) {
@@ -814,25 +831,29 @@ class Connection(
             clearCloudflareAccess()
             return
         }
-        val current = credentials ?: store.load() ?: return
-        val updated = current.copy(
-            cfClientId = clientId.trim(),
-            cfClientSecret = clientSecret.trim().ifBlank { current.cfClientSecret },
-        )
-        store.save(updated)
-        if (credentials != null) credentials = updated
-        applyCloudflareAccess(updated)
+        synchronized(lifecycleLock) {
+            val current = credentials ?: store.load() ?: return
+            val updated = current.copy(
+                cfClientId = clientId.trim(),
+                cfClientSecret = clientSecret.trim().ifBlank { current.cfClientSecret },
+            )
+            store.save(updated)
+            if (credentials != null) credentials = updated
+            applyCloudflareAccess(updated)
+        }
     }
 
     /** Settings > Connection > Cloudflare Access > Clear: the token goes and the next reconnect runs without it. */
     fun clearCloudflareAccess() {
-        val current = credentials ?: store.load() ?: return
-        val updated = current.copy(cfClientId = "", cfClientSecret = "")
-        store.save(updated)
-        if (credentials != null) credentials = updated
-        // An interactive Access cookie (#124) is a separate credential and
-        // stays in force; only the service token was cleared.
-        applyCloudflareAccess(updated)
+        synchronized(lifecycleLock) {
+            val current = credentials ?: store.load() ?: return
+            val updated = current.copy(cfClientId = "", cfClientSecret = "")
+            store.save(updated)
+            if (credentials != null) credentials = updated
+            // An interactive Access cookie (#124) is a separate credential and
+            // stays in force; only the service token was cleared.
+            applyCloudflareAccess(updated)
+        }
     }
 
     /**
@@ -952,11 +973,12 @@ class Connection(
     var onSignedIn: ((String) -> Unit)? = null
 
     /**
-     * Optional observer notified right before [signIn] exposes a new socket when replacing saved
-     * credentials at the same normalized dashboard URL with a different account identity.
+     * Optional observer notified right before [signIn] commits replacement credentials at the same
+     * normalized dashboard URL with a different account identity. Must return true only when
+     * durable outbox revocation succeeded; returning false aborts the replacement sign-in.
      */
     @Volatile
-    var onDashboardCredentialsReplaced: ((String) -> Unit)? = null
+    var onDashboardCredentialsReplaced: ((String) -> Boolean)? = null
 
     private fun authIdentityChanged(previous: AuthMode?, next: AuthMode?): Boolean {
         if (previous == null && next == null) return false
@@ -2941,18 +2963,26 @@ class Connection(
     // ------------------------------------------------------------------
 
     /** [c]'s dashboard auth; a rotated native grant is saved before it is spent again. */
-    private fun dashboardAuth(c: Credentials): DashboardAuth {
+    private fun dashboardAuth(
+        c: Credentials,
+        onAttemptModeRotated: ((AuthMode) -> Unit)? = null,
+    ): DashboardAuth {
         val auth = DashboardAuth(c.baseUrl, http)
         // ...and becomes the credentials the next reconnect starts from.
         auth.onTokensRotated = { rotated ->
-            val updated = c.copy(mode = rotated)
-            credentials = updated
-            store.save(updated)
+            synchronized(lifecycleLock) {
+                val current = credentials
+                val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
+                val updated = base.copy(mode = rotated)
+                credentials = updated
+                store.save(updated)
+            }
+            onAttemptModeRotated?.invoke(rotated)
             rest = null
             configApi = null
         }
         auth.onCookiesRotated = { rotated ->
-            onCookieSessionRotated(c, rotated, resetClient = true)
+            onCookieSessionRotated(c, rotated, resetClient = true, onAttemptModeRotated = onAttemptModeRotated)
         }
         return auth
     }
@@ -2968,6 +2998,7 @@ class Connection(
         source: Credentials,
         rotated: AuthMode.CookieSession,
         resetClient: Boolean,
+        onAttemptModeRotated: ((AuthMode) -> Unit)? = null,
     ) {
         if (connectingInSignIn.get()) {
             if (pendingSignIn?.baseUrl == source.baseUrl &&
@@ -2978,14 +3009,19 @@ class Connection(
             }
             return
         }
-        val current = credentials ?: return
-        // Session cookies belong to the dashboard, not the profile: keep
-        // accepting rotations after switchProfile() moved the active profile.
-        if (current.baseUrl != source.baseUrl) return
-        if (current.mode !is AuthMode.CookieSession) return
-        val updated = current.copy(mode = rotated)
-        credentials = updated
-        store.save(updated)
+        val persisted = synchronized(lifecycleLock) {
+            val current = credentials ?: return@synchronized false
+            // Session cookies belong to the dashboard, not the profile: keep
+            // accepting rotations after switchProfile() moved the active profile.
+            if (current.baseUrl != source.baseUrl) return@synchronized false
+            if (current.mode !is AuthMode.CookieSession) return@synchronized false
+            val updated = current.copy(mode = rotated)
+            credentials = updated
+            store.save(updated)
+            true
+        }
+        if (!persisted) return
+        onAttemptModeRotated?.invoke(rotated)
         if (resetClient) {
             rest = null
             configApi = null
@@ -3043,11 +3079,15 @@ class Connection(
      * Same connect as sign-in: fresh DashboardAuth, fresh loopback scrape /
      * login + ws-ticket, fresh `socket.open`. [Credentials.profile] applied.
      */
-    private suspend fun connect(c: Credentials): Int {
+    private suspend fun connect(
+        c: Credentials,
+        onAttemptModeRotated: ((AuthMode) -> Unit)? = null,
+        onAttemptCfCookieCleared: (() -> Unit)? = null,
+    ): Int {
         // Every connect (sign-in, resume, each reconnect) sends the token of
         // the credentials it actually uses.
         applyCloudflareAccess(c)
-        val auth = dashboardAuth(c)
+        val auth = dashboardAuth(c, onAttemptModeRotated = onAttemptModeRotated)
         // Interactive Access cookie expired (#124): discovery is answered by
         // the edge again despite the stored cookie, so the cookie is stale.
         // Clear it and fail as an expired session: the reconnect loop stops
@@ -3064,10 +3104,26 @@ class Connection(
                 null // the ordinary connect below surfaces the real failure
             }
             if (decision == DashboardSignInDecision.InteractiveRequired) {
-                val cleared = c.copy(cfCookieHeader = "")
-                credentials = cleared
-                store.save(cleared)
-                applyCloudflareAccess(cleared)
+                synchronized(lifecycleLock) {
+                    val current = credentials
+                    if (current == null) {
+                        val cleared = c.copy(cfCookieHeader = "")
+                        credentials = cleared
+                        store.save(cleared)
+                        applyCloudflareAccess(cleared)
+                        onAttemptCfCookieCleared?.invoke()
+                    } else if (current.baseUrl == c.baseUrl &&
+                        current.cfClientId == c.cfClientId &&
+                        current.cfClientSecret == c.cfClientSecret &&
+                        current.cfCookieHeader == c.cfCookieHeader
+                    ) {
+                        val cleared = current.copy(cfCookieHeader = "")
+                        credentials = cleared
+                        store.save(cleared)
+                        applyCloudflareAccess(cleared)
+                        onAttemptCfCookieCleared?.invoke()
+                    }
+                }
                 throw AuthError.SessionExpired
             }
         }
@@ -3244,22 +3300,28 @@ class Connection(
             }
             attempt++
             if (!signedIn || manualClose) return
-            val expectedLifecycleGen = synchronized(lifecycleLock) {
+            val (expectedLifecycleGen, initialAttemptCredentials) = synchronized(lifecycleLock) {
                 if (!signedIn || manualClose) return
-                lifecycleGen
+                val current = credentials ?: return
+                lifecycleGen to current
             }
+            var attemptCredentials = initialAttemptCredentials
             val attemptStartGen = socket.generation
             synchronized(reconnectLock) {
                 if (retryNowGen <= attemptStartGen) retryNowGen = -1
             }
             try {
-                val openedGen = connect(c)
+                val openedGen = connect(
+                    c = attemptCredentials,
+                    onAttemptModeRotated = { rotated -> attemptCredentials = attemptCredentials.copy(mode = rotated) },
+                    onAttemptCfCookieCleared = { attemptCredentials = attemptCredentials.copy(cfCookieHeader = "") },
+                )
                 val committed = synchronized(lifecycleLock) {
                     if (lifecycleGen != expectedLifecycleGen || !signedIn || manualClose) {
                         false
                     } else {
                         openSocketOwner = if (socket.state.value == SocketState.Open && socket.generation == openedGen) {
-                            openedGen to normalizeDashboardScope(c.baseUrl)
+                            openedGen to normalizeDashboardScope(attemptCredentials.baseUrl)
                         } else {
                             null
                         }
@@ -3289,18 +3351,21 @@ class Connection(
                 throw e
             } catch (e: AuthError.BadCredentials) {
                 log("reconnect bad credentials")
-                recordTerminalAuthFailure(expectedLifecycleGen, c, AuthError.BadCredentials)
-                return
+                if (recordTerminalAuthFailure(expectedLifecycleGen, attemptCredentials, AuthError.BadCredentials)) return
+                if (synchronized(lifecycleLock) { lifecycleGen != expectedLifecycleGen || !signedIn || manualClose }) return
+                attempt = 0
             } catch (e: AuthError.NotHermes) {
                 log("reconnect not a hermes dashboard")
-                recordTerminalAuthFailure(expectedLifecycleGen, c, AuthError.BadCredentials)
-                return
+                if (recordTerminalAuthFailure(expectedLifecycleGen, attemptCredentials, AuthError.BadCredentials)) return
+                if (synchronized(lifecycleLock) { lifecycleGen != expectedLifecycleGen || !signedIn || manualClose }) return
+                attempt = 0
             } catch (e: AuthError.SessionExpired) {
                 // The native grant's refresh token is spent: retrying cannot
                 // revive it, so stop and let the sign-in screen take over.
                 log("reconnect session expired")
-                recordTerminalAuthFailure(expectedLifecycleGen, c, AuthError.SessionExpired)
-                return
+                if (recordTerminalAuthFailure(expectedLifecycleGen, attemptCredentials, AuthError.SessionExpired)) return
+                if (synchronized(lifecycleLock) { lifecycleGen != expectedLifecycleGen || !signedIn || manualClose }) return
+                attempt = 0
             } catch (e: AuthError) {
                 log("reconnect auth error: ${e::class.simpleName}")
                 _lastError.value = e
@@ -3312,16 +3377,24 @@ class Connection(
         }
     }
 
-    private fun recordTerminalAuthFailure(expectedLifecycleGen: Long, failedCredentials: Credentials, error: AuthError) {
+    private fun recordTerminalAuthFailure(
+        expectedLifecycleGen: Long,
+        attemptCredentials: Credentials,
+        error: AuthError,
+    ): Boolean {
         val recorded = synchronized(lifecycleLock) {
             if (lifecycleGen != expectedLifecycleGen) return@synchronized false
+            val current = credentials ?: store.load()
+            if (current != null && current != attemptCredentials) return@synchronized false
             signedIn = false
             openSocketOwner = null
-            terminalAuthFailedCredentials = credentials ?: store.load() ?: failedCredentials
+            terminalAuthFailedCredentials = current ?: attemptCredentials
+            clearPasswordAuthCache()
             _lastError.value = error
             true
         }
         if (recorded) publishStatus()
+        return recorded
     }
 
     /** Sleep [ms], or less when [foregrounded] asks for the retry now. */

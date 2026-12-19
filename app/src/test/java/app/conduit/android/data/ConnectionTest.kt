@@ -3118,6 +3118,7 @@ class ConnectionTest {
         conn.onDashboardCredentialsReplaced = { scopeUrl ->
             // Must run before the new socket generation is exposed to background drains.
             replacedEvents += scopeUrl to conn.openSocketGeneration(scopeUrl)
+            true
         }
         val expectedScope = normalizeDashboardScope(baseUrl())
 
@@ -3177,7 +3178,7 @@ class ConnectionTest {
             val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
             val conn = Connection(regStore, client, scope, delays = { 10 }).also { connections += it }
             val replaced = CopyOnWriteArrayList<String>()
-            conn.onDashboardCredentialsReplaced = { replaced += it }
+            conn.onDashboardCredentialsReplaced = { replaced += it; true }
 
             val urlA = baseUrl()
             val urlB = serverB.url("/").toString().trimEnd('/')
@@ -3328,6 +3329,116 @@ class ConnectionTest {
 
         val result = withTimeout(5_000) { conn.sessions() }
         assertEquals(listOf("chat-1"), result.map { it.id })
+    }
+
+    @Test
+    fun `replacement sign-in aborts without committing credentials when durable outbox revocation fails`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        val alice = Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("alice", "pw-1"), profile = "default")
+        val bob = Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("bob", "pw-2"), profile = "default")
+        conn.signIn(alice)
+        assertEquals(alice, store.load())
+
+        conn.onDashboardCredentialsReplaced = { false }
+        val err = runCatching { conn.signIn(bob) }.exceptionOrNull()
+        assertTrue("failed revocation must reject replacement sign-in with IOException", err is java.io.IOException)
+        assertEquals("previous account credentials must remain stored", alice, store.load())
+        assertNull("rejected replacement socket must not be exposed", conn.openSocketGeneration(baseUrl()))
+
+        // PasswordAuthCache was cleared: retrying bob after revocation succeeds runs a full fresh login.
+        conn.onDashboardCredentialsReplaced = { true }
+        fx.paths.clear()
+        conn.signIn(bob)
+        assertEquals(bob, store.load())
+        assertTrue(fx.paths.contains("/auth/password-login"))
+        assertNotNull(conn.openSocketGeneration(baseUrl()))
+    }
+
+    @Test
+    fun `in-flight reconnect auth failure does not reject newly edited Cloudflare Access credentials`() = runBlocking {
+        val oldAttemptStarted = CompletableDeferred<Unit>()
+        val releaseOldAttempt = CompletableDeferred<Unit>()
+        val firstWs = FakeServer(respond = autoRespond())
+        val secondWs = FakeServer(respond = autoRespond())
+        val wsCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val seenClientIds = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val cfId = request.getHeader("CF-Access-Client-Id").orEmpty()
+                if (path.startsWith("/api/auth/ws-ticket")) {
+                    seenClientIds += cfId
+                    if (cfId == "old-id" && wsCount.get() >= 1) {
+                        oldAttemptStarted.complete(Unit)
+                        runBlocking { withTimeout(5_000) { releaseOldAttempt.await() } }
+                        return MockResponse().setResponseCode(401)
+                    }
+                    return MockResponse().setBody("""{"ticket":"T-ok"}""")
+                }
+                if (path.startsWith("/api/ws")) {
+                    val n = wsCount.incrementAndGet()
+                    return MockResponse().withWebSocketUpgrade(if (n == 1) firstWs else secondWs)
+                }
+                return MockResponse().setBody("""{"ok":true}""")
+            }
+        }
+
+        val cfClient = client.newBuilder()
+            .addInterceptor(app.conduit.android.net.CloudflareAccessInterceptor { app.conduit.android.net.CloudflareAccessHolder.current })
+            .build()
+        val conn = Connection(store, cfClient, scope, delays = { 10 }).also { connections += it }
+        val initial = Credentials(
+            baseUrl = baseUrl(),
+            mode = AuthMode.CookieSession("session=ok"),
+            cfClientId = "old-id",
+            cfClientSecret = "old-secret",
+        )
+        conn.signIn(initial)
+
+        val reconnected = scope.async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+        firstWs.closeServerSocket()
+        withTimeout(5_000) { oldAttemptStarted.await() }
+
+        // User edits Cloudflare Access while the old reconnect attempt is still in flight.
+        conn.updateCloudflareAccess("new-id", "new-secret")
+        releaseOldAttempt.complete(Unit)
+
+        // Old 401 must NOT mark new-id as terminally rejected; reconnect succeeds with new-id.
+        withTimeout(5_000) { reconnected.await() }
+        assertFalse(conn.hasTerminalAuthError)
+        assertNull(conn.lastError.value)
+        assertEquals("new-id", store.load()?.cfClientId)
+        assertTrue(seenClientIds.contains("new-id"))
+        assertNotNull("openSocketGeneration must already be committed when reconnected emits", conn.openSocketGeneration(baseUrl()))
+    }
+
+    @Test
+    fun `openSocketGeneration is committed before onSignedIn and reconnected fire`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        val secondWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        enqueueWs(secondWs)
+
+        val conn = connection(delays = { 10 })
+        val signInGens = CopyOnWriteArrayList<Int?>()
+        conn.onSignedIn = { scopeUrl -> signInGens += conn.openSocketGeneration(scopeUrl) }
+
+        conn.signIn(tokenCreds())
+        assertEquals(1, signInGens.size)
+        assertNotNull("openSocketGeneration must be committed when onSignedIn fires", signInGens.single())
+
+        val reconnectGen = CompletableDeferred<Int?>()
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            conn.reconnected.first()
+            reconnectGen.complete(conn.openSocketGeneration(baseUrl()))
+        }
+        firstWs.closeServerSocket()
+        val gen = withTimeout(5_000) { reconnectGen.await() }
+        job.cancel()
+        assertNotNull("openSocketGeneration must be committed when reconnected fires", gen)
+        assertTrue(gen!! > signInGens.single()!!)
     }
 
     companion object {

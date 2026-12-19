@@ -263,31 +263,33 @@ The transport in between sees routing fields only.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
   `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
   (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails — except revocation via
-  `clear()`/`clearDashboard()`, which always revokes in memory, cancels scheduling, falls back to `removeSync` on `clear()`, and
-  records a pending disk purge to replay on recovery — recovering failed post-RPC settlement writes without repeating
-  acknowledged RPCs, deferring `rekey()` while either session key is actively claimed by a drain or has a `Sending` entry, and
-  migrating legacy plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker — rolling back unmigrated legacy
-  entries on commit failure and retrying on I/O read errors — before best-effort deletion) with stable `submission_id` values
-  (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`, `Failed`), crash
-  recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL (enforced on read/selection even if disk
-  prune fails), and a 200-entry cap.
-  `OutboxDrainController` serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`, `appLock.locked` unlock
-  transitions, `OutboxDrainJobService` (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed while
-  the active dashboard has `Pending` or in-flight `Sending` work, healthy credentials, and App Lock unlocked), and
-  `OutboxRetryReceiver` (persisting `Failed` → `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking
-  `drainNow()` without `goAsync()`).
+  `clear()`/`clearDashboard()`, which always revokes in memory, cancels scheduling, purges or rewrites any retained unmigrated
+  `held-sends.json` plaintext file, falls back to `removeSync` on `clear()`, and records a pending disk purge to replay on
+  recovery — recovering failed post-RPC settlement writes without repeating acknowledged RPCs, deferring `rekey()` while either
+  session key is actively claimed by a drain or has a `Sending` entry and waking waiting screens via `rekeyWaiters` on destination
+  `releaseDrain()`, and migrating legacy plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker — rolling back
+  unmigrated legacy entries on commit failure and retrying on I/O read errors — before best-effort deletion) with stable
+  `submission_id` values (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`,
+  `Failed`), crash recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL (enforced on
+  read/selection even if disk prune fails), and a 200-entry cap.
+  `OutboxDrainController` serializes drains across `SocketState.Open`, `connection.reconnected`, `connection.onSignedIn` (after
+  socket ownership commits), `NetworkCallback.onAvailable`, `appLock.locked` unlock transitions, `OutboxDrainJobService`
+  (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed while the active dashboard has `Pending` or
+  in-flight `Sending` work, healthy credentials, and App Lock unlocked), and `OutboxRetryReceiver` (persisting `Failed` →
+  `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking `drainNow()` without `goAsync()`).
   Drains fail closed when signed out, defer under App Lock or terminal authentication errors (`BadCredentials` / `SessionExpired`)
   without restarting the rejected sign-in, wake reconnects safely via `Connection.ensureConnecting` (serialized with `signOut()`),
   pin `resume`/`send` RPCs to the committed dashboard socket generation (`Connection.openSocketGeneration`, `RpcSocket.call(...,
   expectedGeneration)`) and explicit entry profile, reconcile `possiblySent` entries by confirmed `submission_id` match via
-  `HeldSends.reconcileArrived` (retaining entries as ambiguous rather than deleting on text match alone in background drain), skip
-  open chats (re-arming when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications
-  (`outbox:<entryId>`, id `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared by tag-preserving
-  `clearForChat`/`clearForWorkstream`, dashboard switch, and Sign Out).
+  `HeldSends.reconcileArrived` (marking ambiguous text-only matches without `submission_id` proof as `Failed` with in-chat
+  Retry/Dismiss and off-screen failure notification rather than auto-resending or leaving them stuck `Pending`), skip open chats
+  (re-arming when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications (`outbox:<entryId>`,
+  id `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared by tag-preserving `clearForChat`/`clearForWorkstream`,
+  dashboard switch, and Sign Out).
   `connection.onSignedOut` leaves held entries intact so `switchDashboard()` preserves other dashboards' queues; Sign Out calls
   `HeldSends.clear()`, removing a dashboard calls `HeldSends.clearDashboard(url)`, and replacing saved credentials at the same
-  dashboard URL with a different account identity fires `connection.onDashboardCredentialsReplaced` to clear that dashboard's
-  outbox and failure notifications before the new socket is exposed.
+  dashboard URL with a different account identity fires `connection.onDashboardCredentialsReplaced` to require durable revocation
+  of that dashboard's outbox and failure notifications before committing replacement credentials or exposing the new socket.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
