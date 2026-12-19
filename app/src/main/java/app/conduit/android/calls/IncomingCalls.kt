@@ -261,7 +261,10 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
                 // MainActivity takes the ringing notification down once it opens the chat.
                 putExtra(EXTRA_ANSWERED_CALL_NOTIFICATION, ring.notificationId)
                 putExtra(EXTRA_ANSWER_SPEAKER, prefs.startsOnSpeaker)
-                if (startVoice) putExtra(EXTRA_START_VOICE, true)
+                if (startVoice) {
+                    putExtra(EXTRA_START_VOICE, true)
+                    putExtra(EXTRA_ANSWER_TOKEN, ConduitCallManager.issueAnsweredCallToken(ring.notificationId))
+                }
             }
         }
 
@@ -381,6 +384,9 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
 
         /** Set on the chat an answered call opened: start its voice conversation once, there (iOS' answer opens voice). */
         const val EXTRA_START_VOICE = "app.conduit.android.call.start_voice"
+
+        /** Single-use in-process token proving [EXTRA_START_VOICE] originated from Conduit itself. */
+        const val EXTRA_ANSWER_TOKEN = "app.conduit.android.call.answer_token"
 
         /** The ring channel's id for a tone; null (the phone's default) is `calls-default`. */
         fun ringChannelId(tone: String?): String = if (tone == null) "calls-default" else "calls-" + Integer.toHexString(tone.hashCode())

@@ -388,9 +388,14 @@ phone (`ConduitApp`).
 
 **Calls** (`calls/`): Hermes calls arrive as Android Telecom calls. `ConduitCallManager` registers one self-managed `PhoneAccount`
 labelled **"Hermes"** (`CAPABILITY_SELF_MANAGED`). `ConduitConnectionService` (a Telecom `ConnectionService`) creates the incoming
-connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). Answering opens the call's voice conversation in
-the app. If Telecom refuses the connection (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls`
-falls back to its full-screen ringing notification (and rings as a plain notification when even that is refused). `CallPlan`
+connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). Answering issues a single-use in-process token
+(`ConduitCallManager.issueAnsweredCallToken`), waits briefly for Telecom audio-route readiness (`requestCallEndpointChange` on API 34+,
+`onCallAudioStateChanged` or restored `AudioManager` fallback on API 26–33), and opens the call's voice conversation in the app;
+lock-screen display clears as soon as that voice screen closes or stops (and App Lock is never bypassed). While an active Telecom call
+is registered, `PcmRecorder` prefers `VOICE_COMMUNICATION` and ignores 1-LSB noise in dead-input detection, and on-device `TextToSpeech`
+uses the same `AudioAttributes` usage as streamed/encoded playback. If Telecom refuses the connection
+(`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls` falls back to its full-screen ringing
+notification and still requests voice on answer (while the process is alive). `CallPlan`
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
 `ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
 `MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.

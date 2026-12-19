@@ -57,6 +57,20 @@ class IncomingCallReliabilityTest {
         val savedIntent = shadowOf(posted!!.contentIntent).savedIntent
         assertTrue(savedIntent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false))
         assertEquals(ring.notificationId, savedIntent.getIntExtra(IncomingCalls.EXTRA_ANSWERED_CALL_NOTIFICATION, 0))
+        val token = savedIntent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
+        assertNotNull(token)
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken(token, ring.notificationId + 1))
+        val freshToken = ConduitCallManager.issueAnsweredCallToken(ring.notificationId)
+        assertTrue(ConduitCallManager.consumeAnsweredCallToken(freshToken, ring.notificationId))
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken(freshToken, ring.notificationId))
+    }
+
+    @Test
+    fun `untrusted answer tokens are rejected`() {
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken(null, 123))
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken("", 123))
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken("forged", 123))
+        assertFalse(ConduitCallManager.consumeAnsweredCallToken("forged", null))
     }
 
     @Test
@@ -119,5 +133,38 @@ class IncomingCallReliabilityTest {
         assertFalse(audio.isSpeakerphoneOn)
         assertFalse(ConduitCallManager.hasActiveTelecomCall())
         assertEquals(DisconnectCause.LOCAL, connection.disconnectCause?.code)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `pre-API-34 cleanup does not overwrite MODE_IN_CALL owned by another call`() {
+        val prefs = HermesCallPrefs(context)
+        prefs.startsOnSpeaker = true
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        audio.isSpeakerphoneOn = false
+
+        val connection = ConduitCallConnection(context, testRing(id = "call_other_owns_mode"))
+        connection.answerByUser()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+
+        // Simulate a GSM call taking over audio mode before this VoIP call ends.
+        audio.mode = AudioManager.MODE_IN_CALL
+        connection.endFromVoice()
+        assertEquals(AudioManager.MODE_IN_CALL, audio.mode)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `answering with startsOnSpeaker off marks audio ready immediately when Telecom already reported state`() {
+        val prefs = HermesCallPrefs(context)
+        prefs.startsOnSpeaker = false
+        val connection = ConduitCallConnection(context, testRing(id = "call_already_settled"))
+        connection.onCallAudioStateChanged(
+            android.telecom.CallAudioState(false, android.telecom.CallAudioState.ROUTE_EARPIECE, android.telecom.CallAudioState.ROUTE_EARPIECE),
+        )
+        connection.answerByUser()
+        assertFalse(ConduitCallManager.isAudioPending())
+        connection.endFromVoice()
     }
 }

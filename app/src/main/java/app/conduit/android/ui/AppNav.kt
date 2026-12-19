@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 fun AppNav(
     app: ConduitApp,
     startSignedIn: Boolean = false,
+    onAnsweredCallClosed: () -> Unit = {},
 ) {
     val connection = app.conduitConnection
     val nav = rememberNavController()
@@ -995,6 +996,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
             )
         }
 
@@ -1029,6 +1031,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 takesShare = true,
             )
         }
@@ -1057,6 +1060,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 takesShare = true,
             )
         }
@@ -1098,6 +1102,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 stored = stored,
             )
         }
@@ -1367,6 +1372,7 @@ private fun ChatRoute(
     botChatOpensWithWork: BotChatOpensWithWork?,
     onConsumeBotChatOpensWithWork: () -> Unit,
     onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
+    onAnsweredCallClosed: () -> Unit = {},
     stored: String? = null,
     takesShare: Boolean = false,
 ) {
@@ -1503,6 +1509,7 @@ private fun ChatRoute(
             onConsumeAnsweredCall = {
                 answeredCall = null
                 answeredCallNonce = 0L
+                onAnsweredCallClosed()
             },
             onOpenArtifacts = { ids, folder ->
                 nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))

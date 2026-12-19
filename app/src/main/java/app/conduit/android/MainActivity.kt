@@ -59,7 +59,7 @@ class MainActivity : FragmentActivity() {
         // edge-to-edge; insets handled in Compose
         enableEdgeToEdge()
 
-        handleIntent(intent)
+        handleIntent(intent, allowLockScreenCall = savedInstanceState == null)
 
         val app = application as ConduitApp
 
@@ -77,7 +77,11 @@ class MainActivity : FragmentActivity() {
                 } else {
                     // Read when the app opens, after any unlock: a sign-in that
                     // was cleared at the lock screen starts at Sign in.
-                    AppNav(app = app, startSignedIn = app.conduitConnection.savedCredentials() != null)
+                    AppNav(
+                        app = app,
+                        startSignedIn = app.conduitConnection.savedCredentials() != null,
+                        onAnsweredCallClosed = ::clearAnsweredCallLockDisplay,
+                    )
                     UpdateInstallPermissionDialog(controller = app.appUpdater)
                 }
             }
@@ -121,7 +125,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent)
+        handleIntent(intent, allowLockScreenCall = true)
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
@@ -202,6 +206,10 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun clearAnsweredCallLockDisplay() {
+        if (showingAnsweredCallOverLock) setAnsweredCallLockDisplay(false)
+    }
+
     private fun setAnsweredCallLockDisplay(enabled: Boolean) {
         showingAnsweredCallOverLock = enabled
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -210,7 +218,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun handleIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?, allowLockScreenCall: Boolean) {
         if (intent == null) return
         val dataUri = intent.data?.toString()
         if (dataUri != null) {
@@ -253,10 +261,19 @@ class MainActivity : FragmentActivity() {
         if (answeredCall != null) {
             androidx.core.app.NotificationManagerCompat.from(this).cancel(answeredCall)
         }
-        val startVoiceFromCall = answeredCall != null &&
+        val app = application as? ConduitApp
+        val requestsStartVoice = answeredCall != null &&
             intent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false)
-        if (startVoiceFromCall) {
+        val trustedAnsweredCall = allowLockScreenCall &&
+            requestsStartVoice &&
+            ConduitCallManager.consumeAnsweredCallToken(
+                intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN),
+                answeredCall,
+            )
+        if (trustedAnsweredCall && app?.appLock?.locked?.value != true) {
             setAnsweredCallLockDisplay(true)
+        } else if (!ConduitCallManager.hasActiveTelecomCall()) {
+            clearAnsweredCallLockDisplay()
         }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
@@ -271,9 +288,10 @@ class MainActivity : FragmentActivity() {
         // opens its chat's voice too, and hangs the call up when that closes.
         val session = intent.getStringExtra(PushNotifier.EXTRA_SESSION_ID)?.trim()
         if (!session.isNullOrEmpty()) {
-            // Only an answered call (not a missed one, whose tap also names the
-            // notification to take down) carries the connection to end.
-            val startVoice = intent.getBooleanExtra(app.conduit.android.calls.IncomingCalls.EXTRA_START_VOICE, false)
+            // Only a trusted answered call (not a missed one, whose tap also
+            // names the notification to take down, nor an external intent)
+            // starts voice or binds the Telecom connection to end.
+            val startVoice = trustedAnsweredCall
             PushTapBus.set(
                 PushTap(
                     sessionId = session,
