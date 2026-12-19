@@ -849,6 +849,11 @@ class ConduitApp : Application() {
             syncOutboxSchedule()
             syncDirectNotificationRuntime()
         }
+        connection.onDashboardCredentialsReplaced = { dashboardUrl ->
+            HeldSends.clearDashboard(dashboardUrl)
+            pushNotifier.clearOutboxFailures()
+            syncOutboxSchedule()
+        }
         connection.onSignedIn = { syncOutboxSchedule() }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()

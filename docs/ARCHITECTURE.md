@@ -259,9 +259,12 @@ The transport in between sees routing fields only.
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
   `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
-  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails, recovering failed
-  post-RPC settlement writes without repeating acknowledged RPCs, and migrating legacy plaintext `held-sends.json` once behind an
-  atomic `legacy_migrated` marker — retrying on I/O read errors — before best-effort deletion) with stable `submission_id` values
+  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails — except revocation via
+  `clear()`/`clearDashboard()`, which always revokes in memory, cancels scheduling, falls back to `removeSync` on `clear()`, and
+  records a pending disk purge to replay on recovery — recovering failed post-RPC settlement writes without repeating
+  acknowledged RPCs, deferring `rekey()` while either session key is actively claimed by a drain or has a `Sending` entry, and
+  migrating legacy plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker — rolling back unmigrated legacy
+  entries on commit failure and retrying on I/O read errors — before best-effort deletion) with stable `submission_id` values
   (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`, `Failed`), crash
   recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL (enforced on read/selection even if disk
   prune fails), and a 200-entry cap.
@@ -279,7 +282,9 @@ The transport in between sees routing fields only.
   (`outbox:<entryId>`, id `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared by tag-preserving
   `clearForChat`/`clearForWorkstream`, dashboard switch, and Sign Out).
   `connection.onSignedOut` leaves held entries intact so `switchDashboard()` preserves other dashboards' queues; Sign Out calls
-  `HeldSends.clear()`, and removing a dashboard calls `HeldSends.clearDashboard(url)`.
+  `HeldSends.clear()`, removing a dashboard calls `HeldSends.clearDashboard(url)`, and replacing saved credentials at the same
+  dashboard URL with a different account identity fires `connection.onDashboardCredentialsReplaced` to clear that dashboard's
+  outbox and failure notifications before the new socket is exposed.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport

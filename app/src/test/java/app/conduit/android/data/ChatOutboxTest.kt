@@ -34,6 +34,7 @@ class ChatOutboxTest {
     private class MemoryStorage : OutboxStorage {
         private val map = mutableMapOf<String, String>()
         var failWrites: Boolean = false
+        var failRemoves: Boolean = false
         @Synchronized override fun get(key: String) = map[key]
         @Synchronized override fun putSync(key: String, value: String): Boolean {
             if (failWrites) return false
@@ -46,7 +47,7 @@ class ChatOutboxTest {
             return true
         }
         @Synchronized override fun removeSync(key: String): Boolean {
-            if (failWrites) return false
+            if (failWrites || failRemoves) return false
             map.remove(key)
             return true
         }
@@ -339,13 +340,18 @@ class ChatOutboxTest {
         assertFalse(HeldSends.add("s1", entry("e2")))
         assertFalse(HeldSends.markFailed("s1", "e1", "err"))
         assertFalse(HeldSends.remove("s1", "e1"))
-        assertFalse(HeldSends.clear())
         assertEquals(revBefore, HeldSends.revision.value)
         assertEquals(listOf("e1"), HeldSends.all("s1").map { it.id })
         assertEquals(OutboxStatus.Pending, single("s1").status)
 
+        // Revocation (clear) must still wipe memory and bump revision even when disk write fails.
+        assertFalse(HeldSends.clear())
+        assertTrue(HeldSends.revision.value > revBefore)
+        assertTrue(HeldSends.all("s1").isEmpty())
+
         // Migration writes durable marker so a leftover legacy file is never re-imported on later launch.
         storage.failWrites = false
+        assertTrue(HeldSends.clear())
         val legacy = File(root, HeldSends.LEGACY_FILE_NAME).apply {
             writeText("""{"s3":[{"id":"old-1","text":"legacy","mode":"Send","dashboard":"$dashA"}]}""")
         }
@@ -581,5 +587,125 @@ class ChatOutboxTest {
         assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
         assertNull(HeldSends.claimForDrain(dashA, emptySet()))
         assertFalse(HeldSends.markSending("s-ttl", "expiring"))
+    }
+
+    @Test
+    fun `revocation clears memory on disk failure, falls back to removeSync, and replays purge on recovery`() {
+        val storage = MemoryStorage()
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        assertTrue(HeldSends.add("s1", entry("a1", dashboard = dashA)))
+        assertTrue(HeldSends.add("s2", entry("b1", dashboard = dashB)))
+
+        // clearDashboard() revokes dashA in memory and bumps revision even when putSync fails, keeping dashB intact.
+        storage.failWrites = true
+        val revBeforeDashClear = HeldSends.revision.value
+        assertFalse(HeldSends.clearDashboard(dashA))
+        assertTrue(HeldSends.revision.value > revBeforeDashClear)
+        assertTrue(HeldSends.all("s1").isEmpty())
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
+        assertEquals(listOf("b1"), HeldSends.all("s2").map { it.id })
+
+        // Once storage recovers, useStorage() replays the pending dashboard purge instead of resurrecting dashA.
+        storage.failWrites = false
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        assertTrue(HeldSends.all("s1").isEmpty())
+        assertEquals(listOf("b1"), HeldSends.all("s2").map { it.id })
+        assertFalse(storage.get(HeldSends.STORAGE_KEY).orEmpty().contains("a1"))
+
+        // clear() falls back to removeSync(STORAGE_KEY) when putSync fails.
+        val putFailsRemoveWorks = object : OutboxStorage {
+            private val m = mutableMapOf<String, String>()
+            var failPut = false
+            override fun get(key: String) = m[key]
+            override fun putSync(key: String, value: String): Boolean {
+                if (failPut) return false
+                m[key] = value
+                return true
+            }
+            override fun removeSync(key: String): Boolean {
+                m.remove(key)
+                return true
+            }
+        }
+        HeldSends.useStorage(null); HeldSends.clear()
+        HeldSends.useStorage(putFailsRemoveWorks, now = { 2_000_000L })
+        assertTrue(HeldSends.add("s1", entry("fallback-1", dashboard = dashA)))
+        putFailsRemoveWorks.failPut = true
+        assertTrue("clear() should succeed via removeSync fallback", HeldSends.clear())
+        assertTrue(HeldSends.all("s1").isEmpty())
+        assertNull(putFailsRemoveWorks.get(HeldSends.STORAGE_KEY))
+
+        // When both putSync and removeSync fail, clear() revokes memory, returns false, and replays purge on recovery.
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        assertTrue(HeldSends.add("s1", entry("wipe-me", dashboard = dashA)))
+        storage.failWrites = true
+        val revBeforeClear = HeldSends.revision.value
+        assertFalse(HeldSends.clear())
+        assertTrue(HeldSends.revision.value > revBeforeClear)
+        assertTrue(HeldSends.all("s1").isEmpty())
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
+        assertNotNull("disk still holds stale copy until recovery", storage.get(HeldSends.STORAGE_KEY))
+
+        storage.failWrites = false
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        assertTrue("pending clearAll must not resurrect stale disk entries", HeldSends.all("s1").isEmpty())
+        assertFalse(storage.get(HeldSends.STORAGE_KEY).orEmpty().contains("wipe-me"))
+    }
+
+    @Test
+    fun `failed legacy migration commit rolls back memory without bumping revision or deleting legacy file`() {
+        val storage = MemoryStorage()
+        val legacy = File(root, HeldSends.LEGACY_FILE_NAME).apply {
+            writeText("""{"s3":[{"id":"legacy-1","text":"legacy hi","mode":"Send","dashboard":"$dashA"}]}""")
+        }
+        storage.failWrites = true
+        val revBefore = HeldSends.revision.value
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 5_000_000L })
+
+        assertTrue("legacy file must remain intact on failed commit", legacy.exists())
+        assertNull("migration marker must not be set on failed commit", storage.get(HeldSends.LEGACY_MIGRATED_KEY))
+        assertTrue("unmigrated legacy entries must not be exposed in memory", HeldSends.all("s3").isEmpty())
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
+        assertEquals("revision must not bump for rolled-back legacy entries", revBefore, HeldSends.revision.value)
+
+        // Once storage recovers, the next launch migrates cleanly and deletes the legacy file.
+        storage.failWrites = false
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 6_000_000L })
+        assertFalse(legacy.exists())
+        assertEquals("true", storage.get(HeldSends.LEGACY_MIGRATED_KEY))
+        assertEquals(listOf("legacy-1"), HeldSends.all("s3").map { it.id })
+        assertTrue(HeldSends.revision.value > revBefore)
+    }
+
+    @Test
+    fun `rekey defers while source or target is claimed by a drain or has a Sending entry`() {
+        HeldSends.add("old-key", entry("e1", dashboard = dashA))
+        HeldSends.add("target-key", entry("e2", dashboard = dashA))
+
+        // Active drain claim on source key blocks rekey.
+        val claimedSource = HeldSends.claimForDrain(dashA, emptySet())
+        assertEquals("old-key", claimedSource)
+        assertFalse(HeldSends.rekey("old-key", "new-key"))
+        assertEquals(listOf("e1"), HeldSends.all("old-key").map { it.id })
+        assertTrue(HeldSends.all("new-key").isEmpty())
+        HeldSends.releaseDrain("old-key")
+
+        // Active drain claim on target key also blocks rekey.
+        val claimedTarget = HeldSends.claimForDrain(dashA, setOf("old-key"))
+        assertEquals("target-key", claimedTarget)
+        assertFalse(HeldSends.rekey("old-key", "target-key"))
+        assertEquals(listOf("e1"), HeldSends.all("old-key").map { it.id })
+        HeldSends.releaseDrain("target-key")
+
+        // Sending entry in source key blocks rekey even when not claimed by background drain.
+        assertTrue(HeldSends.markSending("old-key", "e1"))
+        assertFalse(HeldSends.rekey("old-key", "new-key"))
+        assertEquals(listOf("e1"), HeldSends.all("old-key").map { it.id })
+        assertTrue(HeldSends.markPending("old-key", "e1", possiblySent = false))
+
+        // Once neither claimed nor Sending, rekey completes cleanly.
+        assertTrue(HeldSends.rekey("old-key", "new-key"))
+        assertTrue(HeldSends.all("old-key").isEmpty())
+        assertEquals(listOf("e1"), HeldSends.all("new-key").map { it.id })
     }
 }

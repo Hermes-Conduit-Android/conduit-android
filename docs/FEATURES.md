@@ -304,13 +304,15 @@ device cannot scan, the sheet says to type or paste the address instead.
 
 A message sent while the connection is down waits in the chat ("Sends when
 connected"). Waiting messages are stored encrypted on the phone
-(`EncryptedSharedPreferences` under `conduit_chat_outbox`; older plaintext
-`held-sends.json` files are migrated and deleted on launch), capped at 200
-entries with a 7-day TTL, cleared on Sign Out, and wiped per dashboard when a
-dashboard is removed (switching dashboards preserves each dashboard's queued
-messages). When the connection comes up, an open chat sends its own. For a
-chat no screen has open, a background `JobScheduler` drain resumes it and
-sends its plain messages in the order they were typed, only to the dashboard
+(`EncryptedSharedPreferences` under `conduit_chat_outbox`, which is not
+backward-readable by older app versions; older plaintext `held-sends.json`
+files are migrated once on launch behind a durable completion marker before
+best-effort deletion, retried on subsequent launches if deletion fails), capped
+at 200 entries with a 7-day TTL, cleared on Sign Out, and wiped per dashboard
+when a dashboard is removed or replaced with a different account at the same
+address (switching dashboards preserves each dashboard's queued messages). When
+the connection comes up, an open chat sends its own. For a chat no screen has
+open, a background `JobScheduler` drain resumes it and sends its plain messages in the order they were typed, only to the dashboard
 they were written for, reusing a stable `submission_id` so retries dedupe on
 Hermes 0.23+. Messages stay saved until their send returns, and a mid-send
 crash is reconciled against the resumed transcript before retrying. Steer,

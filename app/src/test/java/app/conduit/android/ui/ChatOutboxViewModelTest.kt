@@ -399,4 +399,39 @@ class ChatOutboxViewModelTest {
         assertTrue(HeldSends.all(realStored).isEmpty())
         assertEquals(listOf("sub-rekey"), conn.sendSubmissionIds)
     }
+
+    @Test
+    fun `open chat defers rekey while background drain holds old key and completes immediately on drain release`() = runTest(dispatcher) {
+        val hookKey = "hook-claimed-1"
+        val realStored = "20261218_canonical_1"
+        HeldSends.add(hookKey, heldEntry("rekey-live-1", status = OutboxStatus.Pending, subId = "sub-live"))
+
+        // Simulate background drain claiming hookKey before the chat screen opens.
+        assertEquals(hookKey, HeldSends.claimForDrain("https://a.example", emptySet()))
+        assertTrue(HeldSends.markSending(hookKey, "rekey-live-1"))
+
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Closed
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeResult = Resumed(ChatIds(live = "live-canonical", stored = realStored), emptyList(), running = false)
+        }
+        val vm = ChatViewModel.forStored(conn, hookKey, ioDispatcher = dispatcher)
+        // Open socket and resume so canonical ID resolves while drain still holds hookKey.
+        conn.state.value = SocketState.Open
+        vm.refresh()
+        advanceUntilIdle()
+
+        // Rekey must defer while drain holds hookKey / Sending entry.
+        assertEquals(realStored, vm.ids.stored)
+        assertEquals(1, HeldSends.all(hookKey).size)
+        assertTrue(HeldSends.all(realStored).isEmpty())
+
+        // Background drain reverts to Pending and releases claim -> open chat completes rekey immediately via syncHeldRowsFromStore.
+        assertTrue(HeldSends.markPending(hookKey, "rekey-live-1", possiblySent = false))
+        HeldSends.releaseDrain(hookKey)
+        advanceUntilIdle()
+
+        assertTrue(HeldSends.all(hookKey).isEmpty())
+        assertEquals(listOf("rekey-live-1"), HeldSends.all(realStored).map { it.id })
+    }
 }

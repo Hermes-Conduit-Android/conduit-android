@@ -433,6 +433,22 @@ class Connection(
             pendingSignIn = null
             pendingSignInRotation = null
         }
+        val nextDashScope = normalizeDashboardScope(c.baseUrl)
+        val credentialsReplaced = synchronized(lifecycleLock) {
+            if (lifecycleGen != attemptGen) {
+                socket.closeIfGeneration(openedGen)
+                applyCloudflareAccess(store.load())
+                throw CancellationException("session changed during sign-in")
+            }
+            val previousForTarget =
+                credentials?.takeIf { normalizeDashboardScope(it.baseUrl) == nextDashScope }
+                    ?: store.load()?.takeIf { normalizeDashboardScope(it.baseUrl) == nextDashScope }
+                    ?: (store as? RegistryCredentialStore)?.registry?.find(c.baseUrl)?.credentials()
+            previousForTarget != null && authIdentityChanged(previousForTarget.mode, c.mode)
+        }
+        if (credentialsReplaced) {
+            onDashboardCredentialsReplaced?.invoke(nextDashScope)
+        }
         val (previousDashboard, previousProfile, nextDashboard) = synchronized(lifecycleLock) {
             if (lifecycleGen != attemptGen) {
                 socket.closeIfGeneration(openedGen)
@@ -454,7 +470,7 @@ class Connection(
             terminalAuthFailedCredentials = null
             val prevDash = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
             val prevProf = credentials?.profile
-            val nextDash = normalizeDashboardScope(c.baseUrl)
+            val nextDash = nextDashScope
             credentials = latest
             store.save(latest)
             openSocketOwner = if (socket.state.value == SocketState.Open && socket.generation == openedGen) {
@@ -897,6 +913,31 @@ class Connection(
     /** Optional observer notified when [signIn] or [resumeSaved] completes. */
     @Volatile
     var onSignedIn: ((String) -> Unit)? = null
+
+    /**
+     * Optional observer notified right before [signIn] exposes a new socket when replacing saved
+     * credentials at the same normalized dashboard URL with a different account identity.
+     */
+    @Volatile
+    var onDashboardCredentialsReplaced: ((String) -> Unit)? = null
+
+    private fun authIdentityChanged(previous: AuthMode?, next: AuthMode?): Boolean {
+        if (previous == null && next == null) return false
+        if (previous == null || next == null || previous::class != next::class) return true
+        return when (previous) {
+            is AuthMode.Password -> previous.user != (next as AuthMode.Password).user
+            is AuthMode.Token -> previous.token != (next as AuthMode.Token).token
+            is AuthMode.Bearer -> {
+                val n = next as AuthMode.Bearer
+                when {
+                    previous.provider != n.provider -> true
+                    previous.userId.isNotBlank() && n.userId.isNotBlank() -> previous.userId != n.userId
+                    else -> previous.accessToken != n.accessToken
+                }
+            }
+            is AuthMode.CookieSession -> previous.cookieHeader != (next as AuthMode.CookieSession).cookieHeader
+        }
+    }
 
     /** Optional observer notified when [signIn] or [resumeSaved] switches to a different dashboard URL. */
     @Volatile

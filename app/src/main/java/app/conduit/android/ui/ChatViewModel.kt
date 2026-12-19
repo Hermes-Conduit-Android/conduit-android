@@ -3107,9 +3107,10 @@ class ChatViewModel(
      */
     private suspend fun deliverHeld(batch: List<HeldSends.Held>, target: String) {
         retryPendingRekey()
-        val key = heldKey
         // The app may be sending this chat's older messages: they go first.
-        HeldSends.awaitIdle(key)
+        HeldSends.awaitIdle(heldKey)
+        retryPendingRekey()
+        val key = heldKey
         if (!HeldSends.flushPendingSettlements(key).allPersisted) {
             applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
             return
@@ -3541,6 +3542,8 @@ object HeldSends {
 
     private var storage: OutboxStorage? = null
     private var clock: () -> Long = { System.currentTimeMillis() }
+    private var pendingClearAll: Boolean = false
+    private val pendingClearedDashboards = mutableSetOf<String>()
 
     /**
      * Switches persistence to [to], merges saved entries with crash recovery
@@ -3555,7 +3558,8 @@ object HeldSends {
         pendingSettlements.clear()
         deliveredIds.clear()
         if (to == null) return
-        var dirty = false
+        val before = snapshotLocked()
+        var dirty = pendingClearAll || pendingClearedDashboards.isNotEmpty()
         fun merge(entries: Map<String, List<Held>>, dirtyOnAdd: Boolean, map: (Held) -> Held) {
             entries.forEach { (key, list) ->
                 val dest = bySession.getOrPut(key) { mutableListOf() }
@@ -3566,44 +3570,65 @@ object HeldSends {
                 }
             }
         }
-        merge(readStored(to), dirtyOnAdd = false, map = ::recoverSending)
-        val hasLegacy = legacyFile != null && legacyFile.exists()
-        val alreadyMigrated = runCatching { to.get(LEGACY_MIGRATED_KEY) == "true" }.getOrDefault(false)
-        if (hasLegacy && alreadyMigrated) {
-            // Best-effort cleanup if a prior delete failed; never re-import already-migrated entries.
-            runCatching { legacyFile!!.delete() }
-            if (pruneLocked(clock())) dirty = true
-            if (dirty) save()
-        } else if (hasLegacy) {
-            val rawLegacy = runCatching { legacyFile!!.readText() }.getOrNull()
-            if (rawLegacy == null) {
-                // Unreadable legacy file (I/O error): keep legacyFile and skip legacy_migrated so a later launch retries.
+        fun filterPurged(entries: Map<String, List<Held>>): Map<String, List<Held>> =
+            if (pendingClearedDashboards.isEmpty()) {
+                entries
+            } else {
+                entries.mapValues { (_, list) ->
+                    list.filterNot { normalizeDashboardScope(it.dashboard) in pendingClearedDashboards }
+                }.filterValues { it.isNotEmpty() }
+            }
+        if (pendingClearAll) {
+            replayPendingPurgeLocked()
+        } else {
+            merge(filterPurged(readStored(to)), dirtyOnAdd = false, map = ::recoverSending)
+            val hasLegacy = legacyFile != null && legacyFile.exists()
+            val alreadyMigrated = runCatching { to.get(LEGACY_MIGRATED_KEY) == "true" }.getOrDefault(false)
+            if (hasLegacy && alreadyMigrated) {
+                // Best-effort cleanup if a prior delete failed; never re-import already-migrated entries.
+                runCatching { legacyFile!!.delete() }
                 if (pruneLocked(clock())) dirty = true
                 if (dirty) save()
-            } else {
-                val stampedAt = clock()
-                val parsed = runCatching { outboxJson.decodeFromString<Map<String, List<Held>>>(rawLegacy) }.getOrDefault(emptyMap())
-                merge(parsed, dirtyOnAdd = true) { raw ->
-                    recoverSending(raw).let {
-                        it.copy(
-                            submissionId = it.submissionId.ifBlank { UUID.randomUUID().toString() },
-                            createdAtMs = if (it.createdAtMs > 0L) it.createdAtMs else stampedAt,
-                            priorMatchingUserCount = it.priorMatchingUserCount,
-                        )
+            } else if (hasLegacy) {
+                val rawLegacy = runCatching { legacyFile!!.readText() }.getOrNull()
+                if (rawLegacy == null) {
+                    // Unreadable legacy file (I/O error): keep legacyFile and skip legacy_migrated so a later launch retries.
+                    if (pruneLocked(clock())) dirty = true
+                    if (dirty) save()
+                } else {
+                    val preMigration = snapshotLocked()
+                    val stampedAt = clock()
+                    val parsed = runCatching { outboxJson.decodeFromString<Map<String, List<Held>>>(rawLegacy) }.getOrDefault(emptyMap())
+                    merge(filterPurged(parsed), dirtyOnAdd = true) { raw ->
+                        recoverSending(raw).let {
+                            it.copy(
+                                submissionId = it.submissionId.ifBlank { UUID.randomUUID().toString() },
+                                createdAtMs = if (it.createdAtMs > 0L) it.createdAtMs else stampedAt,
+                                priorMatchingUserCount = it.priorMatchingUserCount,
+                            )
+                        }
+                    }
+                    pruneLocked(clock())
+                    val encoded = outboxJson.encodeToString(bySession)
+                    val migratedOk = runCatching {
+                        to.putAllSync(mapOf(STORAGE_KEY to encoded, LEGACY_MIGRATED_KEY to "true"))
+                    }.getOrDefault(false)
+                    if (migratedOk) {
+                        pendingClearAll = false
+                        pendingClearedDashboards.clear()
+                        runCatching { legacyFile!!.delete() }
+                    } else {
+                        restoreLocked(preMigration)
+                        if (pruneLocked(clock())) dirty = true
+                        if (dirty) save()
                     }
                 }
-                pruneLocked(clock())
-                val encoded = outboxJson.encodeToString(bySession)
-                val migratedOk = runCatching {
-                    to.putAllSync(mapOf(STORAGE_KEY to encoded, LEGACY_MIGRATED_KEY to "true"))
-                }.getOrDefault(false)
-                if (migratedOk) runCatching { legacyFile!!.delete() }
+            } else {
+                if (pruneLocked(clock())) dirty = true
+                if (dirty) save()
             }
-        } else {
-            if (pruneLocked(clock())) dirty = true
-            if (dirty) save()
         }
-        bumpRevision()
+        if (snapshotLocked() != before) bumpRevision()
     }
 
     /** Saves to [to] from now on, after merging in what an earlier run left there. */
@@ -3655,7 +3680,27 @@ object HeldSends {
         return changed
     }
 
+    private fun replayPendingPurgeLocked(): Boolean {
+        if (!pendingClearAll && pendingClearedDashboards.isEmpty()) return true
+        val target = storage ?: run {
+            pendingClearAll = false
+            pendingClearedDashboards.clear()
+            return true
+        }
+        val persisted = if (pendingClearAll && bySession.isEmpty()) {
+            save() || runCatching { target.removeSync(STORAGE_KEY) }.getOrDefault(false)
+        } else {
+            save()
+        }
+        if (persisted) {
+            pendingClearAll = false
+            pendingClearedDashboards.clear()
+        }
+        return persisted
+    }
+
     private fun pruneAndPersistIfNeededLocked() {
+        replayPendingPurgeLocked()
         val nowMs = clock()
         val hasExpired = bySession.values.any { list -> list.any { isExpired(it, nowMs) } }
         val overCap = bySession.values.sumOf { it.size } > MAX_ENTRIES
@@ -3672,9 +3717,15 @@ object HeldSends {
         snapshot.forEach { (k, v) -> bySession[k] = v.toMutableList() }
     }
 
-    private fun save(): Boolean = storage?.let { target ->
-        runCatching { target.putSync(STORAGE_KEY, outboxJson.encodeToString(bySession)) }.getOrDefault(false)
-    } ?: true
+    private fun save(): Boolean {
+        val target = storage ?: return true
+        val ok = runCatching { target.putSync(STORAGE_KEY, outboxJson.encodeToString(bySession)) }.getOrDefault(false)
+        if (ok) {
+            pendingClearAll = false
+            pendingClearedDashboards.clear()
+        }
+        return ok
+    }
 
     private fun commitLocked(previous: Map<String, List<Held>>, sessionKey: String? = null): Boolean {
         if (!save()) {
@@ -4008,11 +4059,14 @@ object HeldSends {
         return ok
     }
 
-    /** Removes only the held entries belonging to [dashboardUrl] (normalized match). */
+    /**
+     * Removes only the held entries belonging to [dashboardUrl] (normalized match).
+     * Always revokes matching entries in memory so disk-write failures never leave
+     * revoked work runnable; records a pending purge to replay when storage recovers.
+     */
     @Synchronized
     fun clearDashboard(dashboardUrl: String): Boolean {
         val target = normalizeDashboardScope(dashboardUrl).ifEmpty { return true }
-        val prev = snapshotLocked()
         val removedIds = mutableSetOf<String>()
         var changed = false
         bySession.entries.removeAll { (_, list) ->
@@ -4025,17 +4079,23 @@ object HeldSends {
             if (list.size != before) changed = true
             list.isEmpty()
         }
-        if (!changed) return true
-        if (!commitLocked(prev)) return false
+        if (!changed && !pendingClearAll && target !in pendingClearedDashboards) return true
         ambiguousIds.removeAll(removedIds)
         pendingSettlements.keys.removeAll { it.second in removedIds }
-        return true
+        deliveredIds.removeAll(removedIds)
+        val persisted = save()
+        if (!persisted) pendingClearedDashboards += target
+        bumpRevision()
+        return persisted
     }
 
     /** Moves held sends from [from] to [to] when fallback resolution discovers the real stored id. */
     @Synchronized
     fun rekey(from: String, to: String): Boolean {
         if (from.isBlank() || to.isBlank() || from == to) return true
+        val activeDrains = sending.value
+        if (from in activeDrains || to in activeDrains) return false
+        if (bySession[from]?.any { it.status == OutboxStatus.Sending } == true) return false
         val prev = snapshotLocked()
         val moved = bySession.remove(from) ?: return true
         val dest = bySession.getOrPut(to) { mutableListOf() }
@@ -4069,8 +4129,13 @@ object HeldSends {
         return claim(originScope, tried, requirePendingHead = true)
     }
 
+    @Synchronized
     internal fun releaseDrain(sessionKey: String) {
+        val wasClaimed = sessionKey in sending.value
         sending.update { it - sessionKey }
+        if (wasClaimed && sessionKey in screens.values) {
+            bumpRevision(sessionKey)
+        }
     }
 
     /**
@@ -4095,7 +4160,7 @@ object HeldSends {
                     held.isRunnableFor(origin) && !held.possiblySent && normalizeDashboardScope(dashboard()) == origin
                 }
             } finally {
-                sending.update { it - key }
+                releaseDrain(key)
             }
         }
     }
@@ -4162,22 +4227,34 @@ object HeldSends {
         screenObservers.remove(screen)
     }
 
-    /** Sign Out wipes them as iOS does on an account change (and tests start clean). */
+    /**
+     * Sign Out wipes all held entries as iOS does on an account change (and tests start clean).
+     * Always revokes entries in memory and falls back to [OutboxStorage.removeSync] if [save]
+     * fails, recording a pending purge if disk revocation still fails.
+     */
     @Synchronized
     fun clear(): Boolean {
-        val prev = snapshotLocked()
         bySession.clear()
-        if (!save()) {
-            restoreLocked(prev)
-            return false
-        }
         screens.clear()
         ambiguousIds.clear()
         pendingSettlements.clear()
         deliveredIds.clear()
         screenObservers.clear()
+        val target = storage
+        val persisted = if (target == null) {
+            true
+        } else {
+            save() || runCatching { target.removeSync(STORAGE_KEY) }.getOrDefault(false)
+        }
+        if (persisted) {
+            pendingClearAll = false
+            pendingClearedDashboards.clear()
+        } else {
+            pendingClearAll = true
+            pendingClearedDashboards.clear()
+        }
         bumpRevision()
-        return true
+        return persisted
     }
 }
 

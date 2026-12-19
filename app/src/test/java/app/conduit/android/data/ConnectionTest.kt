@@ -3093,6 +3093,102 @@ class ConnectionTest {
         assertEquals("sub-default-1", submit["params"]?.jsonObject?.get("submission_id")?.jsonPrimitive?.contentOrNull)
     }
 
+    @Test
+    fun `replacement sign-in at the same URL notifies onDashboardCredentialsReplaced before exposing socket`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/providers") ->
+                        MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") || path.startsWith("/api/auth/login") ->
+                        MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=ok; Path=/").setBody("""{"ok":true}""")
+                    path.startsWith("/api/auth/ws-ticket") -> MockResponse().setBody("""{"ticket":"T1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection(delays = { 10 })
+        val replacedEvents = CopyOnWriteArrayList<Pair<String, Int?>>()
+        conn.onDashboardCredentialsReplaced = { scopeUrl ->
+            // Must run before the new socket generation is exposed to background drains.
+            replacedEvents += scopeUrl to conn.openSocketGeneration(scopeUrl)
+        }
+        val expectedScope = normalizeDashboardScope(baseUrl())
+
+        // Initial sign-in as alice does not fire replacement.
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("alice", "pw-1"), profile = "default"))
+        assertTrue(replacedEvents.isEmpty())
+
+        // Re-authenticating the same password username preserves that user's outbox.
+        conn.signIn(Credentials(baseUrl = "${baseUrl()}/", mode = AuthMode.Password("alice", "pw-2"), profile = "default"))
+        assertTrue(replacedEvents.isEmpty())
+
+        // Replacing with a different password username fires before exposing the new socket.
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("bob", "pw-3"), profile = "default"))
+        assertEquals(listOf(expectedScope to null), replacedEvents)
+        assertNotNull(conn.openSocketGeneration(expectedScope))
+
+        // Switching auth mode class (Password -> Token) and replacing Token with a different token both fire.
+        conn.signIn(tokenCreds(AuthMode.Token("tok-1")))
+        conn.signIn(tokenCreds(AuthMode.Token("tok-2")))
+        assertEquals(
+            listOf(expectedScope to null, expectedScope to null, expectedScope to null),
+            replacedEvents,
+        )
+        // Same token re-auth does not fire.
+        conn.signIn(tokenCreds(AuthMode.Token("tok-2")))
+        assertEquals(3, replacedEvents.size)
+    }
+
+    @Test
+    fun `replacement sign-in via RegistryCredentialStore wipes inactive saved dashboard outbox when account changes`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/providers") ->
+                        MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") || path.startsWith("/api/auth/login") ->
+                        MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=ok; Path=/").setBody("""{"ok":true}""")
+                    path.startsWith("/api/auth/ws-ticket") -> MockResponse().setBody("""{"ticket":"T1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            serverB.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path?.startsWith("/api/ws") == true) {
+                        MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    } else {
+                        MockResponse().setBody("""{"ok":true}""")
+                    }
+            }
+            val registry = DashboardRegistry(InMemoryRegistryStorage())
+            val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+            val conn = Connection(regStore, client, scope, delays = { 10 }).also { connections += it }
+            val replaced = CopyOnWriteArrayList<String>()
+            conn.onDashboardCredentialsReplaced = { replaced += it }
+
+            val urlA = baseUrl()
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            conn.signIn(Credentials(baseUrl = urlA, mode = AuthMode.Password("alice", "pw-1")))
+            conn.signIn(Credentials(baseUrl = urlB, mode = AuthMode.Token("tok-b")))
+            assertTrue(replaced.isEmpty())
+
+            // While B is active, replacing A's saved sign-in with bob still detects A's prior account and wipes A.
+            conn.signIn(Credentials(baseUrl = urlA, mode = AuthMode.Password("bob", "pw-2")))
+            assertEquals(listOf(normalizeDashboardScope(urlA)), replaced)
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }
