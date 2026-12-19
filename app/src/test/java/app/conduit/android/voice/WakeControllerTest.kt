@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -83,11 +84,43 @@ class WakeControllerTest {
         }
     }
 
-    private class Harness(makerNames: List<String> = listOf("primary")) {
+    private class FakeOtherAudioMonitor(var playing: Boolean = false) : OtherAudioMonitor {
+        var startCount = 0
+        var stopCount = 0
+        var active = false
+            private set
+        var listener: (() -> Unit)? = null
+            private set
+
+        override fun isPlaying(): Boolean = playing
+
+        override fun start(handler: Handler, onChanged: () -> Unit) {
+            startCount++
+            active = true
+            listener = onChanged
+        }
+
+        override fun stop() {
+            stopCount++
+            active = false
+            listener = null
+        }
+
+        fun emit(nowPlaying: Boolean) {
+            playing = nowPlaying
+            listener?.invoke()
+        }
+    }
+
+    private class Harness(
+        makerNames: List<String> = listOf("primary"),
+        initialOtherAudioPlaying: Boolean = false,
+    ) {
         val app: Application = RuntimeEnvironment.getApplication()
         val prefs = VoicePrefs(app)
         val audio = FakeAudioController()
         val suppressor = SpeechCueSuppressor(audio)
+        val otherAudio = FakeOtherAudioMonitor(initialOtherAudioPlaying)
         val created = mutableListOf<FakeWakeRecognizer>()
         val controller: WakeController
         private val activityController = Robolectric.buildActivity(Activity::class.java)
@@ -109,13 +142,26 @@ class WakeControllerTest {
                     }
                 },
                 recognitionAvailable = { true },
+                otherAudio = otherAudio,
             )
         }
 
-        fun startForeground(): FakeWakeRecognizer {
+        fun startForegroundOrNull(): FakeWakeRecognizer? {
             activityController.create().start()
             shadowOf(Looper.getMainLooper()).idle()
-            return created.last()
+            return created.lastOrNull()
+        }
+
+        fun startForeground(): FakeWakeRecognizer = checkNotNull(startForegroundOrNull())
+
+        fun stopForeground() {
+            activityController.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun restartForeground() {
+            activityController.start()
+            shadowOf(Looper.getMainLooper()).idle()
         }
 
         fun advanceMs(millis: Long) {
@@ -314,6 +360,205 @@ class WakeControllerTest {
 
         assertEquals(1, rec.destroyCount)
         h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `media already playing keeps wake disarmed without acquiring mute lease`() {
+        val h = Harness(initialOtherAudioPlaying = true)
+        val rec = h.startForegroundOrNull()
+
+        assertEquals(null, rec)
+        assertTrue(h.created.isEmpty())
+        assertFalse(h.suppressor.isSuppressed)
+        assertTrue(h.audio.events.isEmpty())
+        assertTrue(h.otherAudio.active)
+        assertEquals(1, h.otherAudio.startCount)
+    }
+
+    @Test
+    fun `media starting during wake yields and releases suppression then rearms once stopped`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Media starts: wake tears down the recognizer and releases suppression after CHIME_TAIL_MILLIS.
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 1L)
+        assertTrue(h.suppressor.isSuppressed)
+        h.advanceMs(1L)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Redundant false/true noise does not duplicate monitors or re-arm while playing.
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertEquals(1, h.otherAudio.startCount)
+
+        // Media stops: wake rearms exactly once.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertEquals(1, h.created[1].startCount)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Duplicate false notification is a no-op.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertEquals(1, h.created[1].startCount)
+    }
+
+    @Test
+    fun `media starting during pending restart cancels restart and releases suppression`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+
+        // Trigger a 300 ms restart delay (recognizer reused, still muted).
+        h.advanceMs(5_000L)
+        first.listener!!.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Media starts during the pending restart window.
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+
+        // Past both the restart delay and chime tail, no restart fired and audio is restored.
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+        assertEquals(1, h.created.size)
+        assertEquals(1, first.startCount)
+
+        // Media stops before a fresh session begins -> arms cleanly once.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertEquals(1, h.created[1].startCount)
+    }
+
+    @Test
+    fun `media stopping during teardown chime tail rearms cleanly without unmuting`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+
+        // Media stops 100 ms later while CHIME_TAIL_MILLIS is still pending.
+        h.advanceMs(100L)
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // After the original chime tail elapses, suppression remains held for the new session.
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertTrue(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `backgrounding, mic hold, missing phrase, and revoked permission stop monitoring and prevent rearm`() {
+        val h = Harness()
+        val rec = h.startForeground()
+        assertTrue(h.otherAudio.active)
+
+        // Save the callback before stop() clears it to verify stale callbacks are ignored.
+        val staleListener = h.otherAudio.listener!!
+
+        // Backgrounding stops monitoring and yields.
+        h.stopForeground()
+        assertFalse(h.otherAudio.active)
+        assertEquals(1, h.otherAudio.stopCount)
+        assertEquals(1, rec.destroyCount)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+
+        staleListener()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Return to foreground with media playing: waits without arming.
+        h.otherAudio.playing = true
+        h.restartForeground()
+        assertEquals(1, h.created.size)
+        assertTrue(h.otherAudio.active)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Explicit microphone ownership stops monitoring; stopping media does not arm wake.
+        h.controller.microphoneHeld = true
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(h.otherAudio.active)
+        h.otherAudio.playing = false
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Releasing mic while media is stopped re-arms once.
+        h.controller.microphoneHeld = false
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertTrue(h.otherAudio.active)
+
+        // Clearing wake phrases stops monitoring and disarms.
+        h.prefs.setWakePhrases("default", emptyList())
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(h.otherAudio.active)
+        assertEquals(1, h.created[1].destroyCount)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Restoring wake phrase without RECORD_AUDIO permission stays disarmed.
+        h.prefs.setWakePhrases("default", listOf("Hey Hermes"))
+        shadowOf(h.app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(h.otherAudio.active)
+        assertEquals(2, h.created.size)
+    }
+
+    @Test
+    fun `repeated playback transitions stay balanced without duplicate monitors`() {
+        val h = Harness()
+        h.startForeground()
+
+        repeat(4) {
+            h.otherAudio.emit(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+            assertFalse(h.suppressor.isSuppressed)
+
+            h.otherAudio.emit(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(h.suppressor.isSuppressed)
+        }
+
+        assertEquals(1, h.otherAudio.startCount)
+        assertEquals(0, h.otherAudio.stopCount)
+        assertEquals(5, h.created.size)
+    }
+
+    @Test
+    fun `live playback check before arming prevents starting if audio resumed between refreshes`() {
+        val h = Harness(initialOtherAudioPlaying = true)
+        h.startForegroundOrNull()
+        assertTrue(h.created.isEmpty())
+
+        // Simulate monitor reporting stopped, but live probe already sees playback again when refresh runs.
+        h.otherAudio.emit(false)
+        h.otherAudio.playing = true
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(h.created.isEmpty())
         assertFalse(h.suppressor.isSuppressed)
     }
 }
