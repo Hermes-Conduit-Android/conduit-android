@@ -413,7 +413,9 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,
   `AssistantActivity` tracks the chat's session IDs, registers an overlay claim in `VisibleChat` and `ChatOnScreenSync`, clears
   delivered non-waiting notifications for that chat, and marks the chat on screen; closing, screen-off, a new launch, or opening
-  in Conduit releases the claim. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
+  in Conduit releases the claim. While started in `AssistantGate.Ready`, `AssistantActivity` also sets `FLAG_KEEP_SCREEN_ON`
+  on its window so the display does not dim or sleep automatically during voice or keyboard turns, clearing it when leaving
+  `Ready`, stopping, or closing the overlay. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
   also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
 
 ## Rendering, BotWork, and sealed phone data
