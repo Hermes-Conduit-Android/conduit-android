@@ -904,6 +904,12 @@ noticing is not built, but with location allowed "all the time" (asked
 only when Precise background sharing is on), Walking past can notice shops
 near you.
 
+**Pulse Do it and Ask.** On a card that links a chat (the Bot Chat
+included), **Do it** or an **Ask** opens that chat with the card's words in
+the composer, ready to edit; nothing is sent. A draft already in that
+composer is kept: the words go after it, or not at all if it already holds
+them. A card with no chat opens a new chat with the words, as before.
+
 **Pulse "Walking past."** Pulse cards can ask the phone to watch for a
 kind of shop. The host sends only search words, an intent (opportunity,
 errand, or arrival), and a walking circle and a driving circle (50 m to

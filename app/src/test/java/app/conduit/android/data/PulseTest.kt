@@ -290,4 +290,34 @@ class PulseTest {
         assertEquals("/api/plugins/conduit_push/pulse/proposals/42/dismiss", dismissReq.path)
         assertEquals(PulseProposal.State.NOT_ADDED, dismissed.state)
     }
+
+    private val bothCaps = NotifierPluginCapabilities.reported(setOf("pulse_acted_chat", "pulse_do_it_elsewhere"))
+    private val chat = PulseActedChat(profile = "bot", id = "s1")
+
+    private fun actedKeys(chat: PulseActedChat?, newChat: Boolean, caps: NotifierPluginCapabilities = bothCaps) =
+        PulseApi.actedBody(7, chat, newChat, caps).keys
+
+    @Test
+    fun actedBodyFollowsIosRulesAndCapabilities() {
+        assertEquals(setOf("card"), actedKeys(null, false))
+        assertEquals(setOf("card", "chat"), actedKeys(chat, false))
+        assertEquals(setOf("card", "new_chat"), actedKeys(null, true))
+        assertEquals(setOf("card", "chat"), actedKeys(chat, true))
+        val body = PulseApi.actedBody(7, chat, false, bothCaps)
+        assertEquals("""{"card":7,"chat":{"profile":"bot","id":"s1"}}""", body.toString())
+        // Older servers (unknown, predates, or not reporting) get only the card.
+        for (caps in listOf(NotifierPluginCapabilities(), NotifierPluginCapabilities.reported(emptySet()))) {
+            assertEquals(setOf("card"), actedKeys(chat, false, caps))
+            assertEquals(setOf("card"), actedKeys(null, true, caps))
+        }
+    }
+
+    @Test
+    fun actedPostsOnlyTheCardByDefault() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+        api().acted(7)
+        val req = server.takeRequest()
+        assertEquals("/api/plugins/conduit_push/pulse/acted", req.path)
+        assertEquals("""{"card":7}""", req.body.readUtf8())
+    }
 }

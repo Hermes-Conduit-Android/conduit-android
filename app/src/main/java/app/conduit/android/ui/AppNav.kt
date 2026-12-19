@@ -1443,6 +1443,15 @@ private fun ChatRoute(
         val reply = ChatReplyHandoff.take(stored) ?: return@LaunchedEffect
         viewModel.sendNotificationReply(reply)
     }
+    // Pulse Do it / Ask words for THIS chat's composer, taken once, never sent.
+    // Waiting for !loading is enough: held/failed drafts are restored before
+    // _loading turns false (ChatViewModel.restoreHeldRows), so the merge sees them.
+    val waitingComposer by ChatComposerHandoff.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(waitingComposer, loading, viewModel, stored) {
+        if (stored == null || loading || waitingComposer == null) return@LaunchedEffect
+        val text = ChatComposerHandoff.take(app.dashboardRegistry.activeId(), stored) ?: return@LaunchedEffect
+        viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, text))
+    }
     // A share's words and files go into this new chat's composer, once.
     val shared by ShareDraftBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(shared, loading, takesShare) {
