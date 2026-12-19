@@ -426,6 +426,9 @@ fun PulseScreen(
 
     fun openWords(card: PulseCard, words: String) {
         if (pulseCardHasChat(card, page?.homeChatId)) {
+            // The chat's screen puts the words in its composer once loaded (iOS prefillComposer).
+            val dashboardId = (context.applicationContext as? ConduitApp)?.dashboardRegistry?.activeId()
+            ChatComposerHandoff.put(dashboardId, card.chatId, words)
             onOpenChat(card.chatId, card.profile.ifEmpty { null })
         } else {
             ShareDraftBus.set(ShareDraft(words, emptyList()))

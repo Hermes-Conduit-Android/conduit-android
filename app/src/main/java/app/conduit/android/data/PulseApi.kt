@@ -19,7 +19,10 @@ import java.io.IOException
  * this file adds the settings state, what Pulse learned and left out, and
  * the calls themselves.
  */
-class PulseApi(private val http: DashboardHttp) {
+class PulseApi(
+    private val http: DashboardHttp,
+    private val capabilities: () -> NotifierPluginCapabilities = { NotifierPluginCapabilities() },
+) {
 
     /** GET /pulse/feed; [proposals] brings suggestion cards, [looks] each card's pick. */
     suspend fun feed(proposals: Boolean = true, looks: Boolean = true): PulseFeedPage {
@@ -64,9 +67,9 @@ class PulseApi(private val http: DashboardHttp) {
         return PulseParse.bool(http.json("POST", "$BASE/done", body = body)["changed"]) ?: false
     }
 
-    /** Do it on a card: Pulse reads the chat it opened once Hermes has answered. */
-    suspend fun acted(card: Int) {
-        http.json("POST", "$BASE/acted", body = buildJsonObject { put("card", card) })
+    /** Do it on a card: Pulse reads the chat it opened once Hermes has answered (iOS `acted(card:chat:newChat:)`). */
+    suspend fun acted(card: Int, chat: PulseActedChat? = null, newChat: Boolean = false) {
+        http.json("POST", "$BASE/acted", body = actedBody(card, chat, newChat, capabilities()))
     }
 
     /** Not now, or Put back; whether it changed, and when the card comes back. */
@@ -179,8 +182,25 @@ class PulseApi(private val http: DashboardHttp) {
 
     companion object {
         const val BASE = "/api/plugins/conduit_push/pulse"
+
+        /**
+         * The acted body (iOS rules): `card` always; `chat` only when given,
+         * `new_chat` only for a new chat with no chat named. Each goes only
+         * when the plugin reports it, so older servers get just `card`.
+         */
+        fun actedBody(card: Int, chat: PulseActedChat?, newChat: Boolean, caps: NotifierPluginCapabilities): JsonObject =
+            buildJsonObject {
+                put("card", card)
+                if (chat != null && caps.reports("pulse_acted_chat")) {
+                    put("chat", buildJsonObject { put("profile", chat.profile); put("id", chat.id) })
+                }
+                if (newChat && chat == null && caps.reports("pulse_do_it_elsewhere")) put("new_chat", true)
+            }
     }
 }
+
+/** The chat a Do it opened, as `acted` names it (iOS `PulseActedChat`). */
+data class PulseActedChat(val profile: String, val id: String)
 
 /** The chat Pulse speaks in (iOS `PulseHomeChat`). */
 data class PulseHomeChat(val id: String, val title: String = "", val pinned: Boolean = false)
