@@ -29,7 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 enum class PhoneSyncReason {
-    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
+    CONNECTED, FOREGROUND, MESSAGE_SENT, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON, ASSISTANT_CHECK,
 }
 
 data class PhoneCalendarRow(val id: String, val title: String, val nativeId: String?, val isReminder: Boolean)
@@ -394,6 +394,7 @@ class PhoneSyncController(
 
     fun onMessageSent() { if (!isLocked()) launchSync(PhoneSyncReason.MESSAGE_SENT) }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }
+    fun checkPendingChanges() { if (engine.preferences.value.takesChanges) launchSync(PhoneSyncReason.ASSISTANT_CHECK) }
     fun syncNow() { if (!isLocked()) launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true) }
 
     private fun launchSync(reason: PhoneSyncReason, requireOn: Boolean = true, reloadCalendars: Boolean = false) {
