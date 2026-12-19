@@ -135,7 +135,7 @@ interface ConduitConnection {
      */
     suspend fun resume(stored: String, profile: String? = null, expectedGeneration: Int? = null): Resumed
 
-    /** `prompt.submit {session_id (live), text[, attachments]}`; [images] are the staged picture paths. */
+    /** `prompt.submit {session_id (live), text[, attachments, voice_turn]}`; [images] are the staged picture paths. */
     suspend fun send(
         id: String,
         text: String,
@@ -143,10 +143,17 @@ interface ConduitConnection {
         submissionId: String? = null,
         expectedGeneration: Int? = null,
         profile: String? = null,
+        voiceTurn: Boolean = false,
     )
 
     /** `prompt.submit {session_id, text, queued: true}`: the next turn, after the running one. */
-    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null)
+    suspend fun sendQueued(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+        voiceTurn: Boolean = false,
+    )
 
     /** `session.redirect {session_id, text[, execution_generation]}`: steer the running turn. */
     suspend fun redirect(id: String, text: String): RedirectOutcome
@@ -501,9 +508,15 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         submissionId: String?,
         expectedGeneration: Int?,
         profile: String?,
-    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile)
-    override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) =
-        inner.sendQueued(id, text, images, submissionId)
+        voiceTurn: Boolean,
+    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile, voiceTurn)
+    override suspend fun sendQueued(
+        id: String,
+        text: String,
+        images: List<String>,
+        submissionId: String?,
+        voiceTurn: Boolean,
+    ) = inner.sendQueued(id, text, images, submissionId, voiceTurn)
     override suspend fun redirect(id: String, text: String): RedirectOutcome = inner.redirect(id, text)
     override suspend fun busyInputMode(): BusyInputMode = inner.busyInputMode()
     override suspend fun react(id: String, target: ReactionTarget, emoji: String?): ReactionResult =

@@ -246,7 +246,9 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     }
 
     val sendSubmissionIds = mutableListOf<String?>()
+    val sendVoiceTurns = mutableListOf<Boolean>()
     val queuedSendSubmissionIds = mutableListOf<String?>()
+    val queuedSendVoiceTurns = mutableListOf<Boolean>()
 
     override suspend fun send(
         id: String,
@@ -255,18 +257,27 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         submissionId: String?,
         expectedGeneration: Int?,
         profile: String?,
+        voiceTurn: Boolean,
     ) {
         sendCalls += id to text
         sendImages += images
         sendSubmissionIds += submissionId
+        sendVoiceTurns += voiceTurn
         sendHandler?.invoke(id, text, images, submissionId)
         sendError?.let { throw it }
     }
 
-    override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) {
+    override suspend fun sendQueued(
+        id: String,
+        text: String,
+        images: List<String>,
+        submissionId: String?,
+        voiceTurn: Boolean,
+    ) {
         queuedSendCalls += id to text
         queuedSendImages += images
         queuedSendSubmissionIds += submissionId
+        queuedSendVoiceTurns += voiceTurn
         if (queuedSendErrors.isNotEmpty()) queuedSendErrors.removeAt(0)?.let { throw it }
         queuedSendError?.let { throw it }
     }

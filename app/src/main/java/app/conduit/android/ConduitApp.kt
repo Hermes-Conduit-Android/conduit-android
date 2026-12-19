@@ -641,8 +641,15 @@ class ConduitApp : Application() {
             resumeSession = { stored, profile, expectedGen ->
                 connection.resume(stored, profile, expectedGeneration = expectedGen)
             },
-            sendMessage = { live, text, submissionId, expectedGen, profile ->
-                connection.send(live, text, submissionId = submissionId, expectedGeneration = expectedGen, profile = profile)
+            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn ->
+                connection.send(
+                    live,
+                    text,
+                    submissionId = submissionId,
+                    expectedGeneration = expectedGen,
+                    profile = profile,
+                    voiceTurn = voiceTurn,
+                )
             },
             onEntryFailed = pushNotifier::postOutboxFailure,
             isChatVisible = { sessionKey, profile, dashboardId ->

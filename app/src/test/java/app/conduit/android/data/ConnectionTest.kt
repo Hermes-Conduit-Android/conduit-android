@@ -624,6 +624,23 @@ class ConnectionTest {
     }
 
     @Test
+    fun `send carries voice_turn only for a voice turn`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "spoken", voiceTurn = true)
+        conn.send("e7d5f071", "typed")
+
+        val params = listener.jsonFrames
+            .filter { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+            .map { it["params"]!!.jsonObject }
+        assertEquals(true, params[0]["voice_turn"]?.jsonPrimitive?.booleanOrNull)
+        assertNull(params[1]["voice_turn"])
+    }
+
+    @Test
     fun `send uses live id not stored id`() = runBlocking {
         val listener = FakeServer(respond = autoRespond("""{"session_id":"e7d5f071","stored_session_id":"20261201_102828_12a6b6"}"""))
         enqueueWs(listener)

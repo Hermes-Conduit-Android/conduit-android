@@ -73,8 +73,9 @@ class ChatOutboxTest {
         chatTitle: String? = null,
         text: String = "msg-$id",
         priorMatchingUserCount: Int? = 0,
+        voiceTurn: Boolean = false,
     ) = HeldSends.Held(
-        id = id, text = text, mode = HeldSendMode.Send, possiblySent = possiblySent,
+        id = id, text = text, mode = HeldSendMode.Send, voiceTurn = voiceTurn, possiblySent = possiblySent,
         draftText = draftText, replyQuote = replyQuote, profile = profile, dashboard = dashboard,
         submissionId = submissionId, status = status, errorMessage = errorMessage,
         createdAtMs = createdAtMs, chatTitle = chatTitle, botDisplayName = "Atlas", dashboardId = "dash-a",
@@ -95,11 +96,16 @@ class ChatOutboxTest {
         activeGeneration: (String) -> Int? = { if (socketOpen()) 1 else null },
         hasTerminalAuthError: () -> Boolean = { false },
         sendWithProfile: (suspend (String, String, String, String?) -> Unit)? = null,
+        sendWithVoiceTurn: (suspend (String, String, String, String?, Boolean) -> Unit)? = null,
     ) = OutboxDrainController(
         activeScope, locked, socketOpen, ensureConnecting, awaitSocketOpen,
         { s, p, _ -> resume(s, p) },
-        { live, text, subId, _, profile ->
-            if (sendWithProfile != null) sendWithProfile(live, text, subId, profile) else send(live, text, subId)
+        { live, text, subId, _, profile, voiceTurn ->
+            when {
+                sendWithVoiceTurn != null -> sendWithVoiceTurn(live, text, subId, profile, voiceTurn)
+                sendWithProfile != null -> sendWithProfile(live, text, subId, profile)
+                else -> send(live, text, subId)
+            }
         },
         onFailed, isVisible, onSchedule, activeSocketGeneration = activeGeneration,
         hasTerminalAuthError = hasTerminalAuthError,
@@ -118,7 +124,7 @@ class ChatOutboxTest {
     fun `storage round-trips fields, recovers Sending crash, migrates legacy file, and resets corrupt JSON`() {
         val storage = MemoryStorage()
         HeldSends.useStorage(storage, now = { 2_000_000L })
-        val failed = entry("e1", status = OutboxStatus.Failed, errorMessage = "refused", draftText = "draft", replyQuote = "quote", chatTitle = "Deploy")
+        val failed = entry("e1", status = OutboxStatus.Failed, errorMessage = "refused", draftText = "draft", replyQuote = "quote", chatTitle = "Deploy", voiceTurn = true)
         HeldSends.add("s1", failed)
         HeldSends.add("s2", entry("inflight", status = OutboxStatus.Sending))
 
@@ -509,6 +515,23 @@ class ChatOutboxTest {
     }
 
     @Test
+    fun `outbox replay preserves per-entry voice_turn in FIFO order`() = runTest {
+        HeldSends.add("s1", entry("voice-1", voiceTurn = true))
+        HeldSends.add("s1", entry("typed-2", voiceTurn = false))
+        HeldSends.add("s1", entry("voice-3", voiceTurn = true))
+        val sent = mutableListOf<Pair<String, Boolean>>()
+        val c = controller(
+            sendWithVoiceTurn = { _, text, _, _, voiceTurn -> sent += text to voiceTurn },
+        )
+        assertEquals(DrainResult.Delivered, c.drainOnce())
+        assertEquals(
+            listOf("msg-voice-1" to true, "msg-typed-2" to false, "msg-voice-3" to true),
+            sent,
+        )
+        assertTrue(HeldSends.all("s1").isEmpty())
+    }
+
+    @Test
     fun `failed settlement writes recover without repeating RPCs, terminal auth defers, and explicit profile is pinned`() = runTest {
         val storage = MemoryStorage()
         HeldSends.useStorage(storage, now = { 2_000_000L })
@@ -680,6 +703,7 @@ class ChatOutboxTest {
         assertFalse(legacy.exists())
         assertEquals("true", storage.get(HeldSends.LEGACY_MIGRATED_KEY))
         assertEquals(listOf("legacy-1"), HeldSends.all("s3").map { it.id })
+        assertFalse("legacy entries without voiceTurn decode as typed", single("s3").voiceTurn)
         assertTrue(HeldSends.revision.value > revBefore)
     }
 
