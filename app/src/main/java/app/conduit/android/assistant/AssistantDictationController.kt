@@ -3,6 +3,7 @@ package app.conduit.android.assistant
 import android.content.Context
 import androidx.compose.runtime.*
 import app.conduit.android.data.VoiceBackend
+import app.conduit.android.messages.MessagePrompt
 import app.conduit.android.voice.*
 import kotlinx.coroutines.*
 
@@ -146,9 +147,10 @@ internal class AssistantDictationController(
 
     private fun answered(reply: String) {
         if (!isActive) return
-        if (reply.isBlank()) { afterSpeech(); return }
+        val spoken = MessagePrompt.stripReplyBlocks(reply)
+        if (spoken.isBlank()) { afterSpeech(); return }
         listener.restoreAudioNow(); onBeforeSpeak(); phase = AssistantDictationPhase.Speaking
-        speaker.speak(reply, speaksWithHermes(), speechRate()) { outcome ->
+        speaker.speak(spoken, speaksWithHermes(), speechRate()) { outcome ->
             when (outcome) {
                 ReplySpeaker.Outcome.Finished -> afterSpeech()
                 ReplySpeaker.Outcome.Stopped -> Unit

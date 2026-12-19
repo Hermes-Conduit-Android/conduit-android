@@ -188,9 +188,10 @@ class VoiceConversationController(
     }
 
     private fun answered(reply: String) {
-        lastReply = reply
+        val spoken = app.conduit.android.messages.MessagePrompt.stripReplyBlocks(reply)
+        lastReply = spoken
         if (!isActive) return
-        if (reply.isBlank() || isOutputMuted) {
+        if (spoken.isBlank() || isOutputMuted) {
             afterSpeech()
             return
         }
@@ -198,7 +199,7 @@ class VoiceConversationController(
         listener.restoreAudioNow()
         state = VoiceState.Speaking
         speaker.speak(
-            text = reply,
+            text = spoken,
             useHermes = prefs.speaksWithHermes,
             // Voice conversations always play at normal speed (iOS Settings > Read Aloud).
             rate = 1f,

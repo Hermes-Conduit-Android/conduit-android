@@ -60,6 +60,7 @@ NON_EXPORTED_COMPONENTS = {
     ".calls.CallActionReceiver",
     ".location.SpotGeofenceReceiver",
     ".phone.ConduitAlarmReceiver",
+    ".messages.MessageReplyActionReceiver",
     ".push.ReplyActivity",
     "androidx.core.content.FileProvider",
 }
@@ -67,6 +68,7 @@ NON_EXPORTED_COMPONENTS = {
 PERMISSION_GATED_COMPONENTS = {
     ".assistant.ConduitVoiceInteractionService": "android.permission.BIND_VOICE_INTERACTION",
     ".assistant.ConduitVoiceInteractionSessionService": "android.permission.BIND_VOICE_INTERACTION",
+    ".messages.ConduitNotificationListenerService": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
     ".calls.ConduitConnectionService": "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
     ".launch.AskScreenTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
     ".launch.ConduitTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",

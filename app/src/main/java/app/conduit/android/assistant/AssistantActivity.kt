@@ -16,6 +16,7 @@ import androidx.lifecycle.*
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
+import app.conduit.android.messages.MessagePrompt
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Role
 import app.conduit.android.push.VisibleChat
@@ -272,17 +273,25 @@ class AssistantActivity : FragmentActivity() {
         prepareSession()
     }
 
-    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, onError: () -> Unit = {}) {
+    internal fun sendPrompt(
+        question: String,
+        attachScreenText: Boolean,
+        attachScreenshot: Boolean,
+        onSent: () -> Unit,
+        onError: () -> Unit = {},
+        attachMessages: Boolean = false,
+    ) {
         val current = session ?: return
         if (loadingConversation || sendingPrompt) return
         val snapshot = contextStore?.forToken(token); val screen = snapshot?.screen; val text = question.trim()
         val useText = attachScreenText && screen?.hasContent == true && !lockScreenMode
         val useShot = attachScreenshot && snapshot?.screenshot != null && !lockScreenMode
-        val outbound = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
+        val withScreen = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
+        val useMsgs = !lockScreenMode && (attachMessages || (app?.messagePrefs?.offerInAssistant == true && MessagePrompt.looksLikeMessageRequest(text)))
+        val outbound = if (useMsgs) app?.messageBridge?.buildContextPrompt(withScreen, attachMessages, intentText = text) ?: withScreen else withScreen
         if (outbound.isBlank() && !useShot) return
         errorMessage = null
-        if (!useShot) { current.chat.send(outbound); onSent(); return }
-
+        if (!useShot) { current.chat.send(outbound, allowMessageEnrichment = false); onSent(); return }
         sendingPrompt = true
         lifecycleScope.launch {
             val owned = AtomicReference<Attachment?>(null)

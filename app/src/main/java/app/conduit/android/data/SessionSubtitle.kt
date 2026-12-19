@@ -47,7 +47,10 @@ object SessionSubtitle {
      */
     fun snippet(text: String?): String? {
         if (text.isNullOrBlank()) return null
-        val folded = text.trim().split(WHITESPACE).joinToString(" ")
+        val cleaned = app.conduit.android.messages.MessagePrompt.stripReplyBlocks(
+            app.conduit.android.messages.MessagePrompt.stripContextHeader(text),
+        )
+        val folded = cleaned.trim().split(WHITESPACE).joinToString(" ")
         if (folded.isEmpty()) return null
         return if (folded.length <= MAX_CHARS) folded else folded.take(MAX_CHARS).trimEnd() + "..."
     }

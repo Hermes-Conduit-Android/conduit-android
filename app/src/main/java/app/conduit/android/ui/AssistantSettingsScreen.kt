@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.app.Activity
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -17,6 +18,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.conduit.android.ConduitApp
 import app.conduit.android.assistant.*
 import app.conduit.android.data.tr
+import app.conduit.android.messages.MessageAccess
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.*
@@ -30,8 +32,21 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var held by remember { mutableStateOf(AssistantRole.isHeld(context)) }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
+    var messageAccessEnabled by remember { mutableStateOf(MessageAccess.isEnabled(context)) }
+    var openMessages by remember { mutableStateOf(false) }
+    var openPhone by remember { mutableStateOf(false) }
     fun readActiveProfile() = app?.connection?.savedCredentials()?.profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
     var activeProfile by remember { mutableStateOf(readActiveProfile()) }
+    if (openPhone) {
+        BackHandler { openPhone = false }
+        PhoneSettingsScreen(onBack = { openPhone = false })
+        return
+    }
+    if (openMessages) {
+        BackHandler { openMessages = false }
+        MessageSettingsScreen(onBack = { openMessages = false }, onOpenPhoneSettings = { openPhone = true })
+        return
+    }
     var startWith by remember { mutableStateOf(prefs.startWith) }
     var target by remember { mutableStateOf(prefs.conversationTarget) }
     var selectedProfile by remember { mutableStateOf(prefs.conversationProfile ?: activeProfile) }
@@ -45,6 +60,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
         held = AssistantRole.isHeld(context)
         appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true
         systemAccess = AssistantRole.systemScreenAccess(context)
+        messageAccessEnabled = MessageAccess.isEnabled(context)
         val latestActive = readActiveProfile()
         activeProfile = latestActive
         selectedProfile = prefs.conversationProfile ?: latestActive
@@ -120,6 +136,17 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                     title = tr("Allow on lock screen"),
                     subtitle = if (appLockEnabled) tr("Disabled while App Lock is on.") else tr("Open the assistant from the lock screen without unlocking. Voice-only new chat, no history and no screen context."),
                     icon = Icons.Rounded.Lock, iconTint = ConduitColors.Accent, checked = allowOnLockScreen && !appLockEnabled, enabled = !appLockEnabled, onCheckedChange = { allowOnLockScreen = it; prefs.allowOnLockScreen = it },
+                )
+            }
+        }
+        item(key = "assistant-messages") {
+            ConduitSectionHeader(tr("Messages & notifications"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(Modifier.fillMaxWidth()) {
+                SettingsBadgeRow(
+                    title = tr("Read & reply to texts"),
+                    subtitle = tr("Let Hermes read SMS, RCS, chat apps, and appointment alerts, add appointments to your calendar, and draft or send replies."),
+                    icon = Icons.Rounded.Sms, iconTint = ConduitColors.Accent,
+                    trailingValue = if (messageAccessEnabled) tr("Active") else tr("Off"), onClick = { openMessages = true },
                 )
             }
         }

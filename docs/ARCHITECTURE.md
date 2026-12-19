@@ -19,6 +19,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
 | `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `messages/` | Play-safe Notification Access reader (`NotificationListenerService`), OTP/appointment filter, RAM message & reply-draft store, Shortcuts inbox / Bot Chat triage, and `RemoteInput` inline reply dispatcher | `MessageBridge.kt`, `ConduitNotificationListenerService.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -50,7 +51,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
   `data/HermesVoiceApi.kt`, per-provider live token clients, `WakeController`, `ReadAloudController`), default-assistant state
   (`AssistantContextStore`, cleared on sign-out and dashboard switch, and device-local `AssistantPrefs`, whose profile pointer
-  resets with the dashboard), sealed sharing
+  resets with the dashboard), text-message & appointment notification reading/replying (`MessagePrefs` and `MessageBridge`,
+  wired to `ConduitNotificationListenerService` and cleared on sign-out and dashboard switch), sealed sharing
   (`LocationController`, `HealthController`, `PhoneSyncController`), the Log to Hermes sealed inbox (`ShortcutInboxController`, drained on connect
   and when the plugin reports `shortcut-inbox`, with `DashboardRegistry.onDashboardRemoved` forgetting a removed
   dashboard's inbox), and the updater (`AppUpdateController`). The manifest registers the exported

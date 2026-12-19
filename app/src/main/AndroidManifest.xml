@@ -416,6 +416,23 @@
             android:name=".phone.ConduitAlarmReceiver"
             android:exported="false" />
 
+        <!-- Reads incoming text messages and appointment notifications when the user grants
+             Notification Access, and replies via each notification's native RemoteInput action. -->
+        <service
+            android:name=".messages.ConduitNotificationListenerService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Send / Dismiss actions tapped on a pending text-message reply notification. -->
+        <receiver
+            android:name=".messages.MessageReplyActionReceiver"
+            android:exported="false" />
+
         <!-- Focus state updates from Tasker / Modes & Routines (app.conduit.android.action.SET_FOCUS).
              Exported for automation apps; gated by the per-install broadcast token so untrusted apps
              cannot spoof Focus or silence incoming calls. -->

@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.*
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.*
+import app.conduit.android.messages.*
 import app.conduit.android.proto.*
 import app.conduit.android.proto.Role as MessageRole
 import app.conduit.android.ui.*
@@ -50,16 +51,28 @@ private const val REDUCED_EXIT_MS = 120L
 private val SWIPE_UP_TRIGGER_DP = 56.dp
 private val SWIPE_UP_MAX_LIFT_DP = 36.dp
 
-internal data class ParsedUserPrompt(val screenContextApp: String?, val body: String)
+internal data class ParsedUserPrompt(val screenContextApp: String?, val body: String, val messageContextCount: Int? = null)
+
+internal data class AssistantMessagesUi(
+    val canAttach: Boolean = false,
+    val count: Int = 0,
+    val attached: Boolean = false,
+    val onToggle: () -> Unit = {},
+    val draft: MessageReplyDraft? = null,
+    val onSendDraft: (String, String) -> Unit = { _, _ -> },
+    val onDismissDraft: (String) -> Unit = {},
+)
 
 internal fun parseScreenContextBubble(text: String): ParsedUserPrompt {
+    val msgCount = MessagePrompt.headerMessageCount(text)
+    val remaining = MessagePrompt.stripContextHeader(text)
     val prefix = "[Screen context — App: "
-    val end = if (text.startsWith(prefix)) text.indexOf(']') else -1
-    if (end <= prefix.length) return ParsedUserPrompt(null, text)
-    val appLabel = text.substring(prefix.length, end).substringBefore(" | URL:").trim().ifEmpty { null }
-    val rest = text.substring(end + 1).trimStart('\n')
+    val end = if (remaining.startsWith(prefix)) remaining.indexOf(']') else -1
+    if (end <= prefix.length) return ParsedUserPrompt(null, remaining, msgCount)
+    val appLabel = remaining.substring(prefix.length, end).substringBefore(" | URL:").trim().ifEmpty { null }
+    val rest = remaining.substring(end + 1).trimStart('\n')
     val split = rest.indexOf("\n\n")
-    return ParsedUserPrompt(appLabel, if (split >= 0) rest.substring(split + 2).trim() else "")
+    return ParsedUserPrompt(appLabel, if (split >= 0) rest.substring(split + 2).trim() else "", msgCount)
 }
 
 internal data class AssistantStageState(
@@ -71,6 +84,7 @@ internal data class AssistantStageState(
     val canAttachScreenshot: Boolean = false, val canAttachText: Boolean = false, val attachScreenshot: Boolean = false,
     val attachText: Boolean = false, val systemContextBlocked: Boolean = false, val waitingForContext: Boolean = false,
     val draft: String = "", val sendingPrompt: Boolean = false, val speakTypedReplies: Boolean = false,
+    val messagesUi: AssistantMessagesUi = AssistantMessagesUi(),
 ) {
     val isAutoMuted: Boolean get() = dictationPhase == AssistantDictationPhase.Speaking
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
@@ -174,37 +188,55 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     var permissionDenied by remember { mutableStateOf(false) }
+    var messageAccessEnabled by remember { mutableStateOf(MessageAccess.isEnabled(context)) }
     LifecycleResumeEffect(Unit) {
         systemAccess = AssistantRole.systemScreenAccess(context)
+        messageAccessEnabled = MessageAccess.isEnabled(context)
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         hasMicPermission = granted
         if (granted) permissionDenied = false
         onPauseOrDispose {}
     }
 
+    val recentMessages by app.messageBridge.messages.collectAsStateWithLifecycle()
+    val allReplyDrafts by app.messageBridge.drafts.collectAsStateWithLifecycle()
+    val activeReplyDraft = remember(allReplyDrafts, lock) { if (lock) null else allReplyDrafts.firstOrNull { !it.sent } }
     var attachShot by remember(chat) { mutableStateOf(false) }
     var attachText by remember(chat) { mutableStateOf(false) }
+    var attachMessages by remember(chat) { mutableStateOf(false) }
     val offer = prefs.offerScreenContext && !lock
     val canShot = offer && snapshot?.screenshot != null
     val canText = offer && snapshot?.screen?.hasContent == true
-    LaunchedEffect(canShot, canText) {
+    val canAttachMessages = !lock && app.messagePrefs.offerInAssistant && messageAccessEnabled && recentMessages.isNotEmpty()
+    LaunchedEffect(canShot, canText, canAttachMessages) {
         if (!canShot) attachShot = false
         if (!canText) attachText = false
+        if (!canAttachMessages) attachMessages = false
     }
     val useShot = attachShot && canShot
     val useText = attachText && canText
+    val useMessages = attachMessages && canAttachMessages
     val clearContext = {
         attachShot = false
         attachText = false
+        attachMessages = false
     }
     val latestUseText = rememberUpdatedState(useText)
     val latestUseShot = rememberUpdatedState(useShot)
+    val latestUseMessages = rememberUpdatedState(useMessages)
 
     var dictationRef by remember(chat) { mutableStateOf<AssistantDictationController?>(null) }
     val voicePort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
-            override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, clearContext) { dictationRef?.onSendFailed() }
+            override fun send(text: String) = activity.sendPrompt(
+                question = text,
+                attachScreenText = latestUseText.value,
+                attachScreenshot = latestUseShot.value,
+                onSent = clearContext,
+                onError = { dictationRef?.onSendFailed() },
+                attachMessages = latestUseMessages.value,
+            )
             override fun stop() = chat.stop()
         }
     }
@@ -253,6 +285,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         onDispose { typedSpeaker?.shutdown() }
     }
     val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
+    if (!lock) ObserveMessageReplyDrafts(state.messages, state.busy, state.streaming, app.messageBridge, key = chat)
     var priorReplyId by remember(chat, mode) { mutableStateOf<String?>(null) }
     LaunchedEffect(typedSpeaker, lastAssistant?.id, state.busy, state.streaming, speakTyped) {
         val speaker = typedSpeaker ?: return@LaunchedEffect
@@ -264,8 +297,11 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         val message = lastAssistant ?: return@LaunchedEffect
         if (state.busy || state.streaming || message.id == marker) return@LaunchedEffect
         priorReplyId = null
-        app.readAloud.stop()
-        speaker.speak(text = message.text, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {})
+        val spoken = MessagePrompt.stripReplyBlocks(message.text)
+        if (spoken.isNotBlank()) {
+            app.readAloud.stop()
+            speaker.speak(text = spoken, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {})
+        }
     }
 
     val headerTitle = profileDisplayName(session.profile, rosterByName)
@@ -285,6 +321,15 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             controller?.level ?: 0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
+            AssistantMessagesUi(
+                canAttach = canAttachMessages,
+                count = recentMessages.size,
+                attached = attachMessages,
+                onToggle = { attachMessages = !attachMessages },
+                draft = activeReplyDraft,
+                onSendDraft = { id, edited -> app.messageBridge.sendDraft(id, edited) },
+                onDismissDraft = app.messageBridge::dismissDraft,
+            ),
         ),
         AssistantStageActions(
             onToggleScreenshot = {
@@ -309,12 +354,18 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
             onSubmitTyped = {
                 val q = draft.trim()
-                if (q.isNotEmpty() || useText || useShot) {
+                if (q.isNotEmpty() || useText || useShot || useMessages) {
                     priorReplyId = lastAssistant?.id ?: ""
-                    activity.sendPrompt(q, useText, useShot, onSent = {
-                        draft = ""
-                        clearContext()
-                    })
+                    activity.sendPrompt(
+                        question = q,
+                        attachScreenText = useText,
+                        attachScreenshot = useShot,
+                        onSent = {
+                            draft = ""
+                            clearContext()
+                        },
+                        attachMessages = useMessages,
+                    )
                 }
             },
             onStopChat = chat::stop,
@@ -353,6 +404,7 @@ internal fun AssistantReadyStage(
                 ConduitCircleButton(ConduitIcons.Xmark, tr("Close"), actions.onClose, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
             }
         }
+        val messagesUi = state.messagesUi
         when {
             state.systemContextBlocked -> SettingsNoticeBanner(
                 tr("Android's screen context is off for Conduit. Turn on screen text or screenshot access in Digital assistant settings."),
@@ -360,10 +412,14 @@ internal fun AssistantReadyStage(
             )
             state.waitingForContext -> WorkingRow(tr("Checking screen…"))
         }
-        if (state.canAttachScreenshot || state.canAttachText || state.mode == AssistantMode.Keyboard) {
+        if (state.canAttachScreenshot || state.canAttachText || messagesUi.canAttach || state.mode == AssistantMode.Keyboard) {
             FlowRow(Modifier.fillMaxWidth().triggerChrome(motion, reduce, 8.dp), horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
                 if (state.canAttachScreenshot) AssistantChip(tr("Screenshot"), Icons.Rounded.PhotoCamera, state.attachScreenshot, reduce, actions.onToggleScreenshot)
                 if (state.canAttachText) AssistantChip(tr("Screen text"), ConduitIcons.DocText, state.attachText, reduce, actions.onToggleText)
+                if (messagesUi.canAttach) {
+                    val label = if (messagesUi.count > 0) trf("Messages (%s)", messagesUi.count.toString()) else tr("Messages")
+                    AssistantChip(label, Icons.Rounded.Sms, messagesUi.attached, reduce, messagesUi.onToggle)
+                }
                 if (state.mode == AssistantMode.Keyboard) AssistantChip(tr("Speak replies"), if (state.speakTypedReplies) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, state.speakTypedReplies, reduce, actions.onToggleSpeakTyped)
             }
         }
@@ -373,6 +429,13 @@ internal fun AssistantReadyStage(
         if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
 
         AssistantConversationStream(state, actions.onOpenInConduit)
+        messagesUi.draft?.let { replyDraft ->
+            MessageReplyCard(
+                draft = replyDraft,
+                onSend = { edited -> messagesUi.onSendDraft(replyDraft.id, edited) },
+                onDismiss = { messagesUi.onDismissDraft(replyDraft.id) },
+            )
+        }
         if (state.mode == AssistantMode.Voice) DictationOrbDock(state, actions, motion) else AssistantKeyboardComposer(state, actions, motion)
     }
 }
@@ -470,8 +533,13 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
         Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.MD, Alignment.Bottom)) {
             messages.forEachIndexed { i, msg ->
                 when (msg.role) {
-                    MessageRole.User -> remember(msg.text) { parseScreenContextBubble(msg.text) }.let { UserBubble(it.body, msg.attachments.isNotEmpty(), it.screenContextApp) }
-                    MessageRole.Assistant -> MarkdownContent(content = msg.text, isComplete = !(state.chatState.streaming && i == messages.lastIndex) && !state.chatState.busy, modifier = Modifier.fillMaxWidth())
+                    MessageRole.User -> remember(msg.text) { parseScreenContextBubble(msg.text) }.let { UserBubble(it.body, msg.attachments.isNotEmpty(), it.screenContextApp, it.messageContextCount) }
+                    MessageRole.Assistant -> {
+                        val displayMarkdown = remember(msg.text) { MessagePrompt.stripReplyBlocks(msg.text) }
+                        if (displayMarkdown.isNotBlank()) {
+                            MarkdownContent(content = displayMarkdown, isComplete = !(state.chatState.streaming && i == messages.lastIndex) && !state.chatState.busy, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                     else -> Unit
                 }
             }
@@ -483,7 +551,7 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
 }
 
 @Composable
-private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: String? = null, live: Boolean = false, elevated: Boolean = true) {
+private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: String? = null, messageCount: Int? = null, live: Boolean = false, elevated: Boolean = true) {
     val shape = RoundedCornerShape(ConduitRadius.UserBubble)
     val bg = when {
         live -> Modifier.background(ConduitColors.UserBubble.copy(0.28f), shape)
@@ -498,10 +566,11 @@ private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: 
                 .padding(horizontal = 17.dp, vertical = 11.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (hasScreenshot || screenApp != null) {
+                if (hasScreenshot || screenApp != null || messageCount != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hasScreenshot) ContextTag(Icons.Rounded.PhotoCamera, tr("Screenshot"))
                         screenApp?.let { ContextTag(ConduitIcons.DocText, trf("Screen text · %s", it)) }
+                        messageCount?.let { ContextTag(Icons.Rounded.Sms, trf("Messages · %s", it.toString())) }
                     }
                 }
                 if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyLarge, color = if (live) ConduitColors.TextPrimary else ConduitColors.OnUserBubble)
@@ -620,7 +689,7 @@ private fun AssistantKeyboardComposer(state: AssistantStageState, actions: Assis
     val view = LocalView.current; val focusRequester = remember { FocusRequester() }; val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focusRequester.requestFocus(); keyboard?.show() }
     val busy = state.chatState.busy
-    val sendEnabled = busy || (!state.sendingPrompt && (state.draft.isNotBlank() || (state.attachText && state.canAttachText) || (state.attachScreenshot && state.canAttachScreenshot)))
+    val sendEnabled = busy || (!state.sendingPrompt && (state.draft.isNotBlank() || (state.attachText && state.canAttachText) || (state.attachScreenshot && state.canAttachScreenshot) || (state.messagesUi.attached && state.messagesUi.canAttach)))
     val sendAlpha by animateFloatAsState(if (sendEnabled) 1f else 0.45f, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendAlpha")
     val sendFill by animateColorAsState(if (busy) ConduitColors.Error else ConduitColors.Accent, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendFill")
     val shape = RoundedCornerShape(ConduitRadius.Composer)
