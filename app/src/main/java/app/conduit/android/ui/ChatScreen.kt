@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -2009,15 +2010,24 @@ fun ChatScreen(
     }
 
     if (voiceOpen) {
-        DisposableEffect(answeredCall) {
-            onDispose { answeredCall?.let { ConduitCallManager.end(it) } }
+        val currentAnsweredCall by rememberUpdatedState(answeredCall)
+        val currentAnsweredCallNonce by rememberUpdatedState(answeredCallNonce)
+        val currentOnConsumeAnsweredCall by rememberUpdatedState(onConsumeAnsweredCall)
+        DisposableEffect(Unit) {
+            onDispose {
+                val activeCall = currentAnsweredCall
+                val activeNonce = currentAnsweredCallNonce
+                activeCall?.let { ConduitCallManager.end(it) }
+                if (activeCall != null || activeNonce > 0L) {
+                    currentOnConsumeAnsweredCall()
+                }
+            }
         }
         VoiceConversationSheet(
             viewModel = viewModel,
             profileName = agentName,
             onClose = {
                 voiceOpen = false
-                onConsumeAnsweredCall()
                 if (pendingScreenshot != null) focusComposerNonce++
             },
             pendingScreenshot = pendingScreenshotEntry,

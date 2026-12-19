@@ -39,6 +39,13 @@ object ConduitCallManager {
     /** The answered call waiting for Telecom to finish initial audio-route setup, if any. */
     private val audioPendingCallId = MutableStateFlow<Int?>(null)
 
+    /**
+     * Single-use in-process tokens proving an `EXTRA_START_VOICE` intent came
+     * from Conduit itself (not an external app invoking the exported
+     * `MainActivity` or a replayed stale intent).
+     */
+    private val answerTokens = LinkedHashMap<String, Int>()
+
     @Volatile
     private var registered = false
 
@@ -120,6 +127,28 @@ object ConduitCallManager {
         markAudioReady(callId)
     }
 
+    /** Issues a single-use token authorizing [MainActivity] to open voice for [callId]. */
+    internal fun issueAnsweredCallToken(callId: Int): String {
+        val token = java.util.UUID.randomUUID().toString()
+        synchronized(answerTokens) {
+            while (answerTokens.size >= MAX_ANSWER_TOKENS) {
+                val oldest = answerTokens.entries.firstOrNull()?.key ?: break
+                answerTokens.remove(oldest)
+            }
+            answerTokens[token] = callId
+        }
+        return token
+    }
+
+    /** Consumes [token] once if and only if it was issued for [callId]. */
+    fun consumeAnsweredCallToken(token: String?, callId: Int?): Boolean {
+        if (token.isNullOrBlank() || callId == null) return false
+        return synchronized(answerTokens) {
+            val expected = answerTokens.remove(token)
+            expected == callId
+        }
+    }
+
     /** True while an answered Telecom call is waiting for its initial audio route to settle. */
     fun isAudioPending(): Boolean = audioPendingCallId.value != null
 
@@ -136,6 +165,7 @@ object ConduitCallManager {
     }
 
     private const val AUDIO_READY_TIMEOUT_MS = 1_500L
+    private const val MAX_ANSWER_TOKENS = 16
 
     private fun live(callId: Int): ConduitCallConnection? = synchronized(connections) { connections[callId] }
 
