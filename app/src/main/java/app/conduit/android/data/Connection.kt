@@ -1551,7 +1551,7 @@ class Connection(
         val params = buildJsonObject {
             put("session_id", live)
             put("text", text)
-            if (voiceTurn) put("voice_turn", true)
+            if (voiceTurn) put(VOICE_TURN, true)
             if (queued) put("queued", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
@@ -1585,9 +1585,12 @@ class Connection(
             // lacks the field refuses it as extra input — and not every
             // gateway's refusal message names the field (#136). The legacy
             // shape is what such a gateway expects; a second failure
-            // propagates unchanged.
+            // propagates unchanged. A gateway of that age predates the
+            // voice-turn marker too, so the retry drops it with the rest.
             if (error.code != 4000) throw error
-            val legacy = JsonObject(params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS })
+            val legacy = JsonObject(
+                params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS && it != VOICE_TURN },
+            )
             val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
@@ -3716,6 +3719,7 @@ class Connection(
 /** The `prompt.submit` param Hermes 0.23 asks for (hermes-agent#151715). */
 private const val SUBMISSION_ID = "submission_id"
 private const val ATTACHMENTS = "attachments"
+private const val VOICE_TURN = "voice_turn"
 
 /** The image type the gateway stages a picture as, from its path's extension (png, jpeg, gif, webp). */
 private fun imageMimeOf(path: String): String? = when (path.substringAfterLast('.', "").lowercase()) {
