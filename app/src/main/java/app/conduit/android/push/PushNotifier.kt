@@ -10,8 +10,11 @@ import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.graphics.drawable.IconCompat
 import app.conduit.android.data.tr
+import app.conduit.android.proto.BotMode
 import app.conduit.android.ui.HeldSends
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -335,6 +338,14 @@ class PushNotifier(
     private val dashboardScopeProvider: () -> String = { "" },
     /** Wakes phone sync immediately when a verified `phone.changes` push arrives. */
     private val onPhoneChangesPush: () -> Unit = {},
+    /** Whether the main Conduit app is open and unlocked in the foreground (matches iOS foreground push suppression). */
+    private val isAppInForeground: () -> Boolean = { false },
+    /** Supplies canonical Bot Chat session IDs for [profile] so Bot Chat and workstreams share one conversation. */
+    private val canonicalBotChatIdsProvider: (profile: String) -> Set<String> = { emptySet() },
+    /** Returns true when any ID in [sessionIds] belongs to a workstream of [profile]. */
+    private val isWorkstreamSessionProvider: (profile: String, sessionIds: Set<String>) -> Boolean = { _, _ -> false },
+    /** Supplies the display name for [profile] when a notification payload omits `profile_name`. */
+    private val profileNameProvider: (profile: String) -> String? = { null },
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
 
@@ -350,7 +361,14 @@ class PushNotifier(
         sessionIds: Collection<String>,
         workRef: String? = null,
         includeWaiting: Boolean = false,
-    ) = cancelTrackedKeys { tracker.takeForChatKeys(profile, sessionIds, workRef, includeWaiting, dashboardIdProvider()) }
+    ) = cancelTrackedKeys {
+        val effectiveProfile = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
+        val cleanSessions = sessionIds.cleanSet()
+        val botKey = if (!includeWaiting && cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
+            NotificationTracker.botConversationKey(effectiveProfile)
+        } else null
+        tracker.takeForChatKeys(profile, cleanSessions, workRef, includeWaiting, dashboardIdProvider(), botKey)
+    }
 
     /** Cancels active outbox failure notifications (for [dashboardId], or all dashboards when null). */
     fun clearOutboxFailures(dashboardId: String? = null) = cancelTrackedKeys {
@@ -466,6 +484,9 @@ class PushNotifier(
                         showsPreviews = false,
                     ),
                     payload = payload,
+                    senderName = resolveSenderName(routingPayload.string("profile"), routingPayload.string("profile_name")),
+                    place = routingPayload.string("place"),
+                    detail = detailFor(preferences),
                 )
             }
             is NotificationE2E.Evaluation.Untrusted -> {
@@ -558,6 +579,10 @@ class PushNotifier(
                     payload = payload,
                     level = content.string("level") ?: level,
                     trackedType = if (NotificationActions.isPulseType(innerLabel)) innerLabel else evaluation.type,
+                    senderName = NotificationCopy.botName(content),
+                    isBotChat = content.string("session_title").equals(BotMode.CANONICAL_CHAT_TITLE, ignoreCase = true),
+                    place = content.string("place"),
+                    detail = detailFor(preferences),
                 )
             }
         }
@@ -638,6 +663,10 @@ class PushNotifier(
             category = directCategory,
             directAlert = alert,
             level = alert.level,
+            senderName = resolveSenderName(alert.profile, alert.profileName),
+            isBotChat = alert.isBotChat,
+            place = alert.place,
+            detail = detail,
         )
     }
 
@@ -793,9 +822,14 @@ class PushNotifier(
         directAlert: DirectAlert? = null,
         level: String? = null,
         trackedType: String? = type,
+        senderName: String? = null,
+        isBotChat: Boolean = false,
+        place: String? = null,
+        detail: NotificationDetail = NotificationDetail.ChatNames,
     ) {
         val decisionObj = routing?.get("decision") as? JsonObject
         val profile = routing?.string("profile").clean()
+        val effectiveProfile = profile ?: DirectHostPushWatcher.DEFAULT_PROFILE
         val roomId = (NotificationActions.roomId(routing) ?: routing?.string("room")).clean()
         val workRef = routing?.string("work").clean()
         val trackedDashboardId = routing?.string("dashboard_id").clean()
@@ -824,6 +858,12 @@ class PushNotifier(
                 decisionObj?.string("session_key"),
             ) + routing.stringArray("session_ids") + (routing?.get("call") as? JsonObject).stringArray("session_ids")
             ).cleanSet()
+        val activeDashboardId = dashboardIdProvider().clean()
+        val sameDashboard = trackedDashboardId == null || activeDashboardId == null ||
+            trackedDashboardId.equals(activeDashboardId, ignoreCase = true)
+        val isTestCall = type == "call.requested" &&
+            app.conduit.android.proto.HermesTestCallResult.TEST_SESSION_ID in trackedSessions
+        if (isAppInForeground() && sameDashboard && !isTestCall) return
         if (routing != null && VisibleChat.matches(
                 sessionId = null,
                 storedSessionId = null,
@@ -838,47 +878,62 @@ class PushNotifier(
             return
         }
         val tap = routing?.let { routed -> NotificationActions.routingTap(routed) }
-        val notificationId = NotificationTracker.notificationIdFor(
-            type = type,
-            collapseId = collapseId,
-            threadId = threadId,
-            roomId = roomId,
-        )
         val channel = channelFor(type, level)
         ensureChannels()
 
         reconcileTracker()
-        val entry = NotificationTracker.ActiveEntry(
-            notificationId = notificationId,
-            type = trackedType,
-            profile = profile,
-            sessionIds = trackedSessions,
-            roomId = roomId,
-            workRef = workRef,
-            waitId = waitId,
-            waitKind = waitKind,
-            dashboardId = trackedDashboardId,
+        val isConversation = routing != null && trackedType in NotificationTracker.CONVERSATION_GROUP_TYPES
+        val isWorkstream = routing != null && roomId == null && (
+            workRef != null || trackedType == "background_task.finished" ||
+                (place != null && WORK_REF_PATTERN.matches(place.trim())) ||
+                isWorkstreamSessionProvider(effectiveProfile, trackedSessions)
+            )
+        val isBotConv = routing != null && roomId == null && (
+            isBotChat || isWorkstream ||
+                trackedSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) } ||
+                (isConversation && trackedSessions.isEmpty())
+            )
+        val conversationKey = when {
+            routing == null -> null
+            roomId != null || isBotConv -> NotificationTracker.conversationKeyFor(effectiveProfile, roomId, trackedSessions, isBotConv)
+            isConversation -> tracker.findActiveChatKey(trackedDashboardId, profile, trackedSessions)
+                ?: NotificationTracker.conversationKeyFor(effectiveProfile, null, trackedSessions, false)
+            else -> null
+        }
+        val groupedKey = conversationKey?.takeIf { isConversation }
+        val notificationId = NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, groupedKey, trackedDashboardId)
+        val entry = tracker.record(
+            NotificationTracker.ActiveEntry(
+                notificationId, trackedType, profile, trackedSessions, roomId, workRef,
+                waitId, waitKind, trackedDashboardId, conversationKey = conversationKey,
+                workRefs = listOfNotNull(workRef).toSet(),
+            ),
+            mergeExisting = groupedKey != null,
         )
-        tracker.record(entry)
         val badgeCount = tracker.badgeCount(store.badgeMode)
-        val senderIcon = avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon
+        val showNames = detail != NotificationDetail.Generic
+        val senderIcon = if (showNames) avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
         val pendingIntent = context.notificationTapIntent(notificationId, tap)
-        val trackingExtras = buildTrackingExtras(entry)
+        val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
+        val nowMs = System.currentTimeMillis()
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
             .setLargeIcon(senderIcon)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .addExtras(trackingExtras)
-            .setWhen(System.currentTimeMillis())
-        if (badgeCount > 0) {
-            builder.setNumber(badgeCount)
+            .setWhen(nowMs)
+        if (groupedKey != null) {
+            val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
+            builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, detail, nowMs))
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            threadId?.let { builder.setGroup(it) }
         }
-        subtitle?.takeIf { it.isNotBlank() }?.let { builder.setSubText(it) }
-        threadId?.let { builder.setGroup(it) }
+        if (badgeCount > 0) builder.setNumber(badgeCount)
+        subtitle?.takeIf { it.isNotBlank() && groupedKey == null }?.let { builder.setSubText(it) }
 
         val actionDashboardId = routing?.string("dashboard_id") ?: dashboardIdProvider()
         when (category) {
@@ -1080,6 +1135,60 @@ class PushNotifier(
         }
     }
 
+    private fun detailFor(preferences: NotificationPreferences): NotificationDetail = when {
+        preferences.showPreviews -> NotificationDetail.Previews
+        preferences.showChatNames -> NotificationDetail.ChatNames
+        else -> NotificationDetail.Generic
+    }
+
+    private fun resolveSenderName(profile: String?, explicitName: String?): String {
+        val id = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
+        val nonDefault = { name: String? -> name.clean()?.takeUnless { it.equals(DirectHostPushWatcher.DEFAULT_PROFILE, ignoreCase = true) } }
+        return nonDefault(explicitName) ?: nonDefault(profileNameProvider(id))
+            ?: if (id.equals(DirectHostPushWatcher.DEFAULT_PROFILE, ignoreCase = true)) NotificationCopy.mainBotName else id.replaceFirstChar(Char::uppercase)
+    }
+
+    private fun buildMessagingStyle(
+        notificationId: Int,
+        effectiveProfile: String,
+        senderName: String,
+        senderIcon: android.graphics.Bitmap,
+        title: String,
+        body: String,
+        roomId: String?,
+        isBotConv: Boolean,
+        isWorkstream: Boolean,
+        detail: NotificationDetail,
+        nowMs: Long,
+    ): NotificationCompat.MessagingStyle {
+        val showNames = detail != NotificationDetail.Generic
+        val person = Person.Builder().setName(senderName).setKey("conduit:$effectiveProfile")
+            .setIcon(IconCompat.createWithBitmap(senderIcon)).build()
+        val style = NotificationCompat.MessagingStyle(Person.Builder().setName(tr("You")).build())
+        style.setGroupConversation(roomId != null)
+        when {
+            roomId != null -> style.setConversationTitle(title.ifBlank { tr("Group room") })
+            !isBotConv && showNames && title.isNotBlank() && !title.equals(senderName, ignoreCase = true) -> style.setConversationTitle(title)
+        }
+        val cleanBody = body.trim()
+        val cleanTitle = title.trim()
+        val text = if (isWorkstream && showNames && cleanTitle.isNotEmpty() &&
+            !cleanTitle.equals(senderName, ignoreCase = true) && cleanTitle !in GENERIC_CONVERSATION_TITLES
+        ) {
+            if (cleanBody.isEmpty()) cleanTitle else if (cleanBody.startsWith(cleanTitle, ignoreCase = true)) cleanBody else "$cleanTitle · $cleanBody"
+        } else {
+            cleanBody.ifEmpty { cleanTitle.ifEmpty { senderName } }
+        }
+        // Only carry prior stacked messages when their privacy level is not more permissive than the current one.
+        val existing = runCatching { (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.activeNotifications }
+            .getOrNull()?.firstOrNull { it.id == notificationId && it.tag == null }?.notification
+        val prior = if (existing != null && existing.extras.getInt(EXTRA_TRACK_DETAIL, Int.MAX_VALUE) <= detail.ordinal) {
+            runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(existing)?.messages.orEmpty() }.getOrDefault(emptyList())
+        } else emptyList()
+        (prior + NotificationCompat.MessagingStyle.Message(text, nowMs, person)).takeLast(MAX_CONVERSATION_MESSAGES).forEach { style.addMessage(it) }
+        return style
+    }
+
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
 
@@ -1114,20 +1223,30 @@ class PushNotifier(
         private const val EXTRA_TRACK_WAIT_ID = "app.conduit.android.push.track_wait_id"
         private const val EXTRA_TRACK_WAIT_KIND = "app.conduit.android.push.track_wait_kind"
         private const val EXTRA_TRACK_DASHBOARD_ID = "app.conduit.android.push.track_dashboard_id"
+        private const val EXTRA_TRACK_CONVERSATION_KEY = "app.conduit.android.push.track_conversation_key"
+        private const val EXTRA_TRACK_WORK_REFS = "app.conduit.android.push.track_work_refs"
+        private const val EXTRA_TRACK_DETAIL = "app.conduit.android.push.track_detail"
+        private const val MAX_CONVERSATION_MESSAGES = 8
+        private val WORK_REF_PATTERN = Regex("^W[0-9]{1,6}$", RegexOption.IGNORE_CASE)
+        private val GENERIC_CONVERSATION_TITLES: Set<String>
+            get() = setOf(tr("Response ready"), tr("Background task finished"), tr("Task finished"), tr("Turn failed"))
 
         /** Builds the Bundle extras stamped on a notification so tracking survives process death. */
         internal fun buildTrackingExtras(entry: NotificationTracker.ActiveEntry): Bundle = Bundle().apply {
             val cleanType = entry.type.clean()
             val cleanSessions = entry.sessionIds.cleanSet()
+            val cleanWorkRefs = entry.allWorkRefs
             putBoolean(EXTRA_TRACK_WAITING, cleanType in NotificationTracker.WAITING_TYPES)
             cleanType?.let { putString(EXTRA_TRACK_TYPE, it) }
             entry.profile.clean()?.let { putString(EXTRA_TRACK_PROFILE, it) }
             if (cleanSessions.isNotEmpty()) putStringArrayList(EXTRA_TRACK_SESSION_IDS, ArrayList(cleanSessions))
             entry.roomId.clean()?.let { putString(EXTRA_TRACK_ROOM_ID, it) }
             entry.workRef.clean()?.let { putString(EXTRA_TRACK_WORK_REF, it) }
+            if (cleanWorkRefs.isNotEmpty()) putStringArrayList(EXTRA_TRACK_WORK_REFS, ArrayList(cleanWorkRefs))
             entry.waitId.clean()?.let { putString(EXTRA_TRACK_WAIT_ID, it) }
             entry.waitKind.clean()?.let { putString(EXTRA_TRACK_WAIT_KIND, it) }
             entry.dashboardId.clean()?.let { putString(EXTRA_TRACK_DASHBOARD_ID, it) }
+            entry.conversationKey.clean()?.let { putString(EXTRA_TRACK_CONVERSATION_KEY, it) }
         }
 
         /** Reconstructs a tracked entry from an active Android notification's extras. */
@@ -1140,9 +1259,11 @@ class PushNotifier(
             val sessions = extras.getStringArrayList(EXTRA_TRACK_SESSION_IDS).orEmpty().cleanSet()
             val roomId = extras.getString(EXTRA_TRACK_ROOM_ID).clean()
             val workRef = extras.getString(EXTRA_TRACK_WORK_REF).clean()
+            val workRefs = (extras.getStringArrayList(EXTRA_TRACK_WORK_REFS).orEmpty() + listOfNotNull(workRef)).cleanSet()
             val waitId = extras.getString(EXTRA_TRACK_WAIT_ID).clean()
+            val conversationKey = extras.getString(EXTRA_TRACK_CONVERSATION_KEY).clean()
             if (explicitType == null && sessions.isEmpty() && roomId == null && workRef == null &&
-                waitId == null && !extras.containsKey(EXTRA_TRACK_WAITING)
+                workRefs.isEmpty() && waitId == null && conversationKey == null && !extras.containsKey(EXTRA_TRACK_WAITING)
             ) return null
             // Legacy pre-upgrade notifications preserve waiting vs non-waiting without misclassifying as approval.
             val type = explicitType ?: if (extras.getBoolean(EXTRA_TRACK_WAITING, false)) {
@@ -1156,11 +1277,13 @@ class PushNotifier(
                 profile = extras.getString(EXTRA_TRACK_PROFILE).clean(),
                 sessionIds = sessions,
                 roomId = roomId,
-                workRef = workRef,
+                workRef = workRef ?: workRefs.firstOrNull(),
                 waitId = waitId,
                 waitKind = extras.getString(EXTRA_TRACK_WAIT_KIND).clean(),
                 dashboardId = extras.getString(EXTRA_TRACK_DASHBOARD_ID).clean(),
                 tag = tag.clean(),
+                conversationKey = conversationKey,
+                workRefs = workRefs,
             )
         }
 

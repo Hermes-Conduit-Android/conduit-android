@@ -78,6 +78,8 @@ data class DirectAlert(
     val waitId: String? = null,
     /** Sub-kind (`approval`, `clarify`, `asked`, `workstream`) for targeted notification dismissal. */
     val waitKind: String? = null,
+    /** Whether this alert came from the profile's canonical Bot Chat. */
+    val isBotChat: Boolean = false,
 ) {
     /** Whether this alert supports inline approval answering (honors explicit `decision.push_answers = false`). */
     val allowsPushAnswers: Boolean
@@ -1469,7 +1471,8 @@ class DirectHostPushWatcher(
             val sessionId = firstSessionId(row) ?: row.str("chat_id")
             val rawChatTitle = row.str("session_title") ?: row.str("chat_title")
             // A canonical Bot Chat row titled "Bot Chat" shows the bot's own name (iOS parity).
-            val chatTitle = rawChatTitle?.takeUnless { it.equals(BotMode.CANONICAL_CHAT_TITLE, ignoreCase = true) }
+            val isBotChat = rawChatTitle.equals(BotMode.CANONICAL_CHAT_TITLE, ignoreCase = true)
+            val chatTitle = rawChatTitle?.takeUnless { isBotChat }
             val roomId = row.str("room")
             return DirectAlert(
                 id = "reply:$profile:$id",
@@ -1485,7 +1488,9 @@ class DirectHostPushWatcher(
                 body = row.str("body") ?: row.str("summary") ?: row.str("text"),
                 collapseId = if (roomId != null) "room-$roomId" else "direct-reply-$profile-${sessionId ?: id}",
                 sessionIds = allSessionIds(row),
+                workRef = row.str("work"),
                 place = row.str("place"),
+                isBotChat = isBotChat,
             )
         }
 
@@ -1826,6 +1831,7 @@ class DirectHostPushWatcher(
                 body = preview.text,
                 collapseId = "direct-reply-$profile-${session.id}",
                 place = place,
+                isBotChat = session.isBotChat,
             )
         }
 

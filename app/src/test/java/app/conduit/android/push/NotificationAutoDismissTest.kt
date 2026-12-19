@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Bundle
+import androidx.core.app.NotificationCompat
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.proto.HermesCallRequest
 import kotlinx.serialization.json.buildJsonObject
@@ -42,25 +43,49 @@ class NotificationAutoDismissTest {
         waitId: String? = null,
         waitKind: String? = null,
         command: String? = null,
+        dashboardId: String? = null,
+        title: String? = null,
+        body: String = collapseId,
+        isBotChat: Boolean = false,
+        sessionIds: List<String> = emptyList(),
+        profileName: String? = null,
     ): Int {
         postDirectNotification(
             DirectAlert(
                 id = "id:$collapseId",
                 type = type,
                 profile = profile,
+                profileName = profileName,
                 sessionId = sessionId,
                 durableSessionId = sessionId,
+                sessionIds = sessionIds,
                 roomId = roomId,
                 workRef = workRef,
-                body = collapseId,
+                sessionTitle = title,
+                title = title,
+                body = body,
                 command = command,
                 collapseId = collapseId,
                 waitId = waitId,
                 waitKind = waitKind,
+                isBotChat = isBotChat,
             ),
         )
         val threadId = roomId?.let { "room:$it" } ?: sessionId
-        return NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId)
+        val convKey = if (type in NotificationTracker.CONVERSATION_GROUP_TYPES) {
+            NotificationTracker.conversationKeyFor(
+                profile = profile,
+                roomId = roomId,
+                sessionIds = listOfNotNull(sessionId) + sessionIds,
+                isBotConversation = roomId == null && (isBotChat || workRef != null || type == "background_task.finished" || sessionId == null),
+            )
+        } else null
+        return NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, convKey, dashboardId)
+    }
+
+    private fun messagingStyleFor(id: Int? = null): NotificationCompat.MessagingStyle {
+        val sbn = if (id == null) manager.activeNotifications.single() else manager.activeNotifications.first { it.id == id }
+        return NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.notification)!!
     }
 
     @After
@@ -190,7 +215,10 @@ class NotificationAutoDismissTest {
             put("conduit", buildJsonObject { put("type", "response.ready"); put("profile", "atlas"); put("session_key", "durable-key-77") })
         }
         relayNotifier.handle(payload, collapseId = "relay-77")
-        val relayId = NotificationTracker.notificationIdFor("response.ready", "relay-77", null, null)
+        val relayId = NotificationTracker.notificationIdFor(
+            "response.ready", "relay-77", null, null,
+            conversationKey = NotificationTracker.conversationKeyFor("atlas", null, listOf("durable-key-77"), false),
+        )
         assertTrue(relayId in activeIds())
         relayNotifier.clearForChat("atlas", listOf("durable-key-77"))
         assertFalse(relayId in activeIds())
@@ -270,10 +298,10 @@ class NotificationAutoDismissTest {
         fun notifierForActive() = PushNotifier(context, InMemoryPushStore(), MemorySeenStore(), dashboardIdProvider = { activeDash })
 
         val dashA = notifierForActive()
-        val pulseA = dashA.postAlert("pulse.noticed", "pulse-a")
-        val wsA = dashA.postAlert("background_task.finished", "ws-a", profile = "default", sessionId = "s-w1", workRef = "W1")
-        val askA = dashA.postAlert("input.needed", "ask-a", profile = "default", waitId = "P1", waitKind = NotificationTracker.WAIT_KIND_ASKED)
-        val roomA = dashA.postAlert("response.ready", "room-a", profile = "default", roomId = "room-1")
+        val pulseA = dashA.postAlert("pulse.noticed", "pulse-a", dashboardId = "dash-a")
+        val wsA = dashA.postAlert("background_task.finished", "ws-a", profile = "default", sessionId = "s-w1", workRef = "W1", dashboardId = "dash-a")
+        val askA = dashA.postAlert("input.needed", "ask-a", profile = "default", waitId = "P1", waitKind = NotificationTracker.WAIT_KIND_ASKED, dashboardId = "dash-a")
+        val roomA = dashA.postAlert("response.ready", "room-a", profile = "default", roomId = "room-1", dashboardId = "dash-a")
 
         // Switch to Dashboard B: clearing same Pulse/W1/P1/room-1 must NOT touch Dashboard A's notifications.
         activeDash = "dash-b"
@@ -344,5 +372,146 @@ class NotificationAutoDismissTest {
         val restarted = PushNotifier(context, InMemoryPushStore(), MemorySeenStore(), dashboardIdProvider = { "dash-w" })
         restarted.clearForWorkstream("mira", "W1", sessionIds = listOf("ws-session-1"), includeWorkWait = true)
         assertFalse(manager.activeNotifications.any { it.id == PushNotifier.OUTBOX_FAILURE_NOTIFICATION_ID && it.tag == expectedTag })
+    }
+
+    @Test
+    fun foregroundSuppressesMainBotWorkerAndTaskAlertsForActiveDashboard() {
+        var inForeground = true
+        var phoneSyncWoken = 0
+        val store = InMemoryPushStore().apply { keysProvisioned = false }
+        val notifier = PushNotifier(
+            context, store, MemorySeenStore(),
+            dashboardIdProvider = { "dash-a" },
+            onPhoneChangesPush = { phoneSyncWoken += 1 },
+            isAppInForeground = { inForeground },
+        )
+
+        notifier.postAlert("response.ready", "fg-main", sessionId = "bot-main")
+        notifier.postAlert("response.ready", "fg-worker", profile = "mira", sessionId = "worker-1", workRef = "W1")
+        notifier.postAlert("background_task.finished", "fg-task", sessionId = "worker-2", workRef = "W2")
+        notifier.postAlert("turn.failed", "fg-fail", profile = "mira", sessionId = "worker-3", workRef = "W3")
+        notifier.postAlert("phone.changes", "fg-phone")
+        assertTrue(activeIds().isEmpty())
+        assertEquals(1, phoneSyncWoken)
+
+        fun relayPayload(type: String, dash: String, sid: String) = buildJsonObject {
+            put("aps", buildJsonObject { put("alert", buildJsonObject { put("title", "Hermes"); put("body", "Done") }) })
+            put("conduit", buildJsonObject { put("type", type); put("dashboard_id", dash); put("session_id", sid) })
+        }
+        notifier.handle(relayPayload("background_task.finished", "dash-a", "s-task"), collapseId = "fg-relay-a")
+        assertTrue(activeIds().isEmpty())
+
+        notifier.handle(relayPayload("response.ready", "dash-b", "s-other"), collapseId = "fg-relay-b")
+        val otherDashId = NotificationTracker.notificationIdFor(
+            "response.ready", "fg-relay-b", null, null,
+            conversationKey = NotificationTracker.conversationKeyFor(null, null, listOf("s-other"), false),
+            dashboardId = "dash-b",
+        )
+        assertEquals(setOf(otherDashId), activeIds())
+
+        assertTrue(notifier.sendLocalTestNotification())
+        assertEquals(2, activeIds().size)
+
+        inForeground = false
+        val bgTask = notifier.postAlert("background_task.finished", "bg-task", sessionId = "worker-4", workRef = "W4", dashboardId = "dash-a")
+        assertTrue(bgTask in activeIds())
+    }
+
+    @Test
+    fun groupsMainBotAndWorkstreamsIntoSingleMessagingNotification() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        fun notifier(dash: String? = "dash-1") = PushNotifier(
+            context, store, MemorySeenStore(),
+            dashboardIdProvider = { dash },
+            canonicalBotChatIdsProvider = { if (it == "default") setOf("hermes-bot-main") else emptySet() },
+            isWorkstreamSessionProvider = { _, ids -> "worker-session-2" in ids },
+            profileNameProvider = { if (it == "default") "Hermes" else it.replaceFirstChar(Char::uppercase) },
+        )
+
+        val first = notifier()
+        first.postAlert("response.ready", "c-main-1", sessionId = "hermes-bot-main", body = "Starting the audit now.", isBotChat = true, dashboardId = "dash-1")
+        first.postAlert("background_task.finished", "c-work-1", sessionId = "worker-session-1", workRef = "W1", title = "Log audit", body = "Found 2 errors in nginx.conf", dashboardId = "dash-1")
+        val restarted = notifier()
+        restarted.postAlert("response.ready", "c-work-2", sessionId = "worker-session-2", title = "Deploy worker", body = "Deploy finished cleanly.", dashboardId = "dash-1")
+
+        assertEquals(1, manager.activeNotifications.size)
+        val style = messagingStyleFor()
+        assertFalse(style.isGroupConversation)
+        assertEquals(
+            listOf("Starting the audit now.", "Task finished · Log audit · Found 2 errors in nginx.conf", "Deploy worker · Deploy finished cleanly."),
+            style.messages.map { it.text.toString() },
+        )
+        assertEquals("Hermes", style.messages[0].person?.name.toString())
+
+        restarted.postAlert("approval.needed", "c-apr-w1", sessionId = "worker-session-1", workRef = "W1", body = "Restart nginx?", command = "systemctl reload nginx", waitId = "req-w1", waitKind = NotificationTracker.WAIT_KIND_APPROVAL, dashboardId = "dash-1")
+        assertEquals(2, manager.activeNotifications.size)
+        assertEquals(1, restarted.tracker.badgeCount(NotificationBadgeMode.Chats))
+        assertEquals(1, restarted.tracker.badgeCount(NotificationBadgeMode.NeedsYou))
+
+        // Opening main Bot Chat clears the grouped bot+workstream notification (including legacy dashboard-less entries) while keeping the approval.
+        notifier().clearForChat("default", listOf("hermes-bot-main"))
+        assertEquals(1, manager.activeNotifications.size)
+
+        // Legacy push with null dashboard_id still clears when opening the main Bot Chat under an active dashboard.
+        notifier(dash = null).postAlert("background_task.finished", "c-legacy-ws", sessionId = "ws-legacy", workRef = "W9", body = "Done")
+        assertEquals(2, manager.activeNotifications.size)
+        notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"))
+        assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test
+    fun separatesDifferentBotsAndRegularChatsWhileStackingSameConversation() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        val notifier = PushNotifier(
+            context, store, MemorySeenStore(),
+            dashboardIdProvider = { "dash-1" },
+            canonicalBotChatIdsProvider = { if (it == "default") setOf("hermes-bot") else setOf("mira-bot") },
+            profileNameProvider = { if (it == "default") "Hermes" else it.replaceFirstChar(Char::uppercase) },
+        )
+
+        val taxId = notifier.postAlert("response.ready", "c-tax-1", sessionId = "sess-tax", title = "Tax prep", body = "First draft ready.", dashboardId = "dash-1")
+        notifier.postAlert("response.ready", "c-tax-2", sessionId = "live-tax-9", sessionIds = listOf("live-tax-9", "sess-tax"), title = "Tax prep", body = "Added deductions summary.", dashboardId = "dash-1")
+        notifier.postAlert("response.ready", "c-h", sessionId = "hermes-bot", body = "Hermes ping", isBotChat = true, dashboardId = "dash-1")
+        notifier.postAlert("background_task.finished", "c-m", profile = "mira", sessionId = "mira-w1", workRef = "W1", body = "Mira task done", dashboardId = "dash-1")
+        val roomId = notifier.postAlert("response.ready", "c-rm-1", profile = "atlas", profileName = "Atlas", roomId = "room-design", title = "Design Team", body = "Mocks look good.", dashboardId = "dash-1")
+        notifier.postAlert("response.ready", "c-rm-2", profile = "mira", profileName = "Mira", roomId = "room-design", title = "Design Team", body = "Ship it!", dashboardId = "dash-1")
+
+        assertEquals(4, manager.activeNotifications.size)
+        val taxStyle = messagingStyleFor(taxId)
+        assertEquals("Tax prep", taxStyle.conversationTitle.toString())
+        assertEquals(listOf("First draft ready.", "Added deductions summary."), taxStyle.messages.map { it.text.toString() })
+
+        val roomStyle = messagingStyleFor(roomId)
+        assertTrue(roomStyle.isGroupConversation)
+        assertEquals(listOf("Atlas", "Mira"), roomStyle.messages.map { it.person?.name.toString() })
+        assertEquals(listOf("Mocks look good.", "Ship it!"), roomStyle.messages.map { it.text.toString() })
+    }
+
+    @Test
+    fun groupedMessagingStyleRespectsGenericLockScreenPrivacy() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        val notifier = PushNotifier(
+            context, store, MemorySeenStore(),
+            dashboardIdProvider = { "dash-1" },
+            canonicalBotChatIdsProvider = { setOf("hermes-bot") },
+        )
+
+        // Downgrading Previews -> ChatNames -> Generic must never carry forward more-detailed prior messages.
+        notifier.postAlert("response.ready", "c-p1", sessionId = "hermes-bot", body = "TOP SECRET PAYLOAD", isBotChat = true, dashboardId = "dash-1")
+        store.notificationDetail = NotificationDetail.ChatNames
+        notifier.postAlert("background_task.finished", "c-p1b", sessionId = "ws-secret", workRef = "W1", title = "Secret Workstream Title", body = "MID SECRET", dashboardId = "dash-1")
+        assertFalse(messagingStyleFor().messages.joinToString("\n") { it.text.toString() }.contains("TOP SECRET"))
+        store.notificationDetail = NotificationDetail.Generic
+        notifier.postAlert("background_task.finished", "c-p2", sessionId = "ws-secret", workRef = "W1", title = "Secret Workstream Title", body = "ANOTHER SECRET", dashboardId = "dash-1")
+        notifier.postAlert("response.ready", "c-p3", sessionId = "hermes-bot", body = "THIRD SECRET", isBotChat = true, dashboardId = "dash-1")
+
+        assertEquals(1, manager.activeNotifications.size)
+        val style = messagingStyleFor()
+        assertEquals(2, style.messages.size)
+        val combined = style.messages.joinToString("\n") { it.text.toString() }
+        assertFalse(combined.contains("TOP SECRET"))
+        assertFalse(combined.contains("Secret Workstream Title"))
+        assertFalse(combined.contains("ANOTHER SECRET"))
+        assertFalse(combined.contains("THIRD SECRET"))
     }
 }

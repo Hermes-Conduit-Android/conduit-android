@@ -29,15 +29,21 @@ class NotificationTracker {
         val waitKind: String? = null,
         val dashboardId: String? = null,
         val tag: String? = null,
+        val conversationKey: String? = null,
+        val workRefs: Set<String> = emptySet(),
     ) {
         val key: NotificationKey get() = NotificationKey(notificationId, tag)
 
         val isWaiting: Boolean get() = type in WAITING_TYPES
 
+        val allWorkRefs: Set<String>
+            get() = (workRefs + listOfNotNull(workRef)).cleanSet()
+
         /** Unique chat/room/work key used for badge deduplication (order-independent). */
         val badgeKey: String
             get() {
-                val dash = dashboardId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { "$it:" }.orEmpty()
+                val dash = dashboardId.clean()?.lowercase()?.let { "$it:" }.orEmpty()
+                conversationKey.clean()?.let { return "$dash$it" }
                 return when {
                     !roomId.isNullOrBlank() -> "${dash}room:${roomId.trim()}"
                     sessionIds.isNotEmpty() -> "${dash}chat:${profile.orEmpty().lowercase()}:${sessionIds.min()}"
@@ -58,32 +64,63 @@ class NotificationTracker {
             return own.equals(wanted, ignoreCase = true)
         }
 
-        fun matchesSessionsOrWork(wantedSessions: Set<String>, wantedWorkRef: String?): Boolean {
+        fun matchesSessionsOrWork(
+            wantedSessions: Set<String>,
+            wantedWorkRef: String?,
+            wantedConversationKey: String? = null,
+        ): Boolean {
+            val cleanConv = wantedConversationKey.clean()
+            if (cleanConv != null && !isWaiting && conversationKey?.equals(cleanConv, ignoreCase = true) == true) {
+                return true
+            }
             if (wantedSessions.isNotEmpty() && sessionIds.any { it in wantedSessions }) return true
             val cleanWork = wantedWorkRef.clean() ?: return false
-            return workRef?.equals(cleanWork, ignoreCase = true) == true
+            return allWorkRefs.any { it.equals(cleanWork, ignoreCase = true) }
         }
     }
 
     private val lock = Any()
     private val active = LinkedHashMap<NotificationKey, ActiveEntry>()
 
-    /** Records a normalized [ActiveEntry] so it can later be cleared or counted. */
-    fun record(entry: ActiveEntry) = synchronized(lock) {
+    /** Records a normalized [ActiveEntry], optionally merging accumulated IDs/workRefs into an existing non-waiting entry. */
+    fun record(entry: ActiveEntry, mergeExisting: Boolean = false): ActiveEntry = synchronized(lock) {
+        val cleanWork = entry.workRef.clean()
+        val cleanWorkRefs = (entry.workRefs + listOfNotNull(cleanWork)).cleanSet()
         val normalized = ActiveEntry(
             notificationId = entry.notificationId,
             type = entry.type.clean(),
             profile = entry.profile.clean(),
             sessionIds = entry.sessionIds.cleanSet(),
             roomId = entry.roomId.clean(),
-            workRef = entry.workRef.clean(),
+            workRef = cleanWork ?: cleanWorkRefs.firstOrNull(),
             waitId = entry.waitId.clean(),
             waitKind = entry.waitKind.clean(),
             dashboardId = entry.dashboardId.clean(),
             tag = entry.tag.clean(),
+            conversationKey = entry.conversationKey.clean(),
+            workRefs = cleanWorkRefs,
         )
-        active[normalized.key] = normalized
+        val existing = if (mergeExisting) active[normalized.key]?.takeIf { !it.isWaiting && !normalized.isWaiting } else null
+        val stored = existing?.let {
+            normalized.copy(
+                sessionIds = (it.sessionIds + normalized.sessionIds).take(MAX_MERGED_IDS).toSet(),
+                workRefs = (it.allWorkRefs + normalized.allWorkRefs).take(MAX_MERGED_IDS).toSet(),
+                workRef = normalized.workRef ?: it.workRef,
+                conversationKey = normalized.conversationKey ?: it.conversationKey,
+            )
+        } ?: normalized
+        active[stored.key] = stored
         trimLocked()
+        stored
+    }
+
+    /** Returns an existing active grouped chat key sharing any session ID for the same dashboard and profile. */
+    fun findActiveChatKey(dashboardId: String?, profile: String?, sessionIds: Collection<String>): String? = synchronized(lock) {
+        val clean = sessionIds.cleanSet().ifEmpty { return@synchronized null }
+        active.values.firstOrNull {
+            it.tag == null && it.roomId == null && it.type in CONVERSATION_GROUP_TYPES && it.conversationKey != null &&
+                it.matchesDashboard(dashboardId) && it.matchesProfile(profile) && it.sessionIds.any { id -> id in clean }
+        }?.conversationKey
     }
 
     /** Convenience overload for callers/tests passing individual fields. */
@@ -141,16 +178,18 @@ class NotificationTracker {
         workRef: String? = null,
         includeWaiting: Boolean = false,
         dashboardId: String? = null,
+        conversationKey: String? = null,
     ): List<NotificationKey> {
         val wanted = sessionIds.cleanSet()
         val cleanWork = workRef.clean()
-        if (wanted.isEmpty() && cleanWork == null) return emptyList()
+        val cleanConv = conversationKey.clean()
+        if (wanted.isEmpty() && cleanWork == null && cleanConv == null) return emptyList()
         return takeMatchingKeys { entry ->
             entry.roomId == null &&
                 (includeWaiting || !entry.isWaiting) &&
                 entry.matchesDashboard(dashboardId) &&
                 entry.matchesProfile(profile) &&
-                entry.matchesSessionsOrWork(wanted, cleanWork)
+                entry.matchesSessionsOrWork(wanted, cleanWork, cleanConv)
         }
     }
 
@@ -346,6 +385,7 @@ class NotificationTracker {
 
     companion object {
         private const val MAX_TRACKED = 128
+        private const val MAX_MERGED_IDS = 32
 
         const val TYPE_APPROVAL_NOT_SENT = "approval.not_sent"
         const val TYPE_CALL_MISSED = "call.missed"
@@ -359,16 +399,44 @@ class NotificationTracker {
         /** Types that remain in the shade even when their chat is opened, until answered. */
         val WAITING_TYPES = setOf("approval.needed", "input.needed", "call.requested", "phone.changes", TYPE_LEGACY_WAITING)
 
-        /** Types that collapse to a single notification per group room (iOS `RoomHandoffs`). */
+        /** Types that collapse to one notification per conversation (bot + workstreams, chat, or room). */
         val ROOM_COLLAPSE_TYPES = setOf("response.ready", "turn.failed", "background_task.finished")
+        val CONVERSATION_GROUP_TYPES = ROOM_COLLAPSE_TYPES
 
-        /** Stable notification ID for a notification; collapses group-room completions to one per room. */
-        fun notificationIdFor(type: String?, collapseId: String?, threadId: String?, roomId: String?): Int {
+        /** Canonical conversation key shared by a bot's main Bot Chat and all of its workstreams. */
+        fun botConversationKey(profile: String?): String =
+            "bot:${profile.clean()?.lowercase() ?: DirectHostPushWatcher.DEFAULT_PROFILE}"
+
+        /** Resolves the dashboard-independent conversation key for a room, bot (+ workstreams), or regular chat. */
+        fun conversationKeyFor(
+            profile: String?,
+            roomId: String?,
+            sessionIds: Collection<String>,
+            isBotConversation: Boolean,
+        ): String? = when {
+            roomId.clean() != null -> "room:${roomId.clean()!!.lowercase()}"
+            isBotConversation -> botConversationKey(profile)
+            else -> sessionIds.firstNotNullOfOrNull { it.clean() }?.let {
+                "chat:${profile.clean()?.lowercase() ?: DirectHostPushWatcher.DEFAULT_PROFILE}:$it"
+            }
+        }
+
+        /** Stable notification ID; collapses conversation alerts (bot + workstreams, chat, room) to one per conversation. */
+        fun notificationIdFor(
+            type: String?,
+            collapseId: String?,
+            threadId: String?,
+            roomId: String?,
+            conversationKey: String? = null,
+            dashboardId: String? = null,
+        ): Int {
+            val cleanConv = conversationKey.clean()
             val cleanRoom = roomId.clean()
-            val key = if (cleanRoom != null && type in ROOM_COLLAPSE_TYPES) {
-                "room:$cleanRoom"
-            } else {
-                collapseId ?: threadId ?: type ?: "conduit"
+            val dash = dashboardId.clean()?.lowercase()?.let { "$it:" }.orEmpty()
+            val key = when {
+                cleanConv != null && type in CONVERSATION_GROUP_TYPES -> "$dash$cleanConv"
+                cleanRoom != null && type in ROOM_COLLAPSE_TYPES -> "room:$cleanRoom"
+                else -> collapseId ?: threadId ?: type ?: "conduit"
             }
             return key.hashCode() and 0x7fffffff
         }
