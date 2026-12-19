@@ -678,6 +678,12 @@ class ReplySpeaker(
             handler.post {
                 if (status == TextToSpeech.SUCCESS) {
                     ttsReady = true
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(audioUsage)
+                            .build(),
+                    )
                     tts?.setOnUtteranceProgressListener(utteranceListener)
                     val waiting = ArrayList(ttsWaiting); ttsWaiting.clear()
                     waiting.forEach { it(null) }

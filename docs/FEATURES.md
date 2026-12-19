@@ -848,7 +848,8 @@ Because the account is self-managed, the app draws the ringing UI itself:
 a high-priority call notification with a full-screen intent. Where the
 phone refuses a self-managed call (permission denied, registration
 refused, another call already up), that same notification rings the call
-instead, though answering there only opens the chat. Ring rules: a call whose
+instead, and answering there still opens the chat and starts its voice
+conversation while the app process is alive. Ring rules: a call whose
 push is more than 90 seconds old lands as "Missed call from Hermes" at
 once; unanswered calls count as missed after 45 seconds; a call that
 arrives mid-call does not ring; with ringing off you get the ordinary

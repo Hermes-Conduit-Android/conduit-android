@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 fun AppNav(
     app: ConduitApp,
     startSignedIn: Boolean = false,
+    onAnsweredCallClosed: () -> Unit = {},
 ) {
     val connection = app.conduitConnection
     val nav = rememberNavController()
@@ -995,6 +996,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
             )
         }
 
@@ -1029,6 +1031,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 takesShare = true,
             )
         }
@@ -1057,6 +1060,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 takesShare = true,
             )
         }
@@ -1098,6 +1102,7 @@ fun AppNav(
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
+                onAnsweredCallClosed = onAnsweredCallClosed,
                 stored = stored,
             )
         }
@@ -1367,6 +1372,7 @@ private fun ChatRoute(
     botChatOpensWithWork: BotChatOpensWithWork?,
     onConsumeBotChatOpensWithWork: () -> Unit,
     onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
+    onAnsweredCallClosed: () -> Unit = {},
     stored: String? = null,
     takesShare: Boolean = false,
 ) {
@@ -1458,9 +1464,17 @@ private fun ChatRoute(
     // doesn't start it again.
     val waitingCalls by CallVoiceStart.pending.collectAsStateWithLifecycle()
     var answeredCall by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(waitingCalls, stored) {
-        if (stored == null) return@LaunchedEffect
-        CallVoiceStart.take(stored)?.let { answeredCall = it.callId }
+    var answeredCallNonce by remember { mutableStateOf(0L) }
+    LaunchedEffect(waitingCalls, stored, viewModel) {
+        val candidates = buildSet {
+            stored?.takeIf { it.isNotBlank() }?.let(::add)
+            addAll(viewModel.trackedSessionIds())
+        }
+        if (candidates.isEmpty()) return@LaunchedEffect
+        CallVoiceStart.takeMatching(candidates)?.let {
+            answeredCall = it.callId
+            answeredCallNonce++
+        }
     }
     val initialOpenWorkPanel = botChatOpensWithWork?.matches(
         targetProfile = viewModel.activeProfile,
@@ -1482,6 +1496,12 @@ private fun ChatRoute(
                 nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
             },
             answeredCall = answeredCall,
+            answeredCallNonce = answeredCallNonce,
+            onConsumeAnsweredCall = {
+                answeredCall = null
+                answeredCallNonce = 0L
+                onAnsweredCallClosed()
+            },
             onOpenArtifacts = { ids, folder ->
                 nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
             },

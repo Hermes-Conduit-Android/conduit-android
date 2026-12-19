@@ -2,6 +2,7 @@ package app.conduit.android
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -12,6 +13,8 @@ import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import app.conduit.android.calls.ConduitCallManager
+import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
@@ -56,7 +59,7 @@ class MainActivity : FragmentActivity() {
         // edge-to-edge; insets handled in Compose
         enableEdgeToEdge()
 
-        handleIntent(intent)
+        handleIntent(intent, allowLockScreenCall = savedInstanceState == null)
 
         val app = application as ConduitApp
 
@@ -74,7 +77,11 @@ class MainActivity : FragmentActivity() {
                 } else {
                     // Read when the app opens, after any unlock: a sign-in that
                     // was cleared at the lock screen starts at Sign in.
-                    AppNav(app = app, startSignedIn = app.conduitConnection.savedCredentials() != null)
+                    AppNav(
+                        app = app,
+                        startSignedIn = app.conduitConnection.savedCredentials() != null,
+                        onAnsweredCallClosed = ::clearAnsweredCallLockDisplay,
+                    )
                     UpdateInstallPermissionDialog(controller = app.appUpdater)
                 }
             }
@@ -118,11 +125,14 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent)
+        handleIntent(intent, allowLockScreenCall = true)
     }
 
     /** Set by a real stop: only a return from the background arms the quiet window. */
     private var enteredBackground = false
+
+    /** True only while presenting an answered call from Hermes above the lock screen. */
+    private var showingAnsweredCallOverLock = false
 
     /** Any touch or key restarts the backdrop drift's idle pause. */
     override fun onUserInteraction() {
@@ -158,6 +168,9 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         enteredBackground = true
+        if (showingAnsweredCallOverLock && !ConduitCallManager.hasActiveTelecomCall()) {
+            setAnsweredCallLockDisplay(false)
+        }
         val app = application as ConduitApp
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
@@ -186,7 +199,19 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun handleIntent(intent: Intent?) {
+    private fun clearAnsweredCallLockDisplay() {
+        if (showingAnsweredCallOverLock) setAnsweredCallLockDisplay(false)
+    }
+
+    private fun setAnsweredCallLockDisplay(enabled: Boolean) {
+        showingAnsweredCallOverLock = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(enabled)
+            setTurnScreenOn(enabled)
+        }
+    }
+
+    private fun handleIntent(intent: Intent?, allowLockScreenCall: Boolean) {
         if (intent == null) return
         val dataUri = intent.data?.toString()
         if (dataUri != null) {
@@ -229,6 +254,20 @@ class MainActivity : FragmentActivity() {
         if (answeredCall != null) {
             androidx.core.app.NotificationManagerCompat.from(this).cancel(answeredCall)
         }
+        val app = application as? ConduitApp
+        val requestsStartVoice = answeredCall != null &&
+            intent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false)
+        val trustedAnsweredCall = allowLockScreenCall &&
+            requestsStartVoice &&
+            ConduitCallManager.consumeAnsweredCallToken(
+                intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN),
+                answeredCall,
+            )
+        if (trustedAnsweredCall && app?.appLock?.locked?.value != true) {
+            setAnsweredCallLockDisplay(true)
+        } else if (!ConduitCallManager.hasActiveTelecomCall()) {
+            clearAnsweredCallLockDisplay()
+        }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
             val tappedTag = intent.getStringExtra(PushNotifier.EXTRA_NOTIFICATION_TAG)
@@ -242,9 +281,10 @@ class MainActivity : FragmentActivity() {
         // opens its chat's voice too, and hangs the call up when that closes.
         val session = intent.getStringExtra(PushNotifier.EXTRA_SESSION_ID)?.trim()
         if (!session.isNullOrEmpty()) {
-            // Only an answered call (not a missed one, whose tap also names the
-            // notification to take down) carries the connection to end.
-            val startVoice = intent.getBooleanExtra(app.conduit.android.calls.IncomingCalls.EXTRA_START_VOICE, false)
+            // Only a trusted answered call (not a missed one, whose tap also
+            // names the notification to take down, nor an external intent)
+            // starts voice or binds the Telecom connection to end.
+            val startVoice = trustedAnsweredCall
             PushTapBus.set(
                 PushTap(
                     sessionId = session,
