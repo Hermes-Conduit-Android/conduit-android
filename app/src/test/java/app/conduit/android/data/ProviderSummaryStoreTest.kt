@@ -66,7 +66,7 @@ class ProviderSummaryStoreTest {
     fun nullAndBlankDashboardAndProfileUseDefaultBucket() {
         assertEquals("default", ProviderSummaryStore.bucket(null))
         assertEquals("default", ProviderSummaryStore.bucket("  "))
-        assertEquals("summary_default_default", ProviderSummaryStore.key("default", " "))
+        assertEquals("summary_7:default:default", ProviderSummaryStore.key("default", " "))
         ProviderSummaryStore.save(context, null, "  ", sample)
         assertEquals(sample, ProviderSummaryStore.load(context, " ", "default"))
     }
@@ -82,6 +82,18 @@ class ProviderSummaryStoreTest {
         assertTrue(ProviderSummaryStore.load(context, "dash-1", "default").isEmpty())
         assertTrue(ProviderSummaryStore.load(context, "dash-1", "work").isEmpty())
         assertEquals(sample, ProviderSummaryStore.load(context, "dash-2", "default"))
+    }
+
+    @Test
+    fun dashboardBucketsWithUnderscoresDoNotCollide() {
+        val other = listOf(ProviderCatalog.ProviderSummary(id = "anthropic", name = "Anthropic", status = "CONFIGURED"))
+        ProviderSummaryStore.save(context, "foo", "default", sample)
+        ProviderSummaryStore.save(context, "foo_bar", "default", other)
+
+        ProviderSummaryStore.forgetDashboard(context, "foo")
+
+        assertTrue(ProviderSummaryStore.load(context, "foo", "default").isEmpty())
+        assertEquals(other, ProviderSummaryStore.load(context, "foo_bar", "default"))
     }
 
     @Test

@@ -166,11 +166,24 @@ class ProviderCatalogTest {
     }
 
     @Test
-    fun oauthExternalNotSignedInIsConfigured() {
+    fun oauthExternalNotSignedInIsNotConnected() {
         val row = entry(oauth = listOf(oauth("copilot", flow = "external", loggedIn = false))).single()
-        assertEquals(ProviderEntry.Status.CONFIGURED, row.status)
+        assertEquals(ProviderEntry.Status.NOT_CONNECTED, row.status)
         assertEquals(ProviderEntry.AccountAccess.Flow.EXTERNAL, row.account?.flow)
         assertFalse(row.account?.signedIn ?: true)
+    }
+
+    @Test
+    fun declaredButUnsetEnvOnlyIsNotConnectedAndNotCounted() {
+        val rows = entry(
+            env = listOf(
+                env("OPENAI_API_KEY", provider = "openai", isSet = false),
+                env("ANTHROPIC_API_KEY", provider = "anthropic", isSet = true),
+            ),
+        )
+        assertEquals(ProviderEntry.Status.NOT_CONNECTED, rows.single { it.id == "openai" }.status)
+        assertEquals(ProviderEntry.Status.CONFIGURED, rows.single { it.id == "anthropic" }.status)
+        assertEquals(1, ProviderCatalog.credentialCounts(rows).providers)
     }
 
     @Test
@@ -293,6 +306,7 @@ class ProviderCatalogTest {
         val summary = ProviderCatalog.summary(rows)
         val endpointSummary = summary.single { it.id == "endpoint:local" }
         assertEquals("https://api.example.com:8443", endpointSummary.endpointAddress)
+        assertEquals(listOf("OPENAI_API_KEY"), summary.single { it.id == "openai" }.vars)
         val encoded = Json.encodeToString(summary)
         assertFalse(encoded.contains("pool-row-secret-id"))
         assertFalse(encoded.contains("sk-live-secret"))
@@ -325,11 +339,21 @@ class ProviderCatalogTest {
         assertEquals(original.map { it.name }, rebuilt.map { it.name })
         assertEquals(original.map { it.status }, rebuilt.map { it.status })
         assertEquals(original.map { it.key?.state?.name }, rebuilt.map { it.key?.state?.name })
+        assertEquals(
+            original.map { it.key?.keysInUse ?: 0 },
+            rebuilt.map { it.key?.keysInUse ?: 0 },
+        )
+        assertEquals(
+            original.map { it.key?.borrowedOnly ?: false },
+            rebuilt.map { it.key?.borrowedOnly ?: false },
+        )
 
         val anthropic = rebuilt.single { it.id == "anthropic" }
         assertEquals(listOf("ANTHROPIC_API_KEY"), anthropic.key?.savedVars)
         assertTrue(anthropic.key?.sharedRows.orEmpty().isEmpty())
         assertTrue(anthropic.key?.profileRows.orEmpty().isEmpty())
+        assertEquals(ProviderEntry.Status.MAIN_PROFILE_ONLY, anthropic.status)
+        assertEquals(ProviderEntry.KeyAccess.State.MAIN_PROFILE_ONLY, anthropic.key?.state)
         assertEquals(1, anthropic.key?.keysInUse)
 
         val github = rebuilt.single { it.id == "github" }
@@ -341,6 +365,69 @@ class ProviderCatalogTest {
         assertEquals("https://api.example.com", endpoint.endpoint?.address)
         assertEquals("m1", endpoint.endpoint?.model)
         assertTrue(endpoint.endpoint?.hasAPIKey == true)
+    }
+
+
+    @Test
+    fun summaryRoundTripKeepsSharedOwnOldCopyAndBorrowedOnly() {
+        val original = listOf(
+            entry(
+                env = listOf(env("ANTHROPIC_API_KEY", provider = "anthropic", isSet = true)),
+                poolShared = listOf(ProviderPool("anthropic", listOf(poolRow("s1", 1)))),
+                onMainProfile = false,
+            ),
+            entry(
+                env = listOf(env("OPENAI_API_KEY", provider = "openai", isSet = true)),
+                poolProfile = listOf(ProviderPool("openai", listOf(poolRow("o1", 1)))),
+                onMainProfile = false,
+            ),
+            entry(
+                env = listOf(env("ANTHROPIC_API_KEY", provider = "anthropic")),
+                poolProfile = listOf(
+                    ProviderPool(
+                        "anthropic",
+                        listOf(poolRow("old", 1, label = ProviderEntry.SHARED_KEY_LABEL)),
+                    ),
+                ),
+                onMainProfile = false,
+            ),
+            entry(
+                env = listOf(
+                    env(
+                        "HERMES_API_KEY",
+                        provider = "nous",
+                        isSet = true,
+                        profiles = listOf(
+                            EnvProviderProfile(provider = "openrouter", providerLabel = null, url = null, primary = false),
+                        ),
+                    ),
+                ),
+            ),
+        ).flatten()
+
+        val rebuilt = ProviderCatalog.entriesFromSummary(ProviderCatalog.summary(original), onMainProfile = false)
+
+        assertEquals(
+            listOf(
+                ProviderEntry.Status.SHARED_KEY,
+                ProviderEntry.Status.OWN_KEY,
+                ProviderEntry.Status.OLD_COPY,
+                ProviderEntry.Status.CONFIGURED,
+            ),
+            rebuilt.map { it.status },
+        )
+        assertEquals(
+            listOf(
+                ProviderEntry.KeyAccess.State.SHARED,
+                ProviderEntry.KeyAccess.State.OWN,
+                ProviderEntry.KeyAccess.State.OLD_COPY,
+                ProviderEntry.KeyAccess.State.NONE,
+            ),
+            rebuilt.map { it.key?.state },
+        )
+        assertEquals(listOf(2, 2, 1, 0), rebuilt.map { it.key?.keysInUse })
+        assertEquals(listOf(false, false, false, true), rebuilt.map { it.key?.borrowedOnly })
+        assertTrue(rebuilt.all { it.key?.sharedRows.orEmpty().isEmpty() && it.key?.profileRows.orEmpty().isEmpty() })
     }
 
     @Test

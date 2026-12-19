@@ -601,21 +601,31 @@ data class ProviderEntry(
         val signedInCount: Int = 0,
         val profileSignedInCount: Int = 0,
         val onMainProfile: Boolean = true,
+        /** Cached display values from [ProviderCatalog.ProviderSummary]; pool rows stay empty there. */
+        val summaryState: State? = null,
+        val summaryKeysInUse: Int? = null,
+        val summaryBorrowedOnly: Boolean? = null,
     ) {
         val removableVars: List<String> get() = savedVars.filterNot { it in heldVars }
         val sharedIDs: Set<String> get() = sharedRows.mapTo(mutableSetOf()) { it.id }
         val ownRows: List<PoolRow>
-            get() = profileRows.filter { it.id !in sharedIDs && it.source !in savedVars.map { v -> "env:$v" } }
+            get() {
+                val sharedIds = sharedIDs
+                val envSources = savedVars.mapTo(mutableSetOf()) { "env:$it" }
+                return profileRows.filter { it.id !in sharedIds && it.source !in envSources }
+            }
         val oldCopy: Boolean
-            get() = profileRows.firstOrNull()?.let { it.id !in sharedIDs && it.label == SHARED_KEY_LABEL } ?: false
+            get() = ownRows.any { it.label == SHARED_KEY_LABEL }
         val mainProfileOnly: Boolean
-            get() = onMainProfile && sharedRows.isEmpty() && profileRows.isEmpty() && savedVars.isNotEmpty()
-        val keysInUse: Int get() = sharedRows.size + ownRows.size + savedVars.size
+            get() = onMainProfile && sharedRows.isEmpty() && ownRows.isEmpty() && savedVars.isNotEmpty()
+        val keysInUse: Int
+            get() = summaryKeysInUse ?: (sharedRows.size + ownRows.size + savedVars.size)
         val signInsInUse: Int get() = signedInCount
         val borrowedOnly: Boolean
-            get() = savedVars.isEmpty() && sharedRows.isEmpty() && ownRows.isEmpty() && heldVars.isNotEmpty()
+            get() = summaryBorrowedOnly
+                ?: (savedVars.isEmpty() && sharedRows.isEmpty() && ownRows.isEmpty() && heldVars.isNotEmpty())
         val state: State
-            get() = when {
+            get() = summaryState ?: when {
                 sharedRows.isNotEmpty() -> State.SHARED
                 oldCopy -> State.OLD_COPY
                 ownRows.isNotEmpty() -> State.OWN
@@ -731,12 +741,9 @@ object ProviderCatalog {
                     ProviderEntry.KeyAccess.State.OWN -> ProviderEntry.Status.OWN_KEY
                     ProviderEntry.KeyAccess.State.OLD_COPY -> ProviderEntry.Status.OLD_COPY
                     ProviderEntry.KeyAccess.State.MAIN_PROFILE_ONLY -> ProviderEntry.Status.MAIN_PROFILE_ONLY
-                    ProviderEntry.KeyAccess.State.NONE -> when {
-                        savedVars.isEmpty() && heldVars.isEmpty() && vars.isEmpty() &&
-                            sharedRows.isEmpty() && profileRows.isEmpty() && oauthRow == null ->
-                            ProviderEntry.Status.NOT_CONNECTED
-                        else -> ProviderEntry.Status.CONFIGURED
-                    }
+                    ProviderEntry.KeyAccess.State.NONE ->
+                        if (savedVars.isNotEmpty() || heldVars.isNotEmpty()) ProviderEntry.Status.CONFIGURED
+                        else ProviderEntry.Status.NOT_CONNECTED
                 }
             }
             ProviderEntry(
@@ -788,6 +795,7 @@ object ProviderCatalog {
         val name: String,
         val status: String,
         val keyState: String? = null,
+        val vars: List<String> = emptyList(),
         val savedVars: List<String> = emptyList(),
         val heldVars: List<String> = emptyList(),
         val borrowedOnly: Boolean = false,
@@ -808,6 +816,7 @@ object ProviderCatalog {
             name = entry.name,
             status = entry.status.name,
             keyState = entry.key?.state?.name,
+            vars = entry.key?.vars.orEmpty(),
             savedVars = entry.key?.savedVars.orEmpty(),
             heldVars = entry.key?.heldVars.orEmpty(),
             borrowedOnly = entry.key?.borrowedOnly ?: false,
@@ -831,9 +840,9 @@ object ProviderCatalog {
         summary.map { row ->
             val status = ProviderEntry.Status.entries.firstOrNull { it.name == row.status }
                 ?: ProviderEntry.Status.NOT_CONNECTED
-            val key = row.keyState?.let {
+            val key = row.keyState?.let { rawState ->
                 ProviderEntry.KeyAccess(
-                    vars = row.savedVars,
+                    vars = row.vars,
                     savedVars = row.savedVars,
                     heldVars = row.heldVars,
                     signupUrl = row.signupUrl,
@@ -841,6 +850,9 @@ object ProviderCatalog {
                     signedInCount = row.signInsInUse,
                     profileSignedInCount = if (onMainProfile) row.signInsInUse else 0,
                     onMainProfile = onMainProfile,
+                    summaryState = ProviderEntry.KeyAccess.State.entries.firstOrNull { it.name == rawState },
+                    summaryKeysInUse = row.keysInUse,
+                    summaryBorrowedOnly = row.borrowedOnly,
                 )
             }
             val account = row.accountFlow?.let { flow ->
@@ -884,8 +896,12 @@ object ProviderSummaryStore {
     fun bucket(dashboardId: String?): String =
         dashboardId?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
 
-    fun key(bucket: String, profile: String): String =
-        "summary_" + bucket + "_" + (profile.trim().takeIf { it.isNotEmpty() } ?: "default")
+    fun key(bucketId: String, profile: String): String {
+        val dash = bucket(bucketId)
+        return "summary_${dash.length}:$dash:${
+            profile.trim().takeIf { it.isNotEmpty() } ?: "default"
+        }"
+    }
 
     fun encode(summaries: List<ProviderCatalog.ProviderSummary>): String = json.encodeToString(summaries)
 
@@ -909,7 +925,8 @@ object ProviderSummaryStore {
 
     fun forgetDashboard(context: Context, dashboardId: String?) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val prefix = "summary_" + bucket(dashboardId) + "_"
+        val dash = bucket(dashboardId)
+        val prefix = "summary_${dash.length}:$dash:"
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith(prefix) }.forEach { edit.remove(it) }
         edit.apply()
