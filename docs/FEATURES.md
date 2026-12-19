@@ -343,8 +343,18 @@ instead.
 
 ### Selective notification auto-dismissal
 
-Opening Conduit does not sweep the notification shade; notifications are
-dismissed only when you view or act on the specific thread they belong to:
+While Conduit is open and unlocked in the foreground, incoming push and Direct
+Connection notifications for the active dashboard stay quiet (matching iOS) so
+replies from the main bot, worker bots, and finished tasks never interrupt you
+in-app; alerts for other dashboards, incoming calls, and explicit test
+notifications still deliver. When Conduit is in the background, replies,
+failures, and finished tasks from the same conversation collapse into a single
+Android `MessagingStyle` notification that stacks recent messages instead of
+posting separate notifications (with each bot's workstreams grouped into its
+main Bot Chat and counted as one conversation, while actionable approvals and
+questions remain separate so inline actions stay intact). Opening Conduit does
+not sweep earlier notifications already in the shade; those are dismissed only
+when you view or act on the specific thread they belong to:
 
 - **Chats and missed calls:** opening a chat (or marking it Done) clears its
   delivered reply, failure, and missed-call notifications for that chat while
@@ -381,7 +391,10 @@ quiet **Turn progress** channel (`turn_progress`, low importance, no badge)
 shows what Hermes is doing (`Thinking`, `Writing`, coarse tool categories like
 `Running a command` or `Searching the web`, `Waiting for your approval`, or
 `Waiting for your answer`), a live elapsed timer, tool count, and context window
-progress bar.
+progress bar whenever Conduit is in the background (while Conduit is open and
+unlocked in the foreground, running turns stay tracked silently and publish as
+soon as you leave the app, and turns that finish in-app do not post a
+`Finished` notification).
 
 - Tapping the notification (or its **Review** / **Open chat** action while
   waiting on you) opens that chat directly.

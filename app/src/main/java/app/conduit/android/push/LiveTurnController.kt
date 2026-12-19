@@ -58,6 +58,7 @@ class LiveTurnController(
     private val requestActiveSessions: suspend (profile: String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineContext = Dispatchers.IO,
+    private val isAppInForeground: () -> Boolean = { false },
 ) {
     private class TrackedTurn(
         val key: String,
@@ -65,6 +66,7 @@ class LiveTurnController(
         var attributes: TurnProgressAttributes,
         var state: TurnProgressState,
         var seq: Long = 0L,
+        var posted: Boolean = false,
         var heldJob: Job? = null,
         var expireJob: Job? = null,
     ) {
@@ -143,9 +145,9 @@ class LiveTurnController(
             val resolvedLink = linkId.clean() ?: primaryId.clean() ?: clean.first()
             val turnKey = turnKeyFor(resolvedLink, profile, dashboardId)
             val notificationId = notificationIdFor(turnKey)
+            val foreground = isAppInForeground()
             val toCancel = matchingKeysLocked(clean, includeFinished = true)
-                .mapNotNull { removeTurnLocked(it)?.notificationId }
-                .filter { it != notificationId }
+                .mapNotNull { removeTurnLocked(it)?.takeIf { r -> if (foreground) r.posted else r.notificationId != notificationId }?.notificationId }
                 .distinct()
             val attrs = TurnProgressAttributes(
                 chatTitle = title.clean() ?: "Hermes",
@@ -157,7 +159,6 @@ class LiveTurnController(
                 dashboardId = dashboardId.clean(),
             )
             val entry = TrackedTurn(turnKey, notificationId, attrs, TurnProgressState())
-            turns[turnKey] = entry
             for (event in replayed) {
                 if (event is StreamEvent.TitleChanged) {
                     event.title.clean()?.let { entry.attributes = entry.attributes.copy(chatTitle = it) }
@@ -168,14 +169,16 @@ class LiveTurnController(
                 entry.state = next
                 if (next.phase.isFinished) break
             }
+            if (toCancel.isNotEmpty()) enqueueOpLocked(NotifyOp.Cancel(toCancel))
+            if (foreground && !entry.isRunning) return
+            turns[turnKey] = entry
             if (entry.isRunning) {
                 throttle.started(turnKey, entry.state, now)
                 scheduleExpireLocked(entry, LiveTurnProgressReducer.STALE_AFTER_MS)
             } else {
                 scheduleExpireLocked(entry, LiveTurnProgressReducer.DISMISS_AFTER_END_MS)
             }
-            if (toCancel.isNotEmpty()) enqueueOpLocked(NotifyOp.Cancel(toCancel))
-            enqueueOpLocked(NotifyOp.Post(entry.toPost()))
+            if (!foreground) postNowLocked(entry)
         }
     }
 
@@ -202,24 +205,18 @@ class LiveTurnController(
                 val next = LiveTurnProgressReducer.apply(event, entry.state, now) ?: continue
                 entry.state = next
                 if (next.phase.isFinished) {
-                    enqueueOpLocked(NotifyOp.Post(finishLocked(entry, next)))
+                    finishOrDropLocked(entry, next)
                 } else {
                     absences.forget(key)
                     scheduleExpireLocked(entry, LiveTurnProgressReducer.STALE_AFTER_MS)
-                    when (val decision = throttle.offer(next, key, now)) {
-                        LiveTurnUpdateThrottle.Decision.Now -> {
-                            entry.heldJob?.cancel()
-                            entry.heldJob = null
-                            enqueueOpLocked(NotifyOp.Post(entry.toPost()))
-                        }
-                        is LiveTurnUpdateThrottle.Decision.At -> {
-                            if (entry.heldJob == null) {
-                                val waitMs = (decision.dueMs - now).coerceAtLeast(0L)
-                                entry.heldJob = scope.launch {
-                                    delay(waitMs)
-                                    sendHeld(entry)
-                                }
-                            }
+                    if (isAppInForeground()) {
+                        entry.heldJob?.cancel()
+                        entry.heldJob = null
+                    } else when (val decision = throttle.offer(next, key, now)) {
+                        LiveTurnUpdateThrottle.Decision.Now -> postNowLocked(entry)
+                        is LiveTurnUpdateThrottle.Decision.At -> if (entry.heldJob == null) {
+                            val waitMs = (decision.dueMs - now).coerceAtLeast(0L)
+                            entry.heldJob = scope.launch { delay(waitMs); sendHeld(entry) }
                         }
                     }
                 }
@@ -228,18 +225,44 @@ class LiveTurnController(
     }
 
     /** Flushes every throttled update immediately (called when the app moves to background). */
-    fun flushHeld() {
-        val now = clock()
-        synchronized(lock) {
-            for (entry in turns.values) {
-                if (!entry.isRunning || !throttle.holds(entry.key)) continue
+    fun flushHeld() = synchronized(lock) {
+        if (!isAppInForeground()) publishRunningLocked(clock(), includeUnposted = false)
+    }
+
+    /** Hides ongoing turn notifications while Conduit is in front and publishes running turns on backgrounding. */
+    fun onForegroundChanged(inForeground: Boolean) = synchronized(lock) {
+        if (inForeground) {
+            val toCancel = turns.values.filter { it.isRunning }.mapNotNull { entry ->
                 entry.heldJob?.cancel()
                 entry.heldJob = null
-                val dueState = throttle.due(entry.key, now) ?: continue
-                entry.state = dueState
-                enqueueOpLocked(NotifyOp.Post(entry.toPost()))
+                throttle.forget(entry.key)
+                if (!entry.posted) return@mapNotNull null
+                entry.posted = false
+                entry.seq += 1L
+                entry.notificationId
             }
+            if (toCancel.isNotEmpty()) enqueueOpLocked(NotifyOp.Cancel(toCancel))
+        } else if (isEnabled() && !isAppInForeground()) {
+            publishRunningLocked(clock(), includeUnposted = true)
         }
+    }
+
+    private fun publishRunningLocked(now: Long, includeUnposted: Boolean) {
+        for (entry in turns.values) {
+            if (!entry.isRunning) continue
+            val held = throttle.holds(entry.key)
+            if (!held && (!includeUnposted || entry.posted)) continue
+            if (held) throttle.due(entry.key, now)?.let { entry.state = it }
+            if (includeUnposted) throttle.started(entry.key, entry.state, now)
+            postNowLocked(entry)
+        }
+    }
+
+    private fun postNowLocked(entry: TrackedTurn) {
+        entry.heldJob?.cancel()
+        entry.heldJob = null
+        entry.posted = true
+        enqueueOpLocked(NotifyOp.Post(entry.toPost()))
     }
 
     /**
@@ -281,7 +304,7 @@ class LiveTurnController(
             }
             for (entry in over) {
                 val done = LiveTurnProgressReducer.finished(entry.state, TurnPhase.DONE, nowMs = null)
-                enqueueOpLocked(NotifyOp.Post(finishLocked(entry, done)))
+                finishOrDropLocked(entry, done)
             }
         }
         return confirmationNeeded
@@ -349,14 +372,22 @@ class LiveTurnController(
 
     private suspend fun sendHeld(entry: TrackedTurn) {
         val self = coroutineContext[Job]
-        val now = clock()
         synchronized(lock) {
             if (turns[entry.key] !== entry || !entry.isRunning || entry.heldJob !== self) return
             entry.heldJob = null
-            val dueState = throttle.due(entry.key, now) ?: return
-            entry.state = dueState
-            enqueueOpLocked(NotifyOp.Post(entry.toPost()))
+            if (isAppInForeground()) return
+            entry.state = throttle.due(entry.key, clock()) ?: return
+            postNowLocked(entry)
         }
+    }
+
+    private fun finishOrDropLocked(entry: TrackedTurn, finalState: TurnProgressState) {
+        if (!isAppInForeground()) {
+            entry.posted = true
+            enqueueOpLocked(NotifyOp.Post(finishLocked(entry, finalState)))
+            return
+        }
+        if (removeTurnLocked(entry.key)?.posted == true) enqueueOpLocked(NotifyOp.Cancel(listOf(entry.notificationId)))
     }
 
     private fun finishLocked(entry: TrackedTurn, finalState: TurnProgressState): PendingPost {
@@ -376,7 +407,9 @@ class LiveTurnController(
             val self = coroutineContext[Job]
             synchronized(lock) {
                 if (turns[entry.key] !== entry || entry.expireJob !== self) return@launch
-                removeTurnLocked(entry.key)?.notificationId?.let { enqueueOpLocked(NotifyOp.Cancel(listOf(it))) }
+                removeTurnLocked(entry.key)?.takeIf { it.posted }?.notificationId?.let {
+                    enqueueOpLocked(NotifyOp.Cancel(listOf(it)))
+                }
             }
         }
     }
@@ -461,10 +494,12 @@ class LiveTurnController(
                     if (remaining <= 0L) {
                         add(item.notificationId)
                     } else if (key !in turns) {
-                        val entry = TrackedTurn(key, item.notificationId, attrs, state)
+                        val hideOngoing = !state.phase.isFinished && isAppInForeground()
+                        val entry = TrackedTurn(key, item.notificationId, attrs, state, posted = !hideOngoing)
                         turns[key] = entry
                         if (entry.isRunning) throttle.started(key, state, now)
                         scheduleExpireLocked(entry, remaining)
+                        if (hideOngoing) add(item.notificationId)
                     }
                 }
             }
