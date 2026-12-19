@@ -79,13 +79,13 @@ class PhoneSyncController(
     )
 
     val calendarSource = CalendarContractPhoneSource(context, remindersSource)
-    val alarmSource = AndroidPhoneAlarmSource(context, storage)
+    val alarmSource = AndroidPhoneAlarmSource(context, storage, isForeground = isForeground)
     val statusSource = AndroidPhoneStatusSource(context)
     val focusStore = PhoneFocusStore(context, storage, now)
     val contactsSource = AndroidContactsPhoneSource(context)
     val shortcutRunner = AndroidShortcutRunner(context = context, isForeground = isForeground)
 
-    private var exactAlarmWasAuthorized = alarmSource.authorized
+    private var exactAlarmWasAuthorized = alarmSource.canScheduleExactAlarms
 
     private val deletionMutex = Mutex()
     private val pendingDeletionsLock = Any()
@@ -138,6 +138,7 @@ class PhoneSyncController(
 
     val prompts: StateFlow<List<PhoneChangePrompt>> get() = engine.prompts
     val autoAdded: StateFlow<PhoneAutoAdded?> get() = engine.autoAdded
+    val changeError: StateFlow<PhoneChangeFailure?> get() = engine.changeError
     val preferences: StateFlow<PhoneSyncPreferences> get() = engine.preferences
     val sharingSession: Int get() = engine.sharingSession
 
@@ -179,7 +180,7 @@ class PhoneSyncController(
         focus = focusStore.currentSnapshot(),
         manualFocus = focusStore.manualSnapshot(),
         systemDndActive = focusStore.isSystemDndActive(),
-        canScheduleExactAlarms = alarmSource.authorized,
+        canScheduleExactAlarms = alarmSource.canScheduleExactAlarms,
     )
 
     private fun syncUi(reloadCalendars: Boolean = false) {
@@ -189,7 +190,7 @@ class PhoneSyncController(
     }
 
     fun refreshUiState() {
-        val nowAuthorized = alarmSource.authorized
+        val nowAuthorized = alarmSource.canScheduleExactAlarms
         if (nowAuthorized && !exactAlarmWasAuthorized) alarmSource.rescheduleAll(now())
         exactAlarmWasAuthorized = nowAuthorized
         syncUi(reloadCalendars = true)
@@ -371,6 +372,7 @@ class PhoneSyncController(
     }
 
     fun dismissAutoAdded(added: PhoneAutoAdded? = null) = engine.dismissAutoAdded(added)
+    fun dismissChangeError(error: PhoneChangeFailure? = null) = engine.dismissChangeError(error)
 
     suspend fun applyPulseApproval(changeId: String, kind: PhoneChange.Kind, sharing: Int): PhoneSyncOutcome {
         engine.approveFromCard(changeId, kind, sharing)

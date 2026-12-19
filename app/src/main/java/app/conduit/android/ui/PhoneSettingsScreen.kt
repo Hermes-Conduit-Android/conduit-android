@@ -373,7 +373,7 @@ fun PhoneSettingsScreen(
                     SectionCard(title = tr("Changes from Hermes")) {
                         SettingsToggleRow(
                             title = tr("Add without asking"),
-                            subtitle = tr("New events, reminders, alarms, and timers go in right away with an Undo banner. Updates, cancellations, and deletions always ask."),
+                            subtitle = tr("New events, reminders, and alarms go in right away with an Undo banner; timers start in your Clock app while Conduit is open. Updates, cancellations, and deletions always ask."),
                             icon = Icons.Rounded.AutoAwesome, iconTint = ConduitColors.Accent, checked = draft.autoAdd,
                             onCheckedChange = { applyChoices(draft.copy(autoAdd = it)) },
                         )
@@ -438,11 +438,25 @@ fun PhoneSettingsScreen(
                 SectionCard(title = tr("Alarms and timers")) {
                     SettingsToggleRow(
                         title = tr("Let Hermes set alarms and timers"),
-                        subtitle = tr("Hermes sees only alarms Conduit set and always asks before cancelling one."),
+                        subtitle = tr("Timers run in your Android Clock app. Hermes sees only alarms Conduit set and always asks before cancelling one."),
                         icon = Icons.Rounded.Alarm, iconTint = ConduitColors.Attention,
                         checked = draft.alarms, onCheckedChange = { applyChoices(draft.copy(alarms = it)) },
                     )
                     if (draft.alarms) {
+                        val hasClock = remember(ui.canScheduleExactAlarms, ui.syncState.lastAttemptMillis) { controller.alarmSource.hasSystemTimerApp }
+                        val canShowTimers = remember(ui.canScheduleExactAlarms, ui.syncState.lastAttemptMillis) { controller.alarmSource.canShowSystemTimers }
+                        if (!hasClock) {
+                            Column(Modifier.padding(14.dp)) {
+                                SettingsNoticeBanner(message = tr("No Clock app on this phone can handle timers."))
+                            }
+                        } else if (canShowTimers) {
+                            ConduitHairlineDivider()
+                            PhoneServiceListRow(
+                                title = tr("Timers"),
+                                subtitle = tr("Managed in your Android Clock app."),
+                                trailing = { TextButton(onClick = { controller.alarmSource.openSystemTimers() }) { Text(tr("Clock"), color = ConduitColors.Accent) } },
+                            )
+                        }
                         if (!ui.canScheduleExactAlarms) {
                             Column(Modifier.padding(14.dp)) {
                                 SettingsNoticeBanner(
