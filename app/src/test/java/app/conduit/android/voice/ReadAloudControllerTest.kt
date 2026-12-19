@@ -1,0 +1,209 @@
+package app.conduit.android.voice
+
+import android.app.Application
+import app.conduit.android.data.VoiceBackend
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ReadAloudControllerTest {
+    private class RecordingStream(
+        private val appended: MutableList<String>,
+        private val finishes: MutableList<Boolean>,
+    ) : VoiceSpeechStream {
+        override suspend fun append(text: String) { appended += text }
+        override suspend fun finish(): Boolean { finishes += true; return true }
+        override fun cancel() {}
+    }
+
+    private fun controller(
+        app: Application,
+        appended: MutableList<String>,
+        finishes: MutableList<Boolean>,
+    ): ReadAloudController {
+        val prefs = VoicePrefs(app)
+        prefs.readRepliesAloud = true
+        prefs.speechOutput = VoiceSpeechOutput.Hermes
+        return ReadAloudController(app, prefs) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf()
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Boolean,
+                ) = RecordingStream(appended, finishes)
+            }
+        }
+    }
+
+    @Test fun `streaming reply appends text deltas and finishes once`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello", complete = false)
+            controller.readReplyUpdate("m1", "Hello world", complete = false)
+            controller.readReplyUpdate("m1", "Hello world!", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello", " world", "!"), appended)
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `auto read ignores media only replies and held microphone`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        controller.microphoneIsHeld = { true }
+        try {
+            controller.readReplyUpdate("media", "MEDIA:/tmp/photo.png", complete = false)
+            controller.readReplyUpdate("held", "Hello", complete = false)
+            ShadowLooper.idleMainLooper()
+            assertEquals(emptyList<String>(), appended)
+            assertFalse(finishes.isNotEmpty())
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `rebindMessageId transfers active state without restarting`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("live-1", "Hello", complete = false)
+            ShadowLooper.idleMainLooper()
+            assertEquals(true, controller.isActive("live-1"))
+            controller.rebindMessageId("live-1", "srv-99")
+            assertFalse(controller.isActive("live-1"))
+            assertEquals(true, controller.isActive("srv-99"))
+            assertEquals("srv-99", controller.nowReading?.messageId)
+            controller.readReplyUpdate("srv-99", "Hello world", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello", " world"), appended)
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `cancelAutoRead only stops the owning auto read`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello", complete = false)
+            ShadowLooper.idleMainLooper()
+            controller.cancelAutoRead("other")
+            assertEquals(true, controller.isActive("m1"))
+            controller.cancelAutoRead("m1")
+            assertFalse(controller.isActive("m1"))
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `chunked auto read filters split action markers consistently`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello. *sets down", complete = false)
+            controller.readReplyUpdate("m1", "Hello. *sets down the gavel* Goodbye.", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals("Hello. Goodbye.", appended.joinToString(""))
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `automatic streaming preserves active manual playback`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = VoicePrefs(app)
+        prefs.readRepliesAloud = true
+        prefs.speechOutput = VoiceSpeechOutput.Hermes
+        val opened = mutableListOf<String>()
+        var cancelledManual = false
+        val pendingFinish = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = ReadAloudController(app, prefs) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf()
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput,
+                    fallsBackToOnDevice: Boolean,
+                    onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit,
+                    onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream,
+                    hasStartedPlayback: (() -> Boolean)?,
+                    onDiscardPendingAudio: () -> Boolean,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) { opened += text }
+                    override suspend fun finish(): Boolean = pendingFinish.await()
+                    override fun cancel() { cancelledManual = true }
+                }
+            }
+        }
+        try {
+            // Manual playback of reply A from its speaker button (autoId is null).
+            controller.toggle("reply-a", "Manual reply A.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(true, controller.isActive("reply-a"))
+
+            // First partial update for reply B must not interrupt manual reply A.
+            controller.readReplyUpdate("reply-b", "Streaming reply B", complete = false)
+            controller.readReplyUpdate("reply-b", "Streaming reply B done.", complete = true)
+            ShadowLooper.idleMainLooper()
+
+            assertEquals(true, controller.isActive("reply-a"))
+            assertFalse(controller.isActive("reply-b"))
+            assertFalse(cancelledManual)
+            assertEquals(listOf("Manual reply A."), opened)
+        } finally {
+            pendingFinish.complete(false)
+            controller.release()
+        }
+    }
+
+    @Test fun `chunked auto read suppresses split media tag starting in first update`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(app, appended, finishes)
+        try {
+            controller.readReplyUpdate("m1", "Hello. MEDIA:/tmp/", complete = false)
+            controller.readReplyUpdate("m1", "Hello. MEDIA:/tmp/photo.png\nDone.", complete = true)
+            ShadowLooper.idleMainLooper()
+            val spoken = appended.joinToString("")
+            assertFalse(spoken.contains("photo.png"))
+            assertFalse(spoken.contains("MEDIA"))
+            assertEquals("Hello. \nDone.", spoken)
+            assertEquals(1, finishes.size)
+        } finally {
+            controller.release()
+        }
+    }
+}

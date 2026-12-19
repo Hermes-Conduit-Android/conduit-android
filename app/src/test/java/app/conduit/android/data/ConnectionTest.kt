@@ -52,6 +52,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -873,18 +874,19 @@ class ConnectionTest {
 
         val reconnected = async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
 
-        // Enqueue reconnect responses before closing so the fast retry never races the queue.
-        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
-        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login again
+        // Enqueue reconnect response: cached password cookie mints a fresh ticket in 1 RTT.
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T2"}""")) // fresh ticket
         val secondWs = FakeServer(respond = autoRespond())
         enqueueWs(secondWs)
 
+        val requestsBefore = server.requestCount
         // server drops the socket
         firstWs.closeServerSocket()
 
         withTimeout(5_000) { reconnected.await() }
         assertEquals(SocketState.Open, conn.state.value)
+        // Only the ws-ticket POST and the WebSocket upgrade hit the server.
+        assertEquals(requestsBefore + 2, server.requestCount)
     }
 
     @Test
@@ -956,9 +958,11 @@ class ConnectionTest {
         val conn = connection(delays = { 10 })
         conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
 
-        // drop; on reconnect, login now fails 401 -> BadCredentials stops loop
-        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
-        server.enqueue(MockResponse().setResponseCode(401)) // reconnect login fails
+        // drop; cached cookie is rejected (401), login with cached provider fails 401,
+        // re-probe sees the same provider -> BadCredentials stops loop.
+        server.enqueue(MockResponse().setResponseCode(401)) // ws-ticket rejects stale cookie
+        server.enqueue(MockResponse().setResponseCode(401)) // login fails
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // re-probe same provider
         firstWs.closeServerSocket()
 
         withTimeout(5_000) { while (conn.lastError.value !is AuthError.BadCredentials) delay(10) }
@@ -3187,6 +3191,143 @@ class ConnectionTest {
         } finally {
             runCatching { serverB.shutdown() }
         }
+    }
+
+    // --- slow-connection speedups ---
+
+    private inner class PasswordFixture(
+        val paths: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val sockets: CopyOnWriteArrayList<FakeServer> = CopyOnWriteArrayList(),
+        val cookies: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val loginProviders: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        val providers: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+        val logins: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+        val tickets: ConcurrentLinkedQueue<MockResponse> = ConcurrentLinkedQueue(),
+    ) {
+        suspend fun reconnect(conn: Connection) {
+            paths.clear(); loginProviders.clear()
+            val rec = scope.async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+            sockets.last().closeServerSocket()
+            withTimeout(5_000) { rec.await() }
+        }
+    }
+
+    private fun installPasswordFixture(defaultProvider: String = "basic"): PasswordFixture = PasswordFixture().also { fx ->
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()).also(fx.sockets::add))
+                fx.paths += path
+                return when {
+                    path.startsWith("/api/auth/providers") -> fx.providers.poll()
+                        ?: MockResponse().setBody("""{"providers":[{"name":"$defaultProvider","supports_password":true}]}""")
+                    path.startsWith("/auth/password-login") -> {
+                        fx.loginProviders += Json.parseToJsonElement(request.body.readUtf8()).jsonObject["provider"]!!.jsonPrimitive.content
+                        fx.logins.poll() ?: MockResponse().addHeader("Set-Cookie", "hermes_session=s1; Path=/")
+                    }
+                    path.startsWith("/api/auth/ws-ticket") -> {
+                        fx.cookies += request.getHeader("Cookie").orEmpty()
+                        fx.tickets.poll() ?: MockResponse().setBody("""{"ticket":"T-ok"}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `resumeSaved connects immediately without waiting for backoff delay`() = runBlocking {
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 60_000L })
+        conn.resumeSaved(tokenCreds())
+        withTimeout(2_000) { conn.state.first { it == SocketState.Open } }
+        assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
+    fun `password reconnect reuses and rotates cookies then clears on signOut`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        val creds = Credentials(baseUrl(), AuthMode.Password("u", "p"), "default")
+        conn.signIn(creds)
+        assertEquals(listOf("/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s1", fx.cookies.last())
+
+        // First reconnect: 1 RTT and server rotates cookie to s2; second sends rotated s2.
+        fx.tickets += MockResponse().setBody("""{"ticket":"T2"}""").addHeader("Set-Cookie", "hermes_session=s2; Path=/")
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s1", fx.cookies.last())
+
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket"), fx.paths)
+        assertEquals("hermes_session=s2", fx.cookies.last())
+
+        // Sign out clears cached cookies: next sign-in performs full 3 RTTs again.
+        conn.signOut(); fx.paths.clear()
+        conn.signIn(creds)
+        assertEquals(listOf("/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+    }
+
+    @Test
+    fun `password reconnect falls back on 401 and reprobes on provider refusal`() = runBlocking {
+        val fx = installPasswordFixture(defaultProvider = "old-auth")
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl(), AuthMode.Password("u", "p"), "default"))
+
+        // 1) Stale cookie 401 -> falls back directly to cached provider login (no providers GET).
+        fx.tickets += MockResponse().setResponseCode(401)
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket", "/auth/password-login", "/api/auth/ws-ticket"), fx.paths)
+        assertEquals(listOf("old-auth"), fx.loginProviders)
+
+        // 2) Stale cookie 401 + cached provider refused -> re-probes (surviving transient 502) and uses new provider.
+        fx.tickets += MockResponse().setResponseCode(401)
+        fx.logins += MockResponse().setResponseCode(401)
+        fx.providers += MockResponse().setResponseCode(502)
+        fx.providers += MockResponse().setBody("""{"providers":[{"name":"new-auth","supports_password":true}]}""")
+        fx.reconnect(conn)
+        assertEquals(
+            listOf("/api/auth/ws-ticket", "/auth/password-login", "/api/auth/providers", "/api/auth/providers", "/auth/password-login", "/api/auth/ws-ticket"),
+            fx.paths,
+        )
+        assertEquals(listOf("old-auth", "new-auth"), fx.loginProviders)
+    }
+
+    @Test
+    fun `password reconnect preserves cached cookies on rate limit`() = runBlocking {
+        val fx = installPasswordFixture()
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl(), AuthMode.Password("u", "p"), "default"))
+
+        fx.tickets += MockResponse().setResponseCode(429)
+        fx.reconnect(conn)
+        assertEquals(listOf("/api/auth/ws-ticket", "/api/auth/ws-ticket"), fx.paths)
+    }
+
+    @Test
+    fun `sessions fetches chat and cron pages in parallel and keeps chats when cron fails`() = runBlocking {
+        val chatArrived = CompletableDeferred<Unit>()
+        val cronArrived = CompletableDeferred<Unit>()
+        val ws = FakeServer(respond = autoRespond())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(ws)
+                if (!path.startsWith("/api/profiles/sessions")) return MockResponse().setResponseCode(404)
+                val isCron = path.contains("source=cron")
+                (if (isCron) cronArrived else chatArrived).complete(Unit)
+                // Both requests must be in flight together or this times out.
+                runBlocking { withTimeout(3_000) { (if (isCron) chatArrived else cronArrived).await() } }
+                return if (isCron) MockResponse().setResponseCode(500).setBody("""{"detail":"cron down"}""")
+                else MockResponse().setBody("""{"sessions":[{"id":"chat-1","profile":"default","message_count":1,"title":"Hello","source":"desktop"}]}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val result = withTimeout(5_000) { conn.sessions() }
+        assertEquals(listOf("chat-1"), result.map { it.id })
     }
 
     companion object {

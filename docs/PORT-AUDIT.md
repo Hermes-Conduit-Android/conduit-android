@@ -9,6 +9,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 | Message menu: Branch, Retry, Pin reply | Wired to real handlers at the `ChatScreen` call site. The `comingSoon()` defaults in `MessageActions.kt` are fallbacks only. | `ui/ChatScreen.kt:1411-1415` (`viewModel::branch`, `viewModel::retry`, Pin reply toggles `PinnedReplies`); fallbacks at `ui/MessageActions.kt:252-257` |
 | Calls: Telecom `ConnectionService` | Self-managed `ConnectionService`, not just a notification, for **incoming** calls. Manifest declares `android.telecom.ConnectionService`. Outgoing Telecom calls are not placed: `onCreateOutgoingConnection` returns `null`, so the service is incoming-only. | `calls/ConduitConnectionService.kt:30` (incoming) and `:50-53` (`onCreateOutgoingConnection` returns `null`); `AndroidManifest.xml:249-253` |
 | Voice: Local Live | `VoiceMode.LocalLive` is ported (Hermes-turns mode). Caveat: Local Live agent mode (Live > Local) is still not ported. | `voice/VoiceMode.kt:23` and `:7-9`; `voice/live/LocalLive*.kt` |
+| Voice: streaming speech and speech server output | Classic voice and Read Aloud stream Hermes speech over `/api/audio/speak-stream` and a user's speech server over `/local-live/socket?mode=speak`, with PCM16 `AudioTrack` playback, 10 s WebSocket keepalive pings, 20 s post-finish idle timeout, transcript read-back checks, and layered fallback to one-shot `/api/audio/speak` and on-device `TextToSpeech`. `VoicePrefs.speechOutput` stores `This phone`, `Hermes`, or `Speech server`. | `voice/HermesSpeechStream.kt`; `voice/SpeechServerSpeechStream.kt`; `voice/FallbackSpeechStream.kt`; `voice/PcmStreamPlayer.kt`; `voice/ReplySpeaker.kt`; `voice/VoiceSpeechStream.kt`; `voice/VoicePrefs.kt`; `data/HermesVoiceApi.kt`; `net/DashboardHttp.kt` |
 | Connection: Cloudflare Access | Access token holder and interceptor, plus Cloudflare-edge sign-in. | `net/CloudflareAccess.kt`; `net/CloudflareEdge.kt`; `ui/SignInViewModel.kt` |
 | Connection: browser/OAuth sign-in | Native OAuth flow with PKCE and a loopback redirect, driven from `SignInViewModel`. | `net/NativeOAuth.kt` (`NativeOAuthFlow`); `ui/SignInViewModel.kt:18` |
 | Connection: legacy embedded-browser sign-in & passkey notice | Embedded WebView sign-in sheet for interactive providers without `native_pkce` (including lazy `PasswordOrBrowser` fallback), loading `/login` under `AuthWebViewNavigationPolicy`, harvesting dashboard-origin cookies into persisted `AuthMode.CookieSession` (with cookie rotation and 401 expiry handling), clearing WebView cookies before launch and on Sign Out / Remove Dashboard, and a dismissible passkey notice fed by a `WebMessageListener` allowed on arbitrary HTTP(S) page origins (the sign-in WebView loads whichever IdP the dashboard redirects to) + document-start script (no credential options read). | `net/LegacyBrowserPolicy.kt`; `ui/LegacyBrowserSignInSheet.kt`; `ui/SignInViewModel.kt`; `ui/DashboardAuthSource.kt`; `net/DashboardAuth.kt`; `net/DashboardHttp.kt`; `data/CredentialStore.kt`; `data/DashboardRegistry.kt`; `app/src/test/java/app/conduit/android/net/LegacyBrowserPolicyTest.kt`; `app/src/test/java/app/conduit/android/ui/SignInViewModelTest.kt` |
@@ -34,7 +35,6 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 **Voice**
 
 - **GPT-Live.** There is no GPT-Live `VoiceMode` entry and no WebRTC code or dependency. `voice/VoiceMode.kt:8-9` says GPT-Live needs its own wire protocol. iOS speaks WebRTC to OpenAI, so this needs a WebRTC library on Android.
-- **`speak-stream`.** Hermes' streaming speech socket is not ported: a reply is spoken only once it has been made whole. (The live transcription socket is a different socket and **is** built: `transcribe-stream` lives in `voice/HermesLiveTranscription.kt`, opened via `openLiveTranscription` in `data/HermesVoiceApi.kt`. No caller opens `speak-stream`; the generic `openAudioSocket` helper in `data/Connection.kt` takes a path but nothing passes `speak-stream`.)
 - **Live-call tools.** A live call offers only `ask_thread` and `end_conversation`. Missing: jobs (`start_job`, `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions by voice, find/open/read chat, recall memory, and the Hermes web search tool. See `voice/live/GeminiLiveInstructions.kt:40-43`.
 - **Photos on a call.** The still-photo input is not ported (`voice/live/QwenLiveProtocol.kt:56`; also listed in `voice/live/GeminiLiveConversationController.kt:34`).
 
@@ -74,7 +74,7 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 
 ## Suggested order
 
-1. `speak-stream` and the live-call tools. Neither needs a new dependency.
+1. The live-call tools. No new dependency is needed.
 2. Connector OAuth sign-in, the connector editor, and Add Server by hand.
 3. Linked-room creation and invite sending, per-room pictures, and animated avatars.
 4. GPT-Live, after a decision on the WebRTC library.

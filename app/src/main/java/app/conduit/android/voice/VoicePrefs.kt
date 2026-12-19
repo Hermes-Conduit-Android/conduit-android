@@ -21,14 +21,29 @@ class VoicePrefs(context: Context) {
         set(value) = prefs.edit().putFloat("readAloudSpeed", value.rate).apply()
 
     /**
-     * Who speaks replies (iOS `VoiceSpeechOutput`): Hermes' voice, or this
-     * phone's. iOS picks Hermes when the profile has a ready non-Edge voice
-     * and none is chosen; this port has no capability check yet, so with no
-     * choice the phone speaks.
+     * Who speaks replies (iOS `VoiceSpeechOutput`): Hermes' voice, this
+     * phone's, or the user's own speech server. An older build stored a
+     * boolean `speaksWithHermes`; it is read once when no choice is saved.
+     * With no choice iOS picks Hermes when the profile has a ready non-Edge
+     * voice; this port has no capability check yet, so the phone speaks.
      */
+    var speechOutput: VoiceSpeechOutput
+        get() = if (prefs.contains("speechOutput")) {
+            VoiceSpeechOutput.resolved(prefs.getString("speechOutput", null))
+        } else if (prefs.contains("speaksWithHermes")) {
+            if (prefs.getBoolean("speaksWithHermes", false)) VoiceSpeechOutput.Hermes else VoiceSpeechOutput.OnDevice
+        } else {
+            VoiceSpeechOutput.OnDevice
+        }
+        set(value) = prefs.edit()
+            .putString("speechOutput", value.key)
+            .remove("speaksWithHermes")
+            .apply()
+
+    /** Compatibility view of [speechOutput] for callers that only ask whether Hermes speaks. */
     var speaksWithHermes: Boolean
-        get() = prefs.getBoolean("speaksWithHermes", false)
-        set(value) = prefs.edit().putBoolean("speaksWithHermes", value).apply()
+        get() = speechOutput == VoiceSpeechOutput.Hermes
+        set(value) { speechOutput = if (value) VoiceSpeechOutput.Hermes else VoiceSpeechOutput.OnDevice }
 
     var dictationEngine: DictationEngine
         get() = DictationEngine.resolved(prefs.getString("dictationEngine", null))

@@ -271,6 +271,7 @@
     <string name="l_1ad6f6974aa4" formatted="false">"Образ для бэкенда терминала Daytona."</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Сроки из быстрых команд"</string>
     <string name="l_1b207649d626" formatted="false">"Правила мест"</string>
+    <string name="l_1b41ab75a328" formatted="false">"Соединение с вашим речевым сервером потеряно."</string>
     <string name="l_1b48d3f01424" formatted="false">"Финансы"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Загрузка предпросмотра…"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Не удалось сохранить резервные модели: %s"</string>
@@ -1327,6 +1328,7 @@
     <string name="l_91b8396d82c1" formatted="false">"Чтения из кэша"</string>
     <string name="l_91e490478662" formatted="false">"Все боты"</string>
     <string name="l_92020dc477cd" formatted="false">"Использует браузер"</string>
+    <string name="l_92038f97bef5" formatted="false">"Голосовой сервер ответил сам, а не зачитал ответ. Укажите для него адрес модели из настроек голоса Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Только добавление"</string>
     <string name="l_92185dc52f71" formatted="false">"Нет файла"</string>
     <string name="l_922f2408f356" formatted="false">"Лимит длины строки"</string>
@@ -1467,6 +1469,7 @@
     <string name="l_9f95be10e354" formatted="false">"Голосовой режим"</string>
     <string name="l_9fbffbe87246" formatted="false">"%s пригласил(а) вас в «%s»"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Не удалось отправить: %s"</string>
+    <string name="l_a05f5364e1a7" formatted="false">"Не удалось открыть речевой поток."</string>
     <string name="l_a0cd77418402" formatted="false">"Лимит вывода терминала"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Цель"</string>
     <string name="l_a0fe89f445e4" formatted="false">"НУЖЕН ВВОД"</string>
@@ -1558,6 +1561,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Сообщение в комнату"</string>
     <string name="l_a9b59783a976" formatted="false">"Голосовой разговор"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Как у других ботов"</string>
+    <string name="l_aa1f58e3a845" formatted="false">"Истекло время ожидания речевого потока Hermes."</string>
     <string name="l_aa635ccc5316" formatted="false">"Нативный клиент с сенсорным управлением для вашего шлюза Hermes."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Умеренное влияние"</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes может мне звонить"</string>
@@ -1582,6 +1586,7 @@
     <string name="l_ac16243638e5" formatted="false">"Без уведомлений днём"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Ставьте микрофон на паузу, когда нужен перерыв."</string>
     <string name="l_ac60fda7090f" formatted="false">"Официальный"</string>
+    <string name="l_ac7ea85c417a" formatted="false">"Голосовой сервер перестал говорить."</string>
     <string name="l_ac7f958cc028" formatted="false">"Решено"</string>
     <string name="l_ac9041e76816" formatted="false">"Автоматически"</string>
     <string name="l_acaa1f9e891f" formatted="false">"Работает с файлами"</string>
@@ -1741,6 +1746,7 @@
     <string name="l_bb2279f04dbd" formatted="false">"Исполнитель"</string>
     <string name="l_bb335b57677e" formatted="false">"Следующие 30 дней"</string>
     <string name="l_bb3b71cda2d8" formatted="false">"ВАШ ОТВЕТ"</string>
+    <string name="l_bb95477b3e56" formatted="false">"Отвечает собственным голосом вашего голосового сервера: один сервер и слушает, и говорит. Нужен плагин 0.42 или новее."</string>
     <string name="l_bbf6a7415f87" formatted="false">"На сообщение без упоминаний отвечает каждый участник по очереди."</string>
     <string name="l_bbfa773e5a63" formatted="false">"Закрыть"</string>
     <string name="l_bbfaa95d436a" formatted="false">"Ответа пока нет"</string>
@@ -2094,6 +2100,7 @@
     <string name="l_e272c597fd1f" formatted="false">"Рассуждения"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Проверка"</string>
     <string name="l_e2a595c2a822" formatted="false">"Боты, которых вы выберете."</string>
+    <string name="l_e2f0216e3387" formatted="false">"Соединение с речью Hermes потеряно."</string>
     <string name="l_e3170917c018" formatted="false">"Команда отменена."</string>
     <string name="l_e33c3331ba3d" formatted="false">"Скопировать ветку"</string>
     <string name="l_e3427c887eca" formatted="false">"Нет текста для отправки. Передайте сообщение действию «Отправить Hermes»."</string>
@@ -2223,6 +2230,7 @@
     <string name="l_f25178a76077" formatted="false">"Приостановлено: обновите плагин Conduit на этом хосте, чтобы делиться календарём и состоянием iPhone."</string>
     <string name="l_f264604373df" formatted="false">"В фоне"</string>
     <string name="l_f27a59a10c21" formatted="false">"Не удалось выбрать, кто ответит, поэтому ответят все."</string>
+    <string name="l_f2aab6bb5bb7" formatted="false">"Голосовой сервер не смог зачитать ответ."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Изображение недоступно"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Этот вопрос больше не активен."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Школа"</string>
@@ -2347,4 +2355,5 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Добавление…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Другие профили"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Сжатие"</string>
+    <string name="l_ffe6d1bb2d12" formatted="false">"Не удалось закодировать речевой запрос."</string>
 </resources>
