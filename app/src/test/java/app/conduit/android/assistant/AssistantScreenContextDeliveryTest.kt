@@ -370,9 +370,10 @@ class AssistantScreenContextDeliveryTest {
                 submissionId: String?,
                 expectedGeneration: Int?,
                 profile: String?,
+                voiceTurn: Boolean,
             ) {
                 if (failSend) throw IllegalStateException("send failed")
-                base.send(id, text, images, submissionId, expectedGeneration, profile)
+                base.send(id, text, images, submissionId, expectedGeneration, profile, voiceTurn)
             }
             override suspend fun detachImage(id: String, path: String) {
                 base.detachImage(id, path)

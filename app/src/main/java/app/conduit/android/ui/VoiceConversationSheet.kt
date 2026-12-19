@@ -107,9 +107,9 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.hypot
 
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
-class ChatVoicePort(private val vm: ChatViewModel) : VoiceChatPort {
+class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
-    override fun send(text: String) = vm.send(text)
+    override fun send(text: String) = vm.send(text, voiceTurn = classic)
     override fun stop() = vm.stop()
 }
 
@@ -189,7 +189,7 @@ internal fun createVoiceCall(
             context = context,
             prefs = app.voicePrefs,
             backend = { app.voiceBackend },
-            chat = chatPort,
+            chat = ChatVoicePort(viewModel, classic = true),
             words = { DictationCustomWords.load(context) },
         )
     }

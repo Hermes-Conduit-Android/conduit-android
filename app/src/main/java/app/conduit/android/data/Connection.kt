@@ -1490,6 +1490,7 @@ class Connection(
         submissionId: String? = null,
         expectedGeneration: Int? = null,
         profile: String? = null,
+        voiceTurn: Boolean = false,
     ) {
         promptSubmit(
             id,
@@ -1499,6 +1500,7 @@ class Connection(
             images = images,
             submissionId = submissionId,
             expectedGeneration = expectedGeneration,
+            voiceTurn = voiceTurn,
         )
     }
 
@@ -1513,8 +1515,14 @@ class Connection(
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
      * keeps the message as the next turn instead of steering the running one.
      */
-    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null) {
-        promptSubmit(id, text, queued = true, images = images, submissionId = submissionId)
+    suspend fun sendQueued(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+        voiceTurn: Boolean = false,
+    ) {
+        promptSubmit(id, text, queued = true, images = images, submissionId = submissionId, voiceTurn = voiceTurn)
     }
 
     /**
@@ -1536,12 +1544,14 @@ class Connection(
         images: List<String> = emptyList(),
         submissionId: String? = null,
         expectedGeneration: Int? = null,
+        voiceTurn: Boolean = false,
     ): JsonElement {
         val live = liveIdFor(id)
         val submitId = submissionId?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val params = buildJsonObject {
             put("session_id", live)
             put("text", text)
+            if (voiceTurn) put("voice_turn", true)
             if (queued) put("queued", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)

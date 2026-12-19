@@ -675,7 +675,9 @@ chat uses the same choice):
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
-  stop the reply. Works with any Hermes server; speech-to-text and voice
+  stop the reply. Classic voice turns mark their prompt as a voice turn
+  (`voice_turn: true`), so a Hermes host can apply its voice reply guidance
+  and routing. Works with any Hermes server; speech-to-text and voice
   come from your Hermes setup. Settings > Voice > **Speaks with** offers
   **This phone**, **Hermes**, and **Speech server** (for a speech
   server set up under Local Live). Classic voice and Read Aloud stream
