@@ -1,13 +1,23 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.AuthMode
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +25,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class HermesVoiceApiTest {
     private class Fake(val answer: JsonObject) : DashboardRequest {
@@ -400,6 +413,284 @@ class HermesVoiceApiTest {
             ),
             observed,
         )
+    }
+
+    @Test fun streamingFallbackPauseBetweenValidationAndClientSelectionNeverHitsNewDashboard() = runBlocking {
+        val dashA = MockWebServer()
+        val dashB = MockWebServer()
+        dashA.start()
+        dashB.start()
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val http = OkHttpClient()
+        val store = InMemoryCredentialStore()
+        val conn = Connection(store, http, scope, delays = { 10_000L })
+        try {
+            val urlA = dashA.url("/").toString().trimEnd('/')
+            val urlB = dashB.url("/").toString().trimEnd('/')
+            val credA = Credentials(urlA, AuthMode.Token("tok-a"), profile = "work")
+            val credB = Credentials(urlB, AuthMode.Token("tok-b"), profile = "work")
+            conn.resumeSaved(credA)
+
+            var capturedListener: okhttp3.WebSocketListener? = null
+            val fakeSocket = object : okhttp3.WebSocket {
+                override fun request() = okhttp3.Request.Builder().url(urlA).build()
+                override fun queueSize() = 0L
+                override fun send(text: String) = true
+                override fun send(bytes: okio.ByteString) = true
+                override fun close(code: Int, reason: String?) = true
+                override fun cancel() {}
+            }
+            val enteredSelection = CountDownLatch(1)
+            val allowSelection = CountDownLatch(1)
+            val api = HermesVoiceApi(
+                request = DashboardRequest { method, path, profile, query, body ->
+                    conn.dashboardPluginRequest(method, path, profile, query, body)
+                },
+                profile = { conn.activeProfile() },
+                openSocket = { _, _, _, _, _, listener ->
+                    capturedListener = listener
+                    fakeSocket
+                },
+                dashboardScope = { conn.activeDashboardScope() },
+                selectRequest = { expectedDashboard, expectedProfile ->
+                    // Runs after HermesVoiceApi destination validation passed, before Connection selects restClient.
+                    enteredSelection.countDown()
+                    assertTrue(allowSelection.await(5, TimeUnit.SECONDS))
+                    conn.boundDashboardPluginRequest(expectedDashboard, expectedProfile)
+                },
+            )
+            conn.onDashboardChanged = { api.onDestinationChanged() }
+
+            val stream = api.openSpeechStream(
+                output = VoiceSpeechOutput.Hermes,
+                fallsBackToOnDevice = true,
+                onStart = {},
+                onPcm16 = { _, _ -> },
+                onEncodedAudio = {},
+                openOnDevice = { RecordingStream() },
+            )
+            stream.append("Secret from dashboard A.")
+            capturedListener!!.onClosed(fakeSocket, 1000, "closed")
+
+            val finishing = async(Dispatchers.Default) { stream.finish() }
+            assertTrue(enteredSelection.await(5, TimeUnit.SECONDS))
+
+            // Switch Connection's active dashboard while fallback is paused between validation and client selection.
+            val switcher = thread(name = "switch-dashboard") { conn.resumeSaved(credB) }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (conn.activeDashboardScope() != urlB.lowercase() && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+            }
+            assertEquals(urlB.lowercase(), conn.activeDashboardScope())
+            allowSelection.countDown()
+
+            try {
+                finishing.await()
+                fail("fallback paused across dashboard switch must cancel instead of hitting new dashboard")
+            } catch (_: CancellationException) {
+            }
+            switcher.join(5_000)
+            assertFalse(switcher.isAlive)
+            assertEquals(0, dashA.requestCount)
+            assertEquals(0, dashB.requestCount)
+        } finally {
+            conn.signOut()
+            scope.cancel()
+            dashA.shutdown()
+            dashB.shutdown()
+        }
+    }
+
+    @Test fun boundRequestSelectedBeforeDashboardSwitchStaysPinnedToOriginDashboard() = runBlocking {
+        val dashA = MockWebServer()
+        val dashB = MockWebServer()
+        dashA.start()
+        dashB.start()
+        val audio = byteArrayOf(11, 22, 33)
+        val audioUrl = "data:audio/mpeg;base64," + Base64.getEncoder().encodeToString(audio)
+        dashA.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"data_url":"$audioUrl"}"""),
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val http = OkHttpClient()
+        val store = InMemoryCredentialStore()
+        val conn = Connection(store, http, scope, delays = { 10_000L })
+        try {
+            val urlA = dashA.url("/").toString().trimEnd('/')
+            val urlB = dashB.url("/").toString().trimEnd('/')
+            conn.resumeSaved(Credentials(urlA, AuthMode.Token("tok-a"), profile = "work"))
+
+            var capturedListener: okhttp3.WebSocketListener? = null
+            val fakeSocket = object : okhttp3.WebSocket {
+                override fun request() = okhttp3.Request.Builder().url(urlA).build()
+                override fun queueSize() = 0L
+                override fun send(text: String) = true
+                override fun send(bytes: okio.ByteString) = true
+                override fun close(code: Int, reason: String?) = true
+                override fun cancel() {}
+            }
+            val selected = CountDownLatch(1)
+            val allowSend = CountDownLatch(1)
+            var encoded: ByteArray? = null
+            val api = HermesVoiceApi(
+                request = DashboardRequest { method, path, profile, query, body ->
+                    conn.dashboardPluginRequest(method, path, profile, query, body)
+                },
+                profile = { conn.activeProfile() },
+                openSocket = { _, _, _, _, _, listener ->
+                    capturedListener = listener
+                    fakeSocket
+                },
+                dashboardScope = { conn.activeDashboardScope() },
+                selectRequest = { expectedDashboard, expectedProfile ->
+                    val bound = conn.boundDashboardPluginRequest(expectedDashboard, expectedProfile)
+                    bound?.let { pinned ->
+                        DashboardRequest { method, path, profile, query, body ->
+                            selected.countDown()
+                            assertTrue(allowSend.await(5, TimeUnit.SECONDS))
+                            pinned.request(method, path, profile, query, body)
+                        }
+                    }
+                },
+            )
+            conn.onDashboardChanged = { api.onDestinationChanged() }
+
+            val stream = api.openSpeechStream(
+                output = VoiceSpeechOutput.Hermes,
+                fallsBackToOnDevice = true,
+                onStart = {},
+                onPcm16 = { _, _ -> },
+                onEncodedAudio = { encoded = it },
+                openOnDevice = { RecordingStream() },
+            )
+            stream.append("Origin dashboard text.")
+            capturedListener!!.onClosed(fakeSocket, 1000, "closed")
+
+            val finishing = async(Dispatchers.Default) { stream.finish() }
+            assertTrue(selected.await(5, TimeUnit.SECONDS))
+
+            // Complete a full switch to dashboard B before the already-selected request sends.
+            conn.resumeSaved(Credentials(urlB, AuthMode.Token("tok-b"), profile = "work"))
+            allowSend.countDown()
+
+            assertFalse(finishing.await())
+            assertEquals(1, dashA.requestCount)
+            assertEquals(0, dashB.requestCount)
+            assertTrue(encoded!!.contentEquals(audio))
+        } finally {
+            conn.signOut()
+            scope.cancel()
+            dashA.shutdown()
+            dashB.shutdown()
+        }
+    }
+
+    @Test fun streamingFallbackPauseCancelsOnSignOutAndProfileSwitch() = runBlocking {
+        val dash = MockWebServer()
+        dash.start()
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val http = OkHttpClient()
+        val store = InMemoryCredentialStore()
+        val conn = Connection(store, http, scope, delays = { 10_000L })
+        try {
+            val url = dash.url("/").toString().trimEnd('/')
+            val fakeSocket = object : okhttp3.WebSocket {
+                override fun request() = okhttp3.Request.Builder().url(url).build()
+                override fun queueSize() = 0L
+                override fun send(text: String) = true
+                override fun send(bytes: okio.ByteString) = true
+                override fun close(code: Int, reason: String?) = true
+                override fun cancel() {}
+            }
+
+            // 1. Profile switch between validation and client selection.
+            conn.resumeSaved(Credentials(url, AuthMode.Token("tok"), profile = "work"))
+            var listener1: okhttp3.WebSocketListener? = null
+            val entered1 = CountDownLatch(1)
+            val allow1 = CountDownLatch(1)
+            val api1 = HermesVoiceApi(
+                request = DashboardRequest { m, p, pr, q, b -> conn.dashboardPluginRequest(m, p, pr, q, b) },
+                profile = { conn.activeProfile() },
+                openSocket = { _, _, _, _, _, l -> listener1 = l; fakeSocket },
+                dashboardScope = { conn.activeDashboardScope() },
+                selectRequest = { expectedDashboard, expectedProfile ->
+                    entered1.countDown()
+                    assertTrue(allow1.await(5, TimeUnit.SECONDS))
+                    conn.boundDashboardPluginRequest(expectedDashboard, expectedProfile)
+                },
+            )
+            conn.onProfileChanged = { api1.onDestinationChanged() }
+            val s1 = api1.openSpeechStream(
+                output = VoiceSpeechOutput.Hermes,
+                fallsBackToOnDevice = true,
+                onStart = {},
+                onPcm16 = { _, _ -> },
+                onEncodedAudio = {},
+                openOnDevice = { RecordingStream() },
+            )
+            s1.append("Work secret.")
+            listener1!!.onClosed(fakeSocket, 1000, "closed")
+            val f1 = async(Dispatchers.Default) { s1.finish() }
+            assertTrue(entered1.await(5, TimeUnit.SECONDS))
+            val t1 = thread { conn.resumeSaved(Credentials(url, AuthMode.Token("tok"), profile = "personal")) }
+            val deadline1 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (conn.activeProfile() != "personal" && System.nanoTime() < deadline1) Thread.sleep(5)
+            allow1.countDown()
+            try {
+                f1.await()
+                fail("profile switch between validation and client selection must cancel")
+            } catch (_: CancellationException) {
+            }
+            t1.join(5_000)
+
+            // 2. Sign-out between validation and client selection.
+            var listener2: okhttp3.WebSocketListener? = null
+            val entered2 = CountDownLatch(1)
+            val allow2 = CountDownLatch(1)
+            val api2 = HermesVoiceApi(
+                request = DashboardRequest { m, p, pr, q, b -> conn.dashboardPluginRequest(m, p, pr, q, b) },
+                profile = { conn.activeProfile() },
+                openSocket = { _, _, _, _, _, l -> listener2 = l; fakeSocket },
+                dashboardScope = { conn.activeDashboardScope() },
+                selectRequest = { expectedDashboard, expectedProfile ->
+                    entered2.countDown()
+                    assertTrue(allow2.await(5, TimeUnit.SECONDS))
+                    conn.boundDashboardPluginRequest(expectedDashboard, expectedProfile)
+                },
+            )
+            conn.onSignedOut = { api2.onDestinationChanged() }
+            val s2 = api2.openSpeechStream(
+                output = VoiceSpeechOutput.Hermes,
+                fallsBackToOnDevice = true,
+                onStart = {},
+                onPcm16 = { _, _ -> },
+                onEncodedAudio = {},
+                openOnDevice = { RecordingStream() },
+            )
+            s2.append("Signed-out secret.")
+            listener2!!.onClosed(fakeSocket, 1000, "closed")
+            val f2 = async(Dispatchers.Default) { s2.finish() }
+            assertTrue(entered2.await(5, TimeUnit.SECONDS))
+            val t2 = thread { conn.signOut() }
+            val deadline2 = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (conn.activeDashboardScope().isNotEmpty() && System.nanoTime() < deadline2) Thread.sleep(5)
+            allow2.countDown()
+            try {
+                f2.await()
+                fail("sign-out between validation and client selection must cancel")
+            } catch (_: CancellationException) {
+            }
+            t2.join(5_000)
+
+            assertEquals(0, dash.requestCount)
+        } finally {
+            conn.signOut()
+            scope.cancel()
+            dash.shutdown()
+        }
     }
 
 }

@@ -358,6 +358,9 @@ class Connection(
         }
     }
 
+    /** Guards [credentials], [rest], and [configApi] transitions so client selection cannot race switches. */
+    private val restLock = Any()
+
     /** REST client for the session mutations that live on HTTP; rebuilt on sign-in. */
     @Volatile private var rest: DashboardHttp? = null
 
@@ -411,22 +414,25 @@ class Connection(
             pendingSignInRotation = null
         }
         sessionProfiles.clear()
+        val previousDashboard: String?
+        val previousProfile: String?
+        val nextDashboard = normalizedDashboardScope(c.baseUrl)
+        synchronized(restLock) {
+            previousDashboard = credentials?.baseUrl?.let(::normalizedDashboardScope)
+            previousProfile = credentials?.profile
+            if (!sameDashboard || latest != c) {
+                rest = null
+                configApi = null
+            }
+            signedIn = true
+            credentials = latest
+            store.save(latest)
+        }
         if (!sameDashboard) {
-            rest = null
-            configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
             pendingDisplaySudo.clear()
             BotScreenModel.clearAllForSignOut()
-        } else if (latest != c) {
-            rest = null
-            configApi = null
         }
-        signedIn = true
-        val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
-        val previousProfile = credentials?.profile
-        val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
-        credentials = latest
-        store.save(latest)
         reconnectAttempts = 0
         val connectedGen = socket.openedGeneration
         synchronized(reconnectLock) {
@@ -469,11 +475,14 @@ class Connection(
             current.cfCookieHeader == c.cfCookieHeader
         if (signedIn && !manualClose && sameDashboard && socket.state.value == SocketState.Open) {
             log("switchProfile (keep socket)")
-            val previousProfile = credentials?.profile
+            val previousProfile: String?
             applyCloudflareAccess(c)
             socket.profile = c.profile
-            credentials = c
-            store.save(c)
+            synchronized(restLock) {
+                previousProfile = credentials?.profile
+                credentials = c
+                store.save(c)
+            }
             _lastError.value = null
             if (previousProfile != c.profile) {
                 onProfileChanged?.invoke(c.profile)
@@ -494,17 +503,21 @@ class Connection(
         log("resumeSaved")
         manualClose = false
         sessionProfiles.clear()
-        rest = null
-        configApi = null
         _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
-        val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
-        val previousProfile = credentials?.profile
-        val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
-        signedIn = true
-        credentials = c
+        val previousDashboard: String?
+        val previousProfile: String?
+        val nextDashboard = normalizedDashboardScope(c.baseUrl)
         applyCloudflareAccess(c)
-        store.save(c)
+        synchronized(restLock) {
+            previousDashboard = credentials?.baseUrl?.let(::normalizedDashboardScope)
+            previousProfile = credentials?.profile
+            rest = null
+            configApi = null
+            signedIn = true
+            credentials = c
+            store.save(c)
+        }
         reconnectAttempts = 0
         synchronized(reconnectLock) {
             retryNowGen = -1
@@ -521,9 +534,14 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
-        manualClose = true
-        signedIn = false
-        credentials = null
+        synchronized(restLock) {
+            manualClose = true
+            signedIn = false
+            credentials = null
+            rest = null
+            configApi = null
+            store.clear()
+        }
         synchronized(reconnectLock) {
             activeReconnectJob?.cancel()
             activeReconnectJob = null
@@ -535,11 +553,8 @@ class Connection(
         }
         socket.close()
         sendsChangeEvents = false
-        store.clear()
         // The token goes with the sign-in; the client must not carry it.
         CloudflareAccessHolder.current = null
-        rest = null
-        configApi = null
         _pluginCapabilities.value = NotifierPluginCapabilities()
         _lastError.value = null
         pendingDisplaySudo.clear()
@@ -649,6 +664,46 @@ class Connection(
 
     /** Saved credentials, if any. */
     fun savedCredentials(): Credentials? = store.load()
+
+    /** Active dashboard URL normalized for destination scoping, or empty when signed out. */
+    fun activeDashboardScope(): String = synchronized(restLock) {
+        normalizedDashboardScope((credentials ?: store.load())?.baseUrl)
+    }
+
+    /** Active profile name for the signed-in dashboard, or [DEFAULT_PROFILE] when signed out. */
+    fun activeProfile(): String = synchronized(restLock) {
+        (credentials ?: store.load())?.profile ?: DEFAULT_PROFILE
+    }
+
+    /**
+     * Selects a [app.conduit.android.push.DashboardRequest] pinned to the active
+     * dashboard's [DashboardHttp] client if and only if the active dashboard and
+     * profile still match [expectedDashboard] and [expectedProfile]; returns null
+     * if signed out or if the destination has changed.
+     */
+    fun boundDashboardPluginRequest(
+        expectedDashboard: String,
+        expectedProfile: String,
+    ): app.conduit.android.push.DashboardRequest? {
+        val client = synchronized(restLock) {
+            val c = credentials ?: store.load() ?: return null
+            if (normalizedDashboardScope(c.baseUrl) != expectedDashboard || c.profile != expectedProfile) {
+                return null
+            }
+            restClientLocked(c)
+        }
+        return app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            client.json(
+                method,
+                path,
+                BotWorkApi.profileQuery(profile, useConduitProfileParam = false) + query,
+                body,
+            )
+        }
+    }
+
+    private fun normalizedDashboardScope(baseUrl: String?): String =
+        baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty()
 
     /**
      * Settings > Connection > Cloudflare Access: saves [clientId] and
@@ -2467,18 +2522,27 @@ class Connection(
         null
     }
 
-    private fun restClient(): DashboardHttp {
-        rest?.let { return it }
+    private fun restClient(): DashboardHttp = synchronized(restLock) {
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        restClientLocked(c)
+    }
+
+    private fun restClientLocked(c: Credentials): DashboardHttp {
+        rest?.let { return it }
         return DashboardHttp(
             c.baseUrl,
             c.mode,
             http,
             onTokensRotated = { rotated ->
-                val updated = c.copy(mode = rotated)
-                credentials = updated
-                store.save(updated)
+                synchronized(restLock) {
+                    val current = credentials ?: store.load()
+                    if (current != null && current.baseUrl == c.baseUrl) {
+                        val updated = current.copy(mode = rotated)
+                        credentials = updated
+                        store.save(updated)
+                    }
+                }
             },
             onCookiesRotated = { rotated ->
                 onCookieSessionRotated(c, rotated, resetClient = false)
@@ -2741,11 +2805,13 @@ class Connection(
         val auth = DashboardAuth(c.baseUrl, http)
         // ...and becomes the credentials the next reconnect starts from.
         auth.onTokensRotated = { rotated ->
-            val updated = c.copy(mode = rotated)
-            credentials = updated
-            store.save(updated)
-            rest = null
-            configApi = null
+            synchronized(restLock) {
+                val updated = c.copy(mode = rotated)
+                credentials = updated
+                store.save(updated)
+                rest = null
+                configApi = null
+            }
         }
         auth.onCookiesRotated = { rotated ->
             onCookieSessionRotated(c, rotated, resetClient = true)
@@ -2774,17 +2840,19 @@ class Connection(
             }
             return
         }
-        val current = credentials ?: return
-        // Session cookies belong to the dashboard, not the profile: keep
-        // accepting rotations after switchProfile() moved the active profile.
-        if (current.baseUrl != source.baseUrl) return
-        if (current.mode !is AuthMode.CookieSession) return
-        val updated = current.copy(mode = rotated)
-        credentials = updated
-        store.save(updated)
-        if (resetClient) {
-            rest = null
-            configApi = null
+        synchronized(restLock) {
+            val current = credentials ?: return
+            // Session cookies belong to the dashboard, not the profile: keep
+            // accepting rotations after switchProfile() moved the active profile.
+            if (current.baseUrl != source.baseUrl) return
+            if (current.mode !is AuthMode.CookieSession) return
+            val updated = current.copy(mode = rotated)
+            credentials = updated
+            store.save(updated)
+            if (resetClient) {
+                rest = null
+                configApi = null
+            }
         }
     }
 

@@ -20,7 +20,8 @@ import kotlin.coroutines.resumeWithException
 internal interface PcmTrack {
     val playbackHeadPosition: Long
     val bufferCapacityInFrames: Int
-    fun setStartThresholdInFrames(frames: Int)
+    /** Lowers the playback start threshold; returns false when unsupported (API < 31) or rejected. */
+    fun setStartThresholdInFrames(frames: Int): Boolean
     fun setSpeed(rate: Float)
     fun setOnFirstFramePlayed(onPlayed: () -> Unit)
     fun play()
@@ -31,17 +32,21 @@ internal interface PcmTrack {
     fun writeNonBlocking(bytes: ByteArray, offset: Int, length: Int): Int
 }
 
-private class AndroidPcmTrack(private val track: AudioTrack) : PcmTrack {
+private class AndroidPcmTrack(
+    private val track: AudioTrack,
+    private val requestedBufferFrames: Int,
+) : PcmTrack {
     override val playbackHeadPosition: Long
         get() = runCatching { track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL }.getOrDefault(0L)
 
     override val bufferCapacityInFrames: Int
         get() = runCatching { track.bufferCapacityInFrames }.getOrDefault(0)
+            .takeIf { it > 0 } ?: requestedBufferFrames
 
-    override fun setStartThresholdInFrames(frames: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { track.setStartThresholdInFrames(frames) }
-        }
+    override fun setStartThresholdInFrames(frames: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return runCatching { track.setStartThresholdInFrames(frames) == AudioTrack.SUCCESS }
+            .getOrDefault(false)
     }
 
     override fun setSpeed(rate: Float) {
@@ -450,7 +455,7 @@ class PcmStreamPlayer internal constructor(
         var stalledMs = 0L
         var playingMs = 0L
         var lastTick = nowMs()
-        var loweredThreshold = false
+        var triggeredShortStart = false
         while (gen == generation && !released && !drainCancelled) {
             if (synchronized(lock) { failure != null }) return
             val currentTarget = synchronized(lock) { framesWritten }
@@ -461,12 +466,16 @@ class PcmStreamPlayer internal constructor(
                 if (!sleepMs(10)) break
                 continue
             }
-            if (!loweredThreshold && currentTarget > 0L && head == 0L) {
-                loweredThreshold = true
+            if (!triggeredShortStart && currentTarget > 0L && head == 0L) {
+                triggeredShortStart = true
                 val capacity = t.bufferCapacityInFrames
                 if (capacity > 0) {
                     val threshold = currentTarget.coerceIn(1L, capacity.toLong()).toInt()
-                    t.setStartThresholdInFrames(threshold)
+                    if (!t.setStartThresholdInFrames(threshold)) {
+                        padSilenceToBufferCapacity(gen, t, capacity)
+                        lastTick = nowMs()
+                        continue
+                    }
                 }
             }
             if (head >= currentTarget) break
@@ -491,6 +500,66 @@ class PcmStreamPlayer internal constructor(
         }
         if (gen == generation && !released && !drainCancelled && synchronized(lock) { failure == null }) {
             t.stop()
+        }
+    }
+
+    /**
+     * Pre-API-31 [AudioTrack] streaming playback cannot lower its start
+     * threshold, so a short reply below the track buffer level would otherwise
+     * stall at head 0 until the drain timeout. Writing trailing zero-amplitude
+     * silence frames up to the track buffer capacity starts playback while
+     * leaving [framesWritten] at the real reply length so draining finishes as
+     * soon as the spoken audio completes.
+     */
+    private fun padSilenceToBufferCapacity(gen: Long, t: PcmTrack, capacity: Int) {
+        val writtenBytes = synchronized(lock) { bytesWritten }
+        val targetBytes = capacity.toLong() * PCM16_MONO_BYTES_PER_FRAME
+        var remaining = (targetBytes - writtenBytes).coerceAtLeast(0L)
+        if (remaining <= 0L) return
+        val silence = ByteArray(minOf(remaining, SILENCE_CHUNK_BYTES.toLong()).toInt())
+        var zeroWriteSince = 0L
+        while (remaining > 0L && gen == generation && !released && !drainCancelled) {
+            if (t.playbackHeadPosition > 0L) {
+                checkAndNotifyPlaybackStarted(gen, t)
+                return
+            }
+            val toWrite = minOf(remaining, silence.size.toLong()).toInt()
+            val written = try {
+                t.writeNonBlocking(silence, 0, toWrite)
+            } catch (e: Exception) {
+                recordFailure(gen, IOException(tr("Could not play streamed audio."), e))
+                return
+            }
+            when {
+                written > 0 -> {
+                    remaining -= written.toLong()
+                    zeroWriteSince = 0L
+                    checkAndNotifyPlaybackStarted(gen, t)
+                }
+                written < 0 -> {
+                    recordFailure(gen, IOException(tr("Could not play streamed audio.")))
+                    return
+                }
+                else -> {
+                    if (t.playbackHeadPosition > 0L) {
+                        checkAndNotifyPlaybackStarted(gen, t)
+                        return
+                    }
+                    if (paused) {
+                        zeroWriteSince = 0L
+                        if (!sleepMs(10)) return
+                    } else {
+                        val now = nowMs()
+                        if (zeroWriteSince == 0L) {
+                            zeroWriteSince = now
+                        } else if (now - zeroWriteSince >= MAX_ZERO_WRITE_WAIT_MS) {
+                            recordFailure(gen, IOException(tr("Could not play streamed audio.")))
+                            return
+                        }
+                        if (!sleepMs(5)) return
+                    }
+                }
+            }
         }
     }
 
@@ -530,6 +599,9 @@ class PcmStreamPlayer internal constructor(
         /** Bounds unplayed PCM backlog (~2.9 min of 24 kHz 16-bit mono PCM). */
         const val MAX_QUEUED_PCM_BYTES = 8L * 1024L * 1024L
 
+        private const val PCM16_MONO_BYTES_PER_FRAME = 2L
+        private const val SILENCE_CHUNK_BYTES = 4096
+
         private fun sleepQuietlyDefault(ms: Long): Boolean = try {
             Thread.sleep(ms)
             true
@@ -537,11 +609,12 @@ class PcmStreamPlayer internal constructor(
             false
         }
 
-        private fun createAudioTrack(sampleRate: Int, usage: Int): PcmTrack? {
+        internal fun createAudioTrack(sampleRate: Int, usage: Int): PcmTrack? {
             val minimum = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
             if (minimum <= 0) return null
+            val bufferSizeInBytes = minimum * 2
             val created = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -556,14 +629,15 @@ class PcmStreamPlayer internal constructor(
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                .setBufferSizeInBytes(minimum * 2)
+                .setBufferSizeInBytes(bufferSizeInBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             if (created.state != AudioTrack.STATE_INITIALIZED) {
                 created.release()
                 return null
             }
-            return AndroidPcmTrack(created)
+            val requestedBufferFrames = (bufferSizeInBytes / PCM16_MONO_BYTES_PER_FRAME.toInt()).coerceAtLeast(1)
+            return AndroidPcmTrack(created, requestedBufferFrames)
         }
     }
 }

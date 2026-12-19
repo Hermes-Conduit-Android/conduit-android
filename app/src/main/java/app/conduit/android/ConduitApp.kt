@@ -230,11 +230,14 @@ class ConduitApp : Application() {
             request = DashboardRequest { method, path, profile, query, body ->
                 connection.dashboardPluginRequest(method, path, profile, query, body)
             },
-            profile = { connection.savedCredentials()?.profile ?: "default" },
+            profile = { connection.activeProfile() },
             openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
                 connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
             },
-            dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
+            dashboardScope = { connection.activeDashboardScope() },
+            selectRequest = { expectedDashboard, expectedProfile ->
+                connection.boundDashboardPluginRequest(expectedDashboard, expectedProfile)
+            },
         )
     }
 
