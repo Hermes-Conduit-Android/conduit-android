@@ -87,17 +87,23 @@ class WakeControllerTest {
     private class FakeOtherAudioMonitor(var playing: Boolean = false) : OtherAudioMonitor {
         var startCount = 0
         var stopCount = 0
+        var failNextStart = false
         var active = false
             private set
-        var listener: (() -> Unit)? = null
+        var listener: ((Boolean) -> Unit)? = null
             private set
 
         override fun isPlaying(): Boolean = playing
 
-        override fun start(handler: Handler, onChanged: () -> Unit) {
+        override fun start(handler: Handler, onChanged: (Boolean) -> Unit): Boolean {
             startCount++
+            if (failNextStart) {
+                failNextStart = false
+                return false
+            }
             active = true
             listener = onChanged
+            return true
         }
 
         override fun stop() {
@@ -108,7 +114,7 @@ class WakeControllerTest {
 
         fun emit(nowPlaying: Boolean) {
             playing = nowPlaying
-            listener?.invoke()
+            listener?.invoke(nowPlaying)
         }
     }
 
@@ -480,7 +486,7 @@ class WakeControllerTest {
         h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
         assertFalse(h.suppressor.isSuppressed)
 
-        staleListener()
+        staleListener(false)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, h.created.size)
         assertFalse(h.suppressor.isSuppressed)
@@ -560,5 +566,70 @@ class WakeControllerTest {
 
         assertTrue(h.created.isEmpty())
         assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `repeated active-media callbacks do not postpone mute lease restoration`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+
+        // Repeated playback updates while media remains active must not reset CHIME_TAIL_MILLIS.
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 100L)
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(99L)
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(1L)
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `non-media playback callbacks do not rearm an exhausted recognizer`() {
+        val h = Harness(makerNames = listOf("only"))
+        h.startForeground()
+
+        repeat(WakeController.MAXIMUM_FAILURES) { attempt ->
+            val current = h.created.last()
+            current.listener!!.onError(SpeechRecognizer.ERROR_AUDIO)
+            if (attempt < WakeController.MAXIMUM_FAILURES - 1) {
+                h.advanceMs(1_500L)
+            }
+        }
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+        val exhaustedCount = h.created.size
+
+        // Unrelated/non-media config changes keep media playback false and must not rearm wake.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(exhaustedCount, h.created.size)
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `failed callback registration is retried on next refresh`() {
+        val h = Harness()
+        h.otherAudio.failNextStart = true
+        val rec = h.startForeground()
+
+        assertEquals(1, h.otherAudio.startCount)
+        assertFalse(h.otherAudio.active)
+        assertEquals(1, rec.startCount)
+
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.otherAudio.startCount)
+        assertTrue(h.otherAudio.active)
     }
 }

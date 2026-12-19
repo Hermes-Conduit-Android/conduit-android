@@ -43,7 +43,8 @@ private fun SpeechRecognizer.asWakeRecognizer(): WakeRecognizer = object : WakeR
 /** Minimal seam over Android playback callbacks so [WakeController] other-audio gating unit-tests cleanly. */
 internal interface OtherAudioMonitor {
     fun isPlaying(): Boolean
-    fun start(handler: Handler, onChanged: () -> Unit)
+    /** Starts reporting media-playback changes; returns true if monitoring is active. */
+    fun start(handler: Handler, onChanged: (Boolean) -> Unit): Boolean
     fun stop()
 }
 
@@ -56,15 +57,18 @@ private class AndroidOtherAudioMonitor(context: Context) : OtherAudioMonitor {
         return runCatching { hasMediaPlayback(manager.activePlaybackConfigurations) }.getOrDefault(false)
     }
 
-    override fun start(handler: Handler, onChanged: () -> Unit) {
-        if (callback != null) return
-        val manager = audioManager ?: return
+    override fun start(handler: Handler, onChanged: (Boolean) -> Unit): Boolean {
+        if (callback != null) return true
+        val manager = audioManager ?: return false
         val cb = object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = onChanged()
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+                onChanged(hasMediaPlayback(configs))
+            }
         }
         callback = cb
-        runCatching { manager.registerAudioPlaybackCallback(cb, handler) }
+        return runCatching { manager.registerAudioPlaybackCallback(cb, handler) }
             .onFailure { callback = null }
+            .isSuccess
     }
 
     override fun stop() {
@@ -135,6 +139,7 @@ class WakeController internal constructor(
     private var started = 0
     private var held = 0
     private var monitoringOtherAudio = false
+    private var lastMediaPlaying: Boolean? = null
     private var recognizer: WakeRecognizer? = null
     private var generation = 0L
     private var failures = 0
@@ -182,17 +187,31 @@ class WakeController internal constructor(
         handler.post {
             if (!canListenIgnoringOtherAudio()) {
                 monitoringOtherAudio = false
+                lastMediaPlaying = null
                 otherAudio.stop()
                 end()
                 return@post
             }
             if (!monitoringOtherAudio) {
-                monitoringOtherAudio = true
-                otherAudio.start(handler) {
-                    if (monitoringOtherAudio) refresh()
+                monitoringOtherAudio = otherAudio.start(handler) { playing ->
+                    handler.post {
+                        if (!monitoringOtherAudio || lastMediaPlaying == playing) return@post
+                        lastMediaPlaying = playing
+                        if (playing) {
+                            end()
+                        } else if (canListenIgnoringOtherAudio() && recognizer == null && restartRunnable == null) {
+                            if (otherAudio.isPlaying()) {
+                                lastMediaPlaying = true
+                            } else {
+                                begin()
+                            }
+                        }
+                    }
                 }
             }
-            if (otherAudio.isPlaying()) {
+            val playingNow = otherAudio.isPlaying()
+            lastMediaPlaying = playingNow
+            if (playingNow) {
                 end()
             } else if (recognizer == null && restartRunnable == null) {
                 begin()
