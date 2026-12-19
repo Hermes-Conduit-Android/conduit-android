@@ -5,7 +5,10 @@ import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1349,10 +1352,15 @@ fun AppNav(
 
         }
         if (signedInRoute) {
-            PhoneChangeOverlay(
-                controller = app.phoneSyncController,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                PhoneChangeOverlay(controller = app.phoneSyncController)
+                val phoneHasOverlay = app.phoneSyncController.prompts.collectAsStateWithLifecycle().value.isNotEmpty() ||
+                    app.phoneSyncController.autoAdded.collectAsStateWithLifecycle().value != null
+                MessageReplyOverlay(
+                    bridge = app.messageBridge,
+                    modifier = if (phoneHasOverlay) Modifier else Modifier.statusBarsPadding(),
+                )
+            }
         }
     }
 }
@@ -1376,6 +1384,7 @@ private fun ChatRoute(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val chatState by viewModel.state.collectAsStateWithLifecycle()
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
+    ObserveMessageReplyDrafts(chatState.messages, chatState.busy, chatState.streaming, app.messageBridge, key = viewModel)
     val workState by app.botWorkStore.state.collectAsStateWithLifecycle()
     val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
         viewModel.trackedSessionIds(stored).toList()

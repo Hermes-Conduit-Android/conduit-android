@@ -128,21 +128,27 @@ data class ShortcutEvent private constructor(
 
 /** Sign-in codes and magic links: never logged. Matches the host's `looks_like_code`. */
 object ShortcutEventFilter {
-    private const val UNICODE_ICASE =
-        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS
+    private const val UNICODE_ICASE = Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
 
-    private val words = Pattern.compile(
+    // Android's ICU Pattern enables Unicode character classes by default and throws
+    // IllegalArgumentException if Pattern.UNICODE_CHARACTER_CLASS is passed; OpenJDK needs the flag.
+    private fun compileUnicode(pattern: String, flags: Int = 0): Regex = try {
+        Pattern.compile(pattern, flags or Pattern.UNICODE_CHARACTER_CLASS).toRegex()
+    } catch (_: IllegalArgumentException) {
+        Pattern.compile(pattern, flags).toRegex()
+    }
+
+    private val words = compileUnicode(
         """\b(verification|verify|security|login|log-in|sign-in|signin|one[- ]time|two[- ]factor|authentication|auth|confirmation|access)\s+(code|password|pin|link)\b|\b(otp|2fa|passcode)\b|\b(your|the|this|ton|votre)\s+code\b|\bcode\s*(is|:|est)|\bcode de (vérification|sécurité|confirmation)\b|\bmot de passe (à usage unique|temporaire)\b""",
         UNICODE_ICASE,
-    ).toRegex()
-    private val digits = Pattern.compile(
+    )
+    private val digits = compileUnicode(
         """(?<![\d.,$€£])\b\d{4,8}\b(?![.,]\d)|\b\d{3}[- ]\d{3}\b|\b[A-Z0-9]{3,4}-[A-Z0-9]{3,4}\b""",
-        Pattern.UNICODE_CHARACTER_CLASS,
-    ).toRegex()
-    private val link = Pattern.compile(
+    )
+    private val link = compileUnicode(
         """\b(sign[- ]?in|log[- ]?in|verification|verify|magic|confirm)\b[^\n]{0,80}https?://""",
         UNICODE_ICASE,
-    ).toRegex()
+    )
 
     fun looksLikeCode(vararg parts: String?): Boolean {
         val text = parts.filterNotNull().joinToString(" ")

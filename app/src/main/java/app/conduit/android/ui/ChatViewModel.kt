@@ -943,7 +943,7 @@ class ChatViewModel(
      * `connection.send(ids.live ?: ids.stored, text)`. On failure set
      * `state.error` and keep the text in the composer.
      */
-    fun send(text: String) {
+    fun send(text: String, allowMessageEnrichment: Boolean = true) {
         val slash = Parse.parseSlashCommand(text)
         if (slash != null) {
             // A slash command runs as typed: the reply and any pending screenshot stay waiting.
@@ -963,7 +963,10 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        val outbound = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        val referenced = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        val outbound = if (allowMessageEnrichment) {
+            app.conduit.android.messages.MessageBridge.enrichOutboundPrompt?.invoke(text, referenced) ?: referenced
+        } else referenced
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry)
             return

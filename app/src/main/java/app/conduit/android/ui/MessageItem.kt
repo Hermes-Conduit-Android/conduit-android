@@ -115,6 +115,7 @@ import app.conduit.android.data.MarkdownPlainText
 import app.conduit.android.data.WorkstreamBrief
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.messages.MessagePrompt
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.proto.BotProfile
@@ -625,8 +626,12 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    val reply = remember(message.text) { ReplyQuoteEnvelope.parse(message.text) }
-    val displayText = reply?.message ?: message.text
+    val strippedHeader = remember(message.text) { MessagePrompt.stripContextHeader(message.text) }
+    val reply = remember(strippedHeader) { ReplyQuoteEnvelope.parse(strippedHeader) }
+    val displayText = remember(reply?.message, strippedHeader, message.text) {
+        val body = reply?.message ?: strippedHeader
+        if (body.isEmpty() && message.text.startsWith(MessagePrompt.HEADER_PREFIX)) tr("Incoming phone messages") else body
+    }
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 
@@ -877,7 +882,7 @@ private fun AssistantMessage(
             listDashboardId = listDashboardId,
         )
     }
-    val proseForDisplay = preparedReply.prose
+    val proseForDisplay = remember(preparedReply.prose) { MessagePrompt.stripReplyBlocks(preparedReply.prose) }
     val workLinks = preparedReply.links
     val collapses = ChatLongReplies.shouldCollapse(
         proseForDisplay,
@@ -1118,8 +1123,8 @@ private fun AssistantMessage(
                 canReact = canReact,
                 selectedEmoji = mine,
                 onDismiss = { menuOpen = false },
-                onCopy = { copyMessageText(context, message.text) },
-                onQuote = { onReply(message.text) },
+                onCopy = { copyMessageText(context, proseForDisplay) },
+                onQuote = { onReply(proseForDisplay) },
                 onReact = onReact,
             )
         }
@@ -1149,8 +1154,8 @@ private fun AssistantMessage(
                     Haptics.tap(view)
                     pickerOpen = !pickerOpen
                 },
-                onCopy = { copyMessageText(context, message.text) },
-                onQuote = { onReply(message.text) },
+                onCopy = { copyMessageText(context, proseForDisplay) },
+                onQuote = { onReply(proseForDisplay) },
                 onBranch = { onBranch(message.id) },
                 onRetry = { onRetry(message.id) },
                 onPinReply = { onPinReply(message.id) },
@@ -1159,7 +1164,7 @@ private fun AssistantMessage(
                 readAloud = readAloud.faceOf(message.id),
                 onReadAloud = {
                     if (readAloud.isPaused && readAloud.isActive(message.id)) readAloud.togglePause()
-                    else readAloud.toggle(message.id, message.text)
+                    else readAloud.toggle(message.id, proseForDisplay)
                 },
                 replySpeed = replySpeed,
                 tapbackOpen = pickerOpen,

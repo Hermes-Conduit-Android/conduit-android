@@ -235,27 +235,31 @@ class VoiceConversationController(
                     chat.send(text)
                     return@collect
                 }
-                val reply = VoiceTurnWatcher.replyAfter(messages, before)
+                val reply = app.conduit.android.messages.MessagePrompt.stripReplyBlocksForSpeech(
+                    VoiceTurnWatcher.replyAfter(messages, before),
+                    streaming = true,
+                )
                 appendReply(reply)
                 val result = observing.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
                 turnInFlight = false
-                lastReply = result.text
-                if (result.text.isBlank() || isOutputMuted || !isActive) {
+                val finalReply = app.conduit.android.messages.MessagePrompt.stripReplyBlocks(result.text)
+                lastReply = finalReply
+                if (finalReply.isBlank() || isOutputMuted || !isActive) {
                     stream?.cancel()
                     watcherJob?.cancel()
                     afterSpeech()
                     return@collect
                 }
-                if (stream == null) appendReply(result.text)
-                if (stream == null && result.text.isNotEmpty()) {
+                if (stream == null) appendReply(finalReply)
+                if (stream == null && finalReply.isNotEmpty()) {
                     // Muted or inactive: nothing to speak.
                     watcherJob?.cancel()
                     afterSpeech()
                     return@collect
                 }
-                if (result.text.startsWith(forwarded) && result.text.length > forwarded.length) {
-                    stream?.append(result.text.substring(forwarded.length))
-                    forwarded = result.text
+                if (finalReply.startsWith(forwarded) && finalReply.length > forwarded.length) {
+                    stream?.append(finalReply.substring(forwarded.length))
+                    forwarded = finalReply
                 }
                 stream?.finish()
                 watcherJob?.cancel()
