@@ -17,6 +17,7 @@ class DirectBootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? ConduitApp ?: return
         app.phoneSyncController.alarmSource.rescheduleAll()
         if (action !in BOOT_ACTIONS) return
+        app.syncOutboxSchedule()
         if (!app.pushService.shouldRunDirectWatcher()) return
         DirectPushJobService.schedule(context)
         DirectNotificationService.startIfEligible(app)

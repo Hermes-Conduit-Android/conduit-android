@@ -3,6 +3,7 @@ package app.conduit.android.net
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -126,8 +127,16 @@ class RpcSocket(
     var sessionProfileLookup: ((String) -> String?)? = null
 
     private class PendingCall(
+        val generation: Int,
         val method: String,
         val deferred: CompletableDeferred<JsonElement>,
+    )
+
+    private class DetachedResources(
+        val completion: CompletableDeferred<Unit>?,
+        val closedSocket: WebSocket?,
+        val keepalive: Job?,
+        val pendingCalls: List<CompletableDeferred<JsonElement>>,
     )
 
     private val pending = ConcurrentHashMap<Int, PendingCall>()
@@ -152,7 +161,7 @@ class RpcSocket(
 
     @Volatile private var openCompletion: CompletableDeferred<Unit>? = null
 
-    private var keepaliveJob: Job? = null
+    private var keepaliveJob: Pair<Int, Job>? = null
 
     /** Pings in a row that went unanswered with no inbound frame; any frame clears it. */
     private val failedPings = AtomicInteger(0)
@@ -169,6 +178,11 @@ class RpcSocket(
      * failure. Sends header `X-Conduit-Client: conduit`.
      */
     suspend fun open(url: String) {
+        openReturningGeneration(url)
+    }
+
+    /** Opens the WebSocket and returns the generation bound to this open attempt. */
+    internal suspend fun openReturningGeneration(url: String): Int {
         log("open ${stripQuery(url)}")
         if (_state.value != SocketState.Closed) close()
 
@@ -202,9 +216,12 @@ class RpcSocket(
         try {
             // real dispatcher: never a test/virtual-time scheduler
             withContext(Dispatchers.Default) { completion.await() }
-            if (_state.value != SocketState.Open) {
-                throw IOException("socket closed before open completed")
+            synchronized(stateLock) {
+                if (_state.value != SocketState.Open || socketGeneration.get() != myGen) {
+                    throw IOException("socket closed before open completed")
+                }
             }
+            return myGen
         } catch (t: Throwable) {
             socketDown(t, expectedGen = myGen)
             try {
@@ -236,15 +253,22 @@ class RpcSocket(
         params: JsonObject? = null,
         timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS,
         scoped: Boolean = true,
+        expectedGeneration: Int? = null,
     ): JsonElement {
-        val socket = webSocket
-        if (_state.value != SocketState.Open || socket == null) {
-            throw RpcSocketClosedException("socket is not open")
+        val (socket, callGen) = synchronized(stateLock) {
+            val currentGen = socketGeneration.get()
+            if (expectedGeneration != null && currentGen != expectedGeneration) {
+                throw RpcSocketClosedException("connection changed")
+            }
+            val current = webSocket
+            if (_state.value != SocketState.Open || current == null) {
+                throw RpcSocketClosedException("socket is not open")
+            }
+            current to currentGen
         }
 
         val id = nextId.incrementAndGet()
         val deferred = CompletableDeferred<JsonElement>()
-        pending[id] = PendingCall(method, deferred)
 
         val frame = buildJsonObject {
             put("jsonrpc", JSONRPC_VERSION)
@@ -253,9 +277,21 @@ class RpcSocket(
             (if (scoped) scopedParams(params) else params?.takeIf { it.isNotEmpty() })?.let { put("params", it) }
         }.toString()
 
-        // recheck: a concurrent close may have cleared pending while we built the frame
-        if (_state.value != SocketState.Open || !socket.send(frame)) {
-            pending.remove(id)
+        // recheck: a concurrent close or dashboard switch may have invalidated the socket while we built the frame
+        val sent = synchronized(stateLock) {
+            val currentGen = socketGeneration.get()
+            if (currentGen != callGen || (expectedGeneration != null && currentGen != expectedGeneration)) {
+                throw RpcSocketClosedException("connection changed")
+            }
+            if (_state.value != SocketState.Open || webSocket !== socket) {
+                throw RpcSocketClosedException("socket closed before frame could be sent")
+            }
+            pending[id] = PendingCall(callGen, method, deferred)
+            val ok = socket.send(frame)
+            if (!ok) pending.remove(id)
+            ok
+        }
+        if (!sent) {
             throw RpcSocketClosedException("socket closed before frame could be sent")
         }
 
@@ -276,9 +312,15 @@ class RpcSocket(
     /** Close the socket; idempotent. */
     fun close() {
         log("close")
-        val socket = webSocket
-        socketDown(null)   // bumps generation: late callbacks on old sockets become no-ops
+        val socket = socketDown(null)   // bumps generation: late callbacks on old sockets become no-ops
         socket?.close(1000, null)
+    }
+
+    /** Closes the socket only if its current generation is still [expectedGen]. */
+    fun closeIfGeneration(expectedGen: Int) {
+        val socket = socketDown(null, expectedGen = expectedGen) ?: return
+        log("closeIfGeneration($expectedGen)")
+        socket.close(1000, null)
     }
 
     // --- internals ---
@@ -326,27 +368,43 @@ class RpcSocket(
         return scoped.takeIf { it.isNotEmpty() }
     }
 
-    private fun socketDown(cause: Throwable?, expectedGen: Int? = null) {
-        val completion = synchronized(stateLock) {
-            if (expectedGen != null && socketGeneration.get() != expectedGen) return
+    private fun socketDown(cause: Throwable?, expectedGen: Int? = null): WebSocket? {
+        val detached = synchronized(stateLock) {
+            val currentGen = socketGeneration.get()
+            if (expectedGen != null && currentGen != expectedGen) return null
             socketGeneration.incrementAndGet()   // invalidate stale callbacks
             _state.value = SocketState.Closed
+            val previousSocket = webSocket
             webSocket = null
-            openCompletion.also { openCompletion = null }
+            val completion = openCompletion.also { openCompletion = null }
+            val detachedKeepalive = if (expectedGen == null || keepaliveJob?.first == expectedGen) {
+                keepaliveJob?.second.also { keepaliveJob = null }
+            } else {
+                null
+            }
+            val drained = mutableListOf<CompletableDeferred<JsonElement>>()
+            val iter = pending.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                if (expectedGen == null || entry.value.generation == expectedGen) {
+                    drained += entry.value.deferred
+                    iter.remove()
+                }
+            }
+            DetachedResources(completion, previousSocket, detachedKeepalive, drained)
         }
         log("socketDown: ${cause?.let { it::class.simpleName + ": " + it.message } ?: "normal"}")
-        stopKeepalive()
+        detached.keepalive?.cancel()
 
-        if (completion != null && completion.isActive) {
-            completion.completeExceptionally(openFailure(cause))
+        if (detached.completion != null && detached.completion.isActive) {
+            detached.completion.completeExceptionally(openFailure(cause))
         }
 
-        if (pending.isNotEmpty()) {
-            val snapshot = pending.values.map { it.deferred }
-            pending.clear()
+        if (detached.pendingCalls.isNotEmpty()) {
             val failure = socketClosedException(cause)
-            for (deferred in snapshot) deferred.completeExceptionally(failure)
+            for (deferred in detached.pendingCalls) deferred.completeExceptionally(failure)
         }
+        return detached.closedSocket
     }
 
     private fun openFailure(cause: Throwable?): IOException =
@@ -367,55 +425,58 @@ class RpcSocket(
      * Any answer proves the host alive. A host older than `gateway.ping`
      * answers METHOD_NOT_FOUND: this socket probes with `ping` from then on.
      */
-    private suspend fun ping() {
+    private suspend fun ping(gen: Int) {
         val method = pingMethod
         try {
-            call(method, timeoutMs = pingTimeoutMs, scoped = method != GATEWAY_PING_METHOD)
+            call(method, timeoutMs = pingTimeoutMs, scoped = method != GATEWAY_PING_METHOD, expectedGeneration = gen)
         } catch (e: RpcError) {
             if (e.code == METHOD_NOT_FOUND && method == GATEWAY_PING_METHOD) pingMethod = PING_METHOD
         }
     }
 
     private fun startKeepalive(gen: Int) {
-        stopKeepalive()
         if (keepaliveIntervalMs <= 0L) return
-        failedPings.set(0)
-        pingMethod = GATEWAY_PING_METHOD   // a new socket may reach a newer host
-        keepaliveJob = scope.launch {
-            while (isActive) {
-                delay(keepaliveIntervalMs)
-                if (_state.value != SocketState.Open || socketGeneration.get() != gen) break
+        val previousJob: Job?
+        val newJob: Job
+        synchronized(stateLock) {
+            if (_state.value != SocketState.Open || socketGeneration.get() != gen) return
+            previousJob = keepaliveJob?.second
+            failedPings.set(0)
+            pingMethod = GATEWAY_PING_METHOD   // a new socket may reach a newer host
+            newJob = scope.launch(start = CoroutineStart.LAZY) {
+                while (isActive) {
+                    delay(keepaliveIntervalMs)
+                    if (_state.value != SocketState.Open || socketGeneration.get() != gen) break
 
-                val framesBeforePing = inboundFrames.get()
-                val pingOk = try {
-                    ping()
-                    true
-                } catch (e: TimeoutCancellationException) {
-                    false
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    false
-                }
+                    val framesBeforePing = inboundFrames.get()
+                    val pingOk = try {
+                        ping(gen)
+                        true
+                    } catch (e: TimeoutCancellationException) {
+                        false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        false
+                    }
 
-                when {
-                    // an answered ping is proof of life
-                    pingOk -> failedPings.set(0)
-                    // a frame since the ping went out proves the host alive even
-                    // though the ping itself went unanswered
-                    inboundFrames.get() != framesBeforePing -> failedPings.set(0)
-                    failedPings.incrementAndGet() >= PING_FAILURES_BEFORE_CLOSE -> {
-                        socketDown(PingFailedException(), expectedGen = gen)
-                        break
+                    when {
+                        // an answered ping is proof of life
+                        pingOk -> failedPings.set(0)
+                        // a frame since the ping went out proves the host alive even
+                        // though the ping itself went unanswered
+                        inboundFrames.get() != framesBeforePing -> failedPings.set(0)
+                        failedPings.incrementAndGet() >= PING_FAILURES_BEFORE_CLOSE -> {
+                            socketDown(PingFailedException(), expectedGen = gen)
+                            break
+                        }
                     }
                 }
             }
+            keepaliveJob = gen to newJob
         }
-    }
-
-    private fun stopKeepalive() {
-        keepaliveJob?.cancel()
-        keepaliveJob = null
+        previousJob?.cancel()
+        newJob.start()
     }
 
     private fun handleText(webSocket: WebSocket, text: String, gen: Int) {
@@ -474,7 +535,8 @@ class RpcSocket(
 
             // response
             val id = (idElement as? JsonPrimitive)?.intOrNull ?: return
-            val pendingCall = pending.remove(id) ?: return
+            val pendingCall = pending[id] ?: return
+            if (pendingCall.generation != gen || !pending.remove(id, pendingCall)) return
             val deferred = pendingCall.deferred
             val error = obj["error"] as? JsonObject
             if (error != null) {

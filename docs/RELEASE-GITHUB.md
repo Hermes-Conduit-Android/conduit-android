@@ -42,7 +42,8 @@ commit them, never paste the passwords anywhere but the secret store.
 
 1. Bump `versionCode` / `versionName` in `app/build.gradle.kts` (monotonic
    `versionCode` forever — Play will require it later too).
-2. `git tag v0.1.0 && git push origin v0.1.0`.
+2. `git tag v0.1.0 && git push origin v0.1.0`. Tags with a pre-release
+   suffix such as `v0.3.0-rc1` are published as GitHub pre-releases.
 3. The workflow runs the full unit suite, builds the signed APK + AAB,
    checksums them (`checksums-sha256.txt`), and publishes a GitHub
    release with generated notes. A manual *Run workflow* run builds the
