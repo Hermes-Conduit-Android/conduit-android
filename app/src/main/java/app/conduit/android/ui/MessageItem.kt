@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -732,44 +733,23 @@ private fun UserBubble(
             )
         }
         if (message.sendFailedError != null) {
-            Row(
+            FlowRow(
                 modifier = Modifier.padding(end = 4.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = ConduitColors.Error,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = tr("Failed to send"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ConduitColors.Error,
-                )
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ConduitColors.Error, modifier = Modifier.size(16.dp))
+                Text(tr("Failed to send"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.Error)
                 TextButton(
                     onClick = { onRetryFailedSend(message.id) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(
-                        text = tr("Retry"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ConduitColors.Accent,
-                    )
-                }
+                ) { Text(tr("Retry"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.Accent) }
                 TextButton(
                     onClick = { onDismissFailedSend(message.id) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(
-                        text = tr("Dismiss"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ConduitColors.TextSecondary,
-                    )
-                }
+                ) { Text(tr("Dismiss"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary) }
             }
         } else if (message.pending) {
             Text(

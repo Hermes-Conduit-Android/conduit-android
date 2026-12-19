@@ -13,53 +13,45 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/**
- * One-shot background drainer for persisted outbox messages, built on Android's
- * native [JobScheduler] / [JobService] (API 26+, zero extra Gradle dependencies).
- */
+/** One-shot [JobScheduler] drainer for persisted encrypted outbox messages (API 26+, zero extra deps). */
 class OutboxDrainJobService : JobService() {
 
-    @Volatile
-    private var activeJob: Job? = null
+    @Volatile private var activeJob: Job? = null
+    @Volatile private var stopped = false
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as? ConduitApp ?: return false
-        if (!app.hasPendingOutboxForActiveDashboard()) {
-            cancel(this)
-            return false
-        }
-        if (app.appLock.locked.value) {
-            return false
-        }
+        if (!app.hasPendingOutboxForActiveDashboard()) { cancel(this); return false }
+        if (app.appLock.locked.value) return false
+        stopped = false
         activeJob?.cancel()
         activeJob = app.appScope.launch {
             var reschedule = false
             try {
-                val result = app.outboxDrainController.drainOnce()
-                reschedule = shouldReschedule(result)
+                reschedule = shouldReschedule(app.outboxDrainController.drainOnce())
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "Outbox drain failed: ${t.javaClass.simpleName}")
-                reschedule = shouldReschedule(
-                    hasPendingForActiveDashboard = app.hasPendingOutboxForActiveDashboard(),
-                    isLocked = app.appLock.locked.value,
-                )
+                reschedule = shouldReschedule(app.hasPendingOutboxForActiveDashboard(), app.appLock.locked.value)
             } finally {
-                jobFinished(params, reschedule)
+                if (!stopped) {
+                    jobFinished(params, reschedule)
+                    if (!reschedule && app.hasPendingOutboxForActiveDashboard(includeOpen = false) && !app.appLock.locked.value) {
+                        schedule(this@OutboxDrainJobService)
+                    }
+                }
             }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        stopped = true
         activeJob?.cancel()
         activeJob = null
         val app = application as? ConduitApp ?: return false
-        return shouldReschedule(
-            hasPendingForActiveDashboard = app.hasPendingOutboxForActiveDashboard(),
-            isLocked = app.appLock.locked.value,
-        )
+        return shouldReschedule(app.hasPendingOutboxForActiveDashboard(), app.appLock.locked.value)
     }
 
     companion object {
@@ -68,33 +60,23 @@ class OutboxDrainJobService : JobService() {
         private const val TAG = "ConduitOutbox"
 
         internal fun shouldReschedule(result: DrainResult): Boolean = result == DrainResult.Retry
-
         internal fun shouldReschedule(hasPendingForActiveDashboard: Boolean, isLocked: Boolean): Boolean =
             hasPendingForActiveDashboard && !isLocked
 
-        /** Schedules the persisted outbox drain job whenever network connectivity is available. */
+        private fun scheduler(context: Context): JobScheduler? =
+            context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+
         fun schedule(context: Context) {
-            val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-            if (scheduler.getPendingJob(JOB_ID) != null) return
-            val component = ComponentName(context, OutboxDrainJobService::class.java)
-            val info = JobInfo.Builder(JOB_ID, component)
+            val s = scheduler(context) ?: return
+            if (s.getPendingJob(JOB_ID) != null) return
+            val info = JobInfo.Builder(JOB_ID, ComponentName(context, OutboxDrainJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .build()
-            scheduler.schedule(info)
+            s.schedule(info)
         }
 
-        /** Cancels the pending outbox drain job (no pending entries left, or Sign Out). */
-        fun cancel(context: Context) {
-            val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-            scheduler.cancel(JOB_ID)
-        }
-
-        /** Whether the outbox drain job is currently scheduled with [JobScheduler]. */
-        fun isScheduled(context: Context): Boolean {
-            val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return false
-            return scheduler.getPendingJob(JOB_ID) != null
-        }
+        fun cancel(context: Context) { scheduler(context)?.cancel(JOB_ID) }
     }
 }

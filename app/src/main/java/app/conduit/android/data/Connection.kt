@@ -566,20 +566,9 @@ class Connection(
         publishStatus()
     }
 
-    /** Whether this connection currently has an active sign-in (even while reconnecting). */
-    val isSignedIn: Boolean get() = signedIn
-
-    /**
-     * Ensures a reconnect is underway without resetting live session state
-     * (`sessionProfiles`, `rest`, `configApi`, `pluginCapabilities`) when
-     * already signed in. Calls [resumeSaved] only when not yet signed in.
-     */
+    /** Ensures a reconnect is underway without resetting live state when already signed in. */
     fun ensureConnecting(saved: Credentials?) {
-        if (signedIn) {
-            foregrounded()
-        } else if (saved != null) {
-            resumeSaved(saved)
-        }
+        if (signedIn) foregrounded() else if (saved != null) resumeSaved(saved)
     }
 
     /**
@@ -809,6 +798,7 @@ class Connection(
     var onSignedOut: (() -> Unit)? = null
 
     /** Optional observer notified when [signIn] or [resumeSaved] completes. */
+    @Volatile
     var onSignedIn: ((String) -> Unit)? = null
 
     /** Optional observer notified when [signIn] or [resumeSaved] switches to a different dashboard URL. */
@@ -1295,12 +1285,7 @@ class Connection(
      * the paths `image.attach_bytes` returned for this send. [submissionId]
      * lets retries reuse the same admission key for Hermes 0.23+ dedupe.
      */
-    suspend fun send(
-        id: String,
-        text: String,
-        images: List<String> = emptyList(),
-        submissionId: String? = null,
-    ) {
+    suspend fun send(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null) {
         promptSubmit(id, text, queued = false, images = images, submissionId = submissionId)
     }
 
@@ -1315,12 +1300,7 @@ class Connection(
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
      * keeps the message as the next turn instead of steering the running one.
      */
-    suspend fun sendQueued(
-        id: String,
-        text: String,
-        images: List<String> = emptyList(),
-        submissionId: String? = null,
-    ) {
+    suspend fun sendQueued(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null) {
         promptSubmit(id, text, queued = true, images = images, submissionId = submissionId)
     }
 

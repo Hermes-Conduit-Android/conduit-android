@@ -657,70 +657,35 @@ class PushNotifier(
         )
     }
 
-    /**
-     * Posts a local notification when a background outbox send fails permanently.
-     * Intentionally not gated on remote/direct push preferences so offline users
-     * still learn a queued message needs attention.
-     */
-    fun postOutboxFailure(
-        sessionKey: String,
-        entry: HeldSends.Held,
-        errorMessage: String,
-    ): Boolean {
+    /** Posts a local notification when a background outbox send fails permanently (not gated on remote push). */
+    fun postOutboxFailure(sessionKey: String, entry: HeldSends.Held, errorMessage: String): Boolean {
         val notificationId = outboxFailureId(entry.id)
-        val detail = store.notificationDetail
-        val copy = formatOutboxFailure(entry, errorMessage, detail)
-        val tap = PushTap(sessionId = sessionKey, profile = entry.profile)
-        val tracked = NotificationTracker.ActiveEntry(
-            notificationId = notificationId,
-            type = TYPE_OUTBOX_FAILED,
-            profile = entry.profile,
-            sessionIds = setOf(sessionKey),
-            dashboardId = entry.dashboardId ?: dashboardIdProvider(),
-        )
-        ensureChannels()
-        tracker.record(tracked)
-        val pendingIntent = context.notificationTapIntent(notificationId, tap)
+        val dashboardId = entry.dashboardId ?: dashboardIdProvider()
+        val copy = formatOutboxFailure(entry, errorMessage, store.notificationDetail)
         val retryIntent = Intent(context, OutboxRetryReceiver::class.java).apply {
             putExtra(EXTRA_NOTIFICATION_ID, notificationId)
             putExtra(OutboxRetryReceiver.EXTRA_SESSION_KEY, sessionKey)
             putExtra(OutboxRetryReceiver.EXTRA_ENTRY_ID, entry.id)
-            (entry.dashboardId ?: dashboardIdProvider())?.let {
-                putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_ID, it)
-            }
-            entry.dashboard?.let {
-                putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_SCOPE, it)
-            }
+            dashboardId?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_ID, it) }
+            entry.dashboard?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_SCOPE, it) }
         }
         val retryPending = PendingIntent.getBroadcast(
-            context,
-            actionRequestCode(notificationId, 5),
-            retryIntent,
+            context, actionRequestCode(notificationId, 5), retryIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val builder = NotificationCompat.Builder(context, CHANNEL_REPLIES)
-            .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
-            .setLargeIcon(largeIcon)
-            .setContentTitle(copy.title.orEmpty())
-            .setContentText(copy.body.orEmpty())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body.orEmpty()))
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .addExtras(buildTrackingExtras(tracked))
-            .setWhen(System.currentTimeMillis())
-            .addAction(
-                NotificationCompat.Action.Builder(
-                    app.conduit.android.R.drawable.ic_stat_conduit,
-                    tr("Retry"),
-                    retryPending,
-                ).build(),
-            )
-        return try {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-            true
-        } catch (_: SecurityException) {
-            false
-        }
+        return postSimpleNotification(
+            notificationId = notificationId,
+            channel = CHANNEL_REPLIES,
+            title = copy.title.orEmpty(),
+            body = copy.body.orEmpty(),
+            tap = PushTap(sessionId = sessionKey, profile = entry.profile),
+            bigText = true,
+            trackedEntry = NotificationTracker.ActiveEntry(
+                notificationId = notificationId, type = TYPE_OUTBOX_FAILED,
+                profile = entry.profile, sessionIds = setOf(sessionKey), dashboardId = dashboardId,
+            ),
+            action = NotificationCompat.Action.Builder(app.conduit.android.R.drawable.ic_stat_conduit, tr("Retry"), retryPending).build(),
+        )
     }
 
     private fun postSimpleNotification(
@@ -731,6 +696,7 @@ class PushNotifier(
         tap: PushTap?,
         bigText: Boolean,
         trackedEntry: NotificationTracker.ActiveEntry? = null,
+        action: NotificationCompat.Action? = null,
     ): Boolean {
         ensureChannels()
         trackedEntry?.let(tracker::record)
@@ -744,13 +710,13 @@ class PushNotifier(
             .setContentIntent(pendingIntent)
             .setWhen(System.currentTimeMillis())
         trackedEntry?.let { builder.addExtras(buildTrackingExtras(it)) }
-        if (bigText) {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
-        }
+        if (bigText) builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        action?.let(builder::addAction)
         return try {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
             true
         } catch (_: SecurityException) {
+            trackedEntry?.let { tracker.remove(notificationId) }
             false
         }
     }
@@ -1157,10 +1123,7 @@ class PushNotifier(
         internal fun outboxFailureId(entryId: String): Int =
             OUTBOX_FAILURE_ID_BASE + ((entryId.hashCode() and 0x7fffffff) % 10_000)
 
-        /**
-         * Formats an outbox send-failure notification honoring [NotificationDetail]
-         * lock-screen privacy. Pure Kotlin so privacy rules are JVM-testable.
-         */
+        /** Formats an outbox send-failure notification honoring [NotificationDetail] privacy. */
         internal fun formatOutboxFailure(
             entry: HeldSends.Held,
             errorMessage: String,
@@ -1168,23 +1131,14 @@ class PushNotifier(
         ): NotificationCopy.Preview {
             val chatLabel = entry.chatTitle?.trim()?.takeIf { it.isNotEmpty() }
                 ?: entry.botDisplayName?.trim()?.takeIf { it.isNotEmpty() }
-            val fallbackTitle = tr("Message not sent")
+            val fallback = tr("Message not sent")
             return when (detail) {
-                NotificationDetail.Generic -> NotificationCopy.Preview(
-                    title = fallbackTitle,
-                    body = tr("Open Conduit to review and retry."),
+                NotificationDetail.Generic -> NotificationCopy.Preview(fallback, body = tr("Open Conduit to review and retry."))
+                NotificationDetail.ChatNames -> NotificationCopy.Preview(chatLabel ?: fallback, body = tr("Message failed to send. Tap to review or retry."))
+                NotificationDetail.Previews -> NotificationCopy.Preview(
+                    chatLabel ?: fallback,
+                    body = errorMessage.trim().ifEmpty { tr("Message failed to send.") }.take(140),
                 )
-                NotificationDetail.ChatNames -> NotificationCopy.Preview(
-                    title = chatLabel ?: fallbackTitle,
-                    body = tr("Message failed to send. Tap to review or retry."),
-                )
-                NotificationDetail.Previews -> {
-                    val concise = errorMessage.trim().ifEmpty { tr("Message failed to send.") }.take(140)
-                    NotificationCopy.Preview(
-                        title = chatLabel ?: fallbackTitle,
-                        body = concise,
-                    )
-                }
             }
         }
 

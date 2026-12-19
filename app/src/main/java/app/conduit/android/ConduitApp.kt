@@ -15,7 +15,6 @@ import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkManageAction
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
-import app.conduit.android.data.ChatOutboxConstants
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
@@ -178,8 +177,8 @@ class ConduitApp : Application() {
         normalizeDashboardScope(connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
 
     /** True when the active signed-in dashboard has any runnable plain-Send pending outbox entry. */
-    fun hasPendingOutboxForActiveDashboard(): Boolean =
-        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = true)
+    fun hasPendingOutboxForActiveDashboard(includeOpen: Boolean = true): Boolean =
+        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = includeOpen)
 
     /** Keeps [OutboxDrainJobService] armed only while the active dashboard has pending entries and the app is unlocked. */
     fun syncOutboxSchedule() {
@@ -530,7 +529,7 @@ class ConduitApp : Application() {
         )
         HeldSends.useStorage(
             to = AndroidOutboxStorage(this),
-            legacyFile = File(filesDir, ChatOutboxConstants.LEGACY_FILE_NAME),
+            legacyFile = File(filesDir, HeldSends.LEGACY_FILE_NAME),
         )
         botPictureStore = BotPictureStore(File(filesDir, "bot-pictures"))
         workspaceTextCache = WorkspaceTextCache(File(filesDir, "workspace-cache"))
@@ -611,35 +610,17 @@ class ConduitApp : Application() {
                 withTimeoutOrNull(timeoutMs) {
                     combine(connection.state, connection.lastError) { state, error -> state to error }
                         .first { (state, error) ->
-                            state == SocketState.Open ||
-                                error is AuthError.BadCredentials ||
-                                error is AuthError.SessionExpired
-                        }
-                        .first == SocketState.Open
+                            state == SocketState.Open || error is AuthError.BadCredentials || error is AuthError.SessionExpired
+                        }.first == SocketState.Open
                 } ?: false
             },
-            resumeSession = { stored, profile -> connection.resume(stored, profile) },
-            sendMessage = { live, text, submissionId ->
-                connection.send(live, text, submissionId = submissionId)
-            },
-            onEntryFailed = { sessionKey, entry, errorMessage ->
-                pushNotifier.postOutboxFailure(sessionKey, entry, errorMessage)
-            },
+            resumeSession = connection::resume,
+            sendMessage = { live, text, submissionId -> connection.send(live, text, submissionId = submissionId) },
+            onEntryFailed = pushNotifier::postOutboxFailure,
             isChatVisible = { sessionKey, profile, dashboardId ->
-                VisibleChat.matches(
-                    sessionId = sessionKey,
-                    storedSessionId = sessionKey,
-                    profile = profile,
-                    dashboardId = dashboardId,
-                )
+                VisibleChat.matches(sessionId = sessionKey, storedSessionId = sessionKey, profile = profile, dashboardId = dashboardId)
             },
-            onScheduleChanged = { hasPending ->
-                if (hasPending && !appLock.locked.value) {
-                    OutboxDrainJobService.schedule(this)
-                } else {
-                    OutboxDrainJobService.cancel(this)
-                }
-            },
+            onScheduleChanged = { syncOutboxSchedule() },
             sanitizeMessages = ChatViewModel::sanitizeSilenceMarkers,
             drainScope = appScope,
         )
@@ -861,9 +842,7 @@ class ConduitApp : Application() {
             syncOutboxSchedule()
             syncDirectNotificationRuntime()
         }
-        connection.onSignedIn = {
-            syncOutboxSchedule()
-        }
+        connection.onSignedIn = { syncOutboxSchedule() }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
@@ -878,7 +857,6 @@ class ConduitApp : Application() {
             chatShortcuts.clear()
             screenQuestions.discardAll()
             ThingLookupBus.consume()
-            syncOutboxSchedule()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
             phoneSyncController.onDashboardChanged()
@@ -923,9 +901,11 @@ class ConduitApp : Application() {
             }
         }
         syncOutboxSchedule()
+        appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
-            HeldSends.revision.drop(1).collect {
+            appLock.locked.drop(1).collect { locked ->
                 syncOutboxSchedule()
+                if (!locked) outboxDrainController.drainNow()
             }
         }
 
