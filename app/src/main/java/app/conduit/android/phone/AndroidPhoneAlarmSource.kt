@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -40,6 +42,9 @@ sealed class PhoneAlarmError(message: String) : Exception(message) {
     class Past : PhoneAlarmError(tr("That alarm time has already passed."))
     class NotFound : PhoneAlarmError(tr("That alarm isn't on this phone any more."))
     class Unavailable : PhoneAlarmError(tr("Alarms couldn't be reached just now. Try again."))
+    class NotOnScreen : PhoneAlarmError(tr("Open Conduit to start a timer in the Clock app."))
+    class NoClockApp : PhoneAlarmError(tr("No Clock app on this phone can handle timers."))
+    class SystemTimerFailed : PhoneAlarmError(tr("Couldn't start the timer in the Clock app."))
 }
 
 /** What Conduit persists for each alarm/timer it owns (`phone.alarms.v1`, max 50). */
@@ -95,23 +100,36 @@ object PhoneAlarmSources {
     }
 }
 
-/** Schedules Conduit-owned alarms and timers through `AlarmManager.setAlarmClock`. */
+/** Delegates timers to Android's system Clock app and schedules Conduit-owned alarms through `AlarmManager.setAlarmClock`. */
 class AndroidPhoneAlarmSource(
     private val context: Context,
     private val storage: SharingStorage,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val isForeground: () -> Boolean = { true },
+    private val resolveIntent: (Intent) -> Boolean = { it.resolveActivity(context.packageManager) != null },
+    private val startIntent: (Intent) -> Unit = { context.startActivity(it) },
 ) : PhoneAlarmSource {
     private val lock = Any()
     private val alarmManager: AlarmManager? get() = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
-    override val isSupported: Boolean = true
-    override val authorized: Boolean
+    val canScheduleExactAlarms: Boolean
         get() = alarmManager?.let { Build.VERSION.SDK_INT < Build.VERSION_CODES.S || it.canScheduleExactAlarms() } == true
+    val hasSystemTimerApp: Boolean get() = resolveIntent(setTimerIntent(60, null))
+    val canShowSystemTimers: Boolean get() = resolveIntent(showTimersIntent())
+
+    override val isSupported: Boolean = true
+    override val authorized: Boolean get() = canScheduleExactAlarms || hasSystemTimerApp
+    override val canLaunchSystemTimer: Boolean get() = isForeground()
 
     fun exactAlarmSettingsIntent(): Intent? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null))
         } else null
+
+    fun openSystemTimers(): Boolean {
+        val intent = showTimersIntent()
+        return isForeground() && resolveIntent(intent) && runCatching { startIntent(intent); true }.getOrDefault(false)
+    }
 
     fun activeRecords(nowMs: Long = System.currentTimeMillis()): List<PhoneAlarmRecord> = synchronized(lock) {
         val loaded = PhoneAlarmRecord.loadAll(storage)
@@ -122,18 +140,19 @@ class AndroidPhoneAlarmSource(
     }
 
     override fun alarms(nowMs: Long, zoneId: ZoneId): List<JsonObject> =
-        if (authorized) activeRecords(nowMs).map { it.toWireJson(zoneId) } else emptyList()
+        if (canScheduleExactAlarms) activeRecords(nowMs).map { it.toWireJson(zoneId) } else emptyList()
 
-    override suspend fun apply(change: PhoneChange, nowMs: Long): String {
-        if (!authorized) throw PhoneAlarmError.Denied()
+    override suspend fun apply(change: PhoneChange, nowMs: Long): PhoneAlarmApplyResult {
         val f = change.fields
         return when (change.kind) {
-            PhoneChange.Kind.CANCEL_ALARM -> (change.alarmId?.lowercase(Locale.ROOT) ?: throw PhoneAlarmError.NotFound()).also(::cancel)
+            PhoneChange.Kind.CANCEL_ALARM ->
+                PhoneAlarmApplyResult(itemId = (change.alarmId?.lowercase(Locale.ROOT) ?: throw PhoneAlarmError.NotFound()).also(::cancel))
             PhoneChange.Kind.SET_TIMER -> {
-                val secs = f.seconds?.takeIf { it in 5..86_400 } ?: throw PhoneAlarmError.NotFound()
-                scheduleRecord(PhoneAlarmRecord(UUID.randomUUID().toString().lowercase(Locale.ROOT), "timer", f.label, nowMs + secs * 1000L, state = PhoneAlarmRecord.STATE_COUNTDOWN))
+                startSystemTimer(f.seconds?.takeIf { it in 5..86_400 } ?: throw PhoneAlarmError.NotFound(), f.label)
+                PhoneAlarmApplyResult(note = SYSTEM_TIMER_APPLIED_NOTE)
             }
             PhoneChange.Kind.SET_ALARM -> {
+                if (!canScheduleExactAlarms) throw PhoneAlarmError.Denied()
                 val id = UUID.randomUUID().toString().lowercase(Locale.ROOT)
                 val record = when {
                     f.atMillis != null -> {
@@ -146,9 +165,23 @@ class AndroidPhoneAlarmSource(
                     }
                     else -> throw PhoneAlarmError.NotFound()
                 }
-                scheduleRecord(record)
+                PhoneAlarmApplyResult(itemId = scheduleRecord(record))
             }
             else -> throw PhoneAlarmError.NotFound()
+        }
+    }
+
+    private fun startSystemTimer(seconds: Int, label: String?) {
+        // Android 10+ silently blocks startActivity() from background processes without throwing.
+        if (!isForeground()) throw PhoneAlarmError.NotOnScreen()
+        val intent = setTimerIntent(seconds, label)
+        if (!resolveIntent(intent)) throw PhoneAlarmError.NoClockApp()
+        try {
+            startIntent(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw PhoneAlarmError.NoClockApp()
+        } catch (_: Exception) {
+            throw PhoneAlarmError.SystemTimerFailed()
         }
     }
 
@@ -201,7 +234,7 @@ class AndroidPhoneAlarmSource(
     /** Re-registers active Conduit alarms after reboot, permission grant, or timezone change. */
     fun rescheduleAll(nowMs: Long = System.currentTimeMillis()) {
         val am = alarmManager ?: return
-        if (!authorized) return
+        if (!canScheduleExactAlarms) return
         val zone = zoneId()
         synchronized(lock) {
             val kept = rescheduleRecords(PhoneAlarmRecord.loadAll(storage), nowMs, zone)
@@ -219,7 +252,7 @@ class AndroidPhoneAlarmSource(
             val next = record.nextRepeatingMs(maxOf(nowMs, record.firesAtMs), zone)
             val updated = if (next != null) {
                 record.copy(firesAtMs = next, state = PhoneAlarmRecord.STATE_SCHEDULED).also { rescheduled ->
-                    alarmManager?.takeIf { authorized }?.let { runCatching { schedulePlatformAlarm(it, rescheduled) } }
+                    alarmManager?.takeIf { canScheduleExactAlarms }?.let { runCatching { schedulePlatformAlarm(it, rescheduled) } }
                 }
             } else {
                 record.copy(state = PhoneAlarmRecord.STATE_ALERTING)
@@ -257,7 +290,18 @@ class AndroidPhoneAlarmSource(
 
     companion object {
         const val CHANNEL_ALARMS = "conduit-phone-alarms"
+        internal const val SYSTEM_TIMER_APPLIED_NOTE =
+            "Started in the Android Clock app. Android doesn't let Conduit read or cancel system timers."
         private const val PI_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        fun setTimerIntent(seconds: Int, label: String?): Intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            label?.takeIf { it.isNotBlank() }?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        fun showTimersIntent(): Intent = Intent(AlarmClock.ACTION_SHOW_TIMERS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         fun requestCodeFor(id: String, salt: Int): Int = ((id.hashCode() * 31) + salt) and 0x7fffffff
         fun notificationIdFor(id: String): Int = ("alarm|$id").hashCode() and 0x7fffffff

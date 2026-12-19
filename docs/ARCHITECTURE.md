@@ -139,14 +139,16 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`ingest`, `exchangeRequest`, `exchangeAnswer`); `CalendarContractPhoneSource` reads/mutates Android `CalendarContract` calendars
   and recurring instances (UTC midnight all-day math, `this`/`future` span handling) and delegates reminders to
   `LocalRemindersPhoneSource` (encrypted local JSON store); four modular Android providers extend the same sync channel:
-  `AndroidPhoneAlarmSource` + `ConduitAlarmReceiver` (`AlarmManager.setAlarmClock`, reboot/timezone restoration in `DirectBootReceiver`),
+  `AndroidPhoneAlarmSource` + `ConduitAlarmReceiver` (delegating timers to Android's system Clock app via foreground-guarded
+  `AlarmClock.ACTION_SET_TIMER` / `ACTION_SHOW_TIMERS` with `com.android.alarm.permission.SET_ALARM`, and scheduling Conduit-owned alarms
+  via `AlarmManager.setAlarmClock` with reboot/timezone restoration in `DirectBootReceiver`),
   `AndroidPhoneStatusSource` + `PhoneFocusStore` + `FocusStateReceiver` (live DND, manual Focus, `IncomingCalls` call holding,
   and token-gated `SET_FOCUS` broadcast), `PhonePeopleStore` + `AndroidContactsPhoneSource` (`PickContact` + `ContactsContract.applyBatch`),
   and `AndroidShortcutRunner` (foreground-guarded allowlisted URI/intent runner with `conduit://shortcut-result/*` callback handling in
   `MainActivity`). `PhoneSyncEngine` performs incremental hash diffing, 5,000-item / 3 MB chunked uploads, idempotent receipt tracking,
-  auto-add + Undo, and Pulse proposal pre-approval (`approveFromCard`); `PhoneSyncController` binds sync lifecycle, `phone.changes` push
+  auto-add + Undo, change-failure reporting, and Pulse proposal pre-approval (`approveFromCard`); `PhoneSyncController` binds sync lifecycle, `phone.changes` push
   wakes, debounced `ContentObserver`, DND receiver, dashboard removal cleanup, and offline wipe retries. `ui/PhoneSettingsScreen.kt`
-  and `ui/PhoneChangeOverlay.kt` render Settings > Calendar & phone and the app-wide confirmation/Undo overlay.
+  and `ui/PhoneChangeOverlay.kt` render Settings > Calendar & phone and the app-wide confirmation/Undo/error overlay.
 - **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and the long-lived indexed chat shortcuts
   published through `ShortcutManagerCompat` with the `actions.intent.GET_THING` capability from `res/xml/shortcuts.xml`),
   `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`

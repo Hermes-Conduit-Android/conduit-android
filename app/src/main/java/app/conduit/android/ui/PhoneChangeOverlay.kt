@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -60,6 +61,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.phone.PhoneAutoAdded
 import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeFailure
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.phone.PhoneSyncController
 import app.conduit.android.ui.theme.AccentButtonStyle
@@ -195,27 +197,30 @@ private fun Modifier.floatingBanner(radius: Dp, borderColor: Color, elevation: D
         .border(0.5.dp, borderColor, shape)
 }
 
-/** App-wide top overlay showing the oldest pending [PhoneChangeCard] and/or [PhoneAutoAddedBanner]. */
+/** App-wide top overlay showing the oldest pending [PhoneChangeCard], [PhoneAutoAddedBanner], and [PhoneChangeErrorBanner]. */
 @Composable
 fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Modifier) {
     val ui by controller.uiState.collectAsState()
     val prompts by controller.prompts.collectAsState()
     val autoAdded by controller.autoAdded.collectAsState()
+    val changeError by controller.changeError.collectAsState()
     val reduceMotion = rememberReduceMotion()
     val onBoundDashboard = ui.preferences.destination?.dashboardId != null &&
         ui.preferences.destination?.dashboardId == ui.destination?.dashboardId
     val currentPrompt = if (onBoundDashboard) prompts.firstOrNull() else null
     val visibleAutoAdded = if (onBoundDashboard) autoAdded else null
+    val visibleChangeError = if (onBoundDashboard) changeError else null
 
     LaunchedEffect(visibleAutoAdded?.id) {
-        val shown = visibleAutoAdded ?: return@LaunchedEffect
-        delay(8_000L)
-        controller.dismissAutoAdded(shown)
+        visibleAutoAdded?.let { delay(8_000L); controller.dismissAutoAdded(it) }
+    }
+    LaunchedEffect(visibleChangeError?.id) {
+        visibleChangeError?.let { delay(8_000L); controller.dismissChangeError(it) }
     }
 
     val enter = if (reduceMotion) fadeIn() else slideInVertically { -it / 2 } + fadeIn()
     val exit = if (reduceMotion) fadeOut() else slideOutVertically { -it / 2 } + fadeOut()
-    val hasContent = currentPrompt != null || visibleAutoAdded != null
+    val hasContent = currentPrompt != null || visibleAutoAdded != null || visibleChangeError != null
 
     Column(
         modifier = modifier
@@ -231,7 +236,16 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
         }
         AnimatedVisibility(visible = visibleAutoAdded != null, enter = enter, exit = exit) {
             visibleAutoAdded?.let { added ->
-                PhoneAutoAddedBanner(added, onUndo = { controller.undoAutoAdded(added) }, onDismiss = { controller.dismissAutoAdded(added) })
+                val canOpenClock = remember(added.id) { added.isTimer && controller.alarmSource.canShowSystemTimers }
+                PhoneAutoAddedBanner(
+                    added, onUndo = { controller.undoAutoAdded(added) }, onDismiss = { controller.dismissAutoAdded(added) },
+                    canOpenClock = canOpenClock, onOpenClock = { controller.alarmSource.openSystemTimers() },
+                )
+            }
+        }
+        AnimatedVisibility(visible = visibleChangeError != null, enter = enter, exit = exit) {
+            visibleChangeError?.let { error ->
+                PhoneChangeErrorBanner(error, onDismiss = { controller.dismissChangeError(error) })
             }
         }
     }
@@ -310,13 +324,15 @@ fun PhoneChangeCard(
     }
 }
 
-/** Dismissible Undo banner shown after a new event or reminder was applied under "Add without asking". */
+/** Dismissible Undo/status banner shown after a new event, reminder, alarm, or timer was applied under "Add without asking". */
 @Composable
 fun PhoneAutoAddedBanner(
     added: PhoneAutoAdded,
     onUndo: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    canOpenClock: Boolean = false,
+    onOpenClock: () -> Unit = {},
 ) {
     val view = LocalView.current
     val closeDesc = tr("Close")
@@ -328,6 +344,7 @@ fun PhoneAutoAddedBanner(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val icon = when {
+            added.isTimer -> Icons.Rounded.Timer
             added.isAlarm -> Icons.Rounded.Alarm
             added.isEvent -> Icons.Rounded.CalendarMonth
             else -> Icons.Rounded.CheckCircle
@@ -336,6 +353,7 @@ fun PhoneAutoAddedBanner(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = when {
+                    added.isTimer -> tr("Timer started")
                     added.isAlarm -> tr("Alarm set")
                     added.isEvent -> tr("Added to your calendar")
                     else -> tr("Added to your reminders")
@@ -350,9 +368,33 @@ fun PhoneAutoAddedBanner(
                 )
             }
         }
-        TextButton(onClick = { Haptics.selection(view); onUndo() }) {
-            Text(tr("Undo"), color = ConduitColors.Accent, fontWeight = FontWeight.SemiBold)
+        when {
+            added.canUndo -> TextButton(onClick = { Haptics.selection(view); onUndo() }) { Text(tr("Undo"), color = ConduitColors.Accent, fontWeight = FontWeight.SemiBold) }
+            added.isTimer && canOpenClock -> TextButton(onClick = { Haptics.selection(view); onOpenClock() }) { Text(tr("Clock"), color = ConduitColors.Accent, fontWeight = FontWeight.SemiBold) }
         }
+        Box(
+            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onDismiss)
+                .semantics { contentDescription = closeDesc },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = null, tint = ConduitColors.TextSecondary, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Dismissible error banner shown when an approved phone change fails on this device. */
+@Composable
+fun PhoneChangeErrorBanner(error: PhoneChangeFailure, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val closeDesc = tr("Close")
+    Row(
+        modifier = modifier
+            .floatingBanner(ConduitRadius.Banner, ConduitColors.Destructive.copy(alpha = 0.35f), 6.dp)
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ConduitColors.Destructive, modifier = Modifier.size(18.dp))
+        Text(error.message, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Box(
             modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onDismiss)
                 .semantics { contentDescription = closeDesc },
