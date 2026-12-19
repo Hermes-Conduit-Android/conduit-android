@@ -11,6 +11,7 @@ import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardResponseTooLargeException
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.RpcSocket
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.RpcError
@@ -53,9 +54,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,6 +89,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.Cookie
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 
@@ -241,6 +247,18 @@ class Connection(
     @Volatile private var reconnectJob: Job? = null
     @Volatile private var pendingSignIn: Credentials? = null
     @Volatile private var pendingSignInRotation: AuthMode.CookieSession? = null
+
+    /** Cached password-mode provider and session cookies so reconnects mint ws-tickets in 1 RTT. */
+    private class PasswordAuthCache(
+        val baseUrl: String,
+        val mode: AuthMode.Password,
+        val provider: String,
+        val cookies: List<Cookie> = emptyList(),
+    )
+
+    private val passwordAuthMutex = Mutex()
+    @Volatile private var passwordAuthCache: PasswordAuthCache? = null
+    @Volatile private var passwordAuthGen = 0L
 
     /** The running loop's backoff wait, guarded by [reconnectLock]. */
     private var backoffWake: CompletableDeferred<Unit>? = null
@@ -412,6 +430,7 @@ class Connection(
         }
         sessionProfiles.clear()
         if (!sameDashboard) {
+            if (c.mode !is AuthMode.Password) clearPasswordAuthCache()
             rest = null
             configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
@@ -500,6 +519,10 @@ class Connection(
         _lastError.value = null
         val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
         val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
+        val samePassword = c.mode is AuthMode.Password &&
+            credentials?.mode == c.mode &&
+            credentials?.baseUrl?.let(::normalizeDashboardBase) == normalizeDashboardBase(c.baseUrl)
+        if (!samePassword) clearPasswordAuthCache()
         signedIn = true
         credentials = c
         applyCloudflareAccess(c)
@@ -507,6 +530,11 @@ class Connection(
         reconnectAttempts = 0
         synchronized(reconnectLock) {
             retryNowGen = -1
+        }
+        // Start the initial connect without the 1 s backoff wait before
+        // attaching the collector so the collector sees an active loop.
+        if (networkPathUsable && socket.state.value != SocketState.Open) {
+            startReconnect(immediateFirst = true)
         }
         ensureReconnectCollector()
         publishStatus()
@@ -535,6 +563,7 @@ class Connection(
         store.clear()
         // The token goes with the sign-in; the client must not carry it.
         CloudflareAccessHolder.current = null
+        clearPasswordAuthCache()
         rest = null
         configApi = null
         _pluginCapabilities.value = NotifierPluginCapabilities()
@@ -712,17 +741,19 @@ class Connection(
      */
     suspend fun sessions(): List<SessionSummary> = try {
         val profile = profileName()
-        val chats = dashboardSessionPages(profile, SESSION_LIST_CHAT_QUERY, SESSION_LIST_MAX_PAGES)
-        // A failed cron read keeps the chats, as iOS keeps its cron snapshot
-        // and lists on (`timedCronCatalogFetch`, AppState+SessionCatalog.swift:420-440).
-        val cron = try {
-            dashboardSessionPages(profile, SESSION_LIST_CRON_QUERY, maxPages = 1)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
+        coroutineScope {
+            val chats = async {
+                dashboardSessionPages(profile, SESSION_LIST_CHAT_QUERY, SESSION_LIST_MAX_PAGES)
+            }
+            // A failed cron read keeps the chats, as iOS keeps its cron snapshot
+            // and lists on (`timedCronCatalogFetch`, AppState+SessionCatalog.swift:420-440).
+            val cron = async {
+                runCatching { dashboardSessionPages(profile, SESSION_LIST_CRON_QUERY, maxPages = 1) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrDefault(emptyList())
+            }
+            (chats.await() + cron.await()).distinctBy { it.id }
         }
-        (chats + cron).distinctBy { it.id }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {
@@ -2448,6 +2479,7 @@ class Connection(
         null
     }
 
+    @Synchronized
     private fun restClient(): DashboardHttp {
         rest?.let { return it }
         val c = credentials ?: store.load()
@@ -2796,7 +2828,7 @@ class Connection(
             val opened = withTimeoutOrNull(SIDE_SOCKET_OPEN_TIMEOUT_MS) {
                 val auth = dashboardAuth(c)
                 val mode: AuthMode = c.mode ?: AuthMode.Token(auth.loopbackToken() ?: throw AuthError.NotHermes)
-                side.open(auth.socketUrl(mode))
+                side.open(socketUrlForConnect(auth, c.baseUrl, mode))
                 true
             }
             if (opened == true) {
@@ -2850,7 +2882,7 @@ class Connection(
         }
         // mode = c.mode ?: Token(loopbackToken() ?: throw NotHermes); loopback scraped fresh each connect
         val mode: AuthMode = c.mode ?: AuthMode.Token(auth.loopbackToken() ?: throw AuthError.NotHermes)
-        val url = auth.socketUrl(mode)
+        val url = socketUrlForConnect(auth, c.baseUrl, mode)
         log("connect to ${stripQuery(url)}")
         advertisedServerRequests = false   // a new socket says it again on its gateway.ready
         speaksSessionAuthority = false     // ditto: its gateway.ready says which shape this socket is
@@ -2864,6 +2896,54 @@ class Connection(
         // the connection its clarifies.
         scope.launch { advertiseServerRequests() }
     }
+
+    /** Reuses cached password-mode session cookies to mint a ws-ticket in 1 RTT. */
+    private suspend fun socketUrlForConnect(auth: DashboardAuth, baseUrl: String, mode: AuthMode): String =
+        if (mode is AuthMode.Password) passwordSocketUrl(auth, baseUrl, mode) else auth.socketUrl(mode)
+
+    private suspend fun passwordSocketUrl(auth: DashboardAuth, baseUrl: String, mode: AuthMode.Password): String =
+        passwordAuthMutex.withLock {
+            val gen = passwordAuthGen
+            val normalized = normalizeDashboardBase(baseUrl)
+            fun save(entry: PasswordAuthCache?) { if (passwordAuthGen == gen) passwordAuthCache = entry }
+            val cached = passwordAuthCache?.takeIf { it.baseUrl == normalized && it.mode == mode }
+            if (cached != null && cached.cookies.isNotEmpty()) {
+                try {
+                    val (ticket, merged) = auth.mintTicket(cached.cookies)
+                    save(PasswordAuthCache(normalized, mode, cached.provider, merged))
+                    return@withLock DashboardUrl.webSocket(baseUrl, ticket)
+                } catch (e: AuthError) {
+                    if (isTransientPasswordAuthFailure(e)) throw e
+                    save(PasswordAuthCache(normalized, mode, cached.provider))
+                }
+            }
+            val (provider, cookies) = if (cached == null) {
+                (auth.passwordProvider() ?: "basic").let { it to auth.login(mode.user, mode.pass, it) }
+            } else {
+                try {
+                    cached.provider to auth.login(mode.user, mode.pass, cached.provider)
+                } catch (e: AuthError) {
+                    if (isTransientPasswordAuthFailure(e)) throw e
+                    save(null)
+                    val probed = try { auth.passwordProvider() ?: "basic" } catch (pe: AuthError) {
+                        throw if (isTransientPasswordAuthFailure(pe)) pe else e
+                    }
+                    if (probed == cached.provider) throw e
+                    probed to auth.login(mode.user, mode.pass, probed)
+                }
+            }
+            val (ticket, merged) = auth.mintTicket(cookies)
+            save(PasswordAuthCache(normalized, mode, provider, merged))
+            DashboardUrl.webSocket(baseUrl, ticket)
+        }
+
+    private fun isTransientPasswordAuthFailure(e: AuthError): Boolean =
+        e is AuthError.Network || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
+
+    private fun clearPasswordAuthCache() { passwordAuthGen++; passwordAuthCache = null }
+
+    private fun normalizeDashboardBase(baseUrl: String): String =
+        runCatching { DashboardUrl.normalize(baseUrl) }.getOrElse { baseUrl.trim().trimEnd('/').lowercase() }
 
     private fun ensureReconnectCollector() {
         synchronized(reconnectLock) {

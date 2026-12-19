@@ -283,15 +283,19 @@ class ChatCache(
     @Synchronized
     fun wipeDashboard(dashboard: String) {
         ensureMigrated()
-        if (dashboard.isBlank()) return
-        val directory = File(effectiveRoot ?: return, scopeKey(dashboard))
-        directory.deleteRecursively()
-        legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }
-            ?.let { File(it, scopeKey(dashboard)).deleteRecursively() }
-        val prefix = directory.absolutePath + File.separator
-        val forgotten = latestSnippets.keys.filter { it.startsWith(prefix) }
-        forgotten.forEach { latestSnippets.remove(it) }
-        if (forgotten.isNotEmpty()) _snippetRevision.value += 1
+        val normalized = normalizeDashboard(dashboard)
+        if (normalized.isEmpty()) return
+        val rootDir = effectiveRoot ?: return
+        val legacy = legacyRoot?.takeIf { it.absolutePath != rootDir.absolutePath }
+        var forgot = false
+        for (key in setOf(scopeKey(dashboard), scopeKey(normalized))) {
+            val dir = File(rootDir, key)
+            dir.deleteRecursively()
+            legacy?.let { File(it, key).deleteRecursively() }
+            val prefix = dir.absolutePath + File.separator
+            if (latestSnippets.keys.removeAll { it.startsWith(prefix) }) forgot = true
+        }
+        if (forgot) _snippetRevision.value += 1
     }
 
     // ------------------------------------------------------------------
@@ -301,8 +305,10 @@ class ChatCache(
     private fun listFile(dashboard: String, profile: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, LIST_FILE)
 
-    private fun botsFile(dashboard: String): File? =
-        if (dashboard.isBlank()) null else File(File(effectiveRoot ?: return null, scopeKey(dashboard)), BOTS_FILE)
+    private fun botsFile(dashboard: String): File? {
+        val key = normalizeDashboard(dashboard).ifEmpty { return null }
+        return File(File(effectiveRoot ?: return null, scopeKey(key)), BOTS_FILE)
+    }
 
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")
@@ -563,6 +569,9 @@ class ChatCache(
 
         private const val LIST_FILE = "list.json"
         private const val BOTS_FILE = "bots.json"
+
+        internal fun normalizeDashboard(dashboard: String): String =
+            dashboard.trim().trimEnd('/').lowercase()
 
         /** A filesystem-safe, collision-resistant name for a dashboard, profile or chat id. */
         internal fun scopeKey(value: String): String =
