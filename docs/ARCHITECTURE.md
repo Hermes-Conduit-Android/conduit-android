@@ -258,18 +258,23 @@ The transport in between sees routing fields only.
   dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
-  `HeldSends` persists waiting messages in `AndroidOutboxStorage` (`SharingStorage("conduit_chat_outbox")`, migrating and deleting
-  legacy plaintext `held-sends.json` on startup) with stable `submission_id` values (preserved across mid-send disconnects and
-  retries), `OutboxStatus` (`Pending`, `Sending`, `Failed`), crash recovery (`Sending` → `Pending` with `possiblySent = true`), a
-  7-day TTL, and a 200-entry cap. `OutboxDrainController` serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`,
-  `appLock.locked` unlock transitions, `OutboxDrainJobService` (`JobScheduler` job `42108`, persisted across reboot via
-  `DirectBootReceiver`, armed only while the active dashboard has pending entries and App Lock is unlocked), and
-  `OutboxRetryReceiver` (bounded below the broadcast ANR window), failing closed when signed out, deferring under App Lock, waking
-  reconnects via `Connection.ensureConnecting`, reconciling `possiblySent` entries atomically via `HeldSends.reconcileArrived`,
-  skipping open chats (re-arming when closed), marking `Sending` before send RPCs, and posting privacy-aware failure notifications
-  via `PushNotifier.postOutboxFailure` on permanent `resume` or `send` refusals. `connection.onSignedOut` leaves held entries intact
-  so `switchDashboard()` preserves other dashboards' queues; Sign Out calls `HeldSends.clear()`, and removing a dashboard calls
-  `HeldSends.clearDashboard(url)`.
+  `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
+  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails, and migrating legacy
+  plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker before best-effort deletion) with stable
+  `submission_id` values (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`,
+  `Failed`), crash recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL, and a 200-entry cap.
+  `OutboxDrainController` serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`, `appLock.locked` unlock
+  transitions, `OutboxDrainJobService` (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed while
+  the active dashboard has `Pending` or in-flight `Sending` work and App Lock is unlocked), and `OutboxRetryReceiver` (persisting
+  `Failed` → `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking `drainNow()` without `goAsync()`).
+  Drains fail closed when signed out, defer under App Lock, wake reconnects safely via `Connection.ensureConnecting` (serialized
+  with `signOut()`), pin `resume`/`send` RPCs to the validated socket generation (`RpcSocket.call(..., expectedGeneration)`),
+  reconcile `possiblySent` entries by dashboard, profile, and recorded `priorMatchingUserCount` baseline via
+  `HeldSends.reconcileArrived` (never retiring ambiguous unknown-baseline entries on text match alone), skip open chats (re-arming
+  when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications (`outbox:<entryId>`, id
+  `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared on chat open, dashboard switch, and Sign Out).
+  `connection.onSignedOut` leaves held entries intact so `switchDashboard()` preserves other dashboards' queues; Sign Out calls
+  `HeldSends.clear()`, and removing a dashboard calls `HeldSends.clearDashboard(url)`.
 
 Switching the resolved transport (saving a relay URL or a runtime Firebase config, or changing the transport preference) runs
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport

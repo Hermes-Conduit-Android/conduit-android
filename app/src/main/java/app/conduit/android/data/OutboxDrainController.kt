@@ -23,12 +23,13 @@ class OutboxDrainController(
     private val isSocketOpen: () -> Boolean,
     private val ensureConnecting: () -> Unit,
     private val awaitSocketOpen: suspend (timeoutMs: Long) -> Boolean,
-    private val resumeSession: suspend (stored: String, profile: String?) -> Resumed,
-    private val sendMessage: suspend (live: String, text: String, submissionId: String) -> Unit,
+    private val resumeSession: suspend (stored: String, profile: String?, expectedGeneration: Int?) -> Resumed,
+    private val sendMessage: suspend (live: String, text: String, submissionId: String, expectedGeneration: Int?) -> Unit,
     private val onEntryFailed: (sessionKey: String, entry: HeldSends.Held, errorMessage: String) -> Unit = { _, _, _ -> },
     private val isChatVisible: (sessionKey: String, profile: String?, dashboardId: String?) -> Boolean = { _, _, _ -> false },
     private val onScheduleChanged: (hasPending: Boolean) -> Unit = {},
     private val sanitizeMessages: (List<ChatMessage>) -> List<ChatMessage> = { it },
+    private val activeSocketGeneration: (originScope: String) -> Int? = { if (isSocketOpen()) 0 else null },
     private val reconnectTimeoutMs: Long = RECONNECT_TIMEOUT_MS,
     private val drainScope: CoroutineScope? = null,
 ) {
@@ -41,7 +42,7 @@ class OutboxDrainController(
         val origin = normalizeDashboardScope(activeDashboardScope()).ifEmpty { return@withLock DrainResult.Idle }
         if (isLocked()) return@withLock DrainResult.Deferred
         if (!HeldSends.hasPendingForDashboard(origin)) {
-            onScheduleChanged(HeldSends.hasPendingForDashboard(origin, includeOpen = true))
+            onScheduleChanged(HeldSends.hasPendingForDashboard(origin, includeOpen = true, includeSending = true))
             return@withLock DrainResult.Idle
         }
         if (!isSocketOpen()) {
@@ -69,7 +70,7 @@ class OutboxDrainController(
                 HeldSends.releaseDrain(key)
             }
         }
-        onScheduleChanged(HeldSends.hasPendingForDashboard(activeDashboardScope(), includeOpen = true))
+        onScheduleChanged(HeldSends.hasPendingForDashboard(activeDashboardScope(), includeOpen = true, includeSending = true))
         when {
             retryNeeded -> DrainResult.Retry
             deliveredAny -> DrainResult.Delivered
@@ -79,8 +80,10 @@ class OutboxDrainController(
 
     private suspend fun drainChat(key: String, origin: String): DrainResult {
         val first = HeldSends.all(key).firstOrNull()?.takeIf { it.isRunnableFor(origin) } ?: return DrainResult.Idle
+        val expectedGen = activeSocketGeneration(origin)
+            ?: return if (normalizeDashboardScope(activeDashboardScope()) != origin) DrainResult.Idle else DrainResult.Retry
         val resumed = try {
-            resumeSession(key, first.profile)
+            resumeSession(key, first.profile, expectedGen)
         } catch (t: Throwable) {
             if (t is CancellationException && t !is TimeoutCancellationException) throw t
             if (isRetryableSendFailure(t)) return DrainResult.Retry
@@ -89,15 +92,25 @@ class OutboxDrainController(
             return DrainResult.Idle
         }
 
-        var deliveredAny = HeldSends.reconcileArrived(key, sanitizeMessages(resumed.messages))
+        var deliveredAny = HeldSends.reconcileArrived(
+            key,
+            sanitizeMessages(resumed.messages),
+            dashboardScope = origin,
+            profile = first.profile,
+        )
         val live = (resumed.ids.live ?: resumed.ids.stored).trim().ifEmpty { return DrainResult.Retry }
+        val resumedProfile = normalizeProfileScope(first.profile)
 
         while (true) {
             abortIfChanged(origin)?.let { return it }
-            val next = HeldSends.all(key).firstOrNull()?.takeIf { it.isRunnableFor(origin) } ?: break
-            if (!HeldSends.markSending(key, next.id)) continue
+            val next = HeldSends.all(key).firstOrNull()?.takeIf {
+                it.isRunnableFor(origin) && !it.possiblySent && normalizeProfileScope(it.profile) == resumedProfile
+            } ?: break
+            if (!HeldSends.markSending(key, next.id)) {
+                if (HeldSends.all(key).firstOrNull()?.id == next.id) return DrainResult.Retry else continue
+            }
             try {
-                sendMessage(live, next.text, next.submissionId.ifBlank { next.id })
+                sendMessage(live, next.text, next.submissionId.ifBlank { next.id }, expectedGen)
                 HeldSends.remove(key, next.id)
                 deliveredAny = true
             } catch (t: Throwable) {

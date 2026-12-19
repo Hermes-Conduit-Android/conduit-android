@@ -2931,6 +2931,60 @@ class ConnectionTest {
         assertEquals("ops", readParams["profile"]?.jsonPrimitive?.contentOrNull)
     }
 
+    @Test
+    fun `ensureConnecting resumes on cold start but never resurrects credentials after signOut`() = runBlocking {
+        val creds = tokenCreds()
+        store.save(creds)
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 10 })
+
+        conn.ensureConnecting()
+        withTimeout(5_000) { conn.state.first { it == SocketState.Open } }
+        assertEquals(creds, store.load())
+
+        conn.signOut()
+        assertEquals(SocketState.Closed, conn.state.value)
+        assertNull(store.load())
+
+        // Even a background caller holding a stale Credentials snapshot loaded before signOut cannot resurrect it.
+        conn.ensureConnecting { creds }
+        delay(150)
+        assertEquals(SocketState.Closed, conn.state.value)
+        assertNull(store.load())
+    }
+
+    @Test
+    fun `openSocketGeneration binds outbox resume and send to the active dashboard socket`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+
+        val genA = conn.openSocketGeneration(baseUrl())
+        assertNotNull(genA)
+        assertNull(conn.openSocketGeneration("https://other.example"))
+
+        // Switch/re-sign-in opens a new socket generation; calls pinned to genA fail before writing.
+        val secondWs = FakeServer(respond = autoRespond())
+        enqueueWs(secondWs)
+        conn.signIn(tokenCreds())
+        val genB = conn.openSocketGeneration(baseUrl())
+        assertNotNull(genB)
+        assertTrue(genB!! > genA!!)
+
+        var err: app.conduit.android.net.RpcSocketClosedException? = null
+        try {
+            conn.send("e7d5f071", "stale prompt", expectedGeneration = genA)
+        } catch (e: app.conduit.android.net.RpcSocketClosedException) {
+            err = e
+        }
+        assertEquals("connection changed", err?.message)
+        assertTrue(secondWs.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        conn.send("e7d5f071", "fresh prompt", expectedGeneration = genB)
+        assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

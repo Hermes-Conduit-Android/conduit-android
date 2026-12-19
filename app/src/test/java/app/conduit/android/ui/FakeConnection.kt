@@ -226,7 +226,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return createSessionResult
     }
 
-    override suspend fun resume(stored: String, profile: String?): Resumed {
+    override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
         resumeCalls += stored
         resumeProfiles += profile
         // A turn that ends while the answer is on its way: the phone's event
@@ -248,7 +248,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     val sendSubmissionIds = mutableListOf<String?>()
     val queuedSendSubmissionIds = mutableListOf<String?>()
 
-    override suspend fun send(id: String, text: String, images: List<String>, submissionId: String?) {
+    override suspend fun send(
+        id: String,
+        text: String,
+        images: List<String>,
+        submissionId: String?,
+        expectedGeneration: Int?,
+    ) {
         sendCalls += id to text
         sendImages += images
         sendSubmissionIds += submissionId

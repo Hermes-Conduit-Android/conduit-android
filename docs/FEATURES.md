@@ -317,7 +317,7 @@ crash is reconciled against the resumed transcript before retrying. Steer,
 queue, and interrupt messages wait for their chat. If a background send is
 refused permanently, the message stays in the chat marked **Failed to send**
 with **Retry** and **Dismiss** actions (and its draft and reply quote are
-restored into an empty composer); if the chat is off screen, a local
+restored into an empty composer); if the chat is off-screen, a local
 notification with a **Retry** action respects your lock-screen privacy
 setting.
 

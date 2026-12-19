@@ -226,8 +226,11 @@ class MainActivity : FragmentActivity() {
         }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
-            (application as? ConduitApp)?.pushNotifier?.tracker?.remove(tappedId)
-            (application as? ConduitApp)?.liveTurnController?.onNotificationTapped(tappedId)
+            val tappedTag = intent.getStringExtra(PushNotifier.EXTRA_NOTIFICATION_TAG)
+            (application as? ConduitApp)?.pushNotifier?.tracker?.remove(tappedId, tappedTag)
+            if (tappedTag == null) {
+                (application as? ConduitApp)?.liveTurnController?.onNotificationTapped(tappedId)
+            }
         }
         // A notification's tap names the chat it opens (iOS routes it to the
         // same conversation); AppNav opens it once signed in. An answered call

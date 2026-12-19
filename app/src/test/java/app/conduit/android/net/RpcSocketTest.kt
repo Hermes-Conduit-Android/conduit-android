@@ -671,6 +671,30 @@ class RpcSocketTest {
         primaryJob.cancel()
     }
 
+    @Test
+    fun `call rejects mismatched expectedGeneration without writing to newer socket`() = runBlocking {
+        val listenerA = FakeServer(respond = autoRespond())
+        val s = openSocket(listenerA)
+        val genA = s.openedGeneration
+        assertTrue(genA > 0)
+
+        s.close()
+        val listenerB = FakeServer(respond = autoRespond())
+        server.enqueue(MockResponse().withWebSocketUpgrade(listenerB))
+        withTimeout(5_000) { s.open(wsUrl()) }
+        val genB = s.openedGeneration
+        assertTrue(genB > genA)
+
+        val err = assertFailsWith<RpcSocketClosedException> {
+            withTimeout(5_000) { s.call("prompt.submit", expectedGeneration = genA) }
+        }
+        assertEquals("connection changed", err.message)
+        assertTrue("stale generation call must not write to socket B", listenerB.jsonFrames.isEmpty())
+
+        val ok = withTimeout(5_000) { s.call("session.list", expectedGeneration = genB) }
+        assertEquals("{}", ok.toString())
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

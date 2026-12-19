@@ -1,11 +1,17 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.OutboxStatus
+import app.conduit.android.data.OutboxStorage
+import app.conduit.android.data.Resumed
+import app.conduit.android.net.AuthMode
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.Role
+import app.conduit.android.proto.SlashExecResult
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
@@ -48,14 +54,22 @@ class ChatOutboxViewModelTest {
 
     private fun single() = HeldSends.all(stored).single()
 
-    private fun heldEntry(id: String = "failed-1", status: OutboxStatus = OutboxStatus.Failed, subId: String = "stable-sub-1") =
+    private fun heldEntry(
+        id: String = "failed-1",
+        status: OutboxStatus = OutboxStatus.Failed,
+        subId: String = "stable-sub-1",
+        possiblySent: Boolean = false,
+        priorMatchingUserCount: Int? = 0,
+    ) =
         HeldSends.Held(
             id = id, text = "rendered body", mode = HeldSendMode.Send,
+            possiblySent = possiblySent,
             draftText = "draft reply", replyQuote = "quoted line",
             profile = "default", dashboard = "https://a.example",
             submissionId = subId, status = status,
             errorMessage = if (status == OutboxStatus.Failed) "session rejected" else null,
             createdAtMs = System.currentTimeMillis(),
+            priorMatchingUserCount = priorMatchingUserCount,
         )
 
     private suspend fun TestScope.openChat(socketState: SocketState = SocketState.Open, setup: FakeConnection.() -> Unit = {}): Pair<FakeConnection, ChatViewModel> {
@@ -152,5 +166,102 @@ class ChatOutboxViewModelTest {
         val wireSubId = conn.sendSubmissionIds.single()
         assertNotNull(wireSubId)
         assertEquals(wireSubId, single().submissionId)
+    }
+
+    @Test
+    fun `showHeldRow keeps idle chat idle, visible chat tracks background failure, and dismiss reconciles possiblySent successor`() = runTest(dispatcher) {
+        // Restoring a Failed row on an idle chat must preserve busy = false.
+        HeldSends.add(stored, heldEntry("failed-idle"))
+        val (_, idleVm) = openChat()
+        assertFalse(idleVm.state.value.busy)
+
+        // Open visible chat updates immediately when background drain marks a row Failed or delivers it.
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("bg-1", status = OutboxStatus.Pending))
+        val (_, visibleVm) = openChat(socketState = SocketState.Closed)
+        assertTrue(visibleVm.state.value.messages.single { it.id == "bg-1" }.pending)
+        HeldSends.markFailed(stored, "bg-1", "quota exceeded")
+        advanceUntilIdle()
+        val failedRow = visibleVm.state.value.messages.single { it.id == "bg-1" }
+        assertEquals("quota exceeded", failedRow.sendFailedError)
+        assertFalse(failedRow.pending)
+        assertEquals("draft reply", visibleVm.composer.value)
+
+        // Dismissing a Failed row ahead of a possiblySent successor triggers resume + reconcile before sending.
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("f1", status = OutboxStatus.Failed))
+        HeldSends.add(stored, heldEntry("s2", status = OutboxStatus.Pending, possiblySent = true, priorMatchingUserCount = 0))
+        val (conn, vm) = openChat {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeMessages = listOf(ChatMessage("u1", Role.User, "rendered body"))
+        }
+        val resumesBefore = conn.resumeCalls.size
+        vm.dismissFailedOutbox("f1")
+        advanceUntilIdle()
+        assertEquals(resumesBefore + 1, conn.resumeCalls.size)
+        assertTrue("arrived possiblySent successor must not be resent", conn.sendCalls.isEmpty())
+        assertTrue(HeldSends.all(stored).isEmpty())
+    }
+
+    @Test
+    fun `storage failure keeps draft intact, foreground reconnect respects baseline, and all fallback paths keep submissionId`() = runTest(dispatcher) {
+        val failingStorage = object : OutboxStorage {
+            override fun get(key: String): String? = null
+            override fun putSync(key: String, value: String): Boolean = false
+            override fun removeSync(key: String): Boolean = false
+        }
+        HeldSends.useStorage(failingStorage)
+        val (_, offlineVm) = openChat(socketState = SocketState.Closed)
+        offlineVm.replyTo("quoted text")
+        offlineVm.onComposerChange("unsent draft")
+        offlineVm.sendComposer()
+        advanceUntilIdle()
+        assertEquals("unsent draft", offlineVm.composer.value)
+        assertEquals("quoted text", offlineVm.replyReference.value?.text)
+        assertTrue(offlineVm.state.value.messages.isEmpty())
+        assertNotNull(offlineVm.state.value.error)
+
+        // Foreground onReconnected with a repeated "yes" must NOT delete the new "yes" against historical "yes".
+        HeldSends.useStorage(null); HeldSends.clear()
+        val (connRepeat, vmRepeat) = openChat {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeMessages = listOf(ChatMessage("h1", Role.User, "yes"))
+            sendHandler = { _, _, _, _ -> throw RpcSocketClosedException("socket closed: EOF") }
+        }
+        vmRepeat.send("yes")
+        advanceUntilIdle()
+        assertEquals(1, single().priorMatchingUserCount)
+        assertTrue(single().possiblySent)
+        connRepeat.sendHandler = null
+        connRepeat.sendCalls.clear()
+        connRepeat.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("live-$stored" to "yes"), connRepeat.sendCalls)
+
+        // Notification reply, slash prompt, steer rejected fallback, and interrupt fallback all preserve submissionId.
+        suspend fun verifyPreservedSubmissionId(action: (FakeConnection, ChatViewModel) -> Unit) {
+            HeldSends.clear()
+            val (c, v) = openChat {
+                sendHandler = { _, _, _, _ -> throw RpcSocketClosedException("socket closed: EOF") }
+            }
+            c.sendSubmissionIds.clear()
+            action(c, v)
+            advanceUntilIdle()
+            val wireSubId = c.sendSubmissionIds.single()
+            assertNotNull(wireSubId)
+            assertEquals(wireSubId, single().submissionId)
+        }
+        verifyPreservedSubmissionId { _, v -> v.sendNotificationReply("notif reply") }
+        verifyPreservedSubmissionId { c, v ->
+            c.slashExecResult = SlashExecResult.Send("slash prompt")
+            v.send("/go")
+        }
+        verifyPreservedSubmissionId { c, v ->
+            c.redirectOutcome = RedirectOutcome.Rejected
+            v.steer("steer fallback")
+        }
+        verifyPreservedSubmissionId { _, v ->
+            v.submitInMode("interrupt fallback", app.conduit.android.data.BusyInputMode.Interrupt)
+        }
     }
 }

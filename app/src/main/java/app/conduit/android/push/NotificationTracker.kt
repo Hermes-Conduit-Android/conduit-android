@@ -15,6 +15,9 @@ internal fun Collection<String>.cleanSet(): Set<String> =
  */
 class NotificationTracker {
 
+    /** Identifies an active notification in Android's shade (optional [tag] + [id]). */
+    data class NotificationKey(val id: Int, val tag: String? = null)
+
     data class ActiveEntry(
         val notificationId: Int,
         val type: String?,
@@ -25,7 +28,10 @@ class NotificationTracker {
         val waitId: String? = null,
         val waitKind: String? = null,
         val dashboardId: String? = null,
+        val tag: String? = null,
     ) {
+        val key: NotificationKey get() = NotificationKey(notificationId, tag)
+
         val isWaiting: Boolean get() = type in WAITING_TYPES
 
         /** Unique chat/room/work key used for badge deduplication (order-independent). */
@@ -60,11 +66,11 @@ class NotificationTracker {
     }
 
     private val lock = Any()
-    private val active = LinkedHashMap<Int, ActiveEntry>()
+    private val active = LinkedHashMap<NotificationKey, ActiveEntry>()
 
     /** Records a normalized [ActiveEntry] so it can later be cleared or counted. */
     fun record(entry: ActiveEntry) = synchronized(lock) {
-        active[entry.notificationId] = ActiveEntry(
+        val normalized = ActiveEntry(
             notificationId = entry.notificationId,
             type = entry.type.clean(),
             profile = entry.profile.clean(),
@@ -74,7 +80,9 @@ class NotificationTracker {
             waitId = entry.waitId.clean(),
             waitKind = entry.waitKind.clean(),
             dashboardId = entry.dashboardId.clean(),
+            tag = entry.tag.clean(),
         )
+        active[normalized.key] = normalized
         trimLocked()
     }
 
@@ -89,31 +97,61 @@ class NotificationTracker {
         waitId: String? = null,
         waitKind: String? = null,
         dashboardId: String? = null,
+        tag: String? = null,
     ) = record(
-        ActiveEntry(notificationId, type, profile, sessionIds.cleanSet(), roomId, workRef, waitId, waitKind, dashboardId),
+        ActiveEntry(notificationId, type, profile, sessionIds.cleanSet(), roomId, workRef, waitId, waitKind, dashboardId, tag),
     )
 
-    /** Reconciles tracked IDs against the system shade and hydrates any surviving pre-restart entries. */
-    fun reconcile(activeNotificationIds: Set<Int>, hydrated: Collection<ActiveEntry> = emptyList()) = synchronized(lock) {
-        active.keys.retainAll(activeNotificationIds)
+    /** Reconciles tracked untagged IDs against the system shade and hydrates any surviving pre-restart entries. */
+    fun reconcile(activeNotificationIds: Set<Int>, hydrated: Collection<ActiveEntry> = emptyList()) =
+        reconcileKeys(activeNotificationIds.mapTo(HashSet()) { NotificationKey(it) }, hydrated)
+
+    /** Reconciles tracked (id, tag) keys against the system shade and hydrates any surviving pre-restart entries. */
+    fun reconcileKeys(activeKeys: Set<NotificationKey>, hydrated: Collection<ActiveEntry> = emptyList()) = synchronized(lock) {
+        active.keys.retainAll(activeKeys)
         for (entry in hydrated) {
-            if (entry.notificationId in activeNotificationIds && entry.notificationId !in active) {
-                active[entry.notificationId] = entry
+            val normalized = entry.copy(tag = entry.tag.clean())
+            if (normalized.key in activeKeys && normalized.key !in active) {
+                active[normalized.key] = normalized
             }
         }
         trimLocked()
     }
 
     /** Removes a cancelled/dismissed notification from tracking. */
-    fun remove(notificationId: Int) = synchronized(lock) {
-        active.remove(notificationId)
+    fun remove(notificationId: Int, tag: String? = null) = synchronized(lock) {
+        active.remove(NotificationKey(notificationId, tag.clean()))
+    }
+
+    /** Removes and returns every tracked notification key matching [predicate]. */
+    fun takeMatchingKeys(predicate: (ActiveEntry) -> Boolean): List<NotificationKey> = synchronized(lock) {
+        val toCancel = active.values.filter(predicate).map { it.key }
+        toCancel.forEach { active.remove(it) }
+        toCancel
     }
 
     /** Removes and returns every tracked notification ID matching [predicate]. */
-    fun takeMatching(predicate: (ActiveEntry) -> Boolean): List<Int> = synchronized(lock) {
-        val toCancel = active.values.filter(predicate).map { it.notificationId }
-        toCancel.forEach { active.remove(it) }
-        toCancel
+    fun takeMatching(predicate: (ActiveEntry) -> Boolean): List<Int> =
+        takeMatchingKeys(predicate).map { it.id }
+
+    /** Clears notifications for a chat/workstream, returning full (id, tag) keys; keeps waiting alerts unless [includeWaiting] is true. */
+    fun takeForChatKeys(
+        profile: String?,
+        sessionIds: Collection<String>,
+        workRef: String? = null,
+        includeWaiting: Boolean = false,
+        dashboardId: String? = null,
+    ): List<NotificationKey> {
+        val wanted = sessionIds.cleanSet()
+        val cleanWork = workRef.clean()
+        if (wanted.isEmpty() && cleanWork == null) return emptyList()
+        return takeMatchingKeys { entry ->
+            entry.roomId == null &&
+                (includeWaiting || !entry.isWaiting) &&
+                entry.matchesDashboard(dashboardId) &&
+                entry.matchesProfile(profile) &&
+                entry.matchesSessionsOrWork(wanted, cleanWork)
+        }
     }
 
     /** Clears notifications for a chat/workstream; keeps waiting alerts unless [includeWaiting] is true. */
@@ -123,18 +161,7 @@ class NotificationTracker {
         workRef: String? = null,
         includeWaiting: Boolean = false,
         dashboardId: String? = null,
-    ): List<Int> {
-        val wanted = sessionIds.cleanSet()
-        val cleanWork = workRef.clean()
-        if (wanted.isEmpty() && cleanWork == null) return emptyList()
-        return takeMatching { entry ->
-            entry.roomId == null &&
-                (includeWaiting || !entry.isWaiting) &&
-                entry.matchesDashboard(dashboardId) &&
-                entry.matchesProfile(profile) &&
-                entry.matchesSessionsOrWork(wanted, cleanWork)
-        }
-    }
+    ): List<Int> = takeForChatKeys(profile, sessionIds, workRef, includeWaiting, dashboardId).map { it.id }
 
     /** Compatibility alias for clearing non-waiting notifications when opening a chat. */
     fun takeClearableForChat(profile: String?, sessionIds: Collection<String>): List<Int> =

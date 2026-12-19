@@ -219,8 +219,9 @@ fun MessageItem(
 ) {
     when (message.role) {
         Role.User -> {
-            val brief = remember(message.text, message.displayKind) {
-                if (message.displayKind == "steer") null else WorkstreamBrief.parseAny(message.text)
+            val brief = remember(message.text, message.displayKind, message.sendFailedError) {
+                if (message.displayKind == "steer" || message.sendFailedError != null) null
+                else WorkstreamBrief.parseAny(message.text)
             }
             if (brief != null) {
                 Column(

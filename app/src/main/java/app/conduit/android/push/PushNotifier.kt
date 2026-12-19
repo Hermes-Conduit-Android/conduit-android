@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -321,7 +322,15 @@ class PushNotifier(
         sessionIds: Collection<String>,
         workRef: String? = null,
         includeWaiting: Boolean = false,
-    ) = cancelTracked { tracker.takeForChat(profile, sessionIds, workRef, includeWaiting, dashboardIdProvider()) }
+    ) = cancelTrackedKeys { tracker.takeForChatKeys(profile, sessionIds, workRef, includeWaiting, dashboardIdProvider()) }
+
+    /** Cancels active outbox failure notifications (for [dashboardId], or all dashboards when null). */
+    fun clearOutboxFailures(dashboardId: String? = null) = cancelTrackedKeys {
+        tracker.takeMatchingKeys { entry ->
+            entry.type == TYPE_OUTBOX_FAILED &&
+                (dashboardId == null || entry.matchesDashboard(dashboardId))
+        }
+    }
 
     /** Clears pending approval (and `approval.not_sent`) notifications once answered or settled. */
     fun clearApproval(
@@ -359,21 +368,26 @@ class PushNotifier(
     fun clearForPulse(homeChatId: String? = null, profile: String? = null) =
         cancelTracked { tracker.takeForPulse(homeChatId, profile, dashboardIdProvider()) }
 
-    private fun cancelTracked(selectIds: () -> List<Int>) {
+    private fun cancelTracked(selectIds: () -> List<Int>) =
+        cancelTrackedKeys { selectIds().map { NotificationTracker.NotificationKey(it) } }
+
+    private fun cancelTrackedKeys(selectKeys: () -> List<NotificationTracker.NotificationKey>) {
         reconcileTracker()
-        val toCancel = selectIds()
+        val toCancel = selectKeys()
         if (toCancel.isEmpty()) return
         val compat = NotificationManagerCompat.from(context)
-        toCancel.forEach(compat::cancel)
+        toCancel.forEach { key ->
+            if (key.tag != null) compat.cancel(key.tag, key.id) else compat.cancel(key.id)
+        }
     }
 
     private fun reconcileTracker() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val activeSbns = runCatching { manager.activeNotifications }.getOrNull() ?: return
-        tracker.reconcile(
-            activeNotificationIds = activeSbns.map { it.id }.toSet(),
+        tracker.reconcileKeys(
+            activeKeys = activeSbns.mapTo(HashSet()) { NotificationTracker.NotificationKey(it.id, it.tag.clean()) },
             hydrated = activeSbns.mapNotNull { sbn ->
-                sbn.notification?.extras?.let { entryFromExtras(sbn.id, it) }
+                sbn.notification?.extras?.let { entryFromExtras(sbn.id, it, sbn.tag) }
             },
         )
     }
@@ -659,30 +673,32 @@ class PushNotifier(
 
     /** Posts a local notification when a background outbox send fails permanently (not gated on remote push). */
     fun postOutboxFailure(sessionKey: String, entry: HeldSends.Held, errorMessage: String): Boolean {
-        val notificationId = outboxFailureId(entry.id)
+        val notificationId = OUTBOX_FAILURE_NOTIFICATION_ID
+        val notificationTag = outboxFailureTag(entry.id)
         val dashboardId = entry.dashboardId ?: dashboardIdProvider()
         val copy = formatOutboxFailure(entry, errorMessage, store.notificationDetail)
-        val retryIntent = Intent(context, OutboxRetryReceiver::class.java).apply {
-            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
-            putExtra(OutboxRetryReceiver.EXTRA_SESSION_KEY, sessionKey)
-            putExtra(OutboxRetryReceiver.EXTRA_ENTRY_ID, entry.id)
-            dashboardId?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_ID, it) }
-            entry.dashboard?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_SCOPE, it) }
-        }
+        val retryIntent = outboxRetryIntent(context, sessionKey, entry, dashboardId, notificationId, notificationTag)
         val retryPending = PendingIntent.getBroadcast(
-            context, actionRequestCode(notificationId, 5), retryIntent,
+            context,
+            outboxPendingRequestCode(entry.id, 1),
+            retryIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return postSimpleNotification(
             notificationId = notificationId,
+            notificationTag = notificationTag,
             channel = CHANNEL_REPLIES,
             title = copy.title.orEmpty(),
             body = copy.body.orEmpty(),
             tap = PushTap(sessionId = sessionKey, profile = entry.profile),
             bigText = true,
             trackedEntry = NotificationTracker.ActiveEntry(
-                notificationId = notificationId, type = TYPE_OUTBOX_FAILED,
-                profile = entry.profile, sessionIds = setOf(sessionKey), dashboardId = dashboardId,
+                notificationId = notificationId,
+                type = TYPE_OUTBOX_FAILED,
+                profile = entry.profile,
+                sessionIds = setOf(sessionKey),
+                dashboardId = dashboardId,
+                tag = notificationTag,
             ),
             action = NotificationCompat.Action.Builder(app.conduit.android.R.drawable.ic_stat_conduit, tr("Retry"), retryPending).build(),
         )
@@ -697,10 +713,11 @@ class PushNotifier(
         bigText: Boolean,
         trackedEntry: NotificationTracker.ActiveEntry? = null,
         action: NotificationCompat.Action? = null,
+        notificationTag: String? = null,
     ): Boolean {
         ensureChannels()
         trackedEntry?.let(tracker::record)
-        val pendingIntent = context.notificationTapIntent(notificationId, tap)
+        val pendingIntent = context.notificationTapIntent(notificationId, tap, notificationTag)
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
             .setLargeIcon(largeIcon)
@@ -713,10 +730,12 @@ class PushNotifier(
         if (bigText) builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         action?.let(builder::addAction)
         return try {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            val compat = NotificationManagerCompat.from(context)
+            if (notificationTag != null) compat.notify(notificationTag, notificationId, builder.build())
+            else compat.notify(notificationId, builder.build())
             true
         } catch (_: SecurityException) {
-            trackedEntry?.let { tracker.remove(notificationId) }
+            trackedEntry?.let { tracker.remove(notificationId, notificationTag) }
             false
         }
     }
@@ -1056,6 +1075,7 @@ class PushNotifier(
         const val EXTRA_DESCRIPTION = "app.conduit.android.push.description"
         const val EXTRA_PAYLOAD = "app.conduit.android.push.payload"
         const val EXTRA_NOTIFICATION_ID = "app.conduit.android.push.notification_id"
+        const val EXTRA_NOTIFICATION_TAG = "app.conduit.android.push.notification_tag"
 
         private const val EXTRA_TRACK_SESSION_IDS = "app.conduit.android.push.track_session_ids"
         private const val EXTRA_TRACK_PROFILE = "app.conduit.android.push.track_profile"
@@ -1083,7 +1103,11 @@ class PushNotifier(
         }
 
         /** Reconstructs a tracked entry from an active Android notification's extras. */
-        internal fun entryFromExtras(notificationId: Int, extras: Bundle): NotificationTracker.ActiveEntry? {
+        internal fun entryFromExtras(
+            notificationId: Int,
+            extras: Bundle,
+            tag: String? = null,
+        ): NotificationTracker.ActiveEntry? {
             val explicitType = extras.getString(EXTRA_TRACK_TYPE).clean()
             val sessions = extras.getStringArrayList(EXTRA_TRACK_SESSION_IDS).orEmpty().cleanSet()
             val roomId = extras.getString(EXTRA_TRACK_ROOM_ID).clean()
@@ -1108,6 +1132,7 @@ class PushNotifier(
                 waitId = waitId,
                 waitKind = extras.getString(EXTRA_TRACK_WAIT_KIND).clean(),
                 dashboardId = extras.getString(EXTRA_TRACK_DASHBOARD_ID).clean(),
+                tag = tag.clean(),
             )
         }
 
@@ -1117,11 +1142,32 @@ class PushNotifier(
         const val CHANNEL_TURN_PROGRESS = "turn_progress"
         const val TYPE_OUTBOX_FAILED = "outbox.failed"
         private const val LOCAL_TEST_NOTIFICATION_ID = 42199
-        private const val OUTBOX_FAILURE_ID_BASE = 43000
+        /** Dedicated notification id outside all existing ranges (LiveTurnController uses 46000..50095); paired with per-entry tags. */
+        const val OUTBOX_FAILURE_NOTIFICATION_ID = 54_000
 
-        /** Stable per-entry notification id for background outbox failures. */
-        internal fun outboxFailureId(entryId: String): Int =
-            OUTBOX_FAILURE_ID_BASE + ((entryId.hashCode() and 0x7fffffff) % 10_000)
+        /** Collision-free tag per failed outbox entry. */
+        internal fun outboxFailureTag(entryId: String): String = "outbox:$entryId"
+
+        internal fun outboxPendingRequestCode(entryId: String, salt: Int): Int =
+            ((entryId.hashCode() * 31) + salt) and 0x7fffffff
+
+        /** Builds a Retry broadcast intent with a unique URI so `FLAG_UPDATE_CURRENT` never clobbers another entry. */
+        internal fun outboxRetryIntent(
+            context: Context,
+            sessionKey: String,
+            entry: HeldSends.Held,
+            dashboardId: String?,
+            notificationId: Int = OUTBOX_FAILURE_NOTIFICATION_ID,
+            notificationTag: String = outboxFailureTag(entry.id),
+        ): Intent = Intent(context, OutboxRetryReceiver::class.java).apply {
+            data = Uri.parse("conduit://outbox-retry/${Uri.encode(entry.id)}")
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(EXTRA_NOTIFICATION_TAG, notificationTag)
+            putExtra(OutboxRetryReceiver.EXTRA_SESSION_KEY, sessionKey)
+            putExtra(OutboxRetryReceiver.EXTRA_ENTRY_ID, entry.id)
+            dashboardId?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_ID, it) }
+            entry.dashboard?.let { putExtra(OutboxRetryReceiver.EXTRA_DASHBOARD_SCOPE, it) }
+        }
 
         /** Formats an outbox send-failure notification honoring [NotificationDetail] privacy. */
         internal fun formatOutboxFailure(
@@ -1220,13 +1266,22 @@ class PushNotifier(
     }
 }
 
-internal fun Context.notificationTapIntent(notificationId: Int, tap: PushTap?): PendingIntent {
+internal fun Context.notificationTapIntent(
+    notificationId: Int,
+    tap: PushTap?,
+    notificationTag: String? = null,
+): PendingIntent {
     val intent = Intent(this, app.conduit.android.MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        if (notificationTag != null) {
+            action = "app.conduit.android.OUTBOX_TAP.$notificationTag"
+            putExtra(PushNotifier.EXTRA_NOTIFICATION_TAG, notificationTag)
+        }
         putExtra(PushNotifier.EXTRA_NOTIFICATION_ID, notificationId)
         tap?.let { putPushTapExtras(it) }
     }
-    return PendingIntent.getActivity(this, notificationId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val requestCode = if (notificationTag != null) PushNotifier.outboxPendingRequestCode(notificationTag, 2) else notificationId
+    return PendingIntent.getActivity(this, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
 
 internal fun Intent.putPushTapExtras(tap: PushTap) {

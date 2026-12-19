@@ -21,7 +21,7 @@ class OutboxDrainJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as? ConduitApp ?: return false
-        if (!app.hasPendingOutboxForActiveDashboard()) { cancel(this); return false }
+        if (!app.hasPendingOutboxForActiveDashboard(includeOpen = true, includeSending = true)) { cancel(this); return false }
         if (app.appLock.locked.value) return false
         stopped = false
         activeJob?.cancel()
@@ -33,7 +33,10 @@ class OutboxDrainJobService : JobService() {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "Outbox drain failed: ${t.javaClass.simpleName}")
-                reschedule = shouldReschedule(app.hasPendingOutboxForActiveDashboard(), app.appLock.locked.value)
+                reschedule = shouldReschedule(
+                    app.hasPendingOutboxForActiveDashboard(includeOpen = true, includeSending = true),
+                    app.appLock.locked.value,
+                )
             } finally {
                 if (!stopped) {
                     jobFinished(params, reschedule)
@@ -51,7 +54,10 @@ class OutboxDrainJobService : JobService() {
         activeJob?.cancel()
         activeJob = null
         val app = application as? ConduitApp ?: return false
-        return shouldReschedule(app.hasPendingOutboxForActiveDashboard(), app.appLock.locked.value)
+        return shouldReschedule(
+            app.hasPendingOutboxForActiveDashboard(includeOpen = true, includeSending = true),
+            app.appLock.locked.value,
+        )
     }
 
     companion object {

@@ -4,7 +4,9 @@ import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.push.LiveTurnController
 import app.conduit.android.push.NotificationDetail
+import app.conduit.android.push.NotificationTracker
 import app.conduit.android.push.OutboxDrainJobService
 import app.conduit.android.push.OutboxRetryReceiver
 import app.conduit.android.push.PushNotifier
@@ -20,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,9 +31,23 @@ class ChatOutboxTest {
 
     private class MemoryStorage : OutboxStorage {
         private val map = mutableMapOf<String, String>()
+        var failWrites: Boolean = false
         @Synchronized override fun get(key: String) = map[key]
-        @Synchronized override fun put(key: String, value: String) { map[key] = value }
-        @Synchronized override fun remove(key: String) { map.remove(key) }
+        @Synchronized override fun putSync(key: String, value: String): Boolean {
+            if (failWrites) return false
+            map[key] = value
+            return true
+        }
+        @Synchronized override fun putAllSync(values: Map<String, String>): Boolean {
+            if (failWrites) return false
+            map.putAll(values)
+            return true
+        }
+        @Synchronized override fun removeSync(key: String): Boolean {
+            if (failWrites) return false
+            map.remove(key)
+            return true
+        }
     }
 
     private lateinit var root: File
@@ -42,6 +59,7 @@ class ChatOutboxTest {
     private fun entry(
         id: String,
         dashboard: String = dashA,
+        profile: String = "default",
         status: OutboxStatus = OutboxStatus.Pending,
         possiblySent: Boolean = false,
         submissionId: String = "sub-$id",
@@ -50,11 +68,14 @@ class ChatOutboxTest {
         replyQuote: String? = null,
         errorMessage: String? = null,
         chatTitle: String? = null,
+        text: String = "msg-$id",
+        priorMatchingUserCount: Int? = 0,
     ) = HeldSends.Held(
-        id = id, text = "msg-$id", mode = HeldSendMode.Send, possiblySent = possiblySent,
-        draftText = draftText, replyQuote = replyQuote, profile = "default", dashboard = dashboard,
+        id = id, text = text, mode = HeldSendMode.Send, possiblySent = possiblySent,
+        draftText = draftText, replyQuote = replyQuote, profile = profile, dashboard = dashboard,
         submissionId = submissionId, status = status, errorMessage = errorMessage,
         createdAtMs = createdAtMs, chatTitle = chatTitle, botDisplayName = "Atlas", dashboardId = "dash-a",
+        priorMatchingUserCount = priorMatchingUserCount,
     )
 
     private fun controller(
@@ -68,9 +89,11 @@ class ChatOutboxTest {
         onFailed: (String, HeldSends.Held, String) -> Unit = { _, _, _ -> },
         isVisible: (String, String?, String?) -> Boolean = { _, _, _ -> false },
         onSchedule: (Boolean) -> Unit = {},
+        activeGeneration: (String) -> Int? = { if (socketOpen()) 1 else null },
     ) = OutboxDrainController(
         activeScope, locked, socketOpen, ensureConnecting, awaitSocketOpen,
-        resume, send, onFailed, isVisible, onSchedule,
+        { s, p, _ -> resume(s, p) }, { live, text, subId, _ -> send(live, text, subId) },
+        onFailed, isVisible, onSchedule, activeSocketGeneration = activeGeneration,
     )
 
     @Before fun setUp() {
@@ -98,7 +121,7 @@ class ChatOutboxTest {
         assertTrue(single("s2").possiblySent)
 
         // Corrupt JSON resets cleanly without throwing.
-        storage.put(HeldSends.STORAGE_KEY, "{not-valid-json")
+        storage.putSync(HeldSends.STORAGE_KEY, "{not-valid-json")
         HeldSends.useStorage(null); HeldSends.clear()
         HeldSends.useStorage(storage, now = { 2_000_000L })
         assertTrue(HeldSends.all("s1").isEmpty() && HeldSends.all("s2").isEmpty())
@@ -289,5 +312,138 @@ class ChatOutboxTest {
         assertTrue(HeldSends.hasPendingForDashboard(dashA, includeOpen = true))
         assertEquals(DrainResult.Idle, c.drainOnce())
         assertEquals(listOf(false, true), schedules)
+    }
+
+    @Test
+    fun `commit failure rolls back without bumping revision and migration marker blocks legacy re-import`() {
+        val storage = MemoryStorage()
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        assertTrue(HeldSends.add("s1", entry("e1")))
+        val revBefore = HeldSends.revision.value
+
+        storage.failWrites = true
+        assertFalse(HeldSends.add("s1", entry("e2")))
+        assertFalse(HeldSends.markFailed("s1", "e1", "err"))
+        assertFalse(HeldSends.remove("s1", "e1"))
+        assertFalse(HeldSends.clear())
+        assertEquals(revBefore, HeldSends.revision.value)
+        assertEquals(listOf("e1"), HeldSends.all("s1").map { it.id })
+        assertEquals(OutboxStatus.Pending, single("s1").status)
+
+        // Migration writes durable marker so a leftover legacy file is never re-imported on later launch.
+        storage.failWrites = false
+        val legacy = File(root, HeldSends.LEGACY_FILE_NAME).apply {
+            writeText("""{"s3":[{"id":"old-1","text":"legacy","mode":"Send","dashboard":"$dashA"}]}""")
+        }
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 5_000_000L })
+        assertEquals("true", storage.get(HeldSends.LEGACY_MIGRATED_KEY))
+        assertTrue(HeldSends.remove("s3", "old-1"))
+
+        // Simulate legacy file surviving delete failure; next startup must NOT re-import it.
+        legacy.writeText("""{"s3":[{"id":"old-1","text":"legacy","mode":"Send","dashboard":"$dashA"}]}""")
+        HeldSends.useStorage(null); HeldSends.clear()
+        HeldSends.useStorage(storage, legacyFile = legacy, now = { 6_000_000L })
+        assertTrue(HeldSends.all("s3").isEmpty())
+        assertFalse("already-migrated legacy file should still be cleaned up", legacy.exists())
+    }
+
+    @Test
+    fun `reconcileArrived uses baseline counts, preserves unknown-baseline rows, and scopes by dashboard and profile`() = runTest {
+        // Historical "yes" already in chat (baseline = 1): resumed transcript with only 1 "yes" must NOT delete the new entry.
+        HeldSends.add("s1", entry("new-yes", text = "yes", possiblySent = true, priorMatchingUserCount = 1))
+        val sent = mutableListOf<String>()
+        assertEquals(
+            DrainResult.Delivered,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
+                send = { _, text, _ -> sent += text },
+            ).drainOnce(),
+        )
+        assertEquals(listOf("yes"), sent)
+        assertTrue(HeldSends.all("s1").isEmpty())
+
+        // With 2 "yes" rows in resumed transcript (> baseline 1), the entry arrived and is retired without resending.
+        sent.clear()
+        HeldSends.add("s1", entry("arrived-yes", text = "yes", possiblySent = true, priorMatchingUserCount = 1))
+        assertEquals(
+            DrainResult.Delivered,
+            controller(
+                resume = { s, _ ->
+                    Resumed(
+                        ChatIds("live-$s", s),
+                        listOf(ChatMessage("h1", Role.User, "yes"), ChatMessage("h2", Role.User, "yes")),
+                        false,
+                    )
+                },
+                send = { _, text, _ -> sent += text },
+            ).drainOnce(),
+        )
+        assertTrue(sent.isEmpty())
+        assertTrue(HeldSends.all("s1").isEmpty())
+
+        // Unknown baseline (null) with matching historical row: keep held and stop draining that chat.
+        HeldSends.add("s2", entry("legacy-yes", text = "yes", possiblySent = true, priorMatchingUserCount = null))
+        assertEquals(
+            DrainResult.Idle,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
+                send = { _, text, _ -> sent += text },
+            ).drainOnce(),
+        )
+        assertTrue(sent.isEmpty())
+        assertTrue(single("s2").possiblySent)
+        assertFalse("ambiguous unknown-baseline entry must not loop JobScheduler", HeldSends.hasPendingForDashboard(dashA))
+
+        // Unknown baseline (null) with ZERO matching rows proves it did not arrive -> clears possiblySent and sends.
+        HeldSends.clear()
+        HeldSends.add("s3", entry("absent", text = "unique-prompt", possiblySent = true, priorMatchingUserCount = null))
+        assertEquals(
+            DrainResult.Delivered,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), emptyList(), false) },
+                send = { _, text, _ -> sent += text },
+            ).drainOnce(),
+        )
+        assertEquals(listOf("unique-prompt"), sent)
+
+        // Dashboard and profile scoping: same sessionKey across different dashboards/profiles stays untouched.
+        HeldSends.clear()
+        HeldSends.add("shared", entry("dash-a-default", dashboard = dashA, profile = "default", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
+        HeldSends.add("shared", entry("dash-a-atlas", dashboard = dashA, profile = "atlas", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
+        HeldSends.add("shared", entry("dash-b-default", dashboard = dashB, profile = "default", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
+        assertTrue(HeldSends.reconcileArrived("shared", listOf(ChatMessage("u1", Role.User, "ping")), dashboardScope = dashA, profile = "default"))
+        assertEquals(listOf("dash-a-atlas", "dash-b-default"), HeldSends.all("shared").map { it.id })
+        assertTrue(HeldSends.all("shared").all { it.possiblySent })
+    }
+
+    @Test
+    fun `Sending head keeps schedule active, TTL prunes live during selection, and outbox notifications avoid ID overlap`() {
+        var nowMs = 1_000_000L
+        HeldSends.useStorage(MemoryStorage(), now = { nowMs })
+        HeldSends.add("s1", entry("in-flight", createdAtMs = nowMs))
+        assertTrue(HeldSends.markSending("s1", "in-flight"))
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = false))
+        assertTrue(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
+        assertFalse(HeldSends.hasPendingForDashboard("", includeOpen = true, includeSending = true))
+
+        // Live 7-day TTL pruning during selection without process restart.
+        HeldSends.clear()
+        HeldSends.add("s-exp", entry("old", createdAtMs = nowMs))
+        nowMs += HeldSends.MAX_AGE_MS + 1_000L
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true))
+        assertNull(HeldSends.claimForDrain(dashA, emptySet()))
+        assertTrue(HeldSends.all("s-exp").isEmpty())
+
+        // Outbox notification ID sits outside LiveTurnController's 46000..50095 range and uses distinct per-entry tags.
+        val outboxId = PushNotifier.OUTBOX_FAILURE_NOTIFICATION_ID
+        assertTrue(outboxId !in LiveTurnController.TURN_PROGRESS_ID_BASE..(LiveTurnController.TURN_PROGRESS_ID_BASE + 0x0FFF))
+        val tagA = PushNotifier.outboxFailureTag("entry-a")
+        val tagB = PushNotifier.outboxFailureTag("entry-b")
+        assertTrue(tagA != tagB)
+        val tracker = NotificationTracker()
+        tracker.record(NotificationTracker.ActiveEntry(outboxId, PushNotifier.TYPE_OUTBOX_FAILED, "default", setOf("s1"), dashboardId = "dash-a", tag = tagA))
+        tracker.record(NotificationTracker.ActiveEntry(outboxId, PushNotifier.TYPE_OUTBOX_FAILED, "default", setOf("s2"), dashboardId = "dash-a", tag = tagB))
+        assertEquals(listOf(NotificationTracker.NotificationKey(outboxId, tagA)), tracker.takeForChatKeys("default", listOf("s1"), dashboardId = "dash-a"))
+        assertEquals(listOf(NotificationTracker.NotificationKey(outboxId, tagB)), tracker.takeMatchingKeys { it.type == PushNotifier.TYPE_OUTBOX_FAILED })
     }
 }

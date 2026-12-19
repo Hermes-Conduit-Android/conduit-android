@@ -232,6 +232,8 @@ class Connection(
     val approvalChoices: List<String> get() = ChatReducer.APPROVAL_CHOICES
 
     // --- reconnect bookkeeping ---
+    private val lifecycleLock = Any()
+    private var lifecycleGen = 0L
     @Volatile private var signedIn = false
     @Volatile private var manualClose = false
     private val reconnectLock = Any()
@@ -384,7 +386,10 @@ class Connection(
             credentials?.cfClientId == c.cfClientId &&
             credentials?.cfClientSecret == c.cfClientSecret &&
             credentials?.cfCookieHeader == c.cfCookieHeader
-        manualClose = false
+        val attemptGen = synchronized(lifecycleLock) {
+            manualClose = false
+            ++lifecycleGen
+        }
         _lastError.value = null
         // Before the probe, login and ticket of this very attempt: a dashboard
         // behind Cloudflare Access refuses them otherwise.
@@ -410,29 +415,37 @@ class Connection(
             pendingSignIn = null
             pendingSignInRotation = null
         }
-        sessionProfiles.clear()
-        if (!sameDashboard) {
-            rest = null
-            configApi = null
-            _pluginCapabilities.value = NotifierPluginCapabilities()
-            pendingDisplaySudo.clear()
-            BotScreenModel.clearAllForSignOut()
-        } else if (latest != c) {
-            rest = null
-            configApi = null
+        val (previousDashboard, previousProfile, nextDashboard) = synchronized(lifecycleLock) {
+            if (lifecycleGen != attemptGen) {
+                socket.close()
+                applyCloudflareAccess(store.load())
+                throw CancellationException("session changed during sign-in")
+            }
+            sessionProfiles.clear()
+            if (!sameDashboard) {
+                rest = null
+                configApi = null
+                _pluginCapabilities.value = NotifierPluginCapabilities()
+                pendingDisplaySudo.clear()
+                BotScreenModel.clearAllForSignOut()
+            } else if (latest != c) {
+                rest = null
+                configApi = null
+            }
+            signedIn = true
+            val prevDash = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+            val prevProf = credentials?.profile
+            val nextDash = c.baseUrl.trim().trimEnd('/').lowercase()
+            credentials = latest
+            store.save(latest)
+            reconnectAttempts = 0
+            val connectedGen = socket.openedGeneration
+            synchronized(reconnectLock) {
+                if (retryNowGen <= connectedGen) retryNowGen = -1
+            }
+            ensureReconnectCollector()
+            Triple(prevDash, prevProf, nextDash)
         }
-        signedIn = true
-        val previousDashboard = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
-        val previousProfile = credentials?.profile
-        val nextDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
-        credentials = latest
-        store.save(latest)
-        reconnectAttempts = 0
-        val connectedGen = socket.openedGeneration
-        synchronized(reconnectLock) {
-            if (retryNowGen <= connectedGen) retryNowGen = -1
-        }
-        ensureReconnectCollector()
         publishStatus()
         if (previousDashboard != nextDashboard) {
             onDashboardChanged?.invoke(nextDashboard)
@@ -461,22 +474,29 @@ class Connection(
      * back to [signIn] only when disconnected or targeting a different dashboard/auth.
      */
     suspend fun switchProfile(c: Credentials) {
-        val current = credentials ?: store.load()
-        val sameDashboard = current != null &&
-            current.baseUrl == c.baseUrl &&
-            current.mode == c.mode &&
-            current.cfClientId == c.cfClientId &&
-            current.cfClientSecret == c.cfClientSecret &&
-            current.cfCookieHeader == c.cfCookieHeader
-        if (signedIn && !manualClose && sameDashboard && socket.state.value == SocketState.Open) {
-            log("switchProfile (keep socket)")
-            val previousProfile = credentials?.profile
-            applyCloudflareAccess(c)
-            socket.profile = c.profile
-            credentials = c
-            store.save(c)
-            _lastError.value = null
-            if (previousProfile != c.profile) {
+        val kept = synchronized(lifecycleLock) {
+            val current = credentials ?: store.load()
+            val sameDashboard = current != null &&
+                current.baseUrl == c.baseUrl &&
+                current.mode == c.mode &&
+                current.cfClientId == c.cfClientId &&
+                current.cfClientSecret == c.cfClientSecret &&
+                current.cfCookieHeader == c.cfCookieHeader
+            if (signedIn && !manualClose && sameDashboard && socket.state.value == SocketState.Open) {
+                log("switchProfile (keep socket)")
+                val previousProfile = credentials?.profile
+                applyCloudflareAccess(c)
+                socket.profile = c.profile
+                credentials = c
+                store.save(c)
+                _lastError.value = null
+                true to previousProfile
+            } else {
+                false to null
+            }
+        }
+        if (kept.first) {
+            if (kept.second != c.profile) {
                 onProfileChanged?.invoke(c.profile)
             }
             return
@@ -493,6 +513,13 @@ class Connection(
      */
     fun resumeSaved(c: Credentials) {
         log("resumeSaved")
+        val after = synchronized(lifecycleLock) { resumeSavedLocked(c) }
+        after()
+    }
+
+    /** Caller must hold [lifecycleLock]; returns callbacks to run after releasing the lock. */
+    private fun resumeSavedLocked(c: Credentials): () -> Unit {
+        ++lifecycleGen
         manualClose = false
         sessionProfiles.clear()
         rest = null
@@ -510,39 +537,44 @@ class Connection(
             retryNowGen = -1
         }
         ensureReconnectCollector()
-        publishStatus()
-        if (previousDashboard != null && previousDashboard != nextDashboard) {
-            onDashboardChanged?.invoke(nextDashboard)
+        return {
+            publishStatus()
+            if (previousDashboard != null && previousDashboard != nextDashboard) {
+                onDashboardChanged?.invoke(nextDashboard)
+            }
+            onSignedIn?.invoke(nextDashboard)
         }
-        onSignedIn?.invoke(nextDashboard)
     }
 
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
-        manualClose = true
-        signedIn = false
-        credentials = null
-        synchronized(reconnectLock) {
-            activeReconnectJob?.cancel()
-            activeReconnectJob = null
-            reconnectJob?.cancel()
-            reconnectJob = null
-            backoffWake?.complete(Unit)
-            backoffWake = null
-            retryNowGen = -1
+        synchronized(lifecycleLock) {
+            ++lifecycleGen
+            manualClose = true
+            signedIn = false
+            credentials = null
+            synchronized(reconnectLock) {
+                activeReconnectJob?.cancel()
+                activeReconnectJob = null
+                reconnectJob?.cancel()
+                reconnectJob = null
+                backoffWake?.complete(Unit)
+                backoffWake = null
+                retryNowGen = -1
+            }
+            socket.close()
+            sendsChangeEvents = false
+            store.clear()
+            // The token goes with the sign-in; the client must not carry it.
+            CloudflareAccessHolder.current = null
+            rest = null
+            configApi = null
+            _pluginCapabilities.value = NotifierPluginCapabilities()
+            _lastError.value = null
+            pendingDisplaySudo.clear()
+            BotScreenModel.clearAllForSignOut()
         }
-        socket.close()
-        sendsChangeEvents = false
-        store.clear()
-        // The token goes with the sign-in; the client must not carry it.
-        CloudflareAccessHolder.current = null
-        rest = null
-        configApi = null
-        _pluginCapabilities.value = NotifierPluginCapabilities()
-        _lastError.value = null
-        pendingDisplaySudo.clear()
-        BotScreenModel.clearAllForSignOut()
         endQuietReturn()
         publishStatus()
         onSignedOut?.invoke()
@@ -566,9 +598,27 @@ class Connection(
         publishStatus()
     }
 
-    /** Ensures a reconnect is underway without resetting live state when already signed in. */
-    fun ensureConnecting(saved: Credentials?) {
-        if (signedIn) foregrounded() else if (saved != null) resumeSaved(saved)
+    /** Ensures a reconnect is underway without resurrecting credentials cleared by [signOut]. */
+    fun ensureConnecting(loadCredentials: () -> Credentials? = store::load) {
+        val action: (() -> Unit)? = synchronized(lifecycleLock) {
+            when {
+                signedIn -> ({ foregrounded() })
+                manualClose -> null
+                else -> loadCredentials()?.let { resumeSavedLocked(it) }
+            }
+        }
+        action?.invoke()
+    }
+
+    /** Returns the active open socket generation bound to [dashboardScope], or null when closed/mismatched. */
+    fun openSocketGeneration(dashboardScope: String? = null): Int? = synchronized(lifecycleLock) {
+        if (!signedIn || manualClose) return null
+        if (dashboardScope != null) {
+            val currentScope = normalizeDashboardScope(credentials?.baseUrl ?: store.load()?.baseUrl)
+            if (currentScope != normalizeDashboardScope(dashboardScope)) return null
+        }
+        val opened = socket.openedGeneration
+        if (socket.state.value == SocketState.Open && opened >= 0 && socket.generation == opened) opened else null
     }
 
     /**
@@ -1231,14 +1281,14 @@ class Connection(
      * and cannot see the session (iOS
      * `resumeSessionObject(_:omitMessages:profile:)`).
      */
-    suspend fun resume(stored: String, profile: String? = null): Resumed {
+    suspend fun resume(stored: String, profile: String? = null, expectedGeneration: Int? = null): Resumed {
         val params = buildJsonObject {
             put("session_id", stored)
             put("cols", 96)
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(METHOD_SESSION_RESUME, params)
+        val result = socket.call(METHOD_SESSION_RESUME, params, expectedGeneration = expectedGeneration)
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val storedId = stringOf(obj["resumed"]) ?: stored
@@ -1285,8 +1335,14 @@ class Connection(
      * the paths `image.attach_bytes` returned for this send. [submissionId]
      * lets retries reuse the same admission key for Hermes 0.23+ dedupe.
      */
-    suspend fun send(id: String, text: String, images: List<String> = emptyList(), submissionId: String? = null) {
-        promptSubmit(id, text, queued = false, images = images, submissionId = submissionId)
+    suspend fun send(
+        id: String,
+        text: String,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
+        expectedGeneration: Int? = null,
+    ) {
+        promptSubmit(id, text, queued = false, images = images, submissionId = submissionId, expectedGeneration = expectedGeneration)
     }
 
     /**
@@ -1322,6 +1378,7 @@ class Connection(
         profile: String? = null,
         images: List<String> = emptyList(),
         submissionId: String? = null,
+        expectedGeneration: Int? = null,
     ): JsonElement {
         val live = liveIdFor(id)
         val submitId = submissionId?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
@@ -1342,7 +1399,7 @@ class Connection(
             }
         }
         try {
-            val result = socket.call(METHOD_PROMPT_SUBMIT, params)
+            val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         } catch (error: RpcError) {
@@ -1351,8 +1408,8 @@ class Connection(
                 // same submission_id, an admission key a gateway may dedupe
                 // on) goes once more after the generation fence refreshes;
                 // a second failure propagates unchanged (#136).
-                refreshGeneration(id, error) ?: throw error
-                val result = socket.call(METHOD_PROMPT_SUBMIT, params)
+                refreshGeneration(id, error, expectedGeneration = expectedGeneration) ?: throw error
+                val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
                 return result
             }
@@ -1364,7 +1421,7 @@ class Connection(
             // propagates unchanged.
             if (error.code != 4000) throw error
             val legacy = JsonObject(params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS })
-            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy)
+            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
@@ -3149,7 +3206,7 @@ class Connection(
      * source names one, and the caller then propagates the refusal instead
      * of retrying blind. A failed resume never masks the original refusal.
      */
-    private suspend fun refreshGeneration(id: String, error: RpcError): Long? {
+    private suspend fun refreshGeneration(id: String, error: RpcError, expectedGeneration: Int? = null): Long? {
         SessionAuthority.errorExecutionGeneration(error)?.let { generation ->
             noteGeneration(id, generation)
             noteGeneration(liveIdFor(id), generation)
@@ -3160,11 +3217,12 @@ class Connection(
             ?: id
         val profile = sessionProfiles[stored] ?: sessionProfiles[id]
         return try {
-            resume(stored, profile).executionGeneration
+            resume(stored, profile, expectedGeneration = expectedGeneration).executionGeneration
                 ?: sessionGenerations.known(stored)
                 ?: sessionGenerations.known(id)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
+            if (expectedGeneration != null && t is RpcSocketClosedException) throw t
             log("generation refresh resume failed: ${t.message}")
             null
         }

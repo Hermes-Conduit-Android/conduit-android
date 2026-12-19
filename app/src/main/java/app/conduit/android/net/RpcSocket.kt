@@ -236,10 +236,17 @@ class RpcSocket(
         params: JsonObject? = null,
         timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS,
         scoped: Boolean = true,
+        expectedGeneration: Int? = null,
     ): JsonElement {
-        val socket = webSocket
-        if (_state.value != SocketState.Open || socket == null) {
-            throw RpcSocketClosedException("socket is not open")
+        val socket = synchronized(stateLock) {
+            if (expectedGeneration != null && socketGeneration.get() != expectedGeneration) {
+                throw RpcSocketClosedException("connection changed")
+            }
+            val current = webSocket
+            if (_state.value != SocketState.Open || current == null) {
+                throw RpcSocketClosedException("socket is not open")
+            }
+            current
         }
 
         val id = nextId.incrementAndGet()
@@ -253,8 +260,19 @@ class RpcSocket(
             (if (scoped) scopedParams(params) else params?.takeIf { it.isNotEmpty() })?.let { put("params", it) }
         }.toString()
 
-        // recheck: a concurrent close may have cleared pending while we built the frame
-        if (_state.value != SocketState.Open || !socket.send(frame)) {
+        // recheck: a concurrent close or dashboard switch may have invalidated the socket while we built the frame
+        val sent = synchronized(stateLock) {
+            if (expectedGeneration != null && socketGeneration.get() != expectedGeneration) {
+                pending.remove(id)
+                throw RpcSocketClosedException("connection changed")
+            }
+            if (_state.value != SocketState.Open || webSocket !== socket) {
+                pending.remove(id)
+                throw RpcSocketClosedException("socket closed before frame could be sent")
+            }
+            socket.send(frame)
+        }
+        if (!sent) {
             pending.remove(id)
             throw RpcSocketClosedException("socket closed before frame could be sent")
         }

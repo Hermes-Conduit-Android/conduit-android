@@ -176,13 +176,13 @@ class ConduitApp : Application() {
     private fun currentDashboardScope(): String =
         normalizeDashboardScope(connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
 
-    /** True when the active signed-in dashboard has any runnable plain-Send pending outbox entry. */
-    fun hasPendingOutboxForActiveDashboard(includeOpen: Boolean = true): Boolean =
-        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = includeOpen)
+    /** True when the active signed-in dashboard has any runnable plain-Send outbox entry. */
+    fun hasPendingOutboxForActiveDashboard(includeOpen: Boolean = true, includeSending: Boolean = false): Boolean =
+        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = includeOpen, includeSending = includeSending)
 
-    /** Keeps [OutboxDrainJobService] armed only while the active dashboard has pending entries and the app is unlocked. */
+    /** Keeps [OutboxDrainJobService] armed while the active dashboard has pending/in-flight entries and the app is unlocked. */
     fun syncOutboxSchedule() {
-        if (hasPendingOutboxForActiveDashboard() && !appLock.locked.value) {
+        if (hasPendingOutboxForActiveDashboard(includeOpen = true, includeSending = true) && !appLock.locked.value) {
             OutboxDrainJobService.schedule(this)
         } else {
             OutboxDrainJobService.cancel(this)
@@ -605,7 +605,7 @@ class ConduitApp : Application() {
             activeDashboardScope = currentDashboardScope,
             isLocked = { appLock.locked.value },
             isSocketOpen = { connection.state.value == SocketState.Open },
-            ensureConnecting = { connection.ensureConnecting(credentialStore.load()) },
+            ensureConnecting = { connection.ensureConnecting() },
             awaitSocketOpen = { timeoutMs ->
                 withTimeoutOrNull(timeoutMs) {
                     combine(connection.state, connection.lastError) { state, error -> state to error }
@@ -614,14 +614,19 @@ class ConduitApp : Application() {
                         }.first == SocketState.Open
                 } ?: false
             },
-            resumeSession = connection::resume,
-            sendMessage = { live, text, submissionId -> connection.send(live, text, submissionId = submissionId) },
+            resumeSession = { stored, profile, expectedGen ->
+                connection.resume(stored, profile, expectedGeneration = expectedGen)
+            },
+            sendMessage = { live, text, submissionId, expectedGen ->
+                connection.send(live, text, submissionId = submissionId, expectedGeneration = expectedGen)
+            },
             onEntryFailed = pushNotifier::postOutboxFailure,
             isChatVisible = { sessionKey, profile, dashboardId ->
                 VisibleChat.matches(sessionId = sessionKey, storedSessionId = sessionKey, profile = profile, dashboardId = dashboardId)
             },
             onScheduleChanged = { syncOutboxSchedule() },
             sanitizeMessages = ChatViewModel::sanitizeSilenceMarkers,
+            activeSocketGeneration = { origin -> connection.openSocketGeneration(origin) },
             drainScope = appScope,
         )
         // Every notification category exists from the first launch, not only
@@ -1082,6 +1087,7 @@ class ConduitApp : Application() {
         pushStore.directKnownProfiles = emptyList()
         chatOnScreenSync.resetForDashboardChange()
         notificationAvatarCache.clear()
+        pushNotifier.clearOutboxFailures()
         pushNotifier.tracker.clear()
     }
 
