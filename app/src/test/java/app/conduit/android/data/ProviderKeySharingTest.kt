@@ -32,7 +32,7 @@ class ProviderKeySharingTest {
     private val lock = Any()
     private val poolBodies = mutableMapOf<String, MutableList<String>>()
     private val failures = mutableSetOf<String>()
-    private val failCounts = mutableMapOf<String, Int>()
+    private val failAfter = mutableMapOf<String, Int>()
 
     @Before
     fun setUp() {
@@ -40,7 +40,7 @@ class ProviderKeySharingTest {
         synchronized(lock) {
             poolBodies.clear()
             failures.clear()
-            failCounts.clear()
+            failAfter.clear()
         }
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -52,10 +52,14 @@ class ProviderKeySharingTest {
                 val basePath = url?.encodedPath.orEmpty()
                 val profile = url?.queryParameter("profile") ?: "default"
                 return synchronized(lock) {
-                    val once = failCounts["$method $path"] ?: 0
-                    if (once > 0) {
-                        if (once == 1) failCounts.remove("$method $path") else failCounts["$method $path"] = once - 1
-                        return@synchronized MockResponse().setResponseCode(500).setBody("boom")
+                    val key = "$method $path"
+                    val remaining = failAfter[key]
+                    if (remaining != null) {
+                        if (remaining <= 0) {
+                            failAfter.remove(key)
+                            return@synchronized MockResponse().setResponseCode(500).setBody("boom")
+                        }
+                        failAfter[key] = remaining - 1
                     }
                     if ("$method $path" in failures) {
                         return@synchronized MockResponse().setResponseCode(500).setBody("boom")
@@ -111,8 +115,8 @@ class ProviderKeySharingTest {
         synchronized(lock) { failures += "$method $path" }
     }
 
-    private fun failNext(method: String, path: String, times: Int = 1) {
-        synchronized(lock) { failCounts["$method $path"] = times }
+    private fun failAfter(method: String, path: String, successes: Int) {
+        synchronized(lock) { failAfter["$method $path"] = successes }
     }
 
     private fun sharing(
@@ -264,7 +268,7 @@ class ProviderKeySharingTest {
             poolBody(row("a", 1), row("b", 2)),
             poolBody(row("a", 1), row("b", 2), row("new", 3)),
         )
-        setPool("work", poolBody(row("a", 1), row("b", 2)))
+        setPool("work", poolBody(row("w-old", 1, label = ProviderKeySharing.SHARED_KEY_LABEL)))
         fail("DELETE", "/api/credentials/pool/anthropic/2?profile=default")
         val sharing = sharing(
             envVars = { _, _ -> listOf("ANTHROPIC_API_KEY") },
@@ -282,7 +286,7 @@ class ProviderKeySharingTest {
         assertFalse(ok)
         assertTrue(sent.any { it.method == "POST" && it.path == "/api/credentials/pool?profile=default" })
         assertTrue(sent.any { it.method == "DELETE" && it.path == "/api/env" })
-        assertTrue(sent.any { it.path == "/api/credentials/pool/anthropic/2?profile=work" })
+        assertTrue(sent.any { it.path == "/api/credentials/pool/anthropic/1?profile=work" })
         assertFalse(sent.any { it.path.startsWith("/api/credentials/pool/anthropic/3") })
     }
 
@@ -545,7 +549,7 @@ class ProviderKeySharingTest {
     @Test
     fun `shareKey post-add pool read failure still cleans shared rows and env and returns false`() = runBlocking {
         setPool("default", poolBody(row("a", 1)), poolBody(row("a", 1), row("new", 2)))
-        failNext("GET", "/api/credentials/pool?profile=default")
+        failAfter("GET", "/api/credentials/pool?profile=default", successes = 1)
         val sharing = sharing(envVars = { _, _ -> listOf("ANTHROPIC_API_KEY") })
 
         val ok = sharing.shareKey(

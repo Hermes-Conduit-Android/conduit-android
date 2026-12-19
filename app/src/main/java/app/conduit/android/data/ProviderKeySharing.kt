@@ -35,11 +35,13 @@ class ProviderKeySharing(
         }
 
         val sharedIds = sharedRows.map { it.id }.filter { it != newId }.distinct()
-        ok = ok && deleteRowsBestEffort("default", provider, sharedIds, shared = true)
+        val mainDeleted = deleteRowsBestEffort("default", provider, sharedIds, shared = true)
+        ok = ok && mainDeleted
 
         if (invoking != "default") {
             val ownIds = ownRowIds(sharedRows, profileRows, exclude = newId)
-            ok = ok && deleteRowsBestEffort(invoking, provider, ownIds, shared = false)
+            val ownDeleted = deleteRowsBestEffort(invoking, provider, ownIds, shared = false)
+            ok = ok && ownDeleted
         }
 
         var others = emptyList<String>()
@@ -62,9 +64,11 @@ class ProviderKeySharing(
             ok = ok && cleaned && deleted
         }
 
-        ok = ok && removeEnvBestEffort("default", provider)
+        val mainEnvRemoved = removeEnvBestEffort("default", provider)
+        ok = ok && mainEnvRemoved
         if (invoking != "default") {
-            ok = ok && removeEnvBestEffort(invoking, provider)
+            val ownEnvRemoved = removeEnvBestEffort(invoking, provider)
+            ok = ok && ownEnvRemoved
         }
         return ok
     }
