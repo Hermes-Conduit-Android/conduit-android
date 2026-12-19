@@ -336,7 +336,7 @@ class AssistantScreenContextDeliveryTest {
         var shouldFail = true
         val base = FakeConnection().apply { state.value = SocketState.Closed }
         val conn = object : ConduitConnection by base {
-            override suspend fun resume(stored: String, profile: String?): Resumed {
+            override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
                 if (shouldFail) throw IllegalStateException("offline")
                 return Resumed(ids = ChatIds("live-bot", "stored-bot"), messages = emptyList(), running = false)
             }
@@ -363,9 +363,16 @@ class AssistantScreenContextDeliveryTest {
         var failDetach = true
         val base = FakeConnection()
         val conn = object : ConduitConnection by base {
-            override suspend fun send(id: String, text: String, images: List<String>) {
+            override suspend fun send(
+                id: String,
+                text: String,
+                images: List<String>,
+                submissionId: String?,
+                expectedGeneration: Int?,
+                profile: String?,
+            ) {
                 if (failSend) throw IllegalStateException("send failed")
-                base.send(id, text, images)
+                base.send(id, text, images, submissionId, expectedGeneration, profile)
             }
             override suspend fun detachImage(id: String, path: String) {
                 base.detachImage(id, path)
