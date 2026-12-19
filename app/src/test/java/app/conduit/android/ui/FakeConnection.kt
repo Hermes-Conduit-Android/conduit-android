@@ -254,6 +254,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         images: List<String>,
         submissionId: String?,
         expectedGeneration: Int?,
+        profile: String?,
     ) {
         sendCalls += id to text
         sendImages += images

@@ -139,6 +139,7 @@ interface ConduitConnection {
         images: List<String> = emptyList(),
         submissionId: String? = null,
         expectedGeneration: Int? = null,
+        profile: String? = null,
     )
 
     /** `prompt.submit {session_id, text, queued: true}`: the next turn, after the running one. */
@@ -495,7 +496,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         images: List<String>,
         submissionId: String?,
         expectedGeneration: Int?,
-    ) = inner.send(id, text, images, submissionId, expectedGeneration)
+        profile: String?,
+    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile)
     override suspend fun sendQueued(id: String, text: String, images: List<String>, submissionId: String?) =
         inner.sendQueued(id, text, images, submissionId)
     override suspend fun redirect(id: String, text: String): RedirectOutcome = inner.redirect(id, text)

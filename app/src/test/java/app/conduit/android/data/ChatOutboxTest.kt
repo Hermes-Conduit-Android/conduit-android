@@ -3,7 +3,9 @@ package app.conduit.android.data
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
+import kotlinx.serialization.json.Json
 import app.conduit.android.push.LiveTurnController
 import app.conduit.android.push.NotificationDetail
 import app.conduit.android.push.NotificationTracker
@@ -90,10 +92,16 @@ class ChatOutboxTest {
         isVisible: (String, String?, String?) -> Boolean = { _, _, _ -> false },
         onSchedule: (Boolean) -> Unit = {},
         activeGeneration: (String) -> Int? = { if (socketOpen()) 1 else null },
+        hasTerminalAuthError: () -> Boolean = { false },
+        sendWithProfile: (suspend (String, String, String, String?) -> Unit)? = null,
     ) = OutboxDrainController(
         activeScope, locked, socketOpen, ensureConnecting, awaitSocketOpen,
-        { s, p, _ -> resume(s, p) }, { live, text, subId, _ -> send(live, text, subId) },
+        { s, p, _ -> resume(s, p) },
+        { live, text, subId, _, profile ->
+            if (sendWithProfile != null) sendWithProfile(live, text, subId, profile) else send(live, text, subId)
+        },
         onFailed, isVisible, onSchedule, activeSocketGeneration = activeGeneration,
+        hasTerminalAuthError = hasTerminalAuthError,
     )
 
     @Before fun setUp() {
@@ -197,7 +205,13 @@ class ChatOutboxTest {
         assertEquals(
             DrainResult.Delivered,
             controller(
-                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage(id = "r1", role = Role.User, text = "msg-already")), false) },
+                resume = { s, _ ->
+                    Resumed(
+                        ChatIds("live-$s", s),
+                        listOf(ChatMessage(id = "r1", role = Role.User, text = "msg-already", submissionId = "sub-already")),
+                        false,
+                    )
+                },
                 send = { _, text, subId -> sent += text to subId },
             ).drainOnce(),
         )
@@ -348,8 +362,19 @@ class ChatOutboxTest {
     }
 
     @Test
-    fun `reconcileArrived uses baseline counts, preserves unknown-baseline rows, and scopes by dashboard and profile`() = runTest {
-        // Historical "yes" already in chat (baseline = 1): resumed transcript with only 1 "yes" must NOT delete the new entry.
+    fun `reconcileArrived uses submissionId proof, never deletes on text alone in background, and scopes by dashboard and profile`() = runTest {
+        // Parse.transcript extracts submission_id / submissionId from resumed payloads.
+        val parsed = Parse.transcript(
+            Json.parseToJsonElement(
+                """{"messages":[
+                    {"row_id":"1","role":"user","content":"yes","submission_id":"sub-wire-1"},
+                    {"row_id":"2","role":"user","content":"ok","submissionId":"sub-wire-2"}
+                ]}""",
+            ),
+        )
+        assertEquals(listOf("sub-wire-1", "sub-wire-2"), parsed.map { it.submissionId })
+
+        // Historical "yes" already in chat (baseline = 1): resumed transcript with only 1 "yes" proves new send did not arrive.
         HeldSends.add("s1", entry("new-yes", text = "yes", possiblySent = true, priorMatchingUserCount = 1))
         val sent = mutableListOf<String>()
         assertEquals(
@@ -362,16 +387,33 @@ class ChatOutboxTest {
         assertEquals(listOf("yes"), sent)
         assertTrue(HeldSends.all("s1").isEmpty())
 
-        // With 2 "yes" rows in resumed transcript (> baseline 1), the entry arrived and is retired without resending.
+        // Matching text row WITHOUT matching submissionId (e.g. another client sent "yes") must NOT delete entry in background drain!
         sent.clear()
-        HeldSends.add("s1", entry("arrived-yes", text = "yes", possiblySent = true, priorMatchingUserCount = 1))
+        HeldSends.add("s-text-only", entry("phone-yes", text = "yes", possiblySent = true, submissionId = "sub-phone", priorMatchingUserCount = 0))
+        assertEquals(
+            DrainResult.Idle,
+            controller(
+                resume = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("h1", Role.User, "yes")), false) },
+                send = { _, text, _ -> sent += text },
+            ).drainOnce(),
+        )
+        assertTrue("ambiguous text-only match must not resend or delete", sent.isEmpty())
+        assertTrue("entry must remain held as ambiguous", single("s-text-only").possiblySent)
+        assertFalse("ambiguous entry must not loop JobScheduler", HeldSends.hasPendingForDashboard(dashA))
+
+        // Confirmed submissionId match retires the entry without resending.
+        HeldSends.clear()
+        HeldSends.add("s1", entry("arrived-yes", text = "yes", possiblySent = true, submissionId = "sub-confirmed", priorMatchingUserCount = 1))
         assertEquals(
             DrainResult.Delivered,
             controller(
                 resume = { s, _ ->
                     Resumed(
                         ChatIds("live-$s", s),
-                        listOf(ChatMessage("h1", Role.User, "yes"), ChatMessage("h2", Role.User, "yes")),
+                        listOf(
+                            ChatMessage("h1", Role.User, "yes"),
+                            ChatMessage("h2", Role.User, "yes", submissionId = "sub-confirmed"),
+                        ),
                         false,
                     )
                 },
@@ -408,10 +450,17 @@ class ChatOutboxTest {
 
         // Dashboard and profile scoping: same sessionKey across different dashboards/profiles stays untouched.
         HeldSends.clear()
-        HeldSends.add("shared", entry("dash-a-default", dashboard = dashA, profile = "default", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
-        HeldSends.add("shared", entry("dash-a-atlas", dashboard = dashA, profile = "atlas", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
-        HeldSends.add("shared", entry("dash-b-default", dashboard = dashB, profile = "default", text = "ping", possiblySent = true, priorMatchingUserCount = 0))
-        assertTrue(HeldSends.reconcileArrived("shared", listOf(ChatMessage("u1", Role.User, "ping")), dashboardScope = dashA, profile = "default"))
+        HeldSends.add("shared", entry("dash-a-default", dashboard = dashA, profile = "default", text = "ping", possiblySent = true, submissionId = "sub-ping", priorMatchingUserCount = 0))
+        HeldSends.add("shared", entry("dash-a-atlas", dashboard = dashA, profile = "atlas", text = "ping", possiblySent = true, submissionId = "sub-ping", priorMatchingUserCount = 0))
+        HeldSends.add("shared", entry("dash-b-default", dashboard = dashB, profile = "default", text = "ping", possiblySent = true, submissionId = "sub-ping", priorMatchingUserCount = 0))
+        assertTrue(
+            HeldSends.reconcileArrived(
+                "shared",
+                listOf(ChatMessage("u1", Role.User, "ping", submissionId = "sub-ping")),
+                dashboardScope = dashA,
+                profile = "default",
+            ),
+        )
         assertEquals(listOf("dash-a-atlas", "dash-b-default"), HeldSends.all("shared").map { it.id })
         assertTrue(HeldSends.all("shared").all { it.possiblySent })
     }
@@ -445,5 +494,92 @@ class ChatOutboxTest {
         tracker.record(NotificationTracker.ActiveEntry(outboxId, PushNotifier.TYPE_OUTBOX_FAILED, "default", setOf("s2"), dashboardId = "dash-a", tag = tagB))
         assertEquals(listOf(NotificationTracker.NotificationKey(outboxId, tagA)), tracker.takeForChatKeys("default", listOf("s1"), dashboardId = "dash-a"))
         assertEquals(listOf(NotificationTracker.NotificationKey(outboxId, tagB)), tracker.takeMatchingKeys { it.type == PushNotifier.TYPE_OUTBOX_FAILED })
+    }
+
+    @Test
+    fun `failed settlement writes recover without repeating RPCs, terminal auth defers, and explicit profile is pinned`() = runTest {
+        val storage = MemoryStorage()
+        HeldSends.useStorage(storage, now = { 2_000_000L })
+        HeldSends.add("s1", entry("ack-1", profile = "default", submissionId = "sub-ack-1"))
+        HeldSends.add("s1", entry("next-2", profile = "default", submissionId = "sub-next-2"))
+
+        // Send succeeds, then storage fails on remove() -> returns Retry, does NOT proceed to next-2, and does NOT resend ack-1 on recovery!
+        val sentProfiles = mutableListOf<Pair<String, String?>>()
+        val c = controller(
+            sendWithProfile = { _, text, _, profile ->
+                sentProfiles += text to profile
+                if (text == "msg-ack-1") storage.failWrites = true
+            },
+        )
+        assertEquals(DrainResult.Retry, c.drainOnce())
+        assertEquals(listOf("msg-ack-1" to "default"), sentProfiles)
+        assertEquals(OutboxStatus.Sending, HeldSends.all("s1").first().status)
+
+        // While storage is still failing, next drain returns Retry without repeating ack-1.
+        assertEquals(DrainResult.Retry, c.drainOnce())
+        assertEquals(listOf("msg-ack-1" to "default"), sentProfiles)
+
+        // Storage recovers -> flushes ack-1 removal without resending it, then delivers next-2 with explicit "default" profile.
+        storage.failWrites = false
+        assertEquals(DrainResult.Delivered, c.drainOnce())
+        assertEquals(listOf("msg-ack-1" to "default", "msg-next-2" to "default"), sentProfiles)
+        assertTrue(HeldSends.all("s1").isEmpty())
+
+        // Failed markPending / markFailed writes also recover on next pass instead of stranding Sending.
+        HeldSends.add("s2", entry("fail-settle"))
+        val notified = mutableListOf<String>()
+        val c2 = controller(
+            send = { _, _, _ -> storage.failWrites = true; throw RpcError(4001, "refused", null) },
+            onFailed = { key, failed, _ -> notified += "$key:${failed.id}" },
+        )
+        assertEquals(DrainResult.Retry, c2.drainOnce())
+        assertTrue("must not notify until Failed persists", notified.isEmpty())
+        storage.failWrites = false
+        assertEquals(DrainResult.Idle, c2.drainOnce())
+        assertEquals(OutboxStatus.Failed, single("s2").status)
+        assertEquals(listOf("s2:fail-settle"), notified)
+
+        // Terminal auth error defers drain, cancels schedule, and preserves queue without calling ensureConnecting.
+        HeldSends.clear()
+        HeldSends.add("s3", entry("keep-me"))
+        var wakeCalls = 0
+        val schedules = mutableListOf<Boolean>()
+        val cAuth = controller(
+            socketOpen = { false },
+            ensureConnecting = { wakeCalls++ },
+            onSchedule = { schedules += it },
+            hasTerminalAuthError = { true },
+        )
+        assertEquals(DrainResult.Deferred, cAuth.drainOnce())
+        assertEquals(0, wakeCalls)
+        assertEquals(listOf(false), schedules)
+        assertEquals(1, HeldSends.all("s3").size)
+    }
+
+    @Test
+    fun `unreadable legacy file defers migration, FileOutboxStorage propagates write failure, and TTL holds even if prune fails`() {
+        val storage = MemoryStorage()
+        // Non-empty directory at legacyFile path forces readText() IOException and writeAtomically() failure.
+        val unreadableLegacy = File(root, "unreadable-legacy.json").apply {
+            mkdir()
+            File(this, "keep").writeText("occupied")
+        }
+        HeldSends.useStorage(storage, legacyFile = unreadableLegacy, now = { 5_000_000L })
+        assertTrue("unreadable legacy path must remain untouched", unreadableLegacy.exists())
+        assertNull("legacy_migrated must not be set on read error", storage.get(HeldSends.LEGACY_MIGRATED_KEY))
+
+        // FileOutboxStorage.putSync returns false when ChatCache.writeAtomically fails (directory target).
+        assertFalse(FileOutboxStorage(unreadableLegacy).putSync(HeldSends.STORAGE_KEY, "{}"))
+
+        // Expired entries are excluded from all(), hasPendingForDashboard(), claimForDrain(), and markSending() even if prune save fails.
+        var nowMs = 1_000_000L
+        HeldSends.useStorage(storage, now = { nowMs })
+        HeldSends.add("s-ttl", entry("expiring", createdAtMs = nowMs))
+        storage.failWrites = true
+        nowMs += HeldSends.MAX_AGE_MS + 1_000L
+        assertTrue(HeldSends.all("s-ttl").isEmpty())
+        assertFalse(HeldSends.hasPendingForDashboard(dashA, includeOpen = true, includeSending = true))
+        assertNull(HeldSends.claimForDrain(dashA, emptySet()))
+        assertFalse(HeldSends.markSending("s-ttl", "expiring"))
     }
 }

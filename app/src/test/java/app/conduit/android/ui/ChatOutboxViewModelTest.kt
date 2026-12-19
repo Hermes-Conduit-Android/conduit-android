@@ -279,4 +279,124 @@ class ChatOutboxViewModelTest {
             assertTrue(HeldSends.all("other-session").isEmpty())
         }
     }
+
+    @Test
+    fun `opening flush respects Failed head order, evicted rows are dropped not marked sent, and markSending or settlement failures stop batch`() = runTest(dispatcher) {
+        // Finding 10: newly typed message while opening must NOT jump ahead of an existing Failed head.
+        val cache = ChatCache(root = cacheDir)
+        cache.saveTranscript("https://a.example", "default", stored, listOf(ChatMessage("m1", Role.User, "old")))
+        HeldSends.add(stored, heldEntry("failed-head", status = OutboxStatus.Failed))
+        val resumeGate = CompletableDeferred<Unit>()
+        val connOpen = FakeConnection().apply {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeHandler = { s, _ -> Resumed(ChatIds("live-$s", s), listOf(ChatMessage("m1", Role.User, "old")), false) }
+        }
+        // Hold resume open so VM stays in `opening = true`, type a new message, then let resume complete.
+        val slowConn = object : ConduitConnection by connOpen {
+            override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
+                resumeGate.await()
+                return connOpen.resume(stored, profile, expectedGeneration)
+            }
+        }
+        val openingVm = ChatViewModel.forStored(slowConn, stored, cache = cache, ioDispatcher = dispatcher)
+        runCurrent()
+        openingVm.send("typed-while-opening")
+        runCurrent()
+        resumeGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("typed message must not jump ahead of Failed head", connOpen.sendCalls.isEmpty())
+        assertEquals(2, HeldSends.all(stored).size)
+
+        // Finding 11: expired/evicted pending row is dropped from transcript instead of appearing sent.
+        HeldSends.clear()
+        var nowMs = 1_000_000L
+        val mem = object : OutboxStorage {
+            private val m = mutableMapOf<String, String>()
+            var failWrites = false
+            override fun get(key: String) = m[key]
+            override fun putSync(key: String, value: String): Boolean { if (failWrites) return false; m[key] = value; return true }
+            override fun removeSync(key: String): Boolean { if (failWrites) return false; m.remove(key); return true }
+        }
+        HeldSends.useStorage(mem, now = { nowMs })
+        HeldSends.add(stored, heldEntry("exp-1", status = OutboxStatus.Pending).copy(createdAtMs = nowMs))
+        val (_, expVm) = openChat(socketState = SocketState.Closed)
+        assertTrue(expVm.state.value.messages.any { it.id == "exp-1" && it.pending })
+        nowMs += HeldSends.MAX_AGE_MS + 1_000L
+        HeldSends.add("other-chat", heldEntry("trigger-prune", status = OutboxStatus.Pending).copy(createdAtMs = nowMs))
+        advanceUntilIdle()
+        assertTrue("expired message must be dropped, never shown as sent", expVm.state.value.messages.none { it.id == "exp-1" })
+
+        // Finding 12: markSending failure stops the foreground batch instead of sending B out of order.
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("a-head", status = OutboxStatus.Pending, subId = "sub-a").copy(createdAtMs = nowMs))
+        HeldSends.add(stored, heldEntry("b-second", status = OutboxStatus.Pending, subId = "sub-b").copy(createdAtMs = nowMs))
+        val (connOrder, vmOrder) = openChat(socketState = SocketState.Open) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+        }
+        mem.failWrites = true
+        connOrder.emitReconnected()
+        advanceUntilIdle()
+        assertTrue("must not send b-second when markSending failed on a-head", connOrder.sendCalls.isEmpty())
+        assertNotNull(vmOrder.state.value.error)
+
+        // Finding 5: foreground settlement remove() failure stops batch, does not mark delivered, and recovers without repeating RPC.
+        mem.failWrites = false
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("s-head", status = OutboxStatus.Pending, subId = "sub-s1").copy(createdAtMs = nowMs))
+        HeldSends.add(stored, heldEntry("s-tail", status = OutboxStatus.Pending, subId = "sub-s2").copy(createdAtMs = nowMs))
+        val (connSettle, vmSettle) = openChat(socketState = SocketState.Open) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            sendHandler = { _, _, _, subId -> if (subId == "sub-s1") mem.failWrites = true }
+        }
+        connSettle.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("sub-s1"), connSettle.sendSubmissionIds)
+        assertTrue("row must remain pending until removal persists", vmSettle.state.value.messages.single { it.id == "s-head" }.pending)
+        assertNotNull(vmSettle.state.value.error)
+
+        // Storage recovers -> next reconnect flushes removal without repeating sub-s1 and delivers sub-s2.
+        mem.failWrites = false
+        connSettle.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf("sub-s1", "sub-s2"), connSettle.sendSubmissionIds)
+        assertTrue(HeldSends.all(stored).isEmpty())
+    }
+
+    @Test
+    fun `failed rekey keeps old outbox key bound and retries migration once storage recovers`() = runTest(dispatcher) {
+        val mem = object : OutboxStorage {
+            private val m = mutableMapOf<String, String>()
+            var failWrites = false
+            override fun get(key: String) = m[key]
+            override fun putSync(key: String, value: String): Boolean { if (failWrites) return false; m[key] = value; return true }
+            override fun removeSync(key: String): Boolean { if (failWrites) return false; m.remove(key); return true }
+        }
+        HeldSends.useStorage(mem)
+        val hookKey = "hook-session-1"
+        val realStored = "20261218_real_stored"
+        HeldSends.add(hookKey, heldEntry("rekey-1", status = OutboxStatus.Pending, subId = "sub-rekey"))
+        mem.failWrites = true
+
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Open
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            resumeResult = Resumed(ChatIds(live = "live-real", stored = realStored), emptyList(), running = false)
+        }
+        val vm = ChatViewModel.forStored(conn, hookKey, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        // rekey() failed: queue stays under hookKey, chat remains bound to hookKey (still visible & blocked from bg drain).
+        assertEquals(realStored, vm.ids.stored)
+        assertEquals(1, HeldSends.all(hookKey).size)
+        assertTrue(HeldSends.all(realStored).isEmpty())
+        assertTrue("row must remain visible under old key", vm.state.value.messages.any { it.id == "rekey-1" && it.pending })
+        assertFalse("open chat must still block background drain on old key", HeldSends.hasPendingForDashboard("https://a.example", includeOpen = false))
+
+        // Storage recovers -> next reconnect completes rekey to realStored and delivers the message once.
+        mem.failWrites = false
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertTrue(HeldSends.all(hookKey).isEmpty())
+        assertTrue(HeldSends.all(realStored).isEmpty())
+        assertEquals(listOf("sub-rekey"), conn.sendSubmissionIds)
+    }
 }

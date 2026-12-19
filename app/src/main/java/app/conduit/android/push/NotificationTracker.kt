@@ -252,19 +252,19 @@ class NotificationTracker {
         }
     }
 
-    /** Clears notifications for workstream [workRef]; optionally includes its standalone workstream wait. */
-    fun takeForWorkstream(
+    /** Clears notifications for workstream [workRef], returning full (id, tag) keys; optionally includes its standalone workstream wait. */
+    fun takeForWorkstreamKeys(
         profile: String?,
         workRef: String,
         sessionIds: Collection<String> = emptyList(),
         includeWorkWait: Boolean = false,
         dashboardId: String? = null,
-    ): List<Int> {
+    ): List<NotificationKey> {
         val cleanWork = workRef.clean() ?: return emptyList()
         val wantedSessions = sessionIds.cleanSet()
-        return takeMatching { entry ->
-            if (entry.roomId != null || !entry.matchesDashboard(dashboardId)) return@takeMatching false
-            if (!entry.matchesProfile(profile) || !entry.matchesSessionsOrWork(wantedSessions, cleanWork)) return@takeMatching false
+        return takeMatchingKeys { entry ->
+            if (entry.roomId != null || !entry.matchesDashboard(dashboardId)) return@takeMatchingKeys false
+            if (!entry.matchesProfile(profile) || !entry.matchesSessionsOrWork(wantedSessions, cleanWork)) return@takeMatchingKeys false
             !entry.isWaiting || (
                 includeWorkWait &&
                     entry.type == "input.needed" &&
@@ -275,6 +275,15 @@ class NotificationTracker {
                 )
         }
     }
+
+    /** Clears notifications for workstream [workRef]; optionally includes its standalone workstream wait. */
+    fun takeForWorkstream(
+        profile: String?,
+        workRef: String,
+        sessionIds: Collection<String> = emptyList(),
+        includeWorkWait: Boolean = false,
+        dashboardId: String? = null,
+    ): List<Int> = takeForWorkstreamKeys(profile, workRef, sessionIds, includeWorkWait, dashboardId).map { it.id }
 
     /** Clears notifications for group room [roomId]: non-waiting on open, invites-only on answer, all on disband. */
     fun takeForRoom(

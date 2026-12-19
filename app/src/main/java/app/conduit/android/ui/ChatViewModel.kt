@@ -344,9 +344,16 @@ class ChatViewModel(
     /** What keeps one chat's cards' typed values and taps apart from another's (`RichCardActionContext.chat`). */
     val cardChat: String get() = heldKey
 
-    /** The chat's held sends are keyed by its STORED id, which outlives one screen (iOS keeps them per chat). */
-    private val heldKey: String
+    /** The chat's canonical outbox key (its STORED id, which outlives one screen). */
+    private val canonicalHeldKey: String
         get() = ids.stored.takeIf { it.isNotBlank() } ?: ids.live.orEmpty()
+
+    /** Keeps reading/showing the old outbox key if persisting `HeldSends.rekey()` failed. */
+    private var pendingRekeyFrom: String? = null
+
+    /** The chat's held sends are keyed by its STORED id (or [pendingRekeyFrom] until a failed rekey commits). */
+    private val heldKey: String
+        get() = pendingRekeyFrom ?: canonicalHeldKey
 
     // loading state while the VM factory resolves resume/createSession. A
     // chat seeded from the offline copy draws at once and refreshes under it
@@ -676,8 +683,8 @@ class ChatViewModel(
         }
         if (opened && wasOpening) {
             val typed = HeldSends.all(heldKey)
-                .filterNot { it.id in heldBeforeOpen }
                 .takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
+                .filterNot { it.id in heldBeforeOpen }
             if (typed.isNotEmpty()) {
                 applyImmediate { it.copy(busy = true) }
                 deliverHeld(typed, ids.live ?: ids.stored)
@@ -1750,6 +1757,7 @@ class ChatViewModel(
         clearComposer: Boolean = true,
         submissionId: String = UUID.randomUUID().toString(),
     ): Boolean {
+        retryPendingRekey()
         val held = HeldSends.Held(
             id = existingId ?: "pending-" + UUID.randomUUID(),
             text = text,
@@ -1796,14 +1804,15 @@ class ChatViewModel(
         HeldSends.all(key).forEach { held -> showHeldRow(held, clearBusy = false); maybeRestoreFailedDraft(held) }
     }
 
-    /** Reflects background outbox status changes (delivery, failure, or external retry) into an open chat. */
+    /** Reflects background outbox status changes (delivery, failure, eviction, or external retry) into an open chat. */
     private fun syncHeldRowsFromStore() {
+        retryPendingRekey()
         val key = heldKey
         if (key.isBlank()) return
         val entriesById = HeldSends.all(key).associateBy { it.id }
         var changed = false
         val newlyFailed = mutableListOf<HeldSends.Held>()
-        val updated = _source.value.messages.map { msg ->
+        val updated = _source.value.messages.mapNotNull { msg ->
             val entry = entriesById[msg.id]
             when {
                 entry != null -> {
@@ -1817,9 +1826,13 @@ class ChatViewModel(
                         msg
                     }
                 }
-                msg.pending -> {
+                msg.pending || msg.sendFailedError != null -> {
                     changed = true
-                    msg.copy(pending = false, sendFailedError = null)
+                    if (HeldSends.wasDelivered(msg.id)) {
+                        msg.copy(pending = false, sendFailedError = null)
+                    } else {
+                        null
+                    }
                 }
                 else -> msg
             }
@@ -1884,9 +1897,15 @@ class ChatViewModel(
     }
 
     private fun flushPendingHeld() {
+        retryPendingRekey()
         if (mustHold) return
+        val key = heldKey
+        if (key.isNotBlank() && !HeldSends.flushPendingSettlements(key).allPersisted) {
+            applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
+            return
+        }
         val target = currentSessionTarget() ?: return
-        val batch = HeldSends.all(heldKey).takeWhile { it.status == OutboxStatus.Pending }
+        val batch = HeldSends.all(key).takeWhile { it.status == OutboxStatus.Pending }
         if (batch.isEmpty()) return
         if (batch.any { it.possiblySent }) {
             onReconnected()
@@ -2732,10 +2751,31 @@ class ChatViewModel(
     private fun applyResolvedIds(newIds: ChatIds) {
         val previousKey = heldKey
         ids = newIds
-        val nextKey = heldKey
-        HeldSends.showing(this, nextKey)
+        val nextKey = canonicalHeldKey
         if (previousKey.isNotBlank() && nextKey.isNotBlank() && previousKey != nextKey) {
-            HeldSends.rekey(previousKey, nextKey)
+            if (HeldSends.rekey(previousKey, nextKey)) {
+                pendingRekeyFrom = null
+                HeldSends.showing(this, nextKey)
+            } else {
+                pendingRekeyFrom = previousKey
+                HeldSends.showing(this, previousKey)
+            }
+        } else {
+            HeldSends.showing(this, heldKey)
+        }
+    }
+
+    private fun retryPendingRekey() {
+        val from = pendingRekeyFrom ?: return
+        val to = canonicalHeldKey
+        if (to.isBlank() || from == to) {
+            pendingRekeyFrom = null
+            HeldSends.showing(this, heldKey)
+            return
+        }
+        if (HeldSends.rekey(from, to)) {
+            pendingRekeyFrom = null
+            HeldSends.showing(this, to)
         }
     }
 
@@ -2979,6 +3019,7 @@ class ChatViewModel(
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     val key = heldKey
+                    HeldSends.flushPendingSettlements(key)
                     // A send that may have been written is resent only when the resumed
                     // transcript shows it did not arrive (iOS keeps such a send out of
                     // the transcript; AppState+PendingSend.swift:307-360, 367-391).
@@ -2988,6 +3029,7 @@ class ChatViewModel(
                         cleanResumedMessages,
                         dashboardScope = connection.savedCredentials()?.baseUrl,
                         profile = activeProfile,
+                        allowTextHeuristic = true,
                     )
                     stillHeld = HeldSends.all(key)
                     // Pending questions and private-input prompts go after the turn that asked
@@ -3064,13 +3106,18 @@ class ChatViewModel(
      * leaves the rest held, pending, for the next reconnect.
      */
     private suspend fun deliverHeld(batch: List<HeldSends.Held>, target: String) {
+        retryPendingRekey()
         val key = heldKey
         // The app may be sending this chat's older messages: they go first.
         HeldSends.awaitIdle(key)
+        if (!HeldSends.flushPendingSettlements(key).allPersisted) {
+            applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
+            return
+        }
         for (held in batch) {
             val current = HeldSends.all(key).firstOrNull { it.id == held.id }
             if (current == null) {
-                markHeldDelivered(held.id)   // the app sent it
+                if (HeldSends.wasDelivered(held.id)) markHeldDelivered(held.id) else dropHeldRow(held.id)
                 continue
             }
             if (current.status == OutboxStatus.Failed) {
@@ -3079,25 +3126,48 @@ class ChatViewModel(
             }
             // The app's send may have reached Hermes: the next resume checks the transcript first.
             if (current.possiblySent && !held.possiblySent) return
-            if (!HeldSends.markSending(key, held.id)) continue
+            if (!HeldSends.markSending(key, held.id)) {
+                val remaining = HeldSends.all(key).firstOrNull { it.id == held.id }
+                if (remaining == null) {
+                    if (HeldSends.wasDelivered(held.id)) markHeldDelivered(held.id) else dropHeldRow(held.id)
+                    continue
+                }
+                if (remaining.status == OutboxStatus.Failed) {
+                    showHeldRow(remaining, clearBusy = true)
+                } else {
+                    applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
+                }
+                return
+            }
             try {
                 deliver(target, held.mode, held.text, submissionId = current.submissionId.ifBlank { held.id })
-                HeldSends.remove(key, held.id)
+                if (!HeldSends.settleDelivered(key, held.id)) {
+                    applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
+                    return
+                }
                 markHeldDelivered(held.id)
             } catch (t: Throwable) {
                 if (t is CancellationException && t !is TimeoutCancellationException) {
-                    HeldSends.markPending(key, held.id, possiblySent = true, clearError = false)
+                    HeldSends.settlePending(key, held.id, possiblySent = true, clearError = false)
                     throw t
                 }
                 if (t is RpcSocketClosedException) {
                     // Keep it (and everything after it) held and in order; note
                     // whether it may already have reached Hermes.
-                    HeldSends.markPending(key, held.id, possiblySent = !certainlyNotSent(t) || current.possiblySent, clearError = false)
+                    HeldSends.settlePending(
+                        key,
+                        held.id,
+                        possiblySent = !certainlyNotSent(t) || current.possiblySent,
+                        clearError = false,
+                    )
                     return
                 }
                 // As iOS: a send that fails is not left looking sent; its words
                 // come back to the composer and the row goes.
-                HeldSends.remove(key, held.id)
+                if (!HeldSends.settleDismissed(key, held.id)) {
+                    applyImmediate { it.copy(error = failureMessage(held.mode, t), busy = false) }
+                    return
+                }
                 dropHeldRow(held.id)
                 _composer.value = held.draftText ?: held.text
                 _replyReference.value = held.replyQuote?.let {
@@ -3444,11 +3514,27 @@ object HeldSends {
             if (status == OutboxStatus.Failed) errorMessage ?: tr("Failed to send") else null
     }
 
+    private sealed interface PendingSettlement {
+        data class Remove(val wasDelivered: Boolean) : PendingSettlement
+        data class MarkPending(val possiblySent: Boolean, val clearError: Boolean) : PendingSettlement
+        data class MarkFailed(val errorMessage: String) : PendingSettlement
+    }
+
+    internal data class SettlementFlushResult(
+        val allPersisted: Boolean,
+        val deliveredCount: Int = 0,
+        val failedEntries: List<Held> = emptyList(),
+    )
+
+    private const val MAX_DELIVERED_IDS = 512
+
     private val outboxJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val bySession = mutableMapOf<String, MutableList<Held>>()
     private val screens = mutableMapOf<Any, String>()
     private val screenObservers = mutableMapOf<Any, () -> Unit>()
     private val ambiguousIds = mutableSetOf<String>()
+    private val pendingSettlements = mutableMapOf<Pair<String, String>, PendingSettlement>()
+    private val deliveredIds = LinkedHashSet<String>()
     private val sending = MutableStateFlow<Set<String>>(emptySet())
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
@@ -3466,6 +3552,8 @@ object HeldSends {
         storage = to
         clock = now
         ambiguousIds.clear()
+        pendingSettlements.clear()
+        deliveredIds.clear()
         if (to == null) return
         var dirty = false
         fun merge(entries: Map<String, List<Held>>, dirtyOnAdd: Boolean, map: (Held) -> Held) {
@@ -3487,23 +3575,30 @@ object HeldSends {
             if (pruneLocked(clock())) dirty = true
             if (dirty) save()
         } else if (hasLegacy) {
-            val stampedAt = clock()
-            val parsed = runCatching { outboxJson.decodeFromString<Map<String, List<Held>>>(legacyFile!!.readText()) }.getOrNull().orEmpty()
-            merge(parsed, dirtyOnAdd = true) { raw ->
-                recoverSending(raw).let {
-                    it.copy(
-                        submissionId = it.submissionId.ifBlank { UUID.randomUUID().toString() },
-                        createdAtMs = if (it.createdAtMs > 0L) it.createdAtMs else stampedAt,
-                        priorMatchingUserCount = it.priorMatchingUserCount,
-                    )
+            val rawLegacy = runCatching { legacyFile!!.readText() }.getOrNull()
+            if (rawLegacy == null) {
+                // Unreadable legacy file (I/O error): keep legacyFile and skip legacy_migrated so a later launch retries.
+                if (pruneLocked(clock())) dirty = true
+                if (dirty) save()
+            } else {
+                val stampedAt = clock()
+                val parsed = runCatching { outboxJson.decodeFromString<Map<String, List<Held>>>(rawLegacy) }.getOrDefault(emptyMap())
+                merge(parsed, dirtyOnAdd = true) { raw ->
+                    recoverSending(raw).let {
+                        it.copy(
+                            submissionId = it.submissionId.ifBlank { UUID.randomUUID().toString() },
+                            createdAtMs = if (it.createdAtMs > 0L) it.createdAtMs else stampedAt,
+                            priorMatchingUserCount = it.priorMatchingUserCount,
+                        )
+                    }
                 }
+                pruneLocked(clock())
+                val encoded = outboxJson.encodeToString(bySession)
+                val migratedOk = runCatching {
+                    to.putAllSync(mapOf(STORAGE_KEY to encoded, LEGACY_MIGRATED_KEY to "true"))
+                }.getOrDefault(false)
+                if (migratedOk) runCatching { legacyFile!!.delete() }
             }
-            pruneLocked(clock())
-            val encoded = outboxJson.encodeToString(bySession)
-            val migratedOk = runCatching {
-                to.putAllSync(mapOf(STORAGE_KEY to encoded, LEGACY_MIGRATED_KEY to "true"))
-            }.getOrDefault(false)
-            if (migratedOk) runCatching { legacyFile!!.delete() }
         } else {
             if (pruneLocked(clock())) dirty = true
             if (dirty) save()
@@ -3525,11 +3620,28 @@ object HeldSends {
     private fun recoverSending(entry: Held): Held =
         if (entry.status == OutboxStatus.Sending) entry.copy(status = OutboxStatus.Pending, possiblySent = true) else entry
 
+    private fun isExpired(entry: Held, nowMs: Long): Boolean =
+        entry.createdAtMs > 0L && entry.createdAtMs < nowMs - MAX_AGE_MS
+
+    private fun recordDeliveredLocked(id: String) {
+        deliveredIds.remove(id)
+        deliveredIds.add(id)
+        while (deliveredIds.size > MAX_DELIVERED_IDS) {
+            deliveredIds.iterator().let { it.next(); it.remove() }
+        }
+    }
+
+    @Synchronized
+    internal fun wasDelivered(id: String): Boolean = id in deliveredIds
+
+    @Synchronized
+    internal fun contains(sessionKey: String, id: String): Boolean =
+        bySession[sessionKey]?.any { it.id == id } == true
+
     private fun pruneLocked(nowMs: Long): Boolean {
         var changed = false
-        val cutoff = nowMs - MAX_AGE_MS
         bySession.entries.removeAll { (_, list) ->
-            if (list.removeAll { it.createdAtMs > 0L && it.createdAtMs < cutoff }) changed = true
+            if (list.removeAll { isExpired(it, nowMs) }) changed = true
             list.isEmpty()
         }
         var total = bySession.values.sumOf { it.size }
@@ -3545,8 +3657,7 @@ object HeldSends {
 
     private fun pruneAndPersistIfNeededLocked() {
         val nowMs = clock()
-        val cutoff = nowMs - MAX_AGE_MS
-        val hasExpired = bySession.values.any { list -> list.any { it.createdAtMs > 0L && it.createdAtMs < cutoff } }
+        val hasExpired = bySession.values.any { list -> list.any { isExpired(it, nowMs) } }
         val overCap = bySession.values.sumOf { it.size } > MAX_ENTRIES
         if (!hasExpired && !overCap) return
         val prev = snapshotLocked()
@@ -3595,6 +3706,18 @@ object HeldSends {
         return commitLocked(prev, sessionKey)
     }
 
+    private fun adjustPriorCountsAfterRemoval(list: MutableList<Held>, removedIndex: Int, removedTrimmedText: String) {
+        for (i in removedIndex until list.size) {
+            val entry = list[i]
+            if (entry.text.trim() == removedTrimmedText && entry.priorMatchingUserCount != null) {
+                list[i] = entry.copy(priorMatchingUserCount = (entry.priorMatchingUserCount - 1).coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun hasPendingSettlementLocked(sessionKey: String, id: String): Boolean =
+        (sessionKey to id) in pendingSettlements
+
     internal fun Held.isRunnableFor(scope: String): Boolean =
         normalizeDashboardScope(dashboard) == scope &&
             mode == HeldSendMode.Send &&
@@ -3617,14 +3740,15 @@ object HeldSends {
         return commitLocked(prev, if (pruned) null else sessionKey)
     }
 
-    /** Held sends in the order they were typed, after pruning any expired entries. */
+    /** Held sends in the order they were typed, excluding any expired entries even if disk prune failed. */
     @Synchronized
     fun all(sessionKey: String): List<Held> {
         pruneAndPersistIfNeededLocked()
-        return bySession[sessionKey].orEmpty().toList()
+        val nowMs = clock()
+        return bySession[sessionKey].orEmpty().filterNot { isExpired(it, nowMs) }
     }
 
-    /** True when [dashboardScope] has a runnable plain-Send head entry (optionally including [OutboxStatus.Sending]). */
+    /** True when [dashboardScope] has a runnable plain-Send head entry (or a pending settlement / in-flight Sending head). */
     @Synchronized
     fun hasPendingForDashboard(
         dashboardScope: String,
@@ -3632,11 +3756,13 @@ object HeldSends {
         includeSending: Boolean = false,
     ): Boolean {
         pruneAndPersistIfNeededLocked()
+        val nowMs = clock()
         val scope = normalizeDashboardScope(dashboardScope)
         return scope.isNotEmpty() && bySession.entries.any { (key, list) ->
             (includeOpen || key !in screens.values) &&
-                list.firstOrNull()?.let { head ->
-                    if (includeSending) head.isActiveForSchedule(scope) else head.isRunnableFor(scope)
+                list.firstOrNull { !isExpired(it, nowMs) }?.let { head ->
+                    (if (includeSending) head.isActiveForSchedule(scope) else head.isRunnableFor(scope)) ||
+                        (normalizeDashboardScope(head.dashboard) == scope && hasPendingSettlementLocked(key, head.id))
                 } == true
         }
     }
@@ -3648,25 +3774,126 @@ object HeldSends {
         if (index < 0) return true
         val prev = snapshotLocked()
         val removed = list.removeAt(index)
-        if (!wasDelivered) {
-            val trimmed = removed.text.trim()
-            for (i in index until list.size) {
-                val entry = list[i]
-                if (entry.text.trim() == trimmed && entry.priorMatchingUserCount != null) {
-                    list[i] = entry.copy(priorMatchingUserCount = (entry.priorMatchingUserCount - 1).coerceAtLeast(0))
+        if (!wasDelivered) adjustPriorCountsAfterRemoval(list, index, removed.text.trim())
+        if (list.isEmpty()) bySession.remove(sessionKey)
+        if (!commitLocked(prev, sessionKey)) return false
+        pendingSettlements.remove(sessionKey to id)
+        ambiguousIds.remove(id)
+        if (wasDelivered) recordDeliveredLocked(id) else deliveredIds.remove(id)
+        return true
+    }
+
+    /** Persists removal of an acknowledged send; records pending removal if disk write fails so the RPC is never repeated. */
+    @Synchronized
+    internal fun settleDelivered(sessionKey: String, id: String): Boolean {
+        if (remove(sessionKey, id, wasDelivered = true)) return true
+        if (bySession[sessionKey]?.any { it.id == id } == true) {
+            pendingSettlements[sessionKey to id] = PendingSettlement.Remove(wasDelivered = true)
+        }
+        return false
+    }
+
+    /** Persists removal of a refused foreground send; records pending removal if disk write fails so it is never resent. */
+    @Synchronized
+    internal fun settleDismissed(sessionKey: String, id: String): Boolean {
+        if (remove(sessionKey, id, wasDelivered = false)) return true
+        if (bySession[sessionKey]?.any { it.id == id } == true) {
+            pendingSettlements[sessionKey to id] = PendingSettlement.Remove(wasDelivered = false)
+        }
+        return false
+    }
+
+    /** Persists Pending rollback after an RPC error/cancel; records pending rollback if disk write fails so Sending never strands. */
+    @Synchronized
+    internal fun settlePending(sessionKey: String, id: String, possiblySent: Boolean, clearError: Boolean = false): Boolean {
+        if (markPending(sessionKey, id, possiblySent = possiblySent, clearError = clearError)) {
+            pendingSettlements.remove(sessionKey to id)
+            return true
+        }
+        if (bySession[sessionKey]?.any { it.id == id && it.status == OutboxStatus.Sending } == true) {
+            pendingSettlements[sessionKey to id] = PendingSettlement.MarkPending(possiblySent, clearError)
+        }
+        return false
+    }
+
+    /** Persists Failed state after a permanent error; records pending settlement for in-flight Sending entries if disk write fails. */
+    @Synchronized
+    internal fun settleFailed(sessionKey: String, id: String, errorMessage: String): Boolean {
+        if (markFailed(sessionKey, id, errorMessage)) {
+            pendingSettlements.remove(sessionKey to id)
+            return true
+        }
+        if (bySession[sessionKey]?.any { it.id == id && it.status == OutboxStatus.Sending } == true) {
+            pendingSettlements[sessionKey to id] = PendingSettlement.MarkFailed(errorMessage)
+        }
+        return false
+    }
+
+    /** Replays any post-RPC settlements for [sessionKey] whose disk write previously failed without repeating RPCs. */
+    @Synchronized
+    internal fun flushPendingSettlements(sessionKey: String): SettlementFlushResult {
+        val matchingKeys = pendingSettlements.keys.filter { it.first == sessionKey }
+        if (matchingKeys.isEmpty()) return SettlementFlushResult(allPersisted = true)
+        val list = bySession[sessionKey]
+        if (list == null) {
+            matchingKeys.forEach(pendingSettlements::remove)
+            return SettlementFlushResult(allPersisted = true)
+        }
+        val prev = snapshotLocked()
+        var deliveredCount = 0
+        val newlyDeliveredIds = mutableListOf<String>()
+        val newlyRemovedIds = mutableListOf<String>()
+        val newlyFailed = mutableListOf<Held>()
+        var mutated = false
+        for (compoundKey in matchingKeys) {
+            val id = compoundKey.second
+            val settlement = pendingSettlements[compoundKey] ?: continue
+            val index = list.indexOfFirst { it.id == id }
+            if (index < 0) continue
+            val entry = list[index]
+            when (settlement) {
+                is PendingSettlement.Remove -> {
+                    list.removeAt(index)
+                    if (!settlement.wasDelivered) {
+                        adjustPriorCountsAfterRemoval(list, index, entry.text.trim())
+                    } else {
+                        deliveredCount++
+                        newlyDeliveredIds += id
+                    }
+                    newlyRemovedIds += id
+                    mutated = true
+                }
+                is PendingSettlement.MarkPending -> {
+                    list[index] = entry.copy(
+                        status = OutboxStatus.Pending,
+                        possiblySent = settlement.possiblySent,
+                        errorMessage = if (settlement.clearError) null else entry.errorMessage,
+                    )
+                    mutated = true
+                }
+                is PendingSettlement.MarkFailed -> {
+                    val updated = entry.copy(status = OutboxStatus.Failed, errorMessage = settlement.errorMessage)
+                    list[index] = updated
+                    newlyFailed += updated
+                    mutated = true
                 }
             }
         }
         if (list.isEmpty()) bySession.remove(sessionKey)
-        if (!commitLocked(prev, sessionKey)) return false
-        ambiguousIds.remove(id)
-        return true
+        if (mutated && !commitLocked(prev, sessionKey)) {
+            return SettlementFlushResult(allPersisted = false)
+        }
+        matchingKeys.forEach(pendingSettlements::remove)
+        newlyDeliveredIds.forEach(::recordDeliveredLocked)
+        ambiguousIds.removeAll(newlyRemovedIds)
+        return SettlementFlushResult(allPersisted = true, deliveredCount = deliveredCount, failedEntries = newlyFailed)
     }
 
     /**
      * Reconciles `possiblySent` pending entries for [dashboardScope] and [profile] against resumed [messages].
-     * Only retires an entry when matching user rows strictly exceed its recorded [Held.priorMatchingUserCount];
-     * entries with an unknown baseline stay held when matching rows already exist so repeated prompts are never dropped.
+     * Prefers confirmed [ChatMessage.submissionId] identity matches; when no submission identity proves arrival,
+     * background drain ([allowTextHeuristic] = false) never retires an entry on a text match alone and instead
+     * retains it as ambiguous so unsent prompts are never silently deleted.
      */
     @Synchronized
     fun reconcileArrived(
@@ -3674,58 +3901,74 @@ object HeldSends {
         messages: List<ChatMessage>,
         dashboardScope: String? = null,
         profile: String? = null,
+        allowTextHeuristic: Boolean = false,
     ): Boolean {
         pruneAndPersistIfNeededLocked()
+        val nowMs = clock()
         val list = bySession[sessionKey] ?: return false
         val originScope = normalizeDashboardScope(dashboardScope)
         val originProfile = normalizeProfileScope(profile)
         fun matchesScope(entry: Held): Boolean =
-            normalizeDashboardScope(entry.dashboard) == originScope &&
+            !isExpired(entry, nowMs) &&
+                normalizeDashboardScope(entry.dashboard) == originScope &&
                 normalizeProfileScope(entry.profile) == originProfile
         if (list.none { it.possiblySent && it.status == OutboxStatus.Pending && matchesScope(it) }) return false
         val prev = snapshotLocked()
-        val counts = mutableMapOf<String, Int>()
-        messages.forEach {
-            if (it.role == Role.User && !it.pending && it.sendFailedError == null) {
-                counts.merge(it.text.trim(), 1, Int::plus)
-            }
-        }
+        val resumedUsers = messages.filter { it.role == Role.User && !it.pending && it.sendFailedError == null }
+        val resumedSubmissionIds = resumedUsers.mapNotNullTo(HashSet()) { it.submissionId?.trim()?.takeIf { s -> s.isNotEmpty() } }
         val minCountNeeded = mutableMapOf<String, Int>()
         var arrivedAny = false
         var mutated = false
+        val retiredIds = mutableListOf<String>()
         val newlyAmbiguous = mutableSetOf<String>()
         val iter = list.listIterator()
         while (iter.hasNext()) {
             val entry = iter.next()
             if (!entry.possiblySent || entry.status != OutboxStatus.Pending || !matchesScope(entry)) continue
             val text = entry.text.trim()
-            val count = counts[text] ?: 0
+            val entrySubId = entry.submissionId.trim()
+            if (entrySubId.isNotEmpty() && entrySubId in resumedSubmissionIds) {
+                iter.remove()
+                retiredIds += entry.id
+                arrivedAny = true
+                mutated = true
+                continue
+            }
+            // Count resumed user rows matching this text, excluding rows whose non-null submissionId proves a different send.
+            val candidateCount = resumedUsers.count { msg ->
+                msg.text.trim() == text &&
+                    (msg.submissionId.isNullOrBlank() || entrySubId.isEmpty() || msg.submissionId.trim() == entrySubId)
+            }
             val baseline = entry.priorMatchingUserCount
             when {
-                baseline != null -> {
-                    val needed = maxOf(baseline, minCountNeeded[text] ?: 0)
-                    if (count > needed) {
-                        minCountNeeded[text] = needed + 1
-                        iter.remove()
-                        arrivedAny = true
-                        mutated = true
-                    } else {
-                        iter.set(entry.copy(possiblySent = false))
-                        mutated = true
-                    }
-                }
-                count == 0 -> {
+                candidateCount == 0 -> {
                     iter.set(entry.copy(possiblySent = false))
                     mutated = true
                 }
+                baseline != null && candidateCount <= maxOf(baseline, minCountNeeded[text] ?: 0) -> {
+                    iter.set(entry.copy(possiblySent = false))
+                    mutated = true
+                }
+                allowTextHeuristic && baseline != null -> {
+                    val needed = maxOf(baseline, minCountNeeded[text] ?: 0)
+                    minCountNeeded[text] = needed + 1
+                    iter.remove()
+                    retiredIds += entry.id
+                    arrivedAny = true
+                    mutated = true
+                }
                 else -> {
-                    // Unknown baseline and matching row(s) exist: keep held and stop draining this chat.
+                    // Matching text row exists without submissionId proof: keep held and stop draining this chat.
                     newlyAmbiguous += entry.id
                 }
             }
         }
         if (list.isEmpty()) bySession.remove(sessionKey)
         if (mutated && !commitLocked(prev, sessionKey)) return false
+        retiredIds.forEach {
+            ambiguousIds.remove(it)
+            recordDeliveredLocked(it)
+        }
         ambiguousIds.addAll(newlyAmbiguous)
         if (newlyAmbiguous.isNotEmpty() && !mutated) bumpRevision(sessionKey)
         return arrivedAny
@@ -3736,8 +3979,13 @@ object HeldSends {
         update(sessionKey, id) { it.copy(possiblySent = true) }
 
     @Synchronized
-    fun markSending(sessionKey: String, id: String): Boolean =
-        update(sessionKey, id, guard = { it.status == OutboxStatus.Pending }) { it.copy(status = OutboxStatus.Sending) }
+    fun markSending(sessionKey: String, id: String): Boolean {
+        pruneAndPersistIfNeededLocked()
+        val nowMs = clock()
+        return update(sessionKey, id, guard = { it.status == OutboxStatus.Pending && !isExpired(it, nowMs) }) {
+            it.copy(status = OutboxStatus.Sending)
+        }
+    }
 
     @Synchronized
     fun markPending(sessionKey: String, id: String, possiblySent: Boolean? = null, clearError: Boolean = true): Boolean =
@@ -3780,6 +4028,7 @@ object HeldSends {
         if (!changed) return true
         if (!commitLocked(prev)) return false
         ambiguousIds.removeAll(removedIds)
+        pendingSettlements.keys.removeAll { it.second in removedIds }
         return true
     }
 
@@ -3791,7 +4040,13 @@ object HeldSends {
         val moved = bySession.remove(from) ?: return true
         val dest = bySession.getOrPut(to) { mutableListOf() }
         moved.forEach { held -> if (dest.none { it.id == held.id }) dest += held }
-        return commitLocked(prev)
+        if (!commitLocked(prev)) return false
+        val movedSettlements = pendingSettlements.entries.filter { it.key.first == from }.map { it.key to it.value }
+        movedSettlements.forEach { (oldKey, settlement) ->
+            pendingSettlements.remove(oldKey)
+            pendingSettlements[to to oldKey.second] = settlement
+        }
+        return true
     }
 
     /** [screen] now shows [sessionKey] (null: it closed). */
@@ -3879,11 +4134,19 @@ object HeldSends {
     @Synchronized
     private fun claim(originScope: String, tried: Set<String>, requirePendingHead: Boolean): String? {
         pruneAndPersistIfNeededLocked()
+        val nowMs = clock()
         if (originScope.isBlank()) return null
         val key = bySession.entries.firstOrNull { (key, list) ->
+            val live = list.filterNot { isExpired(it, nowMs) }
             key !in tried && key !in screens.values && key !in sending.value &&
-                if (requirePendingHead) list.firstOrNull()?.isRunnableFor(originScope) == true
-                else list.any { normalizeDashboardScope(it.dashboard) == originScope }
+                if (requirePendingHead) {
+                    live.firstOrNull()?.let { head ->
+                        head.isRunnableFor(originScope) ||
+                            (normalizeDashboardScope(head.dashboard) == originScope && hasPendingSettlementLocked(key, head.id))
+                    } == true
+                } else {
+                    live.any { normalizeDashboardScope(it.dashboard) == originScope }
+                }
         }?.key ?: return null
         sending.update { it + key }
         return key
@@ -3910,6 +4173,8 @@ object HeldSends {
         }
         screens.clear()
         ambiguousIds.clear()
+        pendingSettlements.clear()
+        deliveredIds.clear()
         screenObservers.clear()
         bumpRevision()
         return true

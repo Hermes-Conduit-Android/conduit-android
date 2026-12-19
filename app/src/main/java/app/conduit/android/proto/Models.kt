@@ -129,6 +129,8 @@ data class ChatMessage(
     val displayKind: String? = null,
     /** A notice's longer explanation (`conduit.notice.*`), shown when the row is opened. */
     val detail: String? = null,
+    /** Gateway submission identity (`submission_id` / `submissionId`) echoed on resumed user rows when supported. */
+    val submissionId: String? = null,
 )
 
 /** Where a reaction is addressed: a durable row, else the newest row of a role. */

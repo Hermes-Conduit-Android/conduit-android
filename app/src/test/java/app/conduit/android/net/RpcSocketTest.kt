@@ -695,6 +695,28 @@ class RpcSocketTest {
         assertEquals("{}", ok.toString())
     }
 
+    @Test
+    fun `closeIfGeneration closes only the matching generation and spares newer sockets`() = runBlocking {
+        val listenerA = FakeServer(respond = autoRespond())
+        val s = openSocket(listenerA)
+        val genA = s.openedGeneration
+
+        s.close()
+        val listenerB = FakeServer(respond = autoRespond())
+        server.enqueue(MockResponse().withWebSocketUpgrade(listenerB))
+        val genB = withTimeout(5_000) { s.openReturningGeneration(wsUrl()) }
+        listenerB.awaitSocket()
+
+        // Stale close targeting genA must leave genB open and functional.
+        s.closeIfGeneration(genA)
+        assertEquals(SocketState.Open, s.state.value)
+        assertEquals("{}", withTimeout(5_000) { s.call("session.list", expectedGeneration = genB) }.toString())
+
+        // Matching close targeting genB closes the socket.
+        s.closeIfGeneration(genB)
+        assertEquals(SocketState.Closed, s.state.value)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

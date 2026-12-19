@@ -358,7 +358,7 @@ class PushNotifier(
         workRef: String,
         sessionIds: Collection<String> = emptyList(),
         includeWorkWait: Boolean = false,
-    ) = cancelTracked { tracker.takeForWorkstream(profile, workRef, sessionIds, includeWorkWait, dashboardIdProvider()) }
+    ) = cancelTrackedKeys { tracker.takeForWorkstreamKeys(profile, workRef, sessionIds, includeWorkWait, dashboardIdProvider()) }
 
     /** Clears notifications for group room [roomId]: non-waiting on view, invites-only on answer, all on disband. */
     fun clearForRoom(roomId: String, includeWaiting: Boolean = false, invitesOnly: Boolean = false) =

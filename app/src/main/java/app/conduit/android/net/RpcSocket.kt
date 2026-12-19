@@ -169,6 +169,11 @@ class RpcSocket(
      * failure. Sends header `X-Conduit-Client: conduit`.
      */
     suspend fun open(url: String) {
+        openReturningGeneration(url)
+    }
+
+    /** Opens the WebSocket and returns the generation bound to this open attempt. */
+    internal suspend fun openReturningGeneration(url: String): Int {
         log("open ${stripQuery(url)}")
         if (_state.value != SocketState.Closed) close()
 
@@ -202,9 +207,12 @@ class RpcSocket(
         try {
             // real dispatcher: never a test/virtual-time scheduler
             withContext(Dispatchers.Default) { completion.await() }
-            if (_state.value != SocketState.Open) {
-                throw IOException("socket closed before open completed")
+            synchronized(stateLock) {
+                if (_state.value != SocketState.Open || socketGeneration.get() != myGen) {
+                    throw IOException("socket closed before open completed")
+                }
             }
+            return myGen
         } catch (t: Throwable) {
             socketDown(t, expectedGen = myGen)
             try {
@@ -294,9 +302,15 @@ class RpcSocket(
     /** Close the socket; idempotent. */
     fun close() {
         log("close")
-        val socket = webSocket
-        socketDown(null)   // bumps generation: late callbacks on old sockets become no-ops
+        val socket = socketDown(null)   // bumps generation: late callbacks on old sockets become no-ops
         socket?.close(1000, null)
+    }
+
+    /** Closes the socket only if its current generation is still [expectedGen]. */
+    fun closeIfGeneration(expectedGen: Int) {
+        val socket = socketDown(null, expectedGen = expectedGen) ?: return
+        log("closeIfGeneration($expectedGen)")
+        socket.close(1000, null)
     }
 
     // --- internals ---
@@ -344,13 +358,14 @@ class RpcSocket(
         return scoped.takeIf { it.isNotEmpty() }
     }
 
-    private fun socketDown(cause: Throwable?, expectedGen: Int? = null) {
-        val completion = synchronized(stateLock) {
-            if (expectedGen != null && socketGeneration.get() != expectedGen) return
+    private fun socketDown(cause: Throwable?, expectedGen: Int? = null): WebSocket? {
+        val (completion, closedSocket) = synchronized(stateLock) {
+            if (expectedGen != null && socketGeneration.get() != expectedGen) return null
             socketGeneration.incrementAndGet()   // invalidate stale callbacks
             _state.value = SocketState.Closed
+            val previousSocket = webSocket
             webSocket = null
-            openCompletion.also { openCompletion = null }
+            openCompletion.also { openCompletion = null } to previousSocket
         }
         log("socketDown: ${cause?.let { it::class.simpleName + ": " + it.message } ?: "normal"}")
         stopKeepalive()
@@ -365,6 +380,7 @@ class RpcSocket(
             val failure = socketClosedException(cause)
             for (deferred in snapshot) deferred.completeExceptionally(failure)
         }
+        return closedSocket
     }
 
     private fun openFailure(cause: Throwable?): IOException =

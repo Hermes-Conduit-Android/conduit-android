@@ -18,7 +18,7 @@ internal class FileOutboxStorage(private val file: File) : OutboxStorage {
     override fun get(key: String): String? =
         if (key == app.conduit.android.ui.HeldSends.STORAGE_KEY && file.exists()) runCatching { file.readText() }.getOrNull() else null
     override fun putSync(key: String, value: String): Boolean =
-        if (key == app.conduit.android.ui.HeldSends.STORAGE_KEY) runCatching { ChatCache.writeAtomically(file, value) }.isSuccess else true
+        if (key == app.conduit.android.ui.HeldSends.STORAGE_KEY) runCatching { ChatCache.writeAtomically(file, value) }.getOrDefault(false) else true
     override fun removeSync(key: String): Boolean =
         if (key == app.conduit.android.ui.HeldSends.STORAGE_KEY) runCatching { !file.exists() || file.delete() }.getOrDefault(false) else true
 }

@@ -2985,6 +2985,114 @@ class ConnectionTest {
         assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
     }
 
+    @Test
+    fun `openSocketGeneration stays null while tentative sign-in to another dashboard is in flight`() = runBlocking {
+        val wsA = FakeServer(respond = autoRespond())
+        enqueueWs(wsA)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+        val scopeA = baseUrl()
+        assertNotNull(conn.openSocketGeneration(scopeA))
+
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            val wsB = FakeServer(respond = autoRespond())
+            val ticketGate = CompletableDeferred<Unit>()
+            serverB.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/api/auth/ws-ticket") -> {
+                            runBlocking { ticketGate.await() }
+                            MockResponse().setResponseCode(401)
+                        }
+                        path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(wsB)
+                        else -> MockResponse().setBody("""{"ok":true}""")
+                    }
+                }
+            }
+            val scopeB = serverB.url("/").toString().trimEnd('/')
+            val signInB = async {
+                runCatching {
+                    conn.signIn(Credentials(baseUrl = scopeB, mode = AuthMode.CookieSession("session=b"), profile = "default"))
+                }
+            }
+            // Wait until signIn(B) is in-flight; openSocketGeneration(A) must be null during tentative switch.
+            withTimeout(5_000) {
+                while (conn.openSocketGeneration(scopeA) != null) delay(5)
+            }
+            assertNull(conn.openSocketGeneration(scopeA))
+            assertNull(conn.openSocketGeneration(scopeB))
+
+            // Failed sign-in B before opening a new socket restores A's still-open socket binding.
+            ticketGate.complete(Unit)
+            signInB.await()
+            assertNotNull(conn.openSocketGeneration(scopeA))
+            assertNull(conn.openSocketGeneration(scopeB))
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
+    @Test
+    fun `terminal auth failure blocks ensureConnecting from looping on the same saved credentials`() = runBlocking {
+        val firstWs = FakeServer(respond = autoRespond())
+        var ticketCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/auth/ws-ticket") -> {
+                        ticketCalls++
+                        if (ticketCalls == 1) MockResponse().setBody("""{"ticket":"T1"}""")
+                        else MockResponse().setResponseCode(401)
+                    }
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(firstWs)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val conn = connection(delays = { 10 })
+        val creds = Credentials(baseUrl = baseUrl(), mode = AuthMode.CookieSession("session=stale"), profile = "default")
+        conn.signIn(creds)
+        assertFalse(conn.hasTerminalAuthError)
+
+        // Drop socket -> reconnect hits 401 -> terminal SessionExpired stops reconnect loop.
+        firstWs.closeServerSocket()
+        withTimeout(5_000) {
+            while (!conn.hasTerminalAuthError) delay(10)
+        }
+        assertEquals(AuthError.SessionExpired, conn.lastError.value)
+        val callsAfterTerminal = ticketCalls
+
+        // ensureConnecting() with the same failed credentials must NOT reconnect or clear lastError.
+        conn.ensureConnecting()
+        delay(150)
+        assertEquals(callsAfterTerminal, ticketCalls)
+        assertTrue(conn.hasTerminalAuthError)
+        assertEquals(AuthError.SessionExpired, conn.lastError.value)
+        assertEquals(creds, store.load())
+    }
+
+    @Test
+    fun `explicit default profile on send survives switchProfile to another profile on the same socket`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"live-1","resumed":"stored-1","running":false,"messages":[]}"""))
+        enqueueWs(ws)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds().copy(profile = "default"))
+        val gen = conn.openSocketGeneration(baseUrl())!!
+
+        conn.resume("stored-1", profile = "default", expectedGeneration = gen)
+        conn.switchProfile(tokenCreds().copy(profile = "work"))
+
+        // Pinned outbox send explicitly naming "default" must still send profile="default", not "work".
+        conn.send("live-1", "stay in default", submissionId = "sub-default-1", expectedGeneration = gen, profile = "default")
+        val submit = ws.jsonFrames.last { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+        assertEquals("default", submit["params"]?.jsonObject?.get("profile")?.jsonPrimitive?.contentOrNull)
+        assertEquals("sub-default-1", submit["params"]?.jsonObject?.get("submission_id")?.jsonPrimitive?.contentOrNull)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

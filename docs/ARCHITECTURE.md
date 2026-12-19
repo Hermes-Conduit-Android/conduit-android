@@ -259,20 +259,25 @@ The transport in between sees routing fields only.
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
   `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
-  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails, and migrating legacy
-  plaintext `held-sends.json` once behind an atomic `legacy_migrated` marker before best-effort deletion) with stable
-  `submission_id` values (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`,
-  `Failed`), crash recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL, and a 200-entry cap.
+  (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails, recovering failed
+  post-RPC settlement writes without repeating acknowledged RPCs, and migrating legacy plaintext `held-sends.json` once behind an
+  atomic `legacy_migrated` marker — retrying on I/O read errors — before best-effort deletion) with stable `submission_id` values
+  (preserved across all online-to-held fallback paths and retries), `OutboxStatus` (`Pending`, `Sending`, `Failed`), crash
+  recovery (`Sending` → `Pending` with `possiblySent = true`), a live-enforced 7-day TTL (enforced on read/selection even if disk
+  prune fails), and a 200-entry cap.
   `OutboxDrainController` serializes drains across `SocketState.Open`, `NetworkCallback.onAvailable`, `appLock.locked` unlock
   transitions, `OutboxDrainJobService` (`JobScheduler` job `42108`, persisted across reboot via `DirectBootReceiver`, armed while
-  the active dashboard has `Pending` or in-flight `Sending` work and App Lock is unlocked), and `OutboxRetryReceiver` (persisting
-  `Failed` → `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking `drainNow()` without `goAsync()`).
-  Drains fail closed when signed out, defer under App Lock, wake reconnects safely via `Connection.ensureConnecting` (serialized
-  with `signOut()`), pin `resume`/`send` RPCs to the validated socket generation (`RpcSocket.call(..., expectedGeneration)`),
-  reconcile `possiblySent` entries by dashboard, profile, and recorded `priorMatchingUserCount` baseline via
-  `HeldSends.reconcileArrived` (never retiring ambiguous unknown-baseline entries on text match alone), skip open chats (re-arming
-  when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications (`outbox:<entryId>`, id
-  `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared on chat open, dashboard switch, and Sign Out).
+  the active dashboard has `Pending` or in-flight `Sending` work, healthy credentials, and App Lock unlocked), and
+  `OutboxRetryReceiver` (persisting `Failed` → `Pending`, cancelling the notification, re-arming `JobScheduler`, and kicking
+  `drainNow()` without `goAsync()`).
+  Drains fail closed when signed out, defer under App Lock or terminal authentication errors (`BadCredentials` / `SessionExpired`)
+  without restarting the rejected sign-in, wake reconnects safely via `Connection.ensureConnecting` (serialized with `signOut()`),
+  pin `resume`/`send` RPCs to the committed dashboard socket generation (`Connection.openSocketGeneration`, `RpcSocket.call(...,
+  expectedGeneration)`) and explicit entry profile, reconcile `possiblySent` entries by confirmed `submission_id` match via
+  `HeldSends.reconcileArrived` (retaining entries as ambiguous rather than deleting on text match alone in background drain), skip
+  open chats (re-arming when closed), mark `Sending` before send RPCs, and post privacy-aware tagged failure notifications
+  (`outbox:<entryId>`, id `54000`, unique Retry URI) via `PushNotifier.postOutboxFailure` (cleared by tag-preserving
+  `clearForChat`/`clearForWorkstream`, dashboard switch, and Sign Out).
   `connection.onSignedOut` leaves held entries intact so `switchDashboard()` preserves other dashboards' queues; Sign Out calls
   `HeldSends.clear()`, and removing a dashboard calls `HeldSends.clearDashboard(url)`.
 

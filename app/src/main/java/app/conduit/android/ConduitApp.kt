@@ -176,9 +176,10 @@ class ConduitApp : Application() {
     private fun currentDashboardScope(): String =
         normalizeDashboardScope(connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl)
 
-    /** True when the active signed-in dashboard has any runnable plain-Send outbox entry. */
+    /** True when the active signed-in dashboard has any runnable plain-Send outbox entry and healthy credentials. */
     fun hasPendingOutboxForActiveDashboard(includeOpen: Boolean = true, includeSending: Boolean = false): Boolean =
-        HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = includeOpen, includeSending = includeSending)
+        !connection.hasTerminalAuthError &&
+            HeldSends.hasPendingForDashboard(currentDashboardScope(), includeOpen = includeOpen, includeSending = includeSending)
 
     /** Keeps [OutboxDrainJobService] armed while the active dashboard has pending/in-flight entries and the app is unlocked. */
     fun syncOutboxSchedule() {
@@ -617,8 +618,8 @@ class ConduitApp : Application() {
             resumeSession = { stored, profile, expectedGen ->
                 connection.resume(stored, profile, expectedGeneration = expectedGen)
             },
-            sendMessage = { live, text, submissionId, expectedGen ->
-                connection.send(live, text, submissionId = submissionId, expectedGeneration = expectedGen)
+            sendMessage = { live, text, submissionId, expectedGen, profile ->
+                connection.send(live, text, submissionId = submissionId, expectedGeneration = expectedGen, profile = profile)
             },
             onEntryFailed = pushNotifier::postOutboxFailure,
             isChatVisible = { sessionKey, profile, dashboardId ->
@@ -627,6 +628,7 @@ class ConduitApp : Application() {
             onScheduleChanged = { syncOutboxSchedule() },
             sanitizeMessages = ChatViewModel::sanitizeSilenceMarkers,
             activeSocketGeneration = { origin -> connection.openSocketGeneration(origin) },
+            hasTerminalAuthError = { connection.hasTerminalAuthError },
             drainScope = appScope,
         )
         // Every notification category exists from the first launch, not only
@@ -907,6 +909,7 @@ class ConduitApp : Application() {
         }
         syncOutboxSchedule()
         appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
+        appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
                 syncOutboxSchedule()
