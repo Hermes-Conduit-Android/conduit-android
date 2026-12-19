@@ -348,6 +348,7 @@ class PushNotifier(
     private val profileNameProvider: (profile: String) -> String? = { null },
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
+    private val deliverLock = Any()
 
     /** Tracks active notifications for read-clearing, room collapse, and badge counts. */
     val tracker = NotificationTracker()
@@ -364,7 +365,7 @@ class PushNotifier(
     ) = cancelTrackedKeys {
         val effectiveProfile = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
         val cleanSessions = sessionIds.cleanSet()
-        val botKey = if (!includeWaiting && cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
+        val botKey = if (cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
             NotificationTracker.botConversationKey(effectiveProfile)
         } else null
         tracker.takeForChatKeys(profile, cleanSessions, workRef, includeWaiting, dashboardIdProvider(), botKey)
@@ -861,9 +862,7 @@ class PushNotifier(
         val activeDashboardId = dashboardIdProvider().clean()
         val sameDashboard = trackedDashboardId == null || activeDashboardId == null ||
             trackedDashboardId.equals(activeDashboardId, ignoreCase = true)
-        val isTestCall = type == "call.requested" &&
-            app.conduit.android.proto.HermesTestCallResult.TEST_SESSION_ID in trackedSessions
-        if (isAppInForeground() && sameDashboard && !isTestCall) return
+        if (isAppInForeground() && sameDashboard && type != "call.requested") return
         if (routing != null && VisibleChat.matches(
                 sessionId = null,
                 storedSessionId = null,
@@ -881,108 +880,111 @@ class PushNotifier(
         val channel = channelFor(type, level)
         ensureChannels()
 
-        reconcileTracker()
-        val isConversation = routing != null && trackedType in NotificationTracker.CONVERSATION_GROUP_TYPES
-        val isWorkstream = routing != null && roomId == null && (
-            workRef != null || trackedType == "background_task.finished" ||
-                (place != null && WORK_REF_PATTERN.matches(place.trim())) ||
-                isWorkstreamSessionProvider(effectiveProfile, trackedSessions)
-            )
-        val isBotConv = routing != null && roomId == null && (
-            isBotChat || isWorkstream ||
-                trackedSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) } ||
-                (isConversation && trackedSessions.isEmpty())
-            )
-        val conversationKey = when {
-            routing == null -> null
-            roomId != null || isBotConv -> NotificationTracker.conversationKeyFor(effectiveProfile, roomId, trackedSessions, isBotConv)
-            isConversation -> tracker.findActiveChatKey(trackedDashboardId, profile, trackedSessions)
-                ?: NotificationTracker.conversationKeyFor(effectiveProfile, null, trackedSessions, false)
-            else -> null
-        }
-        val groupedKey = conversationKey?.takeIf { isConversation }
-        val notificationId = NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, groupedKey, trackedDashboardId)
-        val entry = tracker.record(
-            NotificationTracker.ActiveEntry(
-                notificationId, trackedType, profile, trackedSessions, roomId, workRef,
-                waitId, waitKind, trackedDashboardId, conversationKey = conversationKey,
-                workRefs = listOfNotNull(workRef).toSet(),
-            ),
-            mergeExisting = groupedKey != null,
-        )
-        val badgeCount = tracker.badgeCount(store.badgeMode)
-        val showNames = detail != NotificationDetail.Generic
-        val senderIcon = if (showNames) avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
-        val pendingIntent = context.notificationTapIntent(notificationId, tap)
-        val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
-        val nowMs = System.currentTimeMillis()
-        val builder = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
-            .setLargeIcon(senderIcon)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .addExtras(trackingExtras)
-            .setWhen(nowMs)
-        if (groupedKey != null) {
-            val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
-            builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, detail, nowMs))
-        } else {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            threadId?.let { builder.setGroup(it) }
-        }
-        if (badgeCount > 0) builder.setNumber(badgeCount)
-        subtitle?.takeIf { it.isNotBlank() && groupedKey == null }?.let { builder.setSubText(it) }
-
-        val actionDashboardId = routing?.string("dashboard_id") ?: dashboardIdProvider()
-        when (category) {
-            NotificationActions.approvalCategory, NotificationActions.rejectOnlyCategory -> {
-                val includeApprove = category == NotificationActions.approvalCategory
-                val fillExtras: (Intent.() -> Unit)? = when {
-                    payload != null -> { { putExtra(EXTRA_PAYLOAD, payload.toString()) } }
-                    directAlert != null -> { { putDirectApprovalExtras(directAlert, actionDashboardId) } }
-                    else -> null
-                }
-                if (fillExtras != null) {
-                    if (includeApprove) {
-                        builder.addAction(buildApprovalAction(notificationId, approve = true, fillExtras = fillExtras))
-                    }
-                    builder.addAction(buildApprovalAction(notificationId, approve = false, fillExtras = fillExtras))
-                }
-                builder.addAction(
-                    NotificationCompat.Action.Builder(
-                        app.conduit.android.R.drawable.ic_stat_conduit,
-                        NotificationActions.reviewTitle,
-                        pendingIntent,
-                    ).build(),
+        synchronized(deliverLock) {
+            reconcileTracker()
+            val isConversation = routing != null && trackedType in NotificationTracker.CONVERSATION_GROUP_TYPES
+            val isWorkstream = routing != null && roomId == null && (
+                workRef != null || trackedType == "background_task.finished" ||
+                    (place != null && WORK_REF_PATTERN.matches(place.trim())) ||
+                    isWorkstreamSessionProvider(effectiveProfile, trackedSessions)
                 )
+            val isBotConv = routing != null && roomId == null && (
+                isBotChat || isWorkstream ||
+                    trackedSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) } ||
+                    (isConversation && trackedSessions.isEmpty())
+                )
+            val conversationKey = when {
+                routing == null -> null
+                roomId != null || isBotConv -> NotificationTracker.conversationKeyFor(effectiveProfile, roomId, trackedSessions, isBotConv)
+                isConversation -> tracker.findActiveChatKey(trackedDashboardId, profile, trackedSessions)
+                    ?: NotificationTracker.conversationKeyFor(effectiveProfile, null, trackedSessions, false)
+                else -> null
             }
-            NotificationActions.replyCategory -> {
-                val fillExtras: (Intent.() -> Unit)? = when {
-                    payload != null -> { { putExtra(EXTRA_PAYLOAD, payload.toString()) } }
-                    directAlert?.sessionId != null -> {
-                        {
-                            putExtra(ReplyActivity.EXTRA_DIRECT_REPLY, true)
-                            putExtra(ReplyActivity.EXTRA_DIRECT_SESSION_ID, directAlert.sessionId)
-                            directAlert.profile?.let { putExtra(ReplyActivity.EXTRA_DIRECT_PROFILE, it) }
-                            actionDashboardId?.let { putExtra(ApprovalActionReceiver.EXTRA_DASHBOARD_ID, it) }
-                        }
+            val groupedKey = conversationKey?.takeIf { isConversation }
+            val notificationId = NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, groupedKey, trackedDashboardId)
+            val entry = tracker.record(
+                NotificationTracker.ActiveEntry(
+                    notificationId, trackedType, profile, trackedSessions, roomId, workRef,
+                    waitId, waitKind, trackedDashboardId, conversationKey = conversationKey,
+                    workRefs = listOfNotNull(workRef).toSet(),
+                ),
+                mergeExisting = groupedKey != null,
+            )
+            val badgeCount = tracker.badgeCount(store.badgeMode)
+            val showNames = detail != NotificationDetail.Generic
+            val senderIcon = if (showNames) avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
+            val pendingIntent = context.notificationTapIntent(notificationId, tap)
+            val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
+            val nowMs = System.currentTimeMillis()
+            val builder = NotificationCompat.Builder(context, channel)
+                .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
+                .setLargeIcon(senderIcon)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .addExtras(trackingExtras)
+                .setWhen(nowMs)
+            if (groupedKey != null) {
+                val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
+                builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, detail, nowMs))
+            } else {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                threadId?.let { builder.setGroup(it) }
+            }
+            if (badgeCount > 0) builder.setNumber(badgeCount)
+            subtitle?.takeIf { it.isNotBlank() && groupedKey == null }?.let { builder.setSubText(it) }
+
+            val actionDashboardId = routing?.string("dashboard_id") ?: dashboardIdProvider()
+            when (category) {
+                NotificationActions.approvalCategory, NotificationActions.rejectOnlyCategory -> {
+                    val includeApprove = category == NotificationActions.approvalCategory
+                    val fillExtras: (Intent.() -> Unit)? = when {
+                        payload != null -> { { putExtra(EXTRA_PAYLOAD, payload.toString()) } }
+                        directAlert != null -> { { putDirectApprovalExtras(directAlert, actionDashboardId) } }
+                        else -> null
                     }
-                    else -> null
+                    if (fillExtras != null) {
+                        if (includeApprove) {
+                            builder.addAction(buildApprovalAction(notificationId, approve = true, fillExtras = fillExtras))
+                        }
+                        builder.addAction(buildApprovalAction(notificationId, approve = false, fillExtras = fillExtras))
+                    }
+                    builder.addAction(
+                        NotificationCompat.Action.Builder(
+                            app.conduit.android.R.drawable.ic_stat_conduit,
+                            NotificationActions.reviewTitle,
+                            pendingIntent,
+                        ).build(),
+                    )
                 }
-                if (fillExtras != null) {
-                    builder.addAction(buildReplyAction(notificationId, fillExtras))
+                NotificationActions.replyCategory -> {
+                    val replySession = routing?.string("session_id") ?: directAlert?.sessionId
+                    val fillExtras: (Intent.() -> Unit)? = when {
+                        payload != null -> { { putExtra(EXTRA_PAYLOAD, payload.toString()) } }
+                        directAlert?.sessionId != null -> {
+                            {
+                                putExtra(ReplyActivity.EXTRA_DIRECT_REPLY, true)
+                                putExtra(ReplyActivity.EXTRA_DIRECT_SESSION_ID, directAlert.sessionId)
+                                directAlert.profile?.let { putExtra(ReplyActivity.EXTRA_DIRECT_PROFILE, it) }
+                                actionDashboardId?.let { putExtra(ApprovalActionReceiver.EXTRA_DASHBOARD_ID, it) }
+                            }
+                        }
+                        else -> null
+                    }
+                    if (fillExtras != null) {
+                        builder.addAction(buildReplyAction(notificationId, replySession, fillExtras))
+                    }
+                }
+                NotificationActions.pulseCategory -> {
+                    builder.addAction(pulseQuietAction(notificationId, actionDashboardId))
                 }
             }
-            NotificationActions.pulseCategory -> {
-                builder.addAction(pulseQuietAction(notificationId, actionDashboardId))
+            try {
+                NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            } catch (_: SecurityException) {
+                // POST_NOTIFICATIONS wasn't granted.
             }
-        }
-        try {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-        } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS wasn't granted.
         }
     }
 
@@ -1033,9 +1035,11 @@ class PushNotifier(
 
     private fun buildReplyAction(
         notificationId: Int,
+        sessionKey: String?,
         fillExtras: Intent.() -> Unit,
     ): NotificationCompat.Action {
         val intent = Intent(context, ReplyActivity::class.java).apply {
+            sessionKey.clean()?.let { data = Uri.parse("conduit://reply/${Uri.encode(it)}") }
             putExtra(EXTRA_NOTIFICATION_ID, notificationId)
             fillExtras()
         }

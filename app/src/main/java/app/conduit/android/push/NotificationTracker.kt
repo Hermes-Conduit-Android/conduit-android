@@ -103,8 +103,8 @@ class NotificationTracker {
         val existing = if (mergeExisting) active[normalized.key]?.takeIf { !it.isWaiting && !normalized.isWaiting } else null
         val stored = existing?.let {
             normalized.copy(
-                sessionIds = (it.sessionIds + normalized.sessionIds).take(MAX_MERGED_IDS).toSet(),
-                workRefs = (it.allWorkRefs + normalized.allWorkRefs).take(MAX_MERGED_IDS).toSet(),
+                sessionIds = mergeRecent(it.sessionIds, normalized.sessionIds),
+                workRefs = mergeRecent(it.allWorkRefs, normalized.allWorkRefs),
                 workRef = normalized.workRef ?: it.workRef,
                 conversationKey = normalized.conversationKey ?: it.conversationKey,
             )
@@ -113,6 +113,9 @@ class NotificationTracker {
         trimLocked()
         stored
     }
+
+    private fun mergeRecent(old: Set<String>, recent: Set<String>): Set<String> =
+        (old - recent + recent).toList().takeLast(MAX_MERGED_IDS).toSet()
 
     /** Returns an existing active grouped chat key sharing any session ID for the same dashboard and profile. */
     fun findActiveChatKey(dashboardId: String?, profile: String?, sessionIds: Collection<String>): String? = synchronized(lock) {

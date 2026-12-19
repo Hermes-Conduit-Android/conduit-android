@@ -235,6 +235,7 @@ class LiveTurnController(
             val toCancel = turns.values.filter { it.isRunning }.mapNotNull { entry ->
                 entry.heldJob?.cancel()
                 entry.heldJob = null
+                throttle.forget(entry.key)
                 if (!entry.posted) return@mapNotNull null
                 entry.posted = false
                 entry.seq += 1L

@@ -757,11 +757,33 @@ class LiveTurnProgressTest {
         assertTrue(bgPost.notificationId in fake.cancelled)
         assertEquals(setOf("default"), controller.activeProfiles())
 
+        // Background throttle holds WRITING, foreground visit advances to TOOL (2 tools), re-backgrounding publishes TOOL (never stale WRITING).
+        foreground = false
+        controller.onForegroundChanged(false)
+        runCurrent()
+        now += 500L
+        controller.observe(StreamEvent.MessageDelta("s-bg", "drafting"))
+        foreground = true
+        controller.onForegroundChanged(true)
+        now += 500L
+        controller.observe(StreamEvent.ToolStart("s-bg", "terminal", null, null))
+        foreground = false
+        now += 500L
+        controller.onForegroundChanged(false)
+        runCurrent()
+        val refreshed = fake.posts.last { it.attributes.linkSessionId == "s-bg" }
+        assertEquals(TurnPhase.TOOL, refreshed.state.phase)
+        assertEquals(ToolCategory.TERMINAL, refreshed.state.tool)
+        assertEquals(2, refreshed.state.tools)
+
         // Finishing while back in foreground drops the turn without posting "Finished".
+        foreground = true
+        controller.onForegroundChanged(true)
+        val postsBeforeFinish = fake.posts.size
         controller.observe(StreamEvent.MessageComplete("s-bg", "m2", "done"))
         controller.observe(StreamEvent.MessageComplete("adopt-fg", "m3", "done"))
         runCurrent()
-        assertEquals(2, fake.posts.size)
+        assertEquals(postsBeforeFinish, fake.posts.size)
         assertTrue(controller.activeProfiles().isEmpty())
     }
 

@@ -401,16 +401,21 @@ class NotificationAutoDismissTest {
         notifier.handle(relayPayload("background_task.finished", "dash-a", "s-task"), collapseId = "fg-relay-a")
         assertTrue(activeIds().isEmpty())
 
+        // Real incoming call fallback (Ring like a phone call off) still delivers in foreground.
+        app.conduit.android.data.HermesCallPrefs(context).ringsLikeCall = false
+        val callFallback = notifier.postAlert("call.requested", "fg-call", sessionId = "s-call", dashboardId = "dash-a")
+        assertTrue(callFallback in activeIds())
+
         notifier.handle(relayPayload("response.ready", "dash-b", "s-other"), collapseId = "fg-relay-b")
         val otherDashId = NotificationTracker.notificationIdFor(
             "response.ready", "fg-relay-b", null, null,
             conversationKey = NotificationTracker.conversationKeyFor(null, null, listOf("s-other"), false),
             dashboardId = "dash-b",
         )
-        assertEquals(setOf(otherDashId), activeIds())
+        assertEquals(setOf(callFallback, otherDashId), activeIds())
 
         assertTrue(notifier.sendLocalTestNotification())
-        assertEquals(2, activeIds().size)
+        assertEquals(3, activeIds().size)
 
         inForeground = false
         val bgTask = notifier.postAlert("background_task.finished", "bg-task", sessionId = "worker-4", workRef = "W4", dashboardId = "dash-a")
@@ -452,11 +457,28 @@ class NotificationAutoDismissTest {
         notifier().clearForChat("default", listOf("hermes-bot-main"))
         assertEquals(1, manager.activeNotifications.size)
 
-        // Legacy push with null dashboard_id still clears when opening the main Bot Chat under an active dashboard.
+        // Legacy push with null dashboard_id still clears when opening or removing the main Bot Chat (even with includeWaiting=true).
         notifier(dash = null).postAlert("background_task.finished", "c-legacy-ws", sessionId = "ws-legacy", workRef = "W9", body = "Done")
         assertEquals(2, manager.activeNotifications.size)
-        notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"))
+        notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"), includeWaiting = true)
         assertEquals(1, manager.activeNotifications.size)
+
+        // Merging > 32 distinct workstreams keeps the most recent refs/sessions so expanding W33 still clears the group.
+        for (i in 1..34) {
+            first.postAlert("background_task.finished", "c-many-$i", sessionId = "ws-s-$i", workRef = "W$i", body = "Done $i", dashboardId = "dash-1")
+        }
+        assertEquals(2, manager.activeNotifications.size)
+        notifier().clearForChat("default", listOf("ws-s-33"), workRef = "W33")
+        assertEquals(1, manager.activeNotifications.size)
+
+        // Reply PendingIntents are scoped by session URI so updating a grouped notification cannot retarget an in-flight reply.
+        first.postAlert("response.ready", "c-rep-a", sessionId = "hermes-bot-main", body = "Main", isBotChat = true, dashboardId = "dash-1")
+        val mainReplyPending = manager.activeNotifications.first { it.id != NotificationTracker.notificationIdFor("approval.needed", "c-apr-w1", "worker-session-1", null) }
+            .notification.actions.first().actionIntent
+        first.postAlert("response.ready", "c-rep-b", sessionId = "worker-session-2", body = "Worker", dashboardId = "dash-1")
+        val workerReplyPending = manager.activeNotifications.first { it.id != NotificationTracker.notificationIdFor("approval.needed", "c-apr-w1", "worker-session-1", null) }
+            .notification.actions.first().actionIntent
+        assertTrue(mainReplyPending != workerReplyPending)
     }
 
     @Test
