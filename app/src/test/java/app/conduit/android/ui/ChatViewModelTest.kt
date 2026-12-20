@@ -550,6 +550,28 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `voice turn send marks the prompt and typed sends stay unmarked`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        vm.send("spoken", voiceTurn = true)
+        vm.send("typed")
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), conn.sendVoiceTurns)
+    }
+
+    @Test
+    fun `classic voice port marks turns and other voice ports stay unmarked`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        ChatVoicePort(vm, classic = true).send("classic voice")
+        ChatVoicePort(vm).send("live voice")
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), conn.sendVoiceTurns)
+    }
+
+    @Test
     fun `send uses stored id when live is null`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ChatIds(live = null, stored = stored))

@@ -650,6 +650,23 @@ class ConnectionTest {
     }
 
     @Test
+    fun `send carries voice_turn only for a voice turn`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "spoken", voiceTurn = true)
+        conn.send("e7d5f071", "typed")
+
+        val params = listener.jsonFrames
+            .filter { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+            .map { it["params"]!!.jsonObject }
+        assertEquals(true, params[0]["voice_turn"]?.jsonPrimitive?.booleanOrNull)
+        assertNull(params[1]["voice_turn"])
+    }
+
+    @Test
     fun `send uses live id not stored id`() = runBlocking {
         val listener = FakeServer(respond = autoRespond("""{"session_id":"e7d5f071","stored_session_id":"20261201_102828_12a6b6"}"""))
         enqueueWs(listener)
@@ -709,6 +726,35 @@ class ConnectionTest {
         assertNull(retried["submission_id"])
         assertEquals("e7d5f071", retried["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("hello", retried["text"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `a voice turn drops voice_turn on the legacy retry an old gateway needs`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            val refused = frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" &&
+                frame["params"]?.jsonObject?.get("submission_id") != null
+            if (refused) {
+                """{"jsonrpc":"2.0","id":$id,"error":{"code":4000,"message":"invalid params for prompt.submit: submission_id: Extra inputs are not permitted"}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.send("e7d5f071", "spoken", voiceTurn = true)
+
+        val submits = listener.jsonFrames.filter {
+            it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit"
+        }
+        assertEquals(2, submits.size)
+        assertEquals(true, submits[0]["params"]!!.jsonObject["voice_turn"]?.jsonPrimitive?.booleanOrNull)
+        val retried = submits[1]["params"]!!.jsonObject
+        assertNull(retried["submission_id"])
+        assertNull(retried["voice_turn"])
+        assertEquals("spoken", retried["text"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test

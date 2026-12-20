@@ -345,7 +345,7 @@ expired finished (>5 min) notifications to prevent zombie chronometers.
 Live's agent mode is not ported). Credentials for hosted live providers are minted by the Hermes host plugin and never held on the
 phone (`ConduitApp`).
 
-- **Classic**: `voice/VoiceConversation.kt` over `data/HermesVoiceApi.kt` (`VoiceBackend`). Live transcription is built:
+- **Classic**: `voice/VoiceConversation.kt` over `data/HermesVoiceApi.kt` (`VoiceBackend`). Classic voice turns send `voice_turn: true` in `prompt.submit` (typed turns and other voice modes keep their existing routing). Live transcription is built:
   `voice/HermesLiveTranscription.kt` streams to `/api/audio/transcribe-stream` (`PATH`, via `VoiceBackend.openLiveTranscription` /
   `Connection.openAudioSocket`). Streaming speech is built too: `voice/HermesSpeechStream.kt` speaks over `/api/audio/speak-stream`,
   `voice/SpeechServerSpeechStream.kt` speaks through the user's speech server over
