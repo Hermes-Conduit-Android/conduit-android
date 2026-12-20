@@ -730,7 +730,10 @@ class ConduitApp : Application() {
         IncomingCalls(this).ensureStartupChannels()
         UpdateNotifier(this).ensureChannel()
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
-            connection.dashboardPluginRequest(method, path, profile, query, body)
+            connection.dashboardPluginRequest(
+                method, path, profile, query, body,
+                useConduitProfileParam = connection.usesConduitProfileParam && path.startsWith(DirectHostPushWatcher.CONDUIT_PUSH_PREFIX),
+            )
         }
         val workstreamsDashboard = DashboardRequest { method, path, profile, query, body ->
             connection.dashboardPluginRequest(
@@ -843,6 +846,12 @@ class ConduitApp : Application() {
                 }
             },
             workstreamsDashboard = workstreamsDashboard,
+            ensureCapabilities = {
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    connection.refreshPluginCapabilities()
+                }
+            },
+            onSweepStatus = { profiles, dispatched, ok, error -> DiagLog.noteDirectSweep(profiles, dispatched, ok, error) },
         )
         directWebSocketBridge = DirectWebSocketBridge(
             events = connection.events,
@@ -1168,7 +1177,9 @@ class ConduitApp : Application() {
      */
     private fun syncDirectNotificationRuntime(checkNow: Boolean = false) {
         val signedIn = connection.savedCredentials() != null || credentialStore.load() != null
-        if (!pushService.shouldRunDirectWatcher() || !signedIn) {
+        val armed = pushService.shouldRunDirectWatcher() && signedIn
+        DiagLog.setDirectArmed(armed)
+        if (!armed) {
             directPushWatcher.stop()
             directWebSocketBridge.stop()
             directPushWatcher.clearReplyCursors()

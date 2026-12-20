@@ -18,6 +18,15 @@ data class DiagEntry(val at: Long, val tag: String, val message: String)
 /** Host-turn read-outs for the active (or most recently opened) chat. */
 data class DiagChatStatus(val hostRunning: Boolean? = null, val lastHostEventAt: Long? = null)
 
+/** Direct Connection watcher read-outs for Settings > Diagnostics. */
+data class DiagDirectPushStatus(
+    val armed: Boolean = false,
+    val lastSweepAt: Long? = null,
+    val lastResult: String? = null,
+    val lastError: String? = null,
+    val profilesPolled: List<String> = emptyList(),
+)
+
 /**
  * Ring buffer of explicit, redacted app events (Settings > Diagnostics).
  * An allow-list of events, never a mirror of Logcat: every message goes
@@ -33,6 +42,9 @@ object DiagLog {
 
     private val _chatStatus = MutableStateFlow(DiagChatStatus())
     val chatStatus: StateFlow<DiagChatStatus> = _chatStatus.asStateFlow()
+
+    private val _directStatus = MutableStateFlow(DiagDirectPushStatus())
+    val directStatus: StateFlow<DiagDirectPushStatus> = _directStatus.asStateFlow()
 
     private var chatOwner: Any? = null
     private val handlingCrash = AtomicBoolean(false)
@@ -81,12 +93,46 @@ object DiagLog {
         _chatStatus.value = _chatStatus.value.copy(lastHostEventAt = at)
     }
 
+    /** Updates whether Direct Connection polling is armed, recording only transitions. */
+    fun setDirectArmed(armed: Boolean, log: Boolean = true) = synchronized(buffer) {
+        val current = _directStatus.value
+        if (current.armed == armed) return@synchronized
+        _directStatus.value = if (armed) current.copy(armed = true) else DiagDirectPushStatus()
+        if (log) appendLocked(DiagEntry(System.currentTimeMillis(), "direct", "armed=$armed"))
+    }
+
+    /** Updates Direct Connection sweep summary without flooding the ring on quiet sweeps. */
+    fun noteDirectSweep(
+        profiles: List<String>,
+        dispatched: Int,
+        anySuccess: Boolean,
+        lastError: String?,
+        at: Long = System.currentTimeMillis(),
+    ) = synchronized(buffer) {
+        val prev = _directStatus.value
+        val cleanProfiles = profiles.map(String::trim).filter(String::isNotEmpty).distinct()
+        val cleanError = lastError?.let(::redact)
+        val result = when {
+            cleanError != null && !anySuccess -> "error"
+            cleanError != null -> "partial ($dispatched alerts)"
+            else -> "ok ($dispatched alerts)"
+        }
+        _directStatus.value = prev.copy(
+            lastSweepAt = at, lastResult = result, lastError = cleanError, profilesPolled = cleanProfiles,
+        )
+        if (prev.profilesPolled != cleanProfiles || prev.lastError != cleanError || dispatched > 0) {
+            val err = cleanError?.let { " error=$it" }.orEmpty()
+            appendLocked(DiagEntry(at, "direct", redact("profiles=${cleanProfiles.joinToString(",")} result=$result$err")))
+        }
+    }
+
     fun clear() {
         synchronized(buffer) {
             buffer.clear()
             _entries.value = emptyList()
             chatOwner = null
             _chatStatus.value = DiagChatStatus()
+            _directStatus.value = DiagDirectPushStatus()
         }
         runCatching { crashFile?.delete() }
     }
@@ -107,14 +153,18 @@ object DiagLog {
     }
 
     internal fun formatSnapshot(appHeader: String, now: Long = System.currentTimeMillis()): String {
-        val (status, events) = synchronized(buffer) { _chatStatus.value to buffer.toList() }
+        val (status, direct, events) = synchronized(buffer) { Triple(_chatStatus.value, _directStatus.value, buffer.toList()) }
         val running = when (status.hostRunning) { true -> "yes"; false -> "no"; null -> "unknown" }
-        val lastEvent = status.lastHostEventAt?.let { "${((now - it).coerceAtLeast(0L) / 1000L)}s ago" } ?: "none"
-        val header = "${appHeader}host running: $running\nlast host event: $lastEvent\n"
+        fun age(at: Long?) = at?.let { "${((now - it).coerceAtLeast(0L) / 1000L)}s ago" } ?: "none"
+        val header = "${appHeader}host running: $running\nlast host event: ${age(status.lastHostEventAt)}\n" +
+            "direct armed: ${if (direct.armed) "yes" else "no"}\n" +
+            "direct profiles: ${direct.profilesPolled.joinToString(", ").ifEmpty { "none" }}\n" +
+            "direct last sweep: ${age(direct.lastSweepAt)}\n" +
+            "direct last result: ${direct.lastResult ?: "none"}\n" +
+            "direct last error: ${direct.lastError ?: "none"}\n"
         if (events.isEmpty()) return header
         return header + "\n" + events.joinToString("\n") { entry ->
-            val time = isoTime.format(Instant.ofEpochMilli(entry.at).atZone(ZoneId.systemDefault()))
-            "$time ${entry.tag}: ${entry.message}"
+            "${isoTime.format(Instant.ofEpochMilli(entry.at).atZone(ZoneId.systemDefault()))} ${entry.tag}: ${entry.message}"
         }
     }
 

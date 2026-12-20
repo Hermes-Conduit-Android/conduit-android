@@ -219,6 +219,10 @@ class DirectHostPushWatcher(
      */
     private val workstreamsDashboard: DashboardRequest? = null,
     private val dashboardIdProvider: () -> String? = { null },
+    /** Refreshes host plugin capabilities when unknown (e.g. cold background wake for `dashboard-profiles`). */
+    private val ensureCapabilities: (suspend () -> Unit)? = null,
+    /** Receives redacted summary telemetry after each full sweep for Settings > Diagnostics. */
+    private val onSweepStatus: ((profiles: List<String>, dispatched: Int, anySuccess: Boolean, lastError: String?) -> Unit)? = null,
 ) {
     private val pollMutex = Mutex()
     private val loopLock = Any()
@@ -275,6 +279,9 @@ class DirectHostPushWatcher(
     /** Incremented by [clearReplyCursors] so an in-flight sweep from before disarm/switch never writes stale state. */
     @Volatile
     private var replyCursorGeneration: Long = 0L
+
+    /** First transient error detail captured during the active [pollMutex]-guarded sweep. */
+    private var currentSweepError: String? = null
 
     val isRunning: Boolean
         get() = loopJob?.isActive == true
@@ -455,8 +462,11 @@ class DirectHostPushWatcher(
     } catch (e: CancellationException) {
         throw e
     } catch (e: DashboardHttpException) {
-        if (e.status in UNSUPPORTED_HTTP_STATUSES) RequestResult.Unsupported else RequestResult.TransientError
-    } catch (_: Throwable) {
+        if (e.status in UNSUPPORTED_HTTP_STATUSES) return RequestResult.Unsupported
+        if (currentSweepError == null) currentSweepError = "$profile $path: HTTP ${e.status}"
+        RequestResult.TransientError
+    } catch (t: Throwable) {
+        if (currentSweepError == null) currentSweepError = "$profile $path: ${t.javaClass.simpleName}"
         RequestResult.TransientError
     }
 
@@ -473,6 +483,8 @@ class DirectHostPushWatcher(
         var dispatched = 0
         var anySuccess = false
         var anyTransientError = false
+        currentSweepError = null
+        runGuarded(Unit) { ensureCapabilities?.invoke() }
 
         val profiles = if (profileOverride != null) {
             listOf(primary)
@@ -552,10 +564,12 @@ class DirectHostPushWatcher(
                 anyTransientError -> (consecutiveFailures + 1).coerceAtMost(MAX_BACKOFF_SHIFT)
                 else -> consecutiveFailures
             }
-            if (profileOverride == null && (anySuccess || !anyTransientError)) {
-                lastFullSweepElapsedMs = elapsedClock()
+            if (profileOverride == null) {
+                if (anySuccess || !anyTransientError) lastFullSweepElapsedMs = elapsedClock()
+                onSweepStatus?.invoke(profiles, dispatched, anySuccess, if (anyTransientError) currentSweepError ?: "transient error" else null)
             }
         }
+        currentSweepError = null
         dispatched
     }
 
@@ -1264,6 +1278,7 @@ class DirectHostPushWatcher(
     )
 
     companion object {
+        const val CONDUIT_PUSH_PREFIX = "/api/plugins/conduit_push/"
         const val WAITING_PATH = "/api/plugins/conduit_push/waiting"
         const val CALLS_STATUS_PATH = "/api/plugins/conduit_push/calls"
         const val RINGS_PATH = "/api/plugins/conduit_push/calls/rings"

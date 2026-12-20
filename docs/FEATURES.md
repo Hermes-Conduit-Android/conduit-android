@@ -1219,18 +1219,19 @@ prerelease.
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 
-- **Allow-list with redaction.** Only five explicit event sources are recorded:
-  connection state transitions, host turn-running state changes, attachment
-  staging outcomes (coarse size buckets, never file names or contents),
-  notification tap surfaces, and uncaught crashes. Every message is redacted
-  before storage (stripping URL credentials, query strings, and fragments;
+- **Allow-list with redaction.** Only six explicit event sources are recorded:
+  connection state transitions, host turn-running state changes, Direct
+  Connection watcher transitions and sweep changes, attachment staging outcomes
+  (coarse size buckets, never file names or contents), notification tap
+  surfaces, and uncaught crashes. Every message is redacted before storage
+  (stripping URL credentials, query strings, and fragments;
   `Authorization`/`Bearer`/`Basic` headers; token/password/secret/API-key
   fields; JWTs; base64 data URIs; and 100+ character base64 runs).
-- **Live turn read-outs.** The top card shows **Host reports running**
-  (`yes` / `no` / `unknown`, updated from chat resumes and live turn-state
-  events for the active chat) and **Last host event** (seconds since the host
-  last sent a stream event for that chat, updated without filling the ring
-  buffer). Both read-outs are included as lines in the exported snapshot.
+- **Live turn and Direct Connection read-outs.** The top card shows **Host
+  reports running** (`yes` / `no` / `unknown`), **Last host event**, and
+  Direct Connection state (**armed**, **profiles polled**, **last sweep**,
+  **last poll result**, and **last error** when present), updated without
+  flooding the ring buffer. All read-outs are included in the exported snapshot.
 - **Crash persistence.** The in-memory ring clears on process restart, except
   that an uncaught crash is written redacted to app-private storage before
   delegating to the system handler and loaded back on the next launch until

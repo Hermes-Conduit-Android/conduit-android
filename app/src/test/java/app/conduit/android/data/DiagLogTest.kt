@@ -223,4 +223,25 @@ class DiagLogTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun `direct push status tracks armed state, sweeps, redaction, and snapshot output`() {
+        val empty = DiagLog.formatSnapshot("H\n", now = 10_000L)
+        listOf("direct armed: no", "direct profiles: none", "direct last sweep: none", "direct last result: none", "direct last error: none")
+            .forEach { assertTrue(empty.contains("$it\n")) }
+        DiagLog.setDirectArmed(true)
+        DiagLog.setDirectArmed(true)
+        DiagLog.setDirectArmed(true, log = false)
+        assertEquals(1, DiagLog.entries.value.count { it.tag == "direct" })
+        DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, true, null, at = 6_000L)
+        DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, true, null, at = 8_000L)
+        assertEquals(2, DiagLog.entries.value.count { it.tag == "direct" })
+        DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, false, "token=secret123 HTTP 401", at = 9_000L)
+        val out = DiagLog.formatSnapshot("H\n", now = 10_000L)
+        listOf("direct armed: yes", "direct profiles: default, chloe-fitness", "direct last sweep: 1s ago", "direct last result: error", "direct last error: token=[redacted] HTTP 401")
+            .forEach { assertTrue(out.contains("$it\n")) }
+        assertFalse(out.contains("secret123"))
+        DiagLog.setDirectArmed(false)
+        assertFalse(DiagLog.directStatus.value.armed)
+        assertTrue(DiagLog.directStatus.value.profilesPolled.isEmpty())
+    }
 }

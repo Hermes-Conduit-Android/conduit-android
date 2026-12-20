@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.DiagEntry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.tr
@@ -46,6 +47,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
+import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
@@ -65,12 +67,13 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val entries by DiagLog.entries.collectAsStateWithLifecycle()
     val chatStatus by DiagLog.chatStatus.collectAsStateWithLifecycle()
+    val directStatus by DiagLog.directStatus.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticePositive by remember { mutableStateOf(false) }
 
-    LaunchedEffect(chatStatus.lastHostEventAt != null) {
-        if (chatStatus.lastHostEventAt == null) return@LaunchedEffect
+    LaunchedEffect(chatStatus.lastHostEventAt != null || directStatus.lastSweepAt != null) {
+        if (chatStatus.lastHostEventAt == null && directStatus.lastSweepAt == null) return@LaunchedEffect
         while (true) {
             now = System.currentTimeMillis()
             delay(1000)
@@ -155,6 +158,13 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     tint = ConduitColors.Destructive,
                     onClick = {
                         DiagLog.clear()
+                        (context.applicationContext as? ConduitApp)?.let { app ->
+                            DiagLog.setDirectArmed(
+                                app.pushService.shouldRunDirectWatcher() &&
+                                    (app.connection.savedCredentials() != null || app.credentialStore.load() != null),
+                                log = false,
+                            )
+                        }
                         report(tr("Diagnostics cleared."), true)
                     },
                 )
@@ -188,6 +198,32 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                         color = ConduitColors.TextSecondary,
                     )
+                    ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                    Text(
+                        text = trf("Direct Connection armed: %s", if (directStatus.armed) tr("yes") else tr("no")),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ConduitColors.TextPrimary,
+                    )
+                    Text(
+                        text = trf("Profiles polled: %s", directStatus.profilesPolled.joinToString(", ").ifEmpty { "—" }),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ConduitColors.TextSecondary,
+                    )
+                    Text(
+                        text = directStatus.lastSweepAt?.let { trf("Last sweep: %ss ago", ((now - it).coerceAtLeast(0L) / 1000L).toString()) }
+                            ?: tr("Last sweep: —"),
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                        color = ConduitColors.TextSecondary,
+                    )
+                    Text(
+                        text = trf("Last poll result: %s", directStatus.lastResult ?: "—"),
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                        color = ConduitColors.TextSecondary,
+                    )
+                    directStatus.lastError?.let { error ->
+                        Text(trf("Last error: %s", error), style = MaterialTheme.typography.bodyMedium, color = ConduitColors.Destructive)
+                    }
                 }
             }
         }
