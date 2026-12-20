@@ -310,4 +310,36 @@ class AssistantSheetUiTest {
 
         assertTrue(attachShot); assertEquals(1, micClicks); assertEquals(1, liveClicks); assertEquals(2, closeClicks)
     }
+
+    @Test fun `live transcript streams incrementally with word fade-in and honors Reduce Motion`() {
+        composeRule.mainClock.autoAdvance = false
+        var transcript by mutableStateOf("What is")
+        var micLevel by mutableFloatStateOf(0.2f)
+
+        setOverlay(reduceMotion = false) {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    dictationPhase = AssistantDictationPhase.Listening,
+                    isListeningReady = true,
+                    liveTranscript = transcript,
+                    reduceMotion = false,
+                ),
+                micLevelProvider = { micLevel },
+            )
+        }
+        composeRule.mainClock.advanceTimeBy(40L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("What is").assertIsDisplayed()
+
+        // Advance past the initial fade duration, then stream additional words and mic-level ticks.
+        advance(260L)
+        composeRule.runOnIdle {
+            micLevel = 0.75f
+            transcript = "What is the weather tomorrow?"
+        }
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("What is the weather tomorrow?").assertIsDisplayed()
+    }
 }

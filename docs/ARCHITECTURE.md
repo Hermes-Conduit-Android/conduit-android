@@ -18,7 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
@@ -365,10 +365,10 @@ phone (`ConduitApp`).
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
-- **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.buildIntent` passes
-  `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation` 10 s, `VoiceTurn` 2.2 s, `VoiceTurnManual` 60 s, `Wake` 25 s) so
-  Google's `RecognitionService` honors them, enables `EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_QUALITY`) for dictation and voice turns on API 33+,
-  and configures `EXTRA_SEGMENTED_SESSION` across all profiles on API 33+ (with `DictationTranscript.receiveSegment` accumulating segments,
+- **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.makerPlan` prefers the system default (when it is not Conduit's own proxy) and fast explicit installed recognizers (e.g., Google App) ahead of `createOnDeviceSpeechRecognizer` (`AiAiSpeechRecognitionService`) and fallback services (`com.google.android.as`, `com.google.android.tts`). `SpeechRecognizers.buildIntent` passes
+  `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation` 10 s, `VoiceTurn` 1.2 s / 1.5 s min, `VoiceTurnManual` 60 s, `Wake` 25 s) so
+  Google's `RecognitionService` honors them, enables `EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_LATENCY`) for dictation and voice turns on API 33+,
+  and configures `EXTRA_SEGMENTED_SESSION` for multi-utterance profiles (`Dictation`, `VoiceTurnManual`, `Wake`) while keeping hands-free `VoiceTurn` in fast single-utterance mode (backed by bounded post-`onEndOfSpeech`/post-segment settle and partial-idle stop timers in `VoiceListener`, `DictationTranscript.receiveSegment` accumulating segments,
   `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
   and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
   Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
@@ -418,11 +418,12 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
 - **Overlay and gating.** `AssistantActivity` enforces sign-in, App Lock, and Keyguard policy before creating a `ChatViewModel`:
   signed-out shows an Open Conduit gate; biometric-app-locked shows an Unlock gate; Keyguard is dismissed unless *Allow on lock
   screen* is on and App Lock is off, in which case `setShowWhenLocked(true)` (API 27+, window flag on 26) allows a voice-only new
-  chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `AssistantTriggerAnimation.kt`)
+  chat with no history, profile switcher, or screen context. The Compose overlay (`AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`)
   renders an unbounded fade-to-black bottom gradient (leaving the upper screen transparent to dismiss) with a 540 ms
   non-blocking full-screen prismatic wave transition (AGSL `RuntimeShader` on API 33+ with a Canvas path fallback on API 26–32,
   unified `AssistantTriggerMotion` replaying per `launchGeneration` and collapsing to a gentle fade under Reduce Motion), opt-in
-  **Screenshot** and **Screen text** buttons above a soft-edge-fading Conduit conversation stream and a centered `LiquidOrb`
+  **Screenshot** and **Screen text** buttons above a soft-edge-fading Conduit conversation stream (with per-word fade-in live
+  transcript spans via `WordFadeTracker`/`LiveTranscriptText` and isolated orb mic-level reads) and a centered `LiquidOrb`
   flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
   `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
   capture while the activity is stopped). Swiping up

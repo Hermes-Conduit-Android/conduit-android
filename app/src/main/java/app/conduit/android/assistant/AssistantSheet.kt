@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -282,7 +283,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             if (mode == AssistantMode.Voice && controller != null) AssistantMode.Voice else AssistantMode.Keyboard,
             headerTitle, lock, state, activity.errorMessage, permissionDenied,
             controller?.phase ?: AssistantDictationPhase.Idle, controller?.isListeningReady == true, controller?.isManuallyMuted == true,
-            controller?.level ?: 0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
+            0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
         ),
@@ -323,6 +324,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         profileSwitcher = if (canSwitchProfile) {
             { ProfileSwitcher(session.profile, headerTitle, activity.profiles, rosterByName, activity::selectProfile, Modifier.weight(1f)) }
         } else null,
+        micLevelProvider = { controller?.level ?: 0f },
     )
 }
 
@@ -332,6 +334,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
 internal fun AssistantReadyStage(
     state: AssistantStageState, actions: AssistantStageActions = AssistantStageActions(),
     headerLeading: (@Composable () -> Unit)? = null, profileSwitcher: (@Composable RowScope.() -> Unit)? = null,
+    micLevelProvider: () -> Float = { state.micLevel },
 ) {
     val context = LocalContext.current; val view = LocalView.current
     val motion = LocalAssistantTriggerMotion.current; val reduce = state.reduceMotion
@@ -373,7 +376,7 @@ internal fun AssistantReadyStage(
         if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
 
         AssistantConversationStream(state, actions.onOpenInConduit)
-        if (state.mode == AssistantMode.Voice) DictationOrbDock(state, actions, motion) else AssistantKeyboardComposer(state, actions, motion)
+        if (state.mode == AssistantMode.Voice) DictationOrbDock(state, actions, motion, micLevelProvider) else AssistantKeyboardComposer(state, actions, motion)
     }
 }
 
@@ -450,8 +453,10 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
     val showTranscribing = phase == AssistantDictationPhase.Transcribing
     val scroll = rememberScrollState()
 
-    LaunchedEffect(messages.size, last?.text?.length, liveWords, pendingUser, state.chatState.busy, state.chatState.streaming) {
-        if (state.reduceMotion) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+    LaunchedEffect(messages.size, last?.text?.length, liveWords, pendingUser, state.chatState.busy, state.chatState.streaming, scroll.maxValue) {
+        if (scroll.value < scroll.maxValue) {
+            if (state.reduceMotion) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+        }
     }
     val swipeNested = remember(triggerPx) {
         object : NestedScrollConnection {
@@ -476,21 +481,22 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
                 }
             }
             if (showPending) UserBubble(pendingUser, elevated = false)
-            if (liveWords.isNotBlank()) UserBubble(liveWords, live = true, elevated = false)
+            if (liveWords.isNotBlank()) UserBubble(liveWords, live = true, elevated = false, reduceMotion = state.reduceMotion)
             if (showTranscribing) WorkingRow(tr("Transcribing")) else if (showThinking) WorkingRow(tr("Thinking"))
         }
     }
 }
 
 @Composable
-private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: String? = null, live: Boolean = false, elevated: Boolean = true) {
+private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: String? = null, live: Boolean = false, elevated: Boolean = true, reduceMotion: Boolean = false) {
     val shape = RoundedCornerShape(ConduitRadius.UserBubble)
     val bg = when {
         live -> Modifier.background(ConduitColors.UserBubble.copy(0.28f), shape)
         elevated -> Modifier.background(Brush.linearGradient(listOf(ConduitColors.UserBubble, ConduitColors.UserBubbleShade)), shape)
         else -> Modifier.background(ConduitColors.UserBubble, shape)
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    val bubbleAlpha = if (live && !reduceMotion) remember { Animatable(0f) }.also { LaunchedEffect(Unit) { it.animateTo(1f, ConduitMotion.settleSpec(false)) } } else null
+    Box(Modifier.fillMaxWidth().then(if (bubbleAlpha != null) Modifier.graphicsLayer { alpha = bubbleAlpha.value } else Modifier), contentAlignment = Alignment.CenterEnd) {
         Box(
             Modifier.padding(start = 44.dp)
                 .then(if (elevated) Modifier.shadow(10.dp, shape, ambientColor = ConduitColors.Accent.copy(0.16f), spotColor = ConduitColors.Accent.copy(0.18f)) else Modifier)
@@ -504,7 +510,10 @@ private fun UserBubble(body: String, hasScreenshot: Boolean = false, screenApp: 
                         screenApp?.let { ContextTag(ConduitIcons.DocText, trf("Screen text · %s", it)) }
                     }
                 }
-                if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyLarge, color = if (live) ConduitColors.TextPrimary else ConduitColors.OnUserBubble)
+                if (body.isNotBlank()) {
+                    if (live) LiveTranscriptText(body, ConduitColors.TextPrimary, MaterialTheme.typography.bodyLarge, reduceMotion)
+                    else Text(body, style = MaterialTheme.typography.bodyLarge, color = ConduitColors.OnUserBubble)
+                }
             }
         }
     }
@@ -518,7 +527,7 @@ private fun ContextTag(icon: ImageVector, label: String) =
     }
 
 @Composable
-private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStageActions, motion: AssistantTriggerMotion) {
+private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStageActions, motion: AssistantTriggerMotion, micLevelProvider: () -> Float) {
     val view = LocalView.current; val isDark = AppearanceSettings.isDark
     val aura = ConduitColors.Aura; val accent = ConduitColors.Accent; val accentSoft = ConduitColors.AccentSoft
     val rtlSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
@@ -570,8 +579,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
                         }.then(interruptMod),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val level = if (phase == AssistantDictationPhase.Speaking) 0.58f else if (listeningLive && state.isListeningReady) state.micLevel else 0f
-                        LiquidOrb(orbState, Modifier.fillMaxSize(), level, state.animateOrb, phase is AssistantDictationPhase.Failed, orbOpacity)
+                        AssistantLiquidOrb(orbState, phase, listeningLive && state.isListeningReady, state.animateOrb, orbOpacity, micLevelProvider)
                     }
                 }
                 OrbSideButton(Icons.Rounded.GraphicEq, tr("Live"), tr("Open live call in Conduit"), ConduitColors.Accent.copy(0.16f), ConduitColors.Accent.copy(0.44f), ConduitColors.Accent, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, -rtlSign)) { Haptics.tap(view); actions.onOpenLiveCall() }
@@ -582,6 +590,12 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
         }
         SwipeUpConduitHint(state.reduceMotion, actions.onOpenInConduit)
     }
+}
+
+@Composable
+private fun AssistantLiquidOrb(orbState: LiquidOrbState, phase: AssistantDictationPhase, liveMic: Boolean, animateOrb: Boolean, orbOpacity: Float, micLevelProvider: () -> Float) {
+    val level = if (phase == AssistantDictationPhase.Speaking) 0.58f else if (liveMic) micLevelProvider() else 0f
+    LiquidOrb(orbState, Modifier.fillMaxSize(), level, animateOrb, phase is AssistantDictationPhase.Failed, orbOpacity)
 }
 
 @Composable

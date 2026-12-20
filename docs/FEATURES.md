@@ -755,8 +755,9 @@ for background turns.
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
   center flanked by a microphone mute/unmute button and a **Live** button. Live
-  spoken words appear above the orb as you talk, submit to Hermes when you
-  pause, and push upward into a fading Conduit text-message conversation (accent
+  spoken words appear above the orb with a smooth per-word fade-in as you talk
+  (collapsing to instant text under Reduce Motion), submit to Hermes promptly
+  when you pause, and push upward into a fading Conduit text-message conversation (accent
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
@@ -836,8 +837,8 @@ in a different workspace is discarded instead of opening Voice later.
 The composer's dictate button fills the draft without sending anything.
 Two engines: the phone's speech recognizer (live partials merge
 `RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
-quality formatting/punctuation and segmented sessions so multi-sentence
-dictation stays open across pauses, an on-device `DictationFormatter`
+low-latency formatting/punctuation and keeps segmented sessions on for
+multi-sentence composer dictation across pauses, an on-device `DictationFormatter`
 pass restores capitalization, punctuation, and custom-word casing when
 Android returns raw text, and the button waits for `onReadyForSpeech`
 with a haptic cue before switching to Stop, falling back to Hermes on
@@ -845,9 +846,11 @@ failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
 to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
 speech detection with a 10 s pause window and a 300 ms manual-stop tail).
-In Classic voice turns, both Android (`VoiceTurn`)
-and Hermes use a shorter 2.2 s trailing-silence cutoff so turns submit
-promptly after a pause, keep a 300 ms release tail on push-to-talk, and
+In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
+single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
+no segmented hold, plus a client-side silence/end-of-speech settle guard so
+stalling on-device services finalize promptly), while Hermes uses a 2.2 s
+trailing-silence cutoff; push-to-talk keeps a 300 ms release tail and both
 signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
 trying until the app restarts and uploads are used instead; a mere
 transport blip only sends that one utterance to the upload.

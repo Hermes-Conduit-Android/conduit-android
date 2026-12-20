@@ -24,20 +24,22 @@ enum class SpeechRecognizerProfile(
     val completeSilenceMillis: Long,
     val possiblyCompleteSilenceMillis: Long,
     val minimumLengthMillis: Long,
-    val enableFormatting: Boolean = true,
+    val formattingStrategy: String? = RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY,
     val segmentedSessionExtra: String? = RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
 ) {
     /** Continuous composer dictation: generous silence windows and segmented results so pauses don't clip speech. */
     Dictation(true, 10_000L, 6_000L, 10_000L),
 
-    /** Hands-free Classic voice turn: stays open across brief pauses and finishes cleanly after 2.2 s. */
-    VoiceTurn(true, 2_200L, 1_800L, 6_000L),
+    /** Hands-free voice turn (assistant overlay & Classic call): low-latency single-utterance endpointing. */
+    VoiceTurn(true, 1_200L, 900L, 1_500L, segmentedSessionExtra = null),
 
     /** Push-to-talk Classic live voice turn: stays open across pauses until the button is released. */
     VoiceTurnManual(true, 60_000L, 60_000L, 60_000L, segmentedSessionExtra = RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS),
 
     /** Foreground wake listener: 25 s segmented window recycled by WakeController before expiry. */
-    Wake(true, 25_000L, 25_000L, 25_000L, enableFormatting = false, segmentedSessionExtra = RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS),
+    Wake(true, 25_000L, 25_000L, 25_000L, formattingStrategy = null, segmentedSessionExtra = RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS);
+
+    val enableFormatting: Boolean get() = formattingStrategy != null
 }
 
 /** Minimal seam over [AudioManager] stream mute controls so [SpeechCueSuppressor] unit-tests on the JVM. */
@@ -220,9 +222,11 @@ object RecognizerFallback {
 }
 
 /**
- * The speech recognizers this phone can offer, best first: the system's default, the
- * on-device recognizer (API 31+), then every other installed service. Preferring the
- * system default avoids Android 16 `AiAiSpeechRecognitionService` pipe stalls.
+ * The speech recognizers this phone can offer, best first: the system's default
+ * (when it is not Conduit's own proxy), preferred installed services (such as Google App),
+ * the on-device recognizer (API 31+), then fallback services (`com.google.android.as` and
+ * `com.google.android.tts`). Keeping preferred services ahead of on-device avoids Android 16
+ * `AiAiSpeechRecognitionService` pipe stalls even when Conduit is the default assistant.
  */
 object SpeechRecognizers {
     /**
@@ -260,10 +264,10 @@ object SpeechRecognizers {
             profile.possiblyCompleteSilenceMillis.toInt(),
         )
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis.toInt())
-        // API 33+: custom words, quality formatting/punctuation, and segmented sessions.
+        // API 33+: custom words, low-latency formatting/punctuation, and optional segmented sessions.
         if (Build.VERSION.SDK_INT >= 33) {
             if (words.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))
-            if (profile.enableFormatting) putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+            profile.formattingStrategy?.let { putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, it) }
             profile.segmentedSessionExtra?.let { putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, it) }
         }
     }
@@ -319,15 +323,37 @@ object SpeechRecognizers {
             Settings.Secure.getString(context.applicationContext.contentResolver, "voice_recognition_service")
         }.getOrNull()
 
-    private fun otherInstalled(app: Context, setting: String? = voiceRecognitionSetting(app)): List<RecognizerService> {
-        val installed = runCatching {
-            app.packageManager
-                .queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
-                .mapNotNull { it.serviceInfo }
-                .map { RecognizerService(it.packageName, it.name) }
-                .distinct()
-        }.getOrDefault(emptyList())
-        return otherRecognitionServices(installed, app.packageName, setting)
+    internal sealed interface MakerSpec {
+        data object SystemDefault : MakerSpec
+        data object OnDevice : MakerSpec
+        data class Explicit(val service: RecognizerService) : MakerSpec
+    }
+
+    private val deferredPackages = setOf("com.google.android.as", "com.google.android.tts")
+
+    private fun installedServices(app: Context): List<RecognizerService> = runCatching {
+        app.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .mapNotNull { it.serviceInfo }.map { RecognizerService(it.packageName, it.name) }.distinct()
+    }.getOrDefault(emptyList())
+
+    /** Places preferred explicit services (e.g. Google App) ahead of [MakerSpec.OnDevice] to avoid AiAi stalls. */
+    internal fun makerPlan(
+        hasRecognition: Boolean,
+        hasOnDevice: Boolean,
+        installed: List<RecognizerService>,
+        ownPackage: String,
+        voiceRecognitionSetting: String?,
+    ): List<MakerSpec> {
+        val offerDefault = hasRecognition && shouldOfferSystemDefault(voiceRecognitionSetting, ownPackage)
+        val configured = if (offerDefault) parseSettingComponent(voiceRecognitionSetting) else null
+        val (fallback, preferred) = otherRecognitionServices(installed, ownPackage, voiceRecognitionSetting)
+            .filterNot { it == configured }.partition { it.packageName in deferredPackages }
+        return buildList {
+            if (offerDefault) add(MakerSpec.SystemDefault)
+            preferred.forEach { add(MakerSpec.Explicit(it)) }
+            if (hasOnDevice) add(MakerSpec.OnDevice)
+            fallback.forEach { add(MakerSpec.Explicit(it)) }
+        }
     }
 
     const val EXTRA_UNSTABLE_TEXT = "android.speech.extra.UNSTABLE_TEXT"
@@ -381,27 +407,24 @@ object SpeechRecognizers {
             !(Character.UnicodeScript.of(before.code) in unspacedScripts && Character.UnicodeScript.of(after.code) in unspacedScripts)
     fun makers(context: Context): List<RecognizerMaker> {
         val app = context.applicationContext
-        val list = mutableListOf<RecognizerMaker>()
         val setting = voiceRecognitionSetting(app)
         val hasRecognition = runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)
-        if (hasRecognition && shouldOfferSystemDefault(setting, app.packageName)) {
-            list += RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        val hasOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
-        ) {
-            list += RecognizerMaker("on-device") { SpeechRecognizer.createOnDeviceSpeechRecognizer(app) }
-        }
-        for (service in otherInstalled(app, setting)) {
-            val component = ComponentName(service.packageName, service.className)
-            list += RecognizerMaker(component.flattenToShortString()) {
-                SpeechRecognizer.createSpeechRecognizer(app, component)
+        return makerPlan(hasRecognition, hasOnDevice, installedServices(app), app.packageName, setting).mapNotNull { spec ->
+            when (spec) {
+                MakerSpec.SystemDefault -> RecognizerMaker("system default") { SpeechRecognizer.createSpeechRecognizer(app) }
+                MakerSpec.OnDevice -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    RecognizerMaker("on-device") { SpeechRecognizer.createOnDeviceSpeechRecognizer(app) }
+                } else null
+                is MakerSpec.Explicit -> ComponentName(spec.service.packageName, spec.service.className).let { c ->
+                    RecognizerMaker(c.flattenToShortString()) { SpeechRecognizer.createSpeechRecognizer(app, c) }
+                }
             }
         }
-        return list
     }
 
     /** The highest-priority other recognition service for [ConduitRecognitionService] to proxy, or null. */
     internal fun delegateTarget(context: Context): RecognizerService? =
-        otherInstalled(context.applicationContext).firstOrNull()
+        otherRecognitionServices(installedServices(context.applicationContext), context.applicationContext.packageName, voiceRecognitionSetting(context.applicationContext)).firstOrNull()
 }
