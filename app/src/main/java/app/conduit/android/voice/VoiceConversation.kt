@@ -136,7 +136,7 @@ class VoiceConversationController(
         isPushToTalkHeld = false
         isListeningReady = false
         level = 0f
-        if (send && now() - pressedAt >= MINIMUM_HOLD_MS && listener.isListening) {
+        if (send && now() - pressedAt >= MINIMUM_HOLD_MS && listener.isListening && listener.isManual) {
             state = VoiceState.Transcribing
             listener.finishManual()
         } else {

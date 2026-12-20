@@ -2024,7 +2024,7 @@ fun ChatScreen(
             },
             onMoveScreenshotToNewChat = if (canMoveScreenshot && pendingScreenshotEntry?.kind == SharedPictureKind.SCREENSHOT) {
                 {
-                        answeredCall?.let(ConduitCallManager::closeVoice)
+                    answeredCall?.let(ConduitCallManager::closeVoice)
                     voiceOpen = false
                     scope.launch {
                         val newId = viewModel.moveVoiceScreenshotToNewChat()

@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -169,19 +170,17 @@ fun AppNav(
             return@LaunchedEffect
         }
         if (currentRoute == null) return@LaunchedEffect
-        val entry = nav.currentBackStackEntry
         val defaultProfile = connection.savedCredentials()?.profile
         val targetProfile = ChatStoredRoute.profile(call.ring.profile) ?: defaultProfile
-        val openProfile = ChatStoredRoute.profile(entry?.arguments?.getString(ARG_PROFILE)) ?: defaultProfile
+        fun matchesCall(entry: NavBackStackEntry?): Boolean =
+            entry?.destination?.route == ROUTE_CHAT_STORED &&
+                entry.arguments?.getString(ARG_STORED) == session &&
+                (ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE)) ?: defaultProfile) == targetProfile
         try {
-            if (entry?.destination?.route != ROUTE_CHAT_STORED ||
-                entry.arguments?.getString(ARG_STORED) != session || openProfile != targetProfile
-            ) {
+            if (!matchesCall(nav.currentBackStackEntry)) {
                 nav.navigate(ChatStoredRoute.build(Uri.encode(session), call.ring.profile)) { launchSingleTop = true }
             }
-            callEntryId = nav.currentBackStackEntry?.takeIf {
-                it.destination.route == ROUTE_CHAT_STORED && it.arguments?.getString(ARG_STORED) == session
-            }?.id
+            callEntryId = nav.currentBackStackEntry?.takeIf(::matchesCall)?.id
             if (callEntryId == null) ConduitCallManager.closeVoice(call)
         } catch (_: IllegalArgumentException) {
             ConduitCallManager.closeVoice(call)

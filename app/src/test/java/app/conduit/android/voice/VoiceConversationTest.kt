@@ -190,6 +190,35 @@ class VoiceConversationTest {
         assertTrue(chat.sent.isEmpty())
     }
 
+    @Test fun `push to talk released during the audio wait does not finish an older hands-free listener`() {
+        useBlockingMic()
+        val gate = CompletableDeferred<Boolean>()
+        var wantsWait = false
+        val backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = "old speech"
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        val voice = voice(
+            backend = { backend },
+            pendingAudio = { if (wantsWait) suspend { gate.await() } else null },
+        )
+        voice.start()
+        voice.listen()
+        wantsWait = true
+        voice.beginPushToTalk()
+        ShadowLooper.idleMainLooper()
+        assertEquals(VoiceState.Listening, voice.state)
+        nowMs += 350L
+
+        voice.endPushToTalk(send = true)
+        gate.complete(true)
+        ShadowLooper.idleMainLooper()
+        assertEquals(VoiceState.Idle, voice.state)
+        assertFalse(voice.isPushToTalkHeld)
+        assertFalse(voice.isListeningReady)
+        assertTrue(chat.sent.isEmpty())
+    }
+
     @Test fun `superseded call audio wait returns to idle without starting the listener`() {
         val gate = CompletableDeferred<Boolean>()
         var listenerStarts = 0

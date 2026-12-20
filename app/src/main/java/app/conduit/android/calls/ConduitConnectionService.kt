@@ -143,11 +143,11 @@ class ConduitCallConnection(
         } else {
             legacyAudioState?.let(::syncLegacyRoute)
         }
-        // Android may refuse to open an app from the background even after Telecom answered.
         try {
             context.startActivity(IncomingCalls(context).answerIntent(ring, connection = this))
-        } catch (t: Throwable) {
-            Log.w("ConduitCalls", "couldn't open an answered call's chat", t)
+        } catch (e: RuntimeException) {
+            Log.w("ConduitCalls", "couldn't open an answered call's chat", e)
+            finish(DisconnectCause(DisconnectCause.ERROR))
         }
     }
 

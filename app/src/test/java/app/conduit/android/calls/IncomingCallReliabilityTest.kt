@@ -4,12 +4,16 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.media.AudioManager
 import android.os.ParcelUuid
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.Connection
+import android.telecom.DisconnectCause
 import app.conduit.android.MainActivity
 import app.conduit.android.data.HermesAutoAnswer
 import app.conduit.android.data.HermesCallPrefs
@@ -172,6 +176,34 @@ class IncomingCallReliabilityTest {
             assertNull(consume(launch))
         }
         assertNull(consume(Intent().putExtra(IncomingCalls.EXTRA_ANSWER_TOKEN, "forged")))
+    }
+
+    @Test
+    fun `failed activity launch ends the answered Telecom call and clears its audio gate`() {
+        var launch: Intent? = null
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+
+            override fun startActivity(intent: Intent) {
+                launch = intent
+                throw ActivityNotFoundException("Test launch failure")
+            }
+        }
+        val connection = ConduitCallConnection(context, ring())
+        try {
+            connection.onShowIncomingCallUi()
+            assertNotNull(ringing())
+            connection.answerByUser()
+            assertNotNull(launch)
+            assertEquals(DisconnectCause.ERROR, connection.disconnectCause?.code)
+            assertTrue(connection.finished.value)
+            assertFalse(ConduitCallManager.hasActiveTelecomCall())
+            assertNull(ConduitCallManager.pendingAudioWait())
+            assertNull(consume(launch))
+            assertTrue(notifications.isEmpty())
+        } finally {
+            connection.endFromVoice()
+        }
     }
 
     @Test

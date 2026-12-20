@@ -391,7 +391,7 @@ labelled **"Hermes"** (`CAPABILITY_SELF_MANAGED`). `ConduitConnectionService` (a
 connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). The ringing full-screen intent is separate from
 Answer. The timer checks the current ring and the bot's auto-answer setting. A single-use answer token binds the matching chat's
 voice handoff to the answered call. Android keyguard and App Lock remain in effect. The handoff can wait through a reconnect,
-and a disconnect or closing the voice screen clears it.
+and a disconnect or closing the voice screen clears it. A Telecom answer ends if launching the chat throws.
 Classic voice waits up to 1.5 seconds for the same Telecom call's initial route (`requestCallEndpointChange` on API 34+,
 `setAudioRoute` with `onCallAudioStateChanged` on API 26–33). While an active Telecom call
 is registered, `PcmRecorder` prefers `VOICE_COMMUNICATION` and ignores 1-LSB noise in dead-input detection, and on-device `TextToSpeech`
