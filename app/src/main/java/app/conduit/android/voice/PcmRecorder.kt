@@ -33,7 +33,10 @@ class PcmRecorder(
      * "Listening".
      */
     private val onDeadInput: () -> Unit = {},
+    /** True during an active VoIP/Telecom call so `VOICE_COMMUNICATION` is tried first. */
+    private val preferCommunication: Boolean = false,
 ) {
+    private val sources: List<Int> = MicInputPolicy.sources(preferCommunication)
     private val capture = ActiveCapture<AudioRecord> {
         runCatching { it.stop() }
         it.release()
@@ -76,7 +79,7 @@ class PcmRecorder(
         if (minimum <= 0) return null
         val r = try {
             AudioRecord(
-                MicInputPolicy.SOURCES[index],
+                sources[index],
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -114,7 +117,7 @@ class PcmRecorder(
             if (!capture.isRunning) return
             if (n > 0) {
                 val level = rmsLevel(buffer, n)
-                if (level > 0f) sawAudio = true
+                if (level >= MicInputPolicy.MIN_ACTIVE_LEVEL) sawAudio = true
                 synchronized(out) { out.write(buffer, 0, n) }
                 onLevel(level)
                 onChunk(buffer.copyOf(n))
@@ -125,7 +128,7 @@ class PcmRecorder(
                 }
             }
             val elapsed = System.currentTimeMillis() - attemptStartedAt
-            when (MicInputPolicy.step(index, elapsed, sawAudio, n > 0)) {
+            when (MicInputPolicy.step(index, elapsed, sawAudio, n > 0, sources = sources.size)) {
                 MicInputPolicy.Step.KEEP -> Unit
                 MicInputPolicy.Step.NEXT_SOURCE -> {
                     Log.w(VOICE_LOG_TAG, "PcmRecorder dead input, switching source index=$index elapsedMs=$elapsed")
@@ -153,13 +156,13 @@ class PcmRecorder(
 
     /** The first source from [from] that opens, with its index, or null when none does. */
     private fun openNext(from: Int): Pair<AudioRecord, Int>? {
-        for (index in from until MicInputPolicy.SOURCES.size) {
+        for (index in from until sources.size) {
             val opened = open(index)
             if (opened != null) {
-                Log.i(VOICE_LOG_TAG, "PcmRecorder opened index=$index source=${MicInputPolicy.SOURCES[index]}")
+                Log.i(VOICE_LOG_TAG, "PcmRecorder opened index=$index source=${sources[index]} preferCommunication=$preferCommunication")
                 return opened to index
             }
-            Log.w(VOICE_LOG_TAG, "PcmRecorder open failed index=$index source=${MicInputPolicy.SOURCES[index]}")
+            Log.w(VOICE_LOG_TAG, "PcmRecorder open failed index=$index source=${sources[index]} preferCommunication=$preferCommunication")
         }
         return null
     }
@@ -248,6 +251,18 @@ internal object MicInputPolicy {
         MediaRecorder.AudioSource.VOICE_COMMUNICATION,
         MediaRecorder.AudioSource.MIC,
     )
+
+    val CALL_SOURCES: List<Int> = listOf(
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        MediaRecorder.AudioSource.MIC,
+        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+    )
+
+    /** Minimum RMS level considered live mic signal rather than digital zeros or 1-LSB noise. */
+    const val MIN_ACTIVE_LEVEL = 0.00005f
+
+    fun sources(preferCommunication: Boolean): List<Int> =
+        if (preferCommunication) CALL_SOURCES else SOURCES
 
     /** How long an opened source may deliver only zeros before it counts as dead. */
     const val DEAD_INPUT_MILLIS = 1_800L

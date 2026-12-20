@@ -156,4 +156,25 @@ class MicInputPolicyTest {
         assertNull(capture.current())
         assertEquals(2, released.get())
     }
+
+    @Test
+    fun `active call source order prefers voice communication first`() {
+        assertEquals(
+            listOf(
+                android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                android.media.MediaRecorder.AudioSource.MIC,
+                android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            ),
+            MicInputPolicy.sources(preferCommunication = true),
+        )
+        assertEquals(MicInputPolicy.SOURCES, MicInputPolicy.sources(preferCommunication = false))
+    }
+
+    @Test
+    fun `one LSB noise is ignored and two LSB audio counts`() {
+        val noise = byteArrayOf(1, 0, -1, -1)
+        val quietAudio = byteArrayOf(2, 0, -2, -1)
+        assertTrue(PcmRecorder.rmsLevel(noise, noise.size) < MicInputPolicy.MIN_ACTIVE_LEVEL)
+        assertTrue(PcmRecorder.rmsLevel(quietAudio, quietAudio.size) >= MicInputPolicy.MIN_ACTIVE_LEVEL)
+    }
 }

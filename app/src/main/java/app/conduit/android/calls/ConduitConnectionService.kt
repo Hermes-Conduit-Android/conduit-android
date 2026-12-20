@@ -1,10 +1,12 @@
 package app.conduit.android.calls
 
 import android.content.Context
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -12,8 +14,11 @@ import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.proto.HermesCallOutcome
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Hermes' calls as Telecom connections (iOS `CXProvider`'s calls in
@@ -63,12 +68,12 @@ class ConduitConnectionService : ConnectionService() {
 /**
  * One call from Hermes, ringing as a self-managed Telecom connection.
  * Answering starts the call's voice conversation ([IncomingCalls.answerIntent]
- * with [IncomingCalls.EXTRA_START_VOICE]); the voice screen's close ends it,
+ * with a single-use answer token); the voice screen's close ends it,
  * as ending a CallKit call ends iOS' voice.
  */
 class ConduitCallConnection(
     application: Context,
-    private val ring: IncomingCalls.Ring,
+    internal val ring: IncomingCalls.Ring,
 ) : Connection() {
 
     private val context: Context = application.applicationContext
@@ -80,7 +85,15 @@ class ConduitCallConnection(
     private var shown = false
 
     /** Ended once: the call's close arrives from the phone's UI and from the voice screen. */
-    private var ended = false
+    private val _finished = MutableStateFlow(false)
+    internal val finished = _finished.asStateFlow()
+    private val ended get() = finished.value
+
+    private var wantsSpeaker = false
+    private var speakerRouteRequested = false
+    private var legacyAudioState: CallAudioState? = null
+    private var availableEndpoints: List<CallEndpoint> = emptyList()
+    private var reportedEndpoint: CallEndpoint? = null
 
     init {
         setConnectionProperties(PROPERTY_SELF_MANAGED)
@@ -108,7 +121,15 @@ class ConduitCallConnection(
 
     fun answerByUser() {
         if (ended || answered) return
+        if (!ring.isTest && (context as? ConduitApp)?.let { it.conduitConnection.savedCredentials() == null } == true) {
+            finish(DisconnectCause(DisconnectCause.CANCELED))
+            return
+        }
         answered = true
+        if (!ring.isTest) {
+            wantsSpeaker = HermesCallPrefs(context).startsOnSpeaker
+            ConduitCallManager.markAudioPending(this)
+        }
         setActive()
         IncomingCalls(context).cancelRinging(ring)
         if (ring.isTest) {
@@ -117,13 +138,16 @@ class ConduitCallConnection(
             finish(DisconnectCause(DisconnectCause.LOCAL))
             return
         }
-        startOnSpeaker()
-        // Android may refuse to open an app from the background; the call is on
-        // with no chat then, and the notification's tap still opens it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            syncEndpoints()
+        } else {
+            legacyAudioState?.let(::syncLegacyRoute)
+        }
         try {
-            context.startActivity(IncomingCalls(context).answerIntent(ring, startVoice = true))
-        } catch (t: Throwable) {
-            Log.w("ConduitCalls", "couldn't open an answered call's chat", t)
+            context.startActivity(IncomingCalls(context).answerIntent(ring, connection = this))
+        } catch (e: RuntimeException) {
+            Log.w("ConduitCalls", "couldn't open an answered call's chat", e)
+            finish(DisconnectCause(DisconnectCause.ERROR))
         }
     }
 
@@ -168,30 +192,69 @@ class ConduitCallConnection(
         finish(DisconnectCause(DisconnectCause.LOCAL))
     }
 
-    /**
-     * "Start on the speaker" (iOS moves the answered call's route before its
-     * audio starts): the connection's own route where Android 14 lets a
-     * connection set it, the phone's speaker below that.
-     */
-    private fun startOnSpeaker() {
-        if (!HermesCallPrefs(context).startsOnSpeaker) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION") // Telecom routing on API 26–33.
+    override fun onCallAudioStateChanged(state: CallAudioState?) {
+        legacyAudioState = state
+        if (!ended && answered && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && state != null) {
+            syncLegacyRoute(state)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun syncLegacyRoute(state: CallAudioState) {
+        val hasSpeaker = (state.supportedRouteMask and CallAudioState.ROUTE_SPEAKER) != 0
+        if (!wantsSpeaker || !hasSpeaker || state.route == CallAudioState.ROUTE_SPEAKER) {
+            ConduitCallManager.markAudioReady(this)
+        } else if (!speakerRouteRequested) {
+            speakerRouteRequested = true
             setAudioRoute(CallAudioState.ROUTE_SPEAKER)
-        } else {
-            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            @Suppress("DEPRECATION")
-            audio.isSpeakerphoneOn = true
+        }
+    }
+
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        this.availableEndpoints = availableEndpoints
+        syncEndpoints()
+    }
+
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        reportedEndpoint = callEndpoint
+        syncEndpoints()
+    }
+
+    private fun syncEndpoints() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || ended || !answered) return
+        val speaker = availableEndpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_SPEAKER }
+        if (!wantsSpeaker) {
+            if (reportedEndpoint != null) ConduitCallManager.markAudioReady(this)
+            return
+        }
+        if (reportedEndpoint?.endpointType == CallEndpoint.TYPE_SPEAKER ||
+            (availableEndpoints.isNotEmpty() && speaker == null)
+        ) {
+            ConduitCallManager.markAudioReady(this)
+        } else if (speaker != null && !speakerRouteRequested) {
+            speakerRouteRequested = true
+            requestCallEndpointChange(speaker, context.mainExecutor, object : OutcomeReceiver<Void, CallEndpointException> {
+                override fun onResult(result: Void?) {
+                    ConduitCallManager.markAudioReady(this@ConduitCallConnection)
+                }
+
+                override fun onError(error: CallEndpointException) {
+                    Log.w("ConduitCalls", "couldn't switch call audio to speaker: ${error.message}")
+                    ConduitCallManager.markAudioReady(this@ConduitCallConnection)
+                }
+            })
         }
     }
 
     private fun finish(cause: DisconnectCause, cancelRinging: Boolean = true) {
         if (ended) return
-        ended = true
-        ConduitCallManager.unregister(ring.notificationId)
+        _finished.value = true
+        ConduitCallManager.clearAudio(this)
+        val wasCurrent = ConduitCallManager.unregister(this)
         setDisconnected(cause)
         destroy()
-        if (cancelRinging) IncomingCalls(context).cancelRinging(ring)
+        if (cancelRinging && wasCurrent) IncomingCalls(context).cancelRinging(ring)
     }
 
     private companion object {

@@ -212,8 +212,10 @@ class ChatViewModel(
         }
 
     /** Whether a stored/new chat has completed its initial resume/create. */
-    @Volatile
-    private var hasResumed = source == null
+    private val resumeResult = MutableStateFlow<Boolean?>(if (source == null) true else null)
+    private var hasResumed: Boolean
+        get() = resumeResult.value == true
+        set(value) { resumeResult.value = value }
 
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
     private var runningInboxCheckJob: Job? = null
@@ -427,6 +429,10 @@ class ChatViewModel(
 
     /** Waits for the initial open attempt, then reports whether this chat has opened successfully. */
     internal suspend fun awaitOpen(): Boolean = openedChat.await() || hasResumed
+
+    /** Wait through a dropped socket. An explicit not_found is terminal for the call. */
+    internal suspend fun awaitCallDestination(sessionId: String): Boolean =
+        sessionId in trackedSessionIds() && resumeResult.first { it != null } == true
 
     /** True when the chat has opened successfully, the socket is open, and a session id is ready for uploads. */
     internal fun canSendAttachmentsNow(): Boolean =
@@ -2934,8 +2940,11 @@ class ChatViewModel(
         } else {
             emptyList()
         }
-        return TapChat.resumeWithFallback(stored, alternates) { candidate ->
-            connection.resume(candidate, profile)
+        return try {
+            TapChat.resumeWithFallback(stored, alternates) { candidate -> connection.resume(candidate, profile) }
+        } catch (e: RpcError) {
+            if (TapChat.isNotFound(e)) resumeResult.compareAndSet(null, false)
+            throw e
         }
     }
 

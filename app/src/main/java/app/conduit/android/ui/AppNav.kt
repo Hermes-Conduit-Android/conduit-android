@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -31,7 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
-import app.conduit.android.calls.CallVoiceStart
+import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
@@ -159,6 +160,37 @@ fun AppNav(
     // (iOS routes a push's target to its conversation).
     val pendingTap by PushTapBus.pending.collectAsStateWithLifecycle()
     val currentRoute by nav.currentBackStackEntryAsState()
+    val answeredCall by ConduitCallManager.answeredCall.collectAsStateWithLifecycle()
+    var callEntryId by remember(answeredCall) { mutableStateOf<String?>(null) }
+    LaunchedEffect(answeredCall, currentRoute != null) {
+        val call = answeredCall ?: return@LaunchedEffect
+        val session = call.sessionId ?: return@LaunchedEffect
+        if (!call.isLive || currentRoute?.destination?.route == ROUTE_SIGNIN) {
+            ConduitCallManager.closeVoice(call)
+            return@LaunchedEffect
+        }
+        if (currentRoute == null) return@LaunchedEffect
+        val defaultProfile = connection.savedCredentials()?.profile
+        val targetProfile = ChatStoredRoute.profile(call.ring.profile) ?: defaultProfile
+        fun matchesCall(entry: NavBackStackEntry?): Boolean =
+            entry?.destination?.route == ROUTE_CHAT_STORED &&
+                entry.arguments?.getString(ARG_STORED) == session &&
+                (ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE)) ?: defaultProfile) == targetProfile
+        try {
+            if (!matchesCall(nav.currentBackStackEntry)) {
+                nav.navigate(ChatStoredRoute.build(Uri.encode(session), call.ring.profile)) { launchSingleTop = true }
+            }
+            callEntryId = nav.currentBackStackEntry?.takeIf(::matchesCall)?.id
+            if (callEntryId == null) ConduitCallManager.closeVoice(call)
+        } catch (_: IllegalArgumentException) {
+            ConduitCallManager.closeVoice(call)
+        }
+    }
+    LaunchedEffect(currentRoute?.id, callEntryId) {
+        if (callEntryId != null && nav.currentBackStackEntry?.id != callEntryId) {
+            answeredCall?.let(ConduitCallManager::closeVoice)
+        }
+    }
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
         val tap = pendingTap ?: return@LaunchedEffect
         if (currentRoute?.destination?.route == null || currentRoute?.destination?.route == ROUTE_SIGNIN) return@LaunchedEffect
@@ -166,9 +198,6 @@ fun AppNav(
         // A Reply's words outlive the tap: the chat's screen takes them once,
         // after it opens (iOS hands them to the chat its route opened).
         tap.reply?.let { ChatReplyHandoff.put(tap.sessionId, it) }
-        // A call answered on the phone: its chat opens its voice conversation
-        // once, and its close ends the call (iOS' answer opens voice).
-        if (tap.startVoice) CallVoiceStart.put(tap.sessionId, tap.callId)
         // Phone change notification tap: run a sync pass immediately so the confirmation card appears.
         if (tap.type == "phone.changes") {
             app.phoneSyncController.onPhoneChangesPush()
@@ -1074,7 +1103,7 @@ fun AppNav(
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
             val vm: ChatViewModel = viewModel(
-                key = "chat-$stored",
+                key = "chat-$stored:$chatProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forStored(
                         connection,
@@ -1099,6 +1128,7 @@ fun AppNav(
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
                 stored = stored,
+                answeredCall = answeredCall?.takeIf { callEntryId == entry.id },
             )
         }
 
@@ -1367,6 +1397,7 @@ private fun ChatRoute(
     botChatOpensWithWork: BotChatOpensWithWork?,
     onConsumeBotChatOpensWithWork: () -> Unit,
     onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
+    answeredCall: AnsweredCall? = null,
     stored: String? = null,
     takesShare: Boolean = false,
 ) {
@@ -1462,14 +1493,17 @@ private fun ChatRoute(
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
         ShareActionsBus.show()
     }
-    // A call answered on the phone waits for THIS chat (one about another chat
-    // never opens its voice here), taken once: a rotation or a recomposition
-    // doesn't start it again.
-    val waitingCalls by CallVoiceStart.pending.collectAsStateWithLifecycle()
-    var answeredCall by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(waitingCalls, stored) {
-        if (stored == null) return@LaunchedEffect
-        CallVoiceStart.take(stored)?.let { answeredCall = it.callId }
+    var readyCall by remember(answeredCall) { mutableStateOf<AnsweredCall?>(null) }
+    LaunchedEffect(answeredCall, viewModel) {
+        val call = answeredCall ?: return@LaunchedEffect
+        val session = call.sessionId ?: return@LaunchedEffect
+        val opened = viewModel.awaitCallDestination(session)
+        val sameDashboard = call.belongsTo(app.pushService.signedInDashboardId())
+        if (opened && call.isLive && sameDashboard) {
+            readyCall = call
+        } else {
+            ConduitCallManager.closeVoice(call)
+        }
     }
     val initialOpenWorkPanel = botChatOpensWithWork?.matches(
         targetProfile = viewModel.activeProfile,
@@ -1490,7 +1524,7 @@ private fun ChatRoute(
             onOpenChat = { targetStored, chatProfile ->
                 nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
             },
-            answeredCall = answeredCall,
+            answeredCall = readyCall,
             onOpenArtifacts = { ids, folder ->
                 nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
             },

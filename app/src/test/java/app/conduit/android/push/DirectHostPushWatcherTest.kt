@@ -541,11 +541,13 @@ class DirectHostPushWatcherTest {
             isSignedIn = { true },
             memory = DirectPollMemory(InMemoryPushStore()),
             onAlert = { announced += it },
+            dashboardIdProvider = { "origin" },
         )
 
         // No calls-settings gate and no active-profile limit: the test
         // call's own fetch, by name, dispatching the recorded ring.
         assertEquals(1, watcher.pollRingsOnce("conduit-chan"))
+        assertEquals("origin", announced.single().dashboardId)
         assertEquals(1, announced.size)
         assertEquals("conduit-chan", announced[0].profile)
 

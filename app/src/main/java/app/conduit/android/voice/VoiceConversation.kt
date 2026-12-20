@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.proto.ChatMessage
@@ -46,9 +47,12 @@ class VoiceConversationController(
     private val backend: () -> VoiceBackend?,
     private val chat: VoiceChatPort,
     private val words: () -> List<String> = { emptyList() },
+    private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
+    private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
+    private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val listener = VoiceListener(context, backend)
+    private val listener = VoiceListener(context, backend, preferCommunication)
     private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
 
     override var state: VoiceState by mutableStateOf(VoiceState.Idle)
@@ -76,6 +80,8 @@ class VoiceConversationController(
         private set
 
     private var watcherJob: Job? = null
+    private var audioReadyJob: Job? = null
+    private var listenAttempt = 0
     private var turnInFlight = false
     private var silences = 0
 
@@ -110,7 +116,7 @@ class VoiceConversationController(
         // A press while Hermes works waits for the reply (the iOS steer path is not ported).
         if (state == VoiceState.Thinking || state == VoiceState.Transcribing) return
         isPushToTalkHeld = true
-        pressedAt = System.currentTimeMillis()
+        pressedAt = now()
         isMicrophonePaused = false
         watcherJob?.cancel()
         watcherJob = null
@@ -129,13 +135,14 @@ class VoiceConversationController(
         if (!isPushToTalkHeld) return
         isPushToTalkHeld = false
         isListeningReady = false
-        if (send && System.currentTimeMillis() - pressedAt >= MINIMUM_HOLD_MS) {
-            level = 0f
+        level = 0f
+        if (send && now() - pressedAt >= MINIMUM_HOLD_MS && listener.isListening && listener.isManual) {
             state = VoiceState.Transcribing
             listener.finishManual()
         } else {
+            audioReadyJob?.cancel()
+            audioReadyJob = null
             listener.cancel()
-            level = 0f
             state = VoiceState.Idle
         }
     }
@@ -152,9 +159,30 @@ class VoiceConversationController(
 
     private fun startListening(at: String, manual: Boolean) {
         isListeningReady = false
+        audioReadyJob?.cancel()
+        audioReadyJob = null
+        val attempt = ++listenAttempt
         val engine = prefs.voiceMessageEngine()
         Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
-        listener.listen(engine, words(), manual = manual) { result -> handle(result, manual = manual) }
+        fun startCapture() {
+            listener.listen(engine, words(), manual = manual) { handle(it, manual) }
+        }
+        val waitForAudio = pendingCallAudio()
+        if (waitForAudio == null) {
+            startCapture()
+            return
+        }
+        audioReadyJob = scope.launch {
+            val canListen = waitForAudio()
+            if (attempt != listenAttempt || !isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
+            if (canListen) {
+                startCapture()
+            } else {
+                isPushToTalkHeld = false
+                level = 0f
+                state = VoiceState.Idle
+            }
+        }
     }
 
     private fun handle(result: VoiceListener.Result, manual: Boolean) {
@@ -281,6 +309,8 @@ class VoiceConversationController(
 
     /** Pauses microphone capture while keeping the voice session open. */
     override fun pauseMicrophone() {
+        audioReadyJob?.cancel()
+        audioReadyJob = null
         listener.cancel()
         level = 0f
         isListeningReady = false
@@ -298,6 +328,8 @@ class VoiceConversationController(
         isActive = false
         isListeningReady = false
         turnInFlight = false
+        audioReadyJob?.cancel()
+        audioReadyJob = null
         watcherJob?.cancel()
         watcherJob = null
         listener.cancel()

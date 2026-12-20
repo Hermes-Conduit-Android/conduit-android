@@ -9,8 +9,10 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A call from Hermes as a real Android call, ported from the CallKit half of
@@ -33,6 +35,21 @@ object ConduitCallManager {
 
     /** The calls ringing or on, by their notification id (the id a call's buttons share). */
     private val connections = HashMap<Int, ConduitCallConnection>()
+
+    private data class CallAudio(val connection: ConduitCallConnection, val pending: Boolean)
+    private val callAudio = MutableStateFlow<CallAudio?>(null)
+
+    /** Single-use in-process handoffs for the exported MainActivity. */
+    private val answerTokens = HashMap<String, AnsweredCall>()
+    private val _answeredCall = MutableStateFlow<AnsweredCall?>(null)
+    internal val answeredCall = _answeredCall.asStateFlow()
+
+    internal fun openVoice(call: AnsweredCall): Boolean =
+        call.isLive && _answeredCall.compareAndSet(null, call)
+
+    internal fun closeVoice(call: AnsweredCall) {
+        if (_answeredCall.compareAndSet(call, null)) call.close()
+    }
 
     @Volatile
     private var registered = false
@@ -64,38 +81,68 @@ object ConduitCallManager {
         }
     }
 
-    /** The notification's Answer on a real call: the connection answers, as the phone's own UI does. */
-    fun answer(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
-        connection.answerByUser()
-        return true
-    }
+    /** The exact ring a notification action refers to, if Telecom is still handling it. */
+    internal fun connectionFor(ring: IncomingCalls.Ring): ConduitCallConnection? =
+        live(ring.notificationId)?.takeIf { it.ring == ring }
 
-    /** The notification's Decline on a real call. */
-    fun decline(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
-        connection.declineByUser()
-        return true
-    }
-
-    /** Its 45 seconds ran out unanswered. */
-    fun missed(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
-        connection.missedByTimer()
-        return true
-    }
-
-    /** The voice conversation it answered ended: the call ends with it (iOS ends the `CXCall`). */
-    fun end(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
-        connection.endFromVoice()
-        return true
-    }
+    /** Whether a Hermes Telecom connection is currently registered (ringing or active). */
+    fun hasActiveTelecomCall(): Boolean =
+        synchronized(connections) { connections.isNotEmpty() }
 
     /** Whether a Hermes Telecom call or any other phone call is active. */
     fun hasActiveCall(context: Context? = null): Boolean =
-        synchronized(connections) { connections.isNotEmpty() } ||
+        hasActiveTelecomCall() ||
             (context != null && IncomingCalls(context).inCall())
+
+    internal fun hasAnsweredTelecomCall(): Boolean = callAudio.value != null
+
+    internal fun markAudioPending(connection: ConduitCallConnection) {
+        callAudio.value = CallAudio(connection, pending = true)
+    }
+
+    internal fun markAudioReady(connection: ConduitCallConnection) {
+        callAudio.update { if (it?.connection === connection && it.pending) it.copy(pending = false) else it }
+    }
+
+    internal fun clearAudio(connection: ConduitCallConnection) {
+        callAudio.update { if (it?.connection === connection) null else it }
+    }
+
+    internal fun issueAnsweredCallToken(call: AnsweredCall): String {
+        val token = java.util.UUID.randomUUID().toString()
+        synchronized(answerTokens) {
+            val cutoff = android.os.SystemClock.elapsedRealtime() - CallPlan.UNANSWERED_AFTER_MILLIS
+            answerTokens.values.removeAll { it.issuedAt < cutoff || !it.isLive }
+            answerTokens[token] = call
+        }
+        return token
+    }
+
+    internal fun consumeAnsweredCallToken(context: Context, token: String?): AnsweredCall? {
+        val call = synchronized(answerTokens) { answerTokens.remove(token) } ?: return null
+        val connection = call.connection
+        val current = if (connection != null) {
+            !connection.finished.value && live(call.ring.notificationId) === connection
+        } else {
+            call.ringKey?.let { IncomingCalls(context).ringingSince(call.ring.notificationId, it) } != null
+        }
+        return call.takeIf { current }
+    }
+
+    /**
+     * Captures the pending route at the start of a listen attempt. A timeout
+     * lets this same call continue. Replacement or disconnect abandons the attempt.
+     */
+    internal fun pendingAudioWait(timeoutMs: Long = AUDIO_READY_TIMEOUT_MS): (suspend () -> Boolean)? {
+        val pending = callAudio.value?.takeIf { it.pending } ?: return null
+        return {
+            withTimeoutOrNull(timeoutMs) { callAudio.first { it != pending } }
+                ?: markAudioReady(pending.connection)
+            callAudio.value?.connection === pending.connection && !pending.connection.finished.value
+        }
+    }
+
+    private const val AUDIO_READY_TIMEOUT_MS = 1_500L
 
     private fun live(callId: Int): ConduitCallConnection? = synchronized(connections) { connections[callId] }
 
@@ -103,8 +150,9 @@ object ConduitCallManager {
         synchronized(connections) { connections[callId] = connection }
     }
 
-    internal fun unregister(callId: Int) {
-        synchronized(connections) { connections.remove(callId) }
+    internal fun unregister(connection: ConduitCallConnection): Boolean {
+        _answeredCall.value?.takeIf { it.connection === connection }?.let(::closeVoice)
+        return synchronized(connections) { connections.remove(connection.ring.notificationId, connection) }
     }
 
     private fun phoneAccountHandle(context: Context): PhoneAccountHandle =
@@ -125,35 +173,23 @@ object ConduitCallManager {
     }
 }
 
-/**
- * A call this phone answered through [ConduitCallManager], held until its
- * chat's screen is composed: the voice conversation opens there once, then
- * ends the call on close (iOS keeps the CallKit call for as long as the voice
- * conversation runs). Kept here rather than on the tap because the chat may
- * already be on screen, where the tap only has to wake it.
- */
-object CallVoiceStart {
+/** One accepted answer, shared by its launch, voice sheet and window lifetime. */
+class AnsweredCall internal constructor(
+    internal val ring: IncomingCalls.Ring,
+    internal val ringKey: String?,
+    internal val connection: ConduitCallConnection?,
+) {
+    internal val issuedAt = android.os.SystemClock.elapsedRealtime()
+    internal fun belongsTo(dashboardId: String?) = !dashboardId.isNullOrBlank() && ring.dashboardId == dashboardId
 
-    private val lock = Any()
-    private val _pending = MutableStateFlow<Map<String, Int?>>(emptyMap())
+    internal val sessionId = ring.sessionId?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** The answered calls still waiting for a chat, by its stored id. */
-    val pending: StateFlow<Map<String, Int?>> = _pending.asStateFlow()
+    private val _closed = MutableStateFlow(false)
+    internal val closed = _closed.asStateFlow()
+    internal val isLive get() = !closed.value && connection?.finished?.value != true
 
-    /** [callId] is null for a call with no Telecom connection to end (ringing through the notification). */
-    fun put(sessionId: String, callId: Int?) {
-        if (sessionId.isBlank()) return
-        synchronized(lock) { _pending.value = _pending.value + (sessionId to callId) }
+    internal fun close() {
+        _closed.value = true
+        connection?.endFromVoice()
     }
-
-    /** Takes the call waiting for [sessionId], once; null when nothing waits. */
-    fun take(sessionId: String): Pending? = synchronized(lock) {
-        if (!_pending.value.containsKey(sessionId)) return null
-        val callId = _pending.value[sessionId]
-        _pending.value = _pending.value - sessionId
-        Pending(callId)
-    }
-
-    /** An answered call: [callId] null when there is no connection to end. */
-    data class Pending(val callId: Int?)
 }

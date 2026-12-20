@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.conduit.android.ConduitApp
+import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.tr
 import app.conduit.android.launch.PendingScreenshot
@@ -282,6 +283,7 @@ fun VoiceConversationSheet(
     onDiscardScreenshot: (() -> Unit)? = null,
     onOpenScreenshot: ((Attachment) -> Unit)? = null,
     onMoveScreenshotToNewChat: (() -> Unit)? = null,
+    answeredCall: AnsweredCall? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
@@ -308,9 +310,20 @@ fun VoiceConversationSheet(
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
     val latestClose = rememberUpdatedState(onClose)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) controller.start() else latestClose.value()
+        if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
     }
+    LaunchedEffect(controller, answeredCall) {
+        if (answeredCall != null) {
+            answeredCall.closed.first { it }
+            controller.close()
+        }
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(controller) {
+        if (answeredCall != null) {
+            lifecycle.currentStateFlow.first { it == androidx.lifecycle.Lifecycle.State.RESUMED }
+            if (!answeredCall.isLive) return@LaunchedEffect
+        }
         val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (ok) controller.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
     }

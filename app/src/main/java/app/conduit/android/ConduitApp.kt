@@ -780,6 +780,7 @@ class ConduitApp : Application() {
         }
         directPushWatcher = DirectHostPushWatcher(
             dashboard = pushDashboard,
+            dashboardIdProvider = { pushService.signedInDashboardId() },
             activeProfile = activeProfile,
             isSignedIn = isSignedIn,
             memory = directPollMemory,

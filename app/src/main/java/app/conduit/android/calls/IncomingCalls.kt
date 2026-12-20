@@ -39,8 +39,8 @@ import app.conduit.android.push.PushNotifier
  *   full-screen intent) and runs the call's audio. iOS' CallKit is the
  *   system's provider instead, so it draws the ring itself.
  * - Where the phone won't take a self-managed call (no permission, a refused
- *   registration, another call), the notification rings the call as it did
- *   before, and Answer only opens the chat.
+ *   registration, another call), the notification rings the call and Answer
+ *   still opens the chat and starts its voice conversation.
  * - Do Not Disturb follows the notification channel, as a Focus does on iOS.
  */
 class IncomingCalls(private val context: Context, private val prefs: HermesCallPrefs = HermesCallPrefs(context)) {
@@ -178,6 +178,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
     fun showRingingUi(ring: Ring, viaTelecom: Boolean = false) {
         val channel = ensureRingChannel(prefs.ringtoneFor(ring.profile))
         val id = ring.notificationId
+        val ringKey = java.util.UUID.randomUUID().toString()
         val caller = Person.Builder().setName(ring.botName).setImportant(true).build()
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
@@ -186,28 +187,18 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
         // call's Answer, on a Telecom call, is the connection's.
         val answer = when {
             viaTelecom -> PendingIntent.getBroadcast(
-                context, id + 1,
-                ring.toIntent(Intent(context, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_ANSWER)),
-                pendingFlags,
+                context, id + 1, actionIntent(ring, ringKey, CallActionReceiver.ACTION_ANSWER), pendingFlags,
             )
-            ring.isTest -> PendingIntent.getBroadcast(context, id + 1, answerIntent(ring), pendingFlags)
-            else -> PendingIntent.getActivity(context, id + 1, answerIntent(ring), pendingFlags)
-        }
-        // A full-screen intent must be an activity, and a CallStyle notification
-        // needs one: a test call's Answer is a broadcast, and a Telecom call's
-        // Answer is a broadcast too, so theirs is the app at the call's chat.
-        val fullScreen = if (viaTelecom || ring.isTest) {
-            PendingIntent.getActivity(
-                context, id + 6, chatIntent(ring),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ring.isTest -> PendingIntent.getBroadcast(
+                context, id + 1, actionIntent(ring, ringKey, CallActionReceiver.ACTION_TEST_ANSWER), pendingFlags,
             )
-        } else {
-            answer
+            else -> PendingIntent.getActivity(context, id + 1, answerIntent(ring, ringKey), pendingFlags)
         }
+        val fullScreen = PendingIntent.getActivity(
+            context, id + 6, activityIntent().setAction(ACTION_SHOW_RING), pendingFlags,
+        )
         val decline = PendingIntent.getBroadcast(
-            context, id + 2,
-            ring.toIntent(Intent(context, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_DECLINE)),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            context, id + 2, actionIntent(ring, ringKey, CallActionReceiver.ACTION_DECLINE), pendingFlags,
         )
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
@@ -220,6 +211,10 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             .setAutoCancel(false)
             .setWhen(System.currentTimeMillis())
             .setContentIntent(answer)
+            .addExtras(Bundle().apply {
+                putString(EXTRA_RING_KEY, ringKey)
+                putLong(EXTRA_RING_START, android.os.SystemClock.elapsedRealtime())
+            })
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
             .addPerson(caller)
             .setFullScreenIntent(fullScreen, true)
@@ -232,8 +227,8 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             Log.w("ConduitCalls", "the system refused a call's notification", e)
             return // A notification the system won't post must not crash the push.
         }
-        schedule(ring, CallActionReceiver.ACTION_TIMEOUT, CallPlan.UNANSWERED_AFTER_MILLIS, id + 3)
-        prefs.autoAnswer(ring.profile).delayMillis?.let { schedule(ring, CallActionReceiver.ACTION_AUTO_ANSWER, it, id + 4) }
+        schedule(ring, ringKey, CallActionReceiver.ACTION_TIMEOUT, CallPlan.UNANSWERED_AFTER_MILLIS, id + 3)
+        prefs.autoAnswer(ring.profile).delayMillis?.let { scheduleAutoAnswer(ring, ringKey, it) }
     }
 
     /** Takes a call's ringing notification down (a Telecom connection answered or ended it). */
@@ -241,29 +236,29 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
         NotificationManagerCompat.from(context).cancel(ring.notificationId)
     }
 
-    /** The app at the call's chat, without answering it. */
-    private fun chatIntent(ring: Ring): Intent = Intent(context, MainActivity::class.java).apply {
+    private fun activityIntent() = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        ring.sessionId?.takeIf { !ring.isTest }?.let { putExtra(PushNotifier.EXTRA_SESSION_ID, it) }
-        ring.profile?.let { putExtra(PushNotifier.EXTRA_PROFILE, it) }
     }
 
-    /**
-     * Opens the call's chat; a test call has no chat, so its Answer is a quiet
-     * "calls work". [startVoice] starts the call's voice conversation once the
-     * chat is on screen (iOS' answer opens voice in the call's chat).
-     */
-    fun answerIntent(ring: Ring, startVoice: Boolean = false): Intent =
-        if (ring.isTest) {
-            ring.toIntent(Intent(context, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_TEST_ANSWER))
-        } else {
-            chatIntent(ring).apply {
-                // MainActivity takes the ringing notification down once it opens the chat.
-                putExtra(EXTRA_ANSWERED_CALL_NOTIFICATION, ring.notificationId)
-                putExtra(EXTRA_ANSWER_SPEAKER, prefs.startsOnSpeaker)
-                if (startVoice) putExtra(EXTRA_START_VOICE, true)
-            }
+    /** The direct activity launch for a real Answer, with a single-use handoff. */
+    internal fun answerIntent(ring: Ring, ringKey: String? = null, connection: ConduitCallConnection? = null): Intent =
+        activityIntent().setAction(ACTION_OPEN_ANSWERED_CALL).apply {
+            putExtra(EXTRA_ANSWER_TOKEN, ConduitCallManager.issueAnsweredCallToken(AnsweredCall(ring, ringKey, connection)))
         }
+
+    internal fun scheduleAutoAnswer(ring: Ring, ringKey: String, delay: Long) =
+        schedule(ring, ringKey, CallActionReceiver.ACTION_AUTO_ANSWER, delay, ring.notificationId + 4)
+
+    internal fun ringingSince(notificationId: Int, ringKey: String): Long? =
+        notifications.activeNotifications.firstOrNull {
+            it.id == notificationId && it.tag == null && it.notification.extras.getString(EXTRA_RING_KEY) == ringKey
+        }?.notification?.extras?.getLong(EXTRA_RING_START)
+
+    private val notifications get() = context.getSystemService(NotificationManager::class.java)
+
+    private fun actionIntent(ring: Ring, ringKey: String, action: String): Intent =
+        ring.toIntent(Intent(context, CallActionReceiver::class.java).setAction(action))
+            .putExtra(EXTRA_RING_KEY, ringKey)
 
     /** "Missed call from Hermes", with Call Back and Open Chat (iOS missed-call notification). */
     fun postMissed(ring: Ring) {
@@ -275,7 +270,6 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 ring.sessionId?.takeIf { !ring.isTest }?.let { putExtra(PushNotifier.EXTRA_SESSION_ID, it) }
                 ring.profile?.let { putExtra(PushNotifier.EXTRA_PROFILE, it) }
-                putExtra(EXTRA_ANSWERED_CALL_NOTIFICATION, id)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -312,14 +306,14 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
     /** Tells the host a call went unanswered, so Hermes hears it in that chat's next turn. */
     fun reportMissed(ring: Ring) = CallActionReceiver.report(context, ring, app.conduit.android.proto.HermesCallOutcome.Missed)
 
-    private fun schedule(ring: Ring, action: String, afterMillis: Long, requestCode: Int) {
+    private fun schedule(ring: Ring, ringKey: String, action: String, afterMillis: Long, requestCode: Int) {
         val alarms = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pending = PendingIntent.getBroadcast(
             context, requestCode,
-            ring.toIntent(Intent(context, CallActionReceiver::class.java).setAction(action)),
+            actionIntent(ring, ringKey, action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + afterMillis, pending)
+        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + afterMillis, pending)
     }
 
     /**
@@ -373,14 +367,11 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
     companion object {
         const val MISSED_CHANNEL = "calls-missed"
 
-        /** Set on MainActivity's intent: the ringing notification to take down once the chat opens. */
-        const val EXTRA_ANSWERED_CALL_NOTIFICATION = "app.conduit.android.call.answered_notification"
-
-        /** Set with it: this phone starts answered calls on the speaker (the connection's route). */
-        const val EXTRA_ANSWER_SPEAKER = "app.conduit.android.call.answer_speaker"
-
-        /** Set on the chat an answered call opened: start its voice conversation once, there (iOS' answer opens voice). */
-        const val EXTRA_START_VOICE = "app.conduit.android.call.start_voice"
+        internal const val ACTION_SHOW_RING = "app.conduit.android.call.SHOW_RING"
+        internal const val ACTION_OPEN_ANSWERED_CALL = "app.conduit.android.call.OPEN_ANSWERED_CALL"
+        private const val EXTRA_RING_START = "app.conduit.android.call.ring_start"
+        internal const val EXTRA_RING_KEY = "app.conduit.android.call.ring_key"
+        internal const val EXTRA_ANSWER_TOKEN = "app.conduit.android.call.answer_token"
 
         /** The ring channel's id for a tone; null (the phone's default) is `calls-default`. */
         fun ringChannelId(tone: String?): String = if (tone == null) "calls-default" else "calls-" + Integer.toHexString(tone.hashCode())

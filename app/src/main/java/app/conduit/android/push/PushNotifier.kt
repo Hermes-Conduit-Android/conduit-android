@@ -34,10 +34,6 @@ data class PushTap(
     val profile: String?,
     /** A Reply's words to send once that chat opens (iOS issue 3607); null for a plain tap. */
     val reply: String? = null,
-    /** A call from Hermes this phone answered: open the chat's voice conversation too (iOS' answer opens voice). */
-    val startVoice: Boolean = false,
-    /** That call's notification id, the connection to end when its voice screen closes; null without one. */
-    val callId: Int? = null,
     /** The push's type (`response.ready`, `pulse.*`, `room.invite`, `feed.report`, etc.), when routing carried one. */
     val type: String? = null,
     /** The durable conversation id the payload explicitly carried (`stored_session_id`/`session_key`). */
@@ -65,7 +61,7 @@ data class PushTap(
      * call. The caller still checks the tap's chat is Pulse's home chat.
      */
     val mightOpenPulseScreen: Boolean
-        get() = type == "response.ready" && reply == null && !startVoice && !hasDecision && !hasCall
+        get() = type == "response.ready" && reply == null && !hasDecision && !hasCall
 
     /** Whether this tap is a reply from Pulse's own chat, which opens the Pulse screen where it is a card. */
     fun isPulseHomeReply(homeChatId: String?, homeProfile: String?): Boolean {
@@ -600,6 +596,7 @@ class PushNotifier(
         val formatted = formatDirectAlert(alert, detail)
         val routing = buildJsonObject {
             put("type", alert.type)
+            if (alert.type == "call.requested") alert.dashboardId?.let { put("dashboard_id", it) }
             alert.sessionId?.let { put("session_id", it) }
             alert.durableSessionId?.let { put("stored_session_id", it) }
             alert.profile?.let { put("profile", it) }

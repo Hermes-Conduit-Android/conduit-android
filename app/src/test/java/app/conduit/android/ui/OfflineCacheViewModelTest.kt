@@ -5,16 +5,20 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.RpcError
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -151,6 +155,28 @@ class OfflineCacheViewModelTest {
 
         assertEquals(cached, vm.state.value.messages)
         assertTrue(vm.state.value.error != null)
+    }
+
+    @Test
+    fun `answered voice waits through transient resume failure for the matching chat`() = runTest {
+        val conn = connection().apply { resumeError = RuntimeException("offline") }
+        cache.saveTranscript("https://dash.example", "default", "s1", listOf(message("a1", "cached")))
+        val vm = ChatViewModel.forStored(conn, "s1", cache, dispatcher)
+        val destination = async(start = CoroutineStart.UNDISPATCHED) { vm.awaitCallDestination("s1") }
+        runCurrent()
+        assertFalse(vm.loading.value)
+        assertFalse(destination.isCompleted)
+        assertFalse(vm.awaitCallDestination("unrelated"))
+        conn.resumeError = null
+        conn.emitReconnected()
+        assertTrue(destination.await())
+        assertTrue(vm.awaitCallDestination("live-s1"))
+    }
+
+    @Test
+    fun `an explicit not-found chat cannot be the voice destination`() = runTest {
+        val conn = connection().apply { resumeError = RpcError(-32000, "not_found", null) }
+        assertFalse(ChatViewModel.forStored(conn, "s1", cache, dispatcher).awaitCallDestination("s1"))
     }
 
     @Test

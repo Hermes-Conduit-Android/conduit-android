@@ -1,13 +1,12 @@
 package app.conduit.android.calls
 
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
-import androidx.core.app.NotificationManagerCompat
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.data.HermesCallsApi
 import app.conduit.android.proto.HermesCallOutcome
 import app.conduit.android.proto.HermesCallOutcomeReport
@@ -29,46 +28,50 @@ class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ring = IncomingCalls.Ring.fromIntent(intent)
         val calls = IncomingCalls(context)
+        val ringKey = intent.getStringExtra(IncomingCalls.EXTRA_RING_KEY) ?: return
+        val since = calls.ringingSince(ring.notificationId, ringKey) ?: return
+        val connection = ConduitCallManager.connectionFor(ring)
         when (intent.action) {
-            ACTION_ANSWER -> {
-                // A real call answers through its connection, which opens the
-                // chat and its voice; a call whose connection is gone opens the
-                // chat as before, so a button never does nothing.
-                if (ConduitCallManager.answer(ring.notificationId)) return
-                if (ring.isTest) testAnswered(context, ring) else openChat(context, ring)
+            ACTION_ANSWER, ACTION_AUTO_ANSWER -> {
+                if (intent.action == ACTION_AUTO_ANSWER) {
+                    val delay = HermesCallPrefs(context).autoAnswer(ring.profile).delayMillis ?: return
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - since
+                    if (elapsed >= CallPlan.UNANSWERED_AFTER_MILLIS) return
+                    if (elapsed < delay) return calls.scheduleAutoAnswer(ring, ringKey, delay - elapsed)
+                }
+                when {
+                    connection != null -> connection.answerByUser()
+                    ring.isTest -> testAnswered(context, ring)
+                    else -> openChat(context, ring, ringKey)
+                }
             }
             ACTION_DECLINE -> {
-                if (ConduitCallManager.decline(ring.notificationId)) return
-                NotificationManagerCompat.from(context).cancel(ring.notificationId)
+                if (connection != null) {
+                    connection.declineByUser()
+                    return
+                }
+                calls.cancelRinging(ring)
                 report(context, ring, HermesCallOutcome.Declined)
             }
             ACTION_TIMEOUT -> {
-                // Answered or declined already: its notification is gone and nothing is left to do.
-                if (!isRinging(context, ring.notificationId)) return
-                if (ConduitCallManager.missed(ring.notificationId)) return
-                NotificationManagerCompat.from(context).cancel(ring.notificationId)
+                if (connection != null) {
+                    connection.missedByTimer()
+                    return
+                }
+                calls.cancelRinging(ring)
                 calls.postMissed(ring)
                 report(context, ring, HermesCallOutcome.Missed)
-            }
-            ACTION_AUTO_ANSWER -> {
-                if (!isRinging(context, ring.notificationId)) return
-                if (ConduitCallManager.answer(ring.notificationId)) return
-                if (ring.isTest) {
-                    testAnswered(context, ring)
-                } else {
-                    openChat(context, ring)
-                }
             }
             ACTION_TEST_ANSWER -> testAnswered(context, ring)
         }
     }
 
     /** Opens an answered call's chat (iOS' Talk button). */
-    private fun openChat(context: Context, ring: IncomingCalls.Ring) {
+    private fun openChat(context: Context, ring: IncomingCalls.Ring, ringKey: String) {
         // Android may refuse to open an app from the background; the call
         // then keeps ringing until it is answered by hand.
         try {
-            context.startActivity(IncomingCalls(context).answerIntent(ring))
+            context.startActivity(IncomingCalls(context).answerIntent(ring, ringKey))
         } catch (t: Throwable) {
             Log.w("ConduitCalls", "couldn't answer a call automatically", t)
         }
@@ -83,14 +86,9 @@ class CallActionReceiver : BroadcastReceiver() {
 
         private const val REPORT_TIMEOUT_MS = 20_000L
 
-        private fun isRinging(context: Context, notificationId: Int): Boolean {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            return manager.activeNotifications.any { it.id == notificationId }
-        }
-
         /** "Answered, the call says calls work and hangs up" (iOS test call). */
         fun testAnswered(context: Context, ring: IncomingCalls.Ring) {
-            NotificationManagerCompat.from(context).cancel(ring.notificationId)
+            IncomingCalls(context).cancelRinging(ring)
             Toast.makeText(context, "Calls work. Hermes can ring this phone.", Toast.LENGTH_LONG).show()
         }
 
