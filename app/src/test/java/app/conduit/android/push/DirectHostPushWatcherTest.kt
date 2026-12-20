@@ -2342,4 +2342,37 @@ class DirectHostPushWatcherTest {
             watcher.stop()
         }
     }
+
+    @Test
+    fun `pollOnce refreshes capabilities once and reports all polled profiles and errors`() = runBlocking {
+        var capChecks = 0
+        var failWaiting = true
+        var failCalls = false
+        val sweeps = mutableListOf<Triple<List<String>, Boolean, String?>>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, profile, _, _ ->
+                if (failWaiting && profile == "chloe-fitness" && path == DirectHostPushWatcher.WAITING_PATH) throw DashboardHttpException(500, "boom")
+                json("""{"waiting":[],"questions":[],"replies":[],"now":100,"cards":[]}""")
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            callsAllowed = { true },
+            callsStatus = { profile ->
+                if (failCalls && profile == "chloe-fitness") throw DashboardHttpException(502, "bad gateway")
+                HermesCallsStatus(paired = true, settings = HermesCallSettings(enabled = false))
+            },
+            ringProfiles = { listOf("default", "chloe-fitness") }, ensureCapabilities = { capChecks++ },
+            onSweepStatus = { profiles, _, ok, err -> sweeps += Triple(profiles, ok, err) },
+        )
+        watcher.pollOnce()
+        assertEquals(Triple(listOf("default", "chloe-fitness"), true, "chloe-fitness /api/plugins/conduit_push/waiting: HTTP 500"), sweeps.single())
+        failWaiting = false
+        failCalls = true
+        watcher.resetBackoff()
+        watcher.pollOnce()
+        assertEquals(2, capChecks)
+        assertEquals(Triple(listOf("default", "chloe-fitness"), true, "chloe-fitness /api/plugins/conduit_push/calls: HTTP 502"), sweeps.last())
+        failCalls = false
+        watcher.pollOnce()
+        assertEquals(Triple(listOf("default", "chloe-fitness"), true, null), sweeps.last())
+    }
 }

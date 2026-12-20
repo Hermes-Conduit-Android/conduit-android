@@ -732,16 +732,6 @@ class ConduitApp : Application() {
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
             connection.dashboardPluginRequest(method, path, profile, query, body)
         }
-        val workstreamsDashboard = DashboardRequest { method, path, profile, query, body ->
-            connection.dashboardPluginRequest(
-                method = method,
-                path = path,
-                profile = profile,
-                query = query,
-                body = body,
-                useConduitProfileParam = connection.usesConduitProfileParam,
-            )
-        }
         connection.onBotRosterLoaded = { snapshot ->
             val dashboardUrl = currentDashboardScope()
             if (dashboardUrl.isNotEmpty()) {
@@ -842,7 +832,13 @@ class ConduitApp : Application() {
                     pushStore.directPulseHomeChats = (pushStore.directPulseHomeChats - scope) + (scope to homeChatId)
                 }
             },
-            workstreamsDashboard = workstreamsDashboard,
+            workstreamsDashboard = pushDashboard,
+            ensureCapabilities = {
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    connection.refreshPluginCapabilities()
+                }
+            },
+            onSweepStatus = { profiles, dispatched, ok, error -> DiagLog.noteDirectSweep(profiles, dispatched, ok, error) },
         )
         directWebSocketBridge = DirectWebSocketBridge(
             events = connection.events,
@@ -934,6 +930,7 @@ class ConduitApp : Application() {
         connection.onSignedIn = {
             syncOutboxSchedule()
             syncHealthSchedule()
+            syncDirectNotificationRuntime()
             if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
         }
         connection.onDashboardChanged = {
@@ -1168,7 +1165,9 @@ class ConduitApp : Application() {
      */
     private fun syncDirectNotificationRuntime(checkNow: Boolean = false) {
         val signedIn = connection.savedCredentials() != null || credentialStore.load() != null
-        if (!pushService.shouldRunDirectWatcher() || !signedIn) {
+        val armed = pushService.shouldRunDirectWatcher() && signedIn
+        DiagLog.setDirectArmed(armed)
+        if (!armed) {
             directPushWatcher.stop()
             directWebSocketBridge.stop()
             directPushWatcher.clearReplyCursors()

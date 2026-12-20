@@ -479,7 +479,7 @@ fun PairingScreen(
                 trailing = {
                     if (state.isRegistered) {
                         ConduitAccentButton(
-                            label = if (state.pairing) tr("Pairing…") else tr("Pair"),
+                            label = if (state.pairing) tr("Pairing…") else tr("Pair all bots"),
                             icon = Icons.Rounded.Add,
                             style = AccentButtonStyle.TONAL,
                             enabled = !state.pairDisabled,
@@ -1043,7 +1043,7 @@ private fun E2EEStatusContent(
                 if (state.activeTransport == ActivePushTransport.DIRECT) {
                     tr("Direct Connection fetches alerts over your encrypted dashboard session. Relay E2EE keys are provisioned automatically if you pair with a push relay.")
                 } else {
-                    tr("Sealed push encryption keys are provisioned automatically when you pair this phone with your Hermes profile.")
+                    tr("Sealed push encryption keys are provisioned automatically when you pair this phone with your Hermes bots.")
                 },
             )
         }
@@ -1092,7 +1092,11 @@ private fun PairedGatewaysContent(
                 SettingsNoticeBanner(message = error, isError = true)
             } else {
                 SettingsNoticeBanner(
-                    message = trf("Paired. Notifications and calls from %s now come to this phone.", profile),
+                    message = if (state.activeTransport == ActivePushTransport.DIRECT) {
+                        tr("Paired for all bots on this host. Notifications and calls now come to this phone over Direct Connection.")
+                    } else {
+                        tr("Paired all bots. Notifications and calls now come to this phone.")
+                    },
                     isPositive = true,
                 )
             }
@@ -1140,7 +1144,7 @@ private fun PairedGatewaysContent(
                     if (state.activeTransport == ActivePushTransport.DIRECT && state.isRegistered) {
                         tr("Direct Connection is active — no relay gateway pairing is required. Expand Advanced below if you want to pair with a push relay.")
                     } else {
-                        tr("No paired gateways yet. Pair your active profile to receive encrypted push alerts and incoming calls.")
+                        tr("No paired gateways yet. Pair all bots to receive encrypted push alerts and incoming calls.")
                     },
                 )
             }

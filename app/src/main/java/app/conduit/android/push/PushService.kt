@@ -631,9 +631,9 @@ class PushService(
      *
      * Under Direct Connection (no relay registration, under `AUTO` or
      * `DIRECT`) there is no code to claim and nothing is written host-side:
-     * pairing only arms Direct polling, which is app-local state (the
-     * watcher then polls the signed-in profile). Calls settings therefore
-     * treat Direct-armed as paired alongside the host's own paired flag.
+     * pairing arms Direct polling globally, which is app-local state (the
+     * watcher then polls every profile on the signed-in host). Calls settings
+     * therefore treat Direct-armed as paired alongside the host's own paired flag.
      */
     override suspend fun pair(profile: String) {
         val registration = store.registration

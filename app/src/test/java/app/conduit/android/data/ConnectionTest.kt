@@ -3933,6 +3933,35 @@ class ConnectionTest {
         assertEquals(StreamEvent.SessionRuntime("live-1", "claude-opus-4", "anthropic", "high", fromUsage = false), collected.filterIsInstance<StreamEvent.SessionRuntime>().single())
     }
 
+    @Test
+    fun `refreshPluginCapabilities updates on locked cold wake and dashboardPluginRequest honors dashboard-profiles`() = runBlocking {
+        // Saved credentials on disk without resumeSaved (e.g. cold background wake while biometric-locked).
+        store.save(tokenCreds())
+        val conn = connection()
+        server.enqueue(MockResponse().setBody("""{"ok":true,"version":"0.297.0","capabilities":["dashboard-profiles"]}"""))
+        server.enqueue(MockResponse().setBody("""{"waiting":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"waiting":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"sessions":[]}"""))
+
+        val caps = conn.refreshPluginCapabilities()
+        assertTrue(caps.usesConduitProfileParam)
+        assertTrue(conn.usesConduitProfileParam)
+
+        conn.dashboardPluginRequest("GET", "/api/plugins/conduit_push/waiting", "chloe-fitness")
+        conn.dashboardPluginRequest("GET", "/api/plugins/conduit_push/waiting", "default")
+        conn.dashboardPluginRequest("GET", "/api/profiles/sessions", "chloe-fitness")
+
+        assertEquals("/api/plugins/conduit_push/capabilities", server.takeRequest().path)
+        assertEquals("/api/plugins/conduit_push/waiting?conduit_profile=chloe-fitness", server.takeRequest().path)
+        assertEquals("/api/plugins/conduit_push/waiting", server.takeRequest().path)
+        assertEquals("/api/profiles/sessions?profile=chloe-fitness", server.takeRequest().path)
+
+        // After signOut, refreshPluginCapabilities is a no-op and clears capabilities.
+        conn.signOut()
+        assertFalse(conn.usesConduitProfileParam)
+        assertEquals(NotifierPluginCapabilities.State.Unknown, conn.refreshPluginCapabilities().state)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }
