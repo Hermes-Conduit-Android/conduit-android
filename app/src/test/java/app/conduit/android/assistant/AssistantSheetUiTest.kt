@@ -333,7 +333,7 @@ class AssistantSheetUiTest {
                     dictationPhase = AssistantDictationPhase.Listening,
                     isListeningReady = true,
                     reduceMotion = true,
-                    phoneChangePrompt = timerPrompt,
+                    phoneChangeBatch = listOf(timerPrompt),
                     phoneChangeWaiting = 2,
                 ),
                 actions = AssistantStageActions(onAnswerPhoneChange = { answers += it }),
@@ -411,7 +411,7 @@ class AssistantSheetUiTest {
                     chatState = ChatState(busy = true),
                     reduceMotion = true,
                     draft = draft,
-                    phoneChangePrompt = timerPrompt,
+                    phoneChangeBatch = listOf(timerPrompt),
                     phoneChangeWaiting = 1,
                 ),
                 actions = AssistantStageActions(
@@ -449,7 +449,7 @@ class AssistantSheetUiTest {
                     headerTitle = "Hermes",
                     lockScreenMode = true,
                     reduceMotion = true,
-                    phoneChangePrompt = timerPrompt,
+                    phoneChangeBatch = listOf(timerPrompt),
                 ),
             )
         }

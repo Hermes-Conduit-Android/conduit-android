@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -65,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -364,6 +367,43 @@ fun PhoneSettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (draft.reminders || ui.reminders.isNotEmpty()) item(key = "phone-saved-reminders") {
+                SectionCard(title = tr("Saved reminders")) {
+                    if (ui.reminders.isEmpty()) {
+                        Text(
+                            tr("Reminders Hermes adds stay inside Conduit and appear here, not in another app."),
+                            style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary,
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        )
+                    } else ui.reminders.forEachIndexed { i, r ->
+                        if (i > 0) ConduitHairlineDivider()
+                        PhoneServiceListRow(
+                            title = r.title,
+                            subtitle = listOfNotNull(if (r.completed) tr("Done") else null, r.dueText?.takeIf { it.isNotBlank() }, r.notes?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null },
+                            stackForLargeText = true,
+                            trailing = {
+                                SmallServiceIconButton(
+                                    if (r.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    if (r.completed) tr("Reopen") else tr("Mark done"),
+                                    if (r.completed) ConduitColors.Success else ConduitColors.TextSecondary,
+                                ) {
+                                    Haptics.selection(view)
+                                    if (!controller.setReminderCompleted(r.sharedId, !r.completed)) {
+                                        Toast.makeText(context, tr("Couldn't save reminder change."), Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                SmallServiceIconButton(Icons.Rounded.Delete, tr("Delete"), ConduitColors.Destructive) {
+                                    Haptics.selection(view)
+                                    if (!controller.deleteReminder(r.sharedId)) {
+                                        Toast.makeText(context, tr("Couldn't save reminder change."), Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -687,19 +727,31 @@ private fun PhoneServiceListRow(
     subtitle: String? = null,
     note: String? = null,
     noteColor: Color = ConduitColors.TextSecondary,
+    stackForLargeText: Boolean = false,
     trailing: @Composable RowScope.() -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = noteColor, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val stack = stackForLargeText && LocalDensity.current.fontScale >= 1.35f
+    val titleMaxLines = if (stackForLargeText) Int.MAX_VALUE else 1
+    val subtitleMaxLines = if (stackForLargeText) Int.MAX_VALUE else 2
+    val textContent: @Composable ColumnScope.() -> Unit = {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis) }
+        note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = noteColor, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+    if (stack) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = textContent)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = trailing)
         }
-        trailing()
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp), content = textContent)
+            trailing()
+        }
     }
 }
 

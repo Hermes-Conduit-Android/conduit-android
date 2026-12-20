@@ -45,6 +45,12 @@ class AssistantConfirmationTest {
         }
     }
 
+    @Test fun `batch timer confirmation accepts batch approve verb`() {
+        assertEquals(true, parsePhoneConfirmation("Start all", timerChange, batchSize = 2))
+        assertNull(parsePhoneConfirmation("Start all", timerChange, batchSize = 1))
+        assertEquals(false, parsePhoneConfirmation("Not now", timerChange, batchSize = 2))
+    }
+
     @Test fun `cancel alarm card avoids bare cancel ambiguity`() {
         assertNull(parsePhoneConfirmation("cancel", cancelAlarmChange))
         assertNull(parsePhoneConfirmation("Cancel.", cancelAlarmChange))

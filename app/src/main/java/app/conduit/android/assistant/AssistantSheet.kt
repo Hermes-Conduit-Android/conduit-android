@@ -73,16 +73,16 @@ internal data class AssistantStageState(
     val canAttachScreenshot: Boolean = false, val canAttachText: Boolean = false, val attachScreenshot: Boolean = false,
     val attachText: Boolean = false, val systemContextBlocked: Boolean = false, val waitingForContext: Boolean = false,
     val draft: String = "", val sendingPrompt: Boolean = false, val speakTypedReplies: Boolean = false,
-    val phoneChangePrompt: PhoneChangePrompt? = null, val phoneChangeWaiting: Int = 0,
+    val phoneChangeBatch: List<PhoneChangePrompt> = emptyList(), val phoneChangeWaiting: Int = 0,
     val phoneAutoAdded: PhoneAutoAdded? = null,
 ) {
     val isAutoMuted: Boolean get() = dictationPhase == AssistantDictationPhase.Speaking
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
     private val pendingApproval: Approval? get() = chatState.approval?.takeIf { !lockScreenMode && it.status == ApprovalStatus.Pending }
-    val hasPendingConfirmation: Boolean get() = !lockScreenMode && (phoneChangePrompt != null || pendingApproval != null)
+    val hasPendingConfirmation: Boolean get() = !lockScreenMode && (phoneChangeBatch.isNotEmpty() || pendingApproval != null)
     val draftMatchesConfirmation: Boolean
         get() = !lockScreenMode && !(attachText && canAttachText) && !(attachScreenshot && canAttachScreenshot) && when {
-            phoneChangePrompt != null -> parsePhoneConfirmation(draft, phoneChangePrompt.change) != null
+            phoneChangeBatch.isNotEmpty() -> parsePhoneConfirmation(draft, phoneChangeBatch.first().change, phoneChangeBatch.size) != null
             else -> pendingApproval?.let { parseApprovalConfirmation(draft, it) != null } == true
         }
 }
@@ -185,8 +185,8 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val phonePrompts by phoneController.prompts.collectAsStateWithLifecycle()
     val phoneAutoAdded by phoneController.autoAdded.collectAsStateWithLifecycle()
     val onBoundDashboard = phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
-    val pendingPhonePrompt = if (onBoundDashboard) phonePrompts.firstOrNull() else null
-    val visiblePhone = if (lock) null else pendingPhonePrompt
+    val phoneBatch = if (onBoundDashboard) PhoneChangeWording.batchablePrompts(phonePrompts) else emptyList()
+    val visiblePhoneBatch = if (lock) emptyList() else phoneBatch
     val visibleAutoAdded = if (onBoundDashboard && !lock) phoneAutoAdded else null
     val canCheckPhoneChanges = !lock && onBoundDashboard && phoneUi.preferences.takesChanges
     LaunchedEffect(visibleAutoAdded?.id) { visibleAutoAdded?.let { delay(8_000L); phoneController.dismissAutoAdded(it) } }
@@ -197,10 +197,12 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         while (true) { if (phoneController.prompts.value.isEmpty()) phoneController.checkPendingChanges(); delay(4_000L) }
     }
     val pendingApproval = state.approval?.takeIf { !lock && it.status == ApprovalStatus.Pending }
-    val confirmationKey: Any? = visiblePhone?.id?.let { "p:$it" } ?: pendingApproval
+    val confirmationKey: Any? = visiblePhoneBatch.takeIf { it.isNotEmpty() }?.let { batch -> "p:${batch.joinToString(",") { it.id }}" } ?: pendingApproval
     val latestConfirm = rememberUpdatedState<(String) -> Boolean>({ raw ->
         val approved = when {
-            visiblePhone != null -> parsePhoneConfirmation(raw, visiblePhone.change)?.also { phoneController.answerChange(visiblePhone, it) }
+            visiblePhoneBatch.isNotEmpty() -> parsePhoneConfirmation(raw, visiblePhoneBatch.first().change, visiblePhoneBatch.size)?.also {
+                phoneController.answerChanges(visiblePhoneBatch, it)
+            }
             pendingApproval != null -> parseApprovalConfirmation(raw, pendingApproval)?.let { chat.answerApproval(it); it != "deny" }
             else -> null
         }
@@ -326,7 +328,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             controller?.level ?: 0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
-            pendingPhonePrompt, if (pendingPhonePrompt != null) phonePrompts.size else 0, visibleAutoAdded,
+            phoneBatch, if (phoneBatch.isNotEmpty()) phonePrompts.size else 0, visibleAutoAdded,
         ),
         AssistantStageActions(
             onToggleScreenshot = {
@@ -359,7 +361,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                 }
             },
             onStopChat = chat::stop,
-            onAnswerPhoneChange = { ok -> if (!lock) pendingPhonePrompt?.let { phoneController.answerChange(it, ok) } },
+            onAnswerPhoneChange = { ok -> if (!lock && phoneBatch.isNotEmpty()) phoneController.answerChanges(phoneBatch, ok) },
             onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
             onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },
             onAnswerApproval = chat::answerApproval,
@@ -380,7 +382,7 @@ internal fun AssistantReadyStage(
 ) {
     val context = LocalContext.current; val view = LocalView.current
     val motion = LocalAssistantTriggerMotion.current; val reduce = state.reduceMotion
-    val needsAttention = (state.lockScreenMode && (state.chatState.approval?.status == ApprovalStatus.Pending || state.phoneChangePrompt != null)) ||
+    val needsAttention = (state.lockScreenMode && (state.chatState.approval?.status == ApprovalStatus.Pending || state.phoneChangeBatch.isNotEmpty())) ||
         state.chatState.clarifies.any { it.needsAnswer } || state.chatState.inputPrompts.any { it.isAnswerable }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
@@ -420,7 +422,7 @@ internal fun AssistantReadyStage(
         AssistantConversationStream(state, actions.onOpenInConduit)
         if (!state.lockScreenMode) {
             state.phoneAutoAdded?.let { PhoneAutoAddedBanner(it, actions.onUndoAutoAdded, actions.onDismissAutoAdded) }
-            state.phoneChangePrompt?.let { PhoneChangeCard(it, maxOf(1, state.phoneChangeWaiting), actions.onAnswerPhoneChange) }
+            if (state.phoneChangeBatch.isNotEmpty()) PhoneChangeCard(state.phoneChangeBatch, maxOf(state.phoneChangeBatch.size, state.phoneChangeWaiting), actions.onAnswerPhoneChange)
             state.chatState.approval?.let { ApprovalCard(it, actions.onAnswerApproval) }
         }
         if (state.mode == AssistantMode.Voice) DictationOrbDock(state, actions, motion) else AssistantKeyboardComposer(state, actions, motion)
@@ -516,7 +518,7 @@ private fun AssistantConversationStream(state: AssistantStageState, onSwipeUp: (
         }
     }
     val hasContent = messages.isNotEmpty() || showPending || liveWords.isNotBlank() || showThinking || showTranscribing
-    val hasCard = !state.lockScreenMode && (state.phoneChangePrompt != null || state.chatState.approval != null || state.phoneAutoAdded != null)
+    val hasCard = !state.lockScreenMode && (state.phoneChangeBatch.isNotEmpty() || state.chatState.approval != null || state.phoneAutoAdded != null)
     val minHeight = if (hasContent) 72.dp else if (hasCard) 0.dp else 28.dp
     val maxHeight = if (hasCard) (if (voice) 180.dp else 120.dp) else if (voice) 300.dp else 240.dp
     Box(Modifier.fillMaxWidth().heightIn(min = minHeight, max = maxHeight).nestedScroll(swipeNested).conduitSoftEdgeFade(top = 44.dp, bottom = 10.dp), contentAlignment = Alignment.BottomStart) {

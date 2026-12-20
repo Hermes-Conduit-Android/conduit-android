@@ -27,9 +27,12 @@ import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -185,6 +188,7 @@ fun InputPromptCard(
                             value, { value = it }, ui.placeholder, canAnswer,
                             if (isCode) KeyboardType.Ascii else KeyboardType.Password, ImeAction.Send,
                             masked = !isCode,
+                            resetKey = prompt.requestId,
                             autofillContentType = if (isLogin) ContentType.Password else if (isCode) ContentType.SmsOtpCode else null,
                             modifier = if (isLogin) Modifier.focusRequester(passwordFocus) else Modifier,
                             onAction = ::submit,
@@ -226,10 +230,13 @@ private fun PromptField(
     keyboardType: KeyboardType,
     imeAction: ImeAction,
     masked: Boolean = false,
+    resetKey: String = "",
     autofillContentType: ContentType? = null,
     modifier: Modifier = Modifier,
     onAction: () -> Unit,
 ) {
+    // Re-mask whenever the prompt changes or disables (e.g. while Submitting).
+    var revealed by remember(resetKey, enabled) { mutableStateOf(false) }
     // Tag vault login/OTP fields and opt other prompts out; submitting/dismissing cancels autofill.
     OutlinedTextField(
         value = value,
@@ -237,7 +244,18 @@ private fun PromptField(
         enabled = enabled,
         singleLine = true,
         placeholder = { Text(placeholder) },
-        visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (masked && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = if (!masked) null else {
+            {
+                IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
+                    Icon(
+                        if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        if (revealed) tr("Hide password") else tr("Show password"),
+                        tint = ConduitColors.TextSecondary.copy(alpha = if (enabled) 1f else 0.45f),
+                    )
+                }
+            }
+        },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,

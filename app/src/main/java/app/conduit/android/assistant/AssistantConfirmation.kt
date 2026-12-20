@@ -29,10 +29,11 @@ private fun normalize(text: String): String = text.trim()
     .lowercase(Locale.ROOT)
 
 /** Parses an unambiguous voice/keyboard confirm (`true`) or deny (`false`) for [change]; `null` passes through to chat. */
-internal fun parsePhoneConfirmation(raw: String, change: PhoneChange): Boolean? {
+internal fun parsePhoneConfirmation(raw: String, change: PhoneChange, batchSize: Int = 1): Boolean? {
     val norm = normalize(raw)
     if (norm.isEmpty()) return null
     val verb = normalize(PhoneChangeWording.approveTitle(change))
+    val batchVerb = if (batchSize > 1) normalize(PhoneChangeWording.batchApproveTitle(change.kind, batchSize).substringBefore('(')) else ""
     val extras = when (change.kind) {
         PhoneChange.Kind.SET_TIMER -> listOf("start timer", "start the timer", "set timer", "set the timer")
         PhoneChange.Kind.SET_ALARM -> listOf("set alarm", "set the alarm")
@@ -40,7 +41,7 @@ internal fun parsePhoneConfirmation(raw: String, change: PhoneChange): Boolean? 
         PhoneChange.Kind.COMPLETE_REMINDER -> if (change.fields.completed == false) emptyList() else listOf("done", "complete", "complete it")
         else -> emptyList()
     }
-    if (norm in AFFIRMATIVE || (verb.isNotEmpty() && (norm == verb || norm == "$verb it")) || norm in extras) return true
+    if (norm in AFFIRMATIVE || (verb.isNotEmpty() && (norm == verb || norm == "$verb it")) || (batchVerb.isNotEmpty() && norm == batchVerb) || norm in extras) return true
     // Bare "cancel" on CANCEL_ALARM is ambiguous between confirming alarm cancellation and declining the card.
     return if (norm in NEGATIVE || norm == normalize(tr("Not now")) || (change.kind != PhoneChange.Kind.CANCEL_ALARM && norm == "cancel")) false else null
 }
