@@ -251,15 +251,18 @@ class ConduitApp : Application() {
     lateinit var chatOnScreenSync: ChatOnScreenSync
         private set
 
-    @Volatile
-    private var startedActivities: Int = 0
-
-    @Volatile
-    private var resumedActivities: Int = 0
+    @Volatile private var startedActivities: Int = 0
+    @Volatile private var startedMainActivities: Int = 0
+    @Volatile private var mainActivityRotating: Boolean = false
+    @Volatile private var resumedActivities: Int = 0
 
     fun hasForegroundActivity(): Boolean = startedActivities > 0
 
     fun hasResumedActivity(): Boolean = resumedActivities > 0
+
+    /** True while [MainActivity] is visible and unlocked (excludes [AssistantActivity] overlay). */
+    fun isMainAppInForeground(): Boolean =
+        (startedMainActivities > 0 || mainActivityRotating) && !appLock.locked.value
 
     /** This phone's voice choices (Settings > Voice). */
     lateinit var voicePrefs: app.conduit.android.voice.VoicePrefs
@@ -624,6 +627,12 @@ class ConduitApp : Application() {
             dashboardIdProvider = { pushService.signedInDashboardId() },
             dashboardScopeProvider = currentDashboardScope,
             onPhoneChangesPush = { if (!appLock.locked.value) phoneSyncController.onPhoneChangesPush() },
+            isAppInForeground = ::isMainAppInForeground,
+            canonicalBotChatIdsProvider = readCanonicalBotChatIds,
+            isWorkstreamSessionProvider = { profile, ids ->
+                app.conduit.android.ui.ChatWorkstreamsLogic.resolveActiveWorkstream(botWorkStore.state.value, ids, profile) != null
+            },
+            profileNameProvider = readProfileName,
         )
         outboxDrainController = OutboxDrainController(
             activeDashboardScope = currentDashboardScope,
@@ -670,6 +679,7 @@ class ConduitApp : Application() {
                 dashboardScopeProvider = currentDashboardScope,
             ),
             requestActiveSessions = { profile -> connection.activeSessions(profile) },
+            isAppInForeground = ::isMainAppInForeground,
         )
         liveTurnController.adoptExisting()
         connection.onActiveSessionsLoaded = { profile, liveIds ->
@@ -966,6 +976,7 @@ class ConduitApp : Application() {
             appLock.locked.drop(1).collect { locked ->
                 syncOutboxSchedule()
                 if (!locked) outboxDrainController.drainNow()
+                liveTurnController.onForegroundChanged(isMainAppInForeground())
             }
         }
 
@@ -1044,6 +1055,11 @@ class ConduitApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {
                 startedActivities += 1
+                if (activity is MainActivity) {
+                    val wasRotating = mainActivityRotating
+                    mainActivityRotating = false
+                    if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) liveTurnController.onForegroundChanged(true)
+                }
                 if (startedActivities == 1) {
                     appUpdater.setAppInForeground(true)
                     appUpdater.onAppOpened()
@@ -1084,6 +1100,11 @@ class ConduitApp : Application() {
             }
             override fun onActivityStopped(activity: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (activity is MainActivity) {
+                    mainActivityRotating = activity.isChangingConfigurations
+                    startedMainActivities = (startedMainActivities - 1).coerceAtLeast(0)
+                    if (startedMainActivities == 0 && !mainActivityRotating) liveTurnController.onForegroundChanged(false)
+                }
                 if (startedActivities == 0) {
                     appUpdater.setAppInForeground(false)
                     hermesInboxStore.onForegroundChanged(false)
