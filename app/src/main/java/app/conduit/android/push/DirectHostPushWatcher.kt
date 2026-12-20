@@ -567,7 +567,8 @@ class DirectHostPushWatcher(
                 }
                 if (profileOverride == null) {
                     if (anySuccess || !anyTransientError) lastFullSweepElapsedMs = elapsedClock()
-                    onSweepStatus?.invoke(profiles, dispatched, anySuccess, if (anyTransientError) currentSweepError ?: "transient error" else null)
+                    val sweepError = currentSweepError ?: if (anyTransientError) "transient error" else null
+                    onSweepStatus?.invoke(profiles, dispatched, anySuccess, sweepError)
                 }
             }
             dispatched
@@ -799,8 +800,14 @@ class DirectHostPushWatcher(
             throw e
         } catch (e: DashboardHttpException) {
             unsupported = e.status in UNSUPPORTED_HTTP_STATUSES
+            if (!unsupported && expected == null && currentSweepError == null) {
+                currentSweepError = "$canonical $CALLS_STATUS_PATH: HTTP ${e.status}"
+            }
             null
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (expected == null && currentSweepError == null) {
+                currentSweepError = "$canonical $CALLS_STATUS_PATH: ${t.javaClass.simpleName}"
+            }
             null
         }
         // Resets invalidate every request. A settings change replaces only that profile's entry.

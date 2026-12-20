@@ -2357,12 +2357,14 @@ class Connection(
         }
         val accepted = synchronized(lifecycleLock) {
             val currentDashboard = (credentials ?: store.load())?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
-            !manualClose && lifecycleGen == expectedGen && currentDashboard == expectedDashboard
+            if (manualClose || lifecycleGen != expectedGen || currentDashboard != expectedDashboard) {
+                false
+            } else {
+                if (_pluginCapabilities.value != next) _pluginCapabilities.value = next
+                true
+            }
         }
         if (!accepted) return _pluginCapabilities.value
-        if (_pluginCapabilities.value != next) {
-            _pluginCapabilities.value = next
-        }
         onPluginCapabilitiesLoaded?.invoke(next)
         return next
     }
