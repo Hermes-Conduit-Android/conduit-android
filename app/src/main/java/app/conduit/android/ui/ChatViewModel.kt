@@ -106,6 +106,11 @@ import java.util.Base64
 import java.util.UUID
 import okhttp3.OkHttpClient
 
+/** Compression may append local notes below the reply without advancing the host transcript. */
+internal fun List<ChatMessage>.replyAtEnd(): ChatMessage? =
+    lastOrNull { it.role != Role.System || !it.id.startsWith("slash-compress-") }
+        ?.takeIf { it.role == Role.Assistant }
+
 /**
  * The open chat's context window and prompt cache, for the composer's ring
  * and the Context sheet (plan 2, task 2.7 slice A; iOS
@@ -731,6 +736,21 @@ class ChatViewModel(
             cacheTranscript()
             loadSessionRow()
         }
+    }
+
+    private data class CompletedReply(val stored: String, val id: String, val text: String)
+    private var completedReply: CompletedReply? = null
+
+    internal fun replyVisible(reply: ChatMessage) {
+        val current = _source.value
+        val tail = current.messages.replyAtEnd() ?: return
+        if (!onScreen || current.busy || current.streaming || heldKey in Compressions.running.value ||
+            completedReply != CompletedReply(ids.stored, reply.id, reply.text) ||
+            tail.id != reply.id || tail.text != reply.text ||
+            activeProfile != cacheProfile || connection.savedCredentials()?.baseUrl != cacheDashboard
+        ) return
+        completedReply = null
+        markOpenedRead()
     }
 
     /** `PATCH /api/sessions/{id} {unread:false}`, ignored when the host refuses it. */
@@ -3235,6 +3255,7 @@ class ChatViewModel(
         if (filtered.isEmpty()) return
         var next = _source.value
         for (released in filtered) {
+            val previous = next
             next = when (released) {
                 is StreamEvent.InputPromptRequest -> ChatReducer.upsertInputPrompt(
                     next, released.activity.copy(profile = activeProfile), activeSubmissions = inFlightInputPrompts.keys,
@@ -3259,6 +3280,14 @@ class ChatViewModel(
             }
             if (released is StreamEvent.MessageComplete) {
                 val tail = next.messages.lastOrNull()
+                completedReply = when {
+                    source !is ChatSource.Stored || ids.stored.isBlank() || tail?.role != Role.Assistant ||
+                        tail.text.isBlank() ||
+                        released.status == "interrupted" || released.status == "error" -> null
+                    previous.streaming || tail != previous.messages.lastOrNull() ->
+                        CompletedReply(ids.stored, tail.id, tail.text)
+                    else -> completedReply
+                }
                 if (tail != null &&
                     tail.role == Role.Assistant &&
                     tail.text.isEmpty() &&
@@ -3799,7 +3828,8 @@ class ChatViewModel(
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
-            val dashboardProfile = profile?.trim()?.ifEmpty { null } ?: credentials?.profile
+            val routeProfile = profile?.trim()?.ifEmpty { null }
+            val dashboardProfile = routeProfile ?: credentials?.profile
             val initialMessages = if (cache != null && dashboard != null && dashboardProfile != null) {
                 val cached = cache.loadTranscript(dashboard, dashboardProfile, stored)?.messages.orEmpty()
                     .filterNot { HermesNotice.levelFromDisplayKind(it.displayKind) != null }
@@ -3814,7 +3844,7 @@ class ChatViewModel(
                 initialBusy = false,
                 source = ChatSource.Stored(
                     stored = stored,
-                    profile = profile,
+                    profile = routeProfile,
                     alternateSessionIds = TapChat.sanitizeAlternates(stored, alternateSessionIds),
                 ),
                 ioDispatcher = ioDispatcher,

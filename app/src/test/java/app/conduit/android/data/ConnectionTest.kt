@@ -3464,6 +3464,8 @@ class ConnectionTest {
         conn.resume("stored-1", profile = "default", expectedGeneration = gen)
         conn.switchProfile(tokenCreds().copy(profile = "work"))
 
+        assertEquals("work", conn.dashboardProfile.value)
+
         // Pinned outbox send explicitly naming "default" must still send profile="default", not "work".
         conn.send("live-1", "stay in default", submissionId = "sub-default-1", expectedGeneration = gen, profile = "default")
         val submit = ws.jsonFrames.last { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }

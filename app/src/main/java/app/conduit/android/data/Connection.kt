@@ -261,6 +261,10 @@ class Connection(
     private val reconnectLock = Any()
     private var activeReconnectJob: Job? = null
     private val connectingInSignIn = AtomicBoolean(false)
+    // A profile switch can keep the socket open without emitting a connection state.
+    private val _dashboardProfile = MutableStateFlow<String?>(null)
+    val dashboardProfile = _dashboardProfile.asStateFlow()
+
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
     @Volatile private var pendingSignIn: Credentials? = null
@@ -526,6 +530,7 @@ class Connection(
             val nextDash = nextDashScope
             credentials = latest
             store.save(latest)
+            _dashboardProfile.value = latest.profile
             openSocketOwner = if (socket.state.value == SocketState.Open && socket.generation == openedGen) {
                 openedGen to nextDash
             } else {
@@ -581,6 +586,7 @@ class Connection(
                 socket.profile = c.profile
                 credentials = c
                 store.save(c)
+                _dashboardProfile.value = c.profile
                 _lastError.value = null
                 true to previousProfile
             } else {
@@ -631,6 +637,7 @@ class Connection(
         credentials = c
         applyCloudflareAccess(c)
         store.save(c)
+        _dashboardProfile.value = c.profile
         reconnectAttempts = 0
         synchronized(reconnectLock) {
             retryNowGen = -1
@@ -674,6 +681,7 @@ class Connection(
             socket.close()
             sendsChangeEvents = false
             store.clear()
+            _dashboardProfile.value = null
             // The token goes with the sign-in; the client must not carry it.
             CloudflareAccessHolder.current = null
             clearPasswordAuthCache()

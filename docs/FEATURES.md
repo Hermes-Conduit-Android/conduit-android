@@ -348,6 +348,9 @@ device cannot scan, the sheet says to type or paste the address instead.
 
 ## Chat, workstreams, and rich rendering
 
+A stored chat is marked read when you open it and when a new reply finishes
+in view at the bottom of the chat. Scrolling up keeps unseen replies unread.
+
 ### Messages sent while offline
 
 A message sent while the connection is down waits in the chat ("Sends when

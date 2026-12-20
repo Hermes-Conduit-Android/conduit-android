@@ -50,7 +50,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
 
     var lastCredentials: Credentials? = null
+    override val dashboardProfile = MutableStateFlow<String?>(null)
     var saved: Credentials? = null
+        set(value) {
+            field = value
+            dashboardProfile.value = value?.profile
+        }
     /** How many times sign-in was attempted (issue #104 gate tests). */
     var signInCalls = 0
     /** Holds signIn open until completed (cancellation tests). */

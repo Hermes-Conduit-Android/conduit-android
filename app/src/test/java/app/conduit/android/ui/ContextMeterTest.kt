@@ -203,6 +203,27 @@ class ContextMeterTest {
     }
 
     @Test
+    fun `compression leaves a visible reply eligible behind its local note without queuing a write`() = runTest {
+        val conn = connection()
+        conn.compressGate = CompletableDeferred()
+        conn.compressResult = SessionCompress(headline = "Compressed")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        vm.compressNow()
+        conn.events.emit(StreamEvent.MessageComplete(live, "reply", "Hello"))
+        advanceUntilIdle()
+        val reply = vm.state.value.messages.last()
+        vm.replyVisible(reply)
+        conn.compressGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Compressed", vm.state.value.messages.last().text)
+        assertEquals(1, conn.unreadCalls.size)
+        vm.replyVisible(reply)
+        advanceUntilIdle()
+        assertEquals(2, conn.unreadCalls.size)
+    }
+
+    @Test
     fun `a socket drop during compress leaves a note, not an error`() = runTest {
         val conn = connection()
         conn.compressError = app.conduit.android.net.RpcSocketClosedException("socket closed")
