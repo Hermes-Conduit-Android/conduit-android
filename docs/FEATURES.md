@@ -791,6 +791,59 @@ for background turns.
   `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and
   `RoleManager` role prompts vary by OEM.
 
+### Reading and responding to text messages (Android)
+
+Open **Settings > On this device > Messages & notifications** (also linked from
+**Settings > Voice > Digital assistant**) and grant Android **Notification
+access** to let Conduit read incoming SMS, RCS, chat apps (such as Google
+Messages, Samsung Messages, WhatsApp, Signal, and Telegram), and appointment
+notifications — and reply directly through Android's native inline notification
+`RemoteInput` without requesting restricted SMS permissions (`READ_SMS` /
+`SEND_SMS`).
+
+- **On-device safety filtering.** Sign-in codes, 2FA OTPs, and magic login links
+  are filtered out on the phone (`ShortcutEventFilter.looksLikeCode`) and never
+  kept or sent to Hermes. Conduit's own notifications, ongoing notifications,
+  and group summaries are ignored. Recent messages stay in RAM only (up to 30
+  messages, 6-hour TTL) and clear on sign-out, dashboard switch, or **Clear**.
+- **Assistant overlay (`Messages` chip) and optional chat auto-attach.** When
+  **Offer recent messages in assistant** is on and the phone is unlocked, the
+  digital assistant overlay shows a **Messages** chip alongside **Screenshot**
+  and **Screen text** when recent messages are in memory; nothing is attached
+  unless you turn the chip on for that turn. A separate opt-in toggle,
+  **Auto-attach for texting requests** (off by default), automatically attaches
+  recent messages and picked people (including relation labels from **Calendar &
+  phone**) across chats and the assistant when a prompt explicitly asks to text,
+  SMS, or check phone messages.
+- **Composing new texts vs. replying inline.** Replies to an active replyable
+  notification send directly through Android's `RemoteInput`. Starting a new
+  text when no notification is active resolves the recipient from picked people
+  (or Android Contacts only when **Calendar & phone > Contacts** and
+  `READ_CONTACTS` are enabled) and shows an editable **Text <recipient>** card
+  whose **Open Messages** button opens your SMS app (`smsto:`) with the
+  recipient and message prefilled.
+- **Background handling (`Off` / `Inbox` / `Bot Chat`).**
+  - **Off** (default): keeps recent messages in RAM only for on-demand use in
+    the assistant overlay.
+  - **Inbox**: seals and logs incoming texts and appointment alerts silently to
+    your Shortcuts inbox (`kind = message` or `notification`) while unlocked,
+    with no automatic Hermes turns.
+  - **Bot Chat**: coalesces rapid texts into one prompt to your chosen bot's
+    Bot Chat (falling back to a `"Phone messages"` chat if needed) while
+    unlocked so Hermes can extract upcoming appointments, add them to your
+    Android calendar when **Calendar & phone** sync is on (triggering an
+    immediate `PhoneSync` pass after the turn), message you a heads-up, and
+    draft replies.
+- **Confirm by default, with optional auto-reply.** When Hermes replies with a
+  `text_reply` block, Conduit strips the raw block from the transcript/TTS and
+  shows an editable confirmation card (**Send reply** / **Dismiss**) in the
+  assistant overlay, app-wide overlay, or private Android notification (never
+  posted while the phone is locked). An opt-in **Auto-send replies without
+  asking** toggle lets Conduit send replies immediately over `RemoteInput`,
+  guarded by App Lock and Keyguard lock, group-chat blocking, automated-sender /
+  shortcode blocking, OTP filtering, per-conversation and global rate limits,
+  and an optional exact-match trusted-senders allowlist.
+
 ### Wake phrase
 
 While Conduit is on screen, a wake phrase opens the voice conversation in

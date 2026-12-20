@@ -36,6 +36,9 @@ import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.assistant.AssistantContextStore
 import app.conduit.android.assistant.AssistantPrefs
 import app.conduit.android.data.normalizeDashboardScope
+import app.conduit.android.messages.MessageBridge
+import app.conduit.android.messages.MessagePrefs
+import app.conduit.android.messages.createMessageBridge
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ChatIndexContext
@@ -136,6 +139,12 @@ class ConduitApp : Application() {
 
     /** Default-assistant choices (Settings > Voice > Digital assistant). */
     lateinit var assistantPrefs: AssistantPrefs
+        private set
+
+    /** Device-local choices and RAM-only bridge for reading and responding to text messages. */
+    lateinit var messagePrefs: MessagePrefs
+        private set
+    lateinit var messageBridge: MessageBridge
         private set
 
     /** Encrypted credential persistence (the active dashboard's sign-in). */
@@ -487,6 +496,7 @@ class ConduitApp : Application() {
         CronPins.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
+        messagePrefs = MessagePrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
         readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
@@ -691,6 +701,7 @@ class ConduitApp : Application() {
         DirectNotificationService.ensureChannel(this)
         IncomingCalls(this).ensureStartupChannels()
         UpdateNotifier(this).ensureChannel()
+        messageBridge = createMessageBridge(this, messagePrefs, isSignedIn)
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
             connection.dashboardPluginRequest(method, path, profile, query, body)
         }
@@ -874,6 +885,8 @@ class ConduitApp : Application() {
             stopReadAloudOnMain()
             assistantContext.clear()
             assistantPrefs.conversationProfile = null
+            messageBridge.clearAll()
+            messagePrefs.targetProfile = null
             DiagLog.beginChat()
             chatShortcuts.clear()
             screenQuestions.discardAll()
@@ -905,6 +918,8 @@ class ConduitApp : Application() {
             stopReadAloudOnMain()
             assistantContext.clear()
             assistantPrefs.conversationProfile = null
+            messageBridge.clearAll()
+            messagePrefs.targetProfile = null
             DiagLog.beginChat()
             directPushWatcher.clearReplyCursors()
             chatShortcuts.clear()

@@ -89,6 +89,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsEthernet
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -772,6 +773,13 @@ fun SessionsScreen(
                 openInfoPage == "shortcuts" -> {
                     BackHandler { openInfoPage = null }
                     ShortcutInboxScreen(onBack = { openInfoPage = null })
+                }
+                openInfoPage == "messages" -> {
+                    BackHandler { openInfoPage = null }
+                    MessageSettingsScreen(
+                        onBack = { openInfoPage = null },
+                        onOpenPhoneSettings = if (showsPhoneSettings) { { openInfoPage = "phone" } } else null,
+                    )
                 }
                 openInfoPage == "screen-question" -> {
                     BackHandler { openInfoPage = null }
@@ -3243,6 +3251,14 @@ private fun SettingsTab(
                                     onClick = { onOpenInfo("shortcuts") },
                                 )
                             }
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Messages & notifications"),
+                                subtitle = tr("Read texts, appointment alerts & inline replies"),
+                                icon = Icons.Rounded.Sms,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("messages") },
+                            )
                             ConduitHairlineDivider()
                             SettingsBadgeRow(
                                 title = tr("Ask Hermes About Screen"),
