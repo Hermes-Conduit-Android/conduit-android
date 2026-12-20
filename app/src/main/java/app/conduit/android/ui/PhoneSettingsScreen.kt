@@ -69,7 +69,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
@@ -371,53 +370,30 @@ fun PhoneSettingsScreen(
                 }
             }
 
-            if (draft.reminders || ui.reminders.isNotEmpty()) {
-                item(key = "phone-saved-reminders") {
-                    SectionCard(title = tr("Saved reminders")) {
-                        if (ui.reminders.isEmpty()) {
-                            Text(
-                                text = tr("Reminders Hermes adds stay inside Conduit and appear here, not in another app."),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ConduitColors.TextSecondary,
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            )
-                        } else {
-                            ui.reminders.forEachIndexed { index, reminder ->
-                                if (index > 0) ConduitHairlineDivider()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    SmallServiceIconButton(
-                                        icon = if (reminder.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                        contentDescription = if (reminder.completed) tr("Reopen") else tr("Mark done"),
-                                        tint = if (reminder.completed) ConduitColors.Success else ConduitColors.TextSecondary,
-                                    ) {
-                                        Haptics.selection(view)
-                                        controller.toggleReminderCompleted(reminder.sharedId)
-                                    }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = reminder.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (reminder.completed) ConduitColors.TextSecondary else ConduitColors.TextPrimary,
-                                            textDecoration = if (reminder.completed) TextDecoration.LineThrough else TextDecoration.None,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val meta = listOfNotNull(reminder.dueText?.takeIf { it.isNotBlank() }, reminder.notes?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                                        if (meta.isNotEmpty()) {
-                                            Text(meta, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    SmallServiceIconButton(Icons.Rounded.Delete, tr("Delete"), ConduitColors.Destructive) {
-                                        Haptics.selection(view)
-                                        controller.deleteReminder(reminder.sharedId)
-                                    }
+            if (draft.reminders || ui.reminders.isNotEmpty()) item(key = "phone-saved-reminders") {
+                SectionCard(title = tr("Saved reminders")) {
+                    if (ui.reminders.isEmpty()) {
+                        Text(
+                            tr("Reminders Hermes adds stay inside Conduit and appear here, not in another app."),
+                            style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary,
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        )
+                    } else ui.reminders.forEachIndexed { i, r ->
+                        if (i > 0) ConduitHairlineDivider()
+                        PhoneServiceListRow(
+                            title = r.title,
+                            subtitle = listOfNotNull(if (r.completed) tr("Done") else null, r.dueText?.takeIf { it.isNotBlank() }, r.notes?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null },
+                            trailing = {
+                                SmallServiceIconButton(
+                                    if (r.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    if (r.completed) tr("Reopen") else tr("Mark done"),
+                                    if (r.completed) ConduitColors.Success else ConduitColors.TextSecondary,
+                                ) { Haptics.selection(view); controller.toggleReminderCompleted(r.sharedId) }
+                                SmallServiceIconButton(Icons.Rounded.Delete, tr("Delete"), ConduitColors.Destructive) {
+                                    Haptics.selection(view); controller.deleteReminder(r.sharedId)
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                 }
             }

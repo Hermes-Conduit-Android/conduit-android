@@ -218,15 +218,8 @@ class PhoneSyncController(
         if (engine.preferences.value.isOn && engine.preferences.value.alarms) launchSync(PhoneSyncReason.MANUAL)
     }
 
-    fun toggleReminderCompleted(sharedId: String) {
-        runCatching { remindersSource.toggleCompleted(sharedId) }
-        syncUi()
-    }
-
-    fun deleteReminder(sharedId: String) {
-        runCatching { remindersSource.delete(sharedId) }
-        syncUi()
-    }
+    fun toggleReminderCompleted(sharedId: String) { runCatching { remindersSource.toggleCompleted(sharedId) }; syncUi() }
+    fun deleteReminder(sharedId: String) { runCatching { remindersSource.delete(sharedId) }; syncUi() }
 
     fun onAlarmsChanged() {
         syncUi()
@@ -381,7 +374,7 @@ class PhoneSyncController(
 
     fun answerChanges(prompts: List<PhoneChangePrompt>, approve: Boolean) {
         if (prompts.isEmpty()) return
-        scope.launch { engine.answerAll(prompts, approve); runSync(PhoneSyncReason.ANSWERED) }
+        scope.launch { engine.answerAll(prompts, approve); syncUi(); runSync(PhoneSyncReason.ANSWERED) }
     }
 
     fun undoAutoAdded(added: PhoneAutoAdded) {
@@ -416,10 +409,7 @@ class PhoneSyncController(
         if (isLocked() || !prefs.isOn || !prefs.takesChanges) return
         synchronized(debounceLock) {
             turnFinishedDebounceJob?.cancel()
-            turnFinishedDebounceJob = scope.launch {
-                delay(TURN_FINISHED_DEBOUNCE_MS)
-                runSync(PhoneSyncReason.TURN_FINISHED)
-            }
+            turnFinishedDebounceJob = scope.launch { delay(TURN_FINISHED_DEBOUNCE_MS); runSync(PhoneSyncReason.TURN_FINISHED) }
         }
     }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }

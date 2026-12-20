@@ -55,18 +55,14 @@ class LocalRemindersPhoneSource(
     override val authorized: Boolean = true
     fun all(): List<StoredReminder> = synchronized(lock) { items.sortedBy { it.completed } }
 
-    fun toggleCompleted(sharedId: String) {
-        mutate {
-            val idx = findIndexLocked(sharedId)
-            val cur = items[idx]
-            val done = !cur.completed
-            items[idx] = cur.copy(completed = done, completedAtMillis = if (done) now() else null)
-        }
+    fun toggleCompleted(sharedId: String) = mutate {
+        val idx = findIndexLocked(sharedId)
+        val cur = items[idx]
+        val done = !cur.completed
+        items[idx] = cur.copy(completed = done, completedAtMillis = if (done) now() else null)
     }
 
-    fun delete(sharedId: String) {
-        mutate { items.removeAt(findIndexLocked(sharedId)) }
-    }
+    fun delete(sharedId: String) = mutate { items.removeAt(findIndexLocked(sharedId)) }
 
     override fun lists(): List<JsonObject> = listOf(
         buildJsonObject {

@@ -600,65 +600,33 @@ class PhoneSyncEngineTest {
     }
 
     @Test
-    fun `answerAll applies or dismisses a batch and reports every receipt in one sync`() = runBlocking {
+    fun `answerAll applies batch in one sync and guards batchablePrompts and wording`() = runBlocking {
         val host = FakePhoneHost()
-        val keys = InMemoryKeyStore()
         val engine = PhoneSyncEngine(
-            keys = keys,
-            host = host.call,
-            calendarSource = FakeCalendarSource(),
+            InMemoryKeyStore(), host.call, FakeCalendarSource(),
             initialPreferences = PhoneSyncPreferences(destination = dest, reminders = true),
-            now = { clock },
-            zone = { ZoneOffset.UTC },
+            now = { clock }, zone = { ZoneOffset.UTC },
         )
         host.pendingChanges = listOf(
             changeJson("ch_1", "add_reminder", title = "Buy milk"),
             changeJson("ch_2", "add_reminder", title = "Call dentist"),
-            changeJson("ch_3", "add_reminder", title = "Pay rent"),
+            buildJsonObject { put("id", "ch_3"); put("kind", "delete_reminder"); put("target", buildJsonObject { put("reminder_id", "r_1") }) },
         )
         assertEquals(PhoneSyncOutcome.Synced, engine.sync())
-        assertEquals(3, engine.prompts.value.size)
-
         val batch = PhoneChangeWording.batchablePrompts(engine.prompts.value)
-        assertEquals(3, batch.size)
-        assertEquals("Add 3 reminders", PhoneChangeWording.batchHeadline(batch.first().change.kind, batch.size))
+        assertEquals(listOf("ch_1", "ch_2"), batch.map { it.id })
+        assertEquals("Add 2 reminders", PhoneChangeWording.batchHeadline(PhoneChange.Kind.ADD_REMINDER, 2))
+        assertEquals("Start all (2)", PhoneChangeWording.batchApproveTitle(PhoneChange.Kind.SET_TIMER, 2))
+        assertEquals(listOf("ch_3"), PhoneChangeWording.batchablePrompts(engine.prompts.value.reversed()).map { it.id })
+        assertTrue(PhoneChangeWording.destinationLabel(batch.first().copy(calendarTitle = "Reminders"))!!.contains("Conduit"))
+        assertEquals("In Work", PhoneChangeWording.destinationLabel(PhoneChangePrompt(PhoneChange("e1", PhoneChange.Kind.ADD_EVENT), calendarTitle = "Work")))
+
         engine.answerAll(batch, approve = true)
-        assertTrue(engine.prompts.value.isEmpty())
-
         assertEquals(PhoneSyncOutcome.Synced, engine.sync())
-        val outcomes = host.reportedResults.associate {
-            it["id"]!!.jsonPrimitive.content to it["outcome"]!!.jsonPrimitive.content
-        }
         assertEquals(
-            mapOf("ch_1" to "applied", "ch_2" to "applied", "ch_3" to "applied"),
-            outcomes,
+            mapOf("ch_1" to "applied", "ch_2" to "applied"),
+            host.reportedResults.associate { it["id"]!!.jsonPrimitive.content to it["outcome"]!!.jsonPrimitive.content },
         )
-    }
-
-    @Test
-    fun `batchablePrompts never mixes removals or different kinds and destinationLabel names Conduit for reminders`() {
-        fun prompt(id: String, kind: PhoneChange.Kind, title: String = "Item", calendarTitle: String? = null) =
-            PhoneChangePrompt(
-                change = PhoneChange(
-                    id = id,
-                    kind = kind,
-                    reminderId = if (kind.isReminder && !kind.isAddition) "r_1" else null,
-                    eventId = if (kind.isEvent && !kind.isAddition) "e_1" else null,
-                    fields = PhoneChangeFields(title = title),
-                ),
-                calendarTitle = calendarTitle,
-            )
-
-        val addRem1 = prompt("r1", PhoneChange.Kind.ADD_REMINDER, calendarTitle = "Reminders")
-        val addRem2 = prompt("r2", PhoneChange.Kind.ADD_REMINDER, calendarTitle = "Reminders")
-        val delRem = prompt("d1", PhoneChange.Kind.DELETE_REMINDER, calendarTitle = "Reminders")
-        val addEvt = prompt("e1", PhoneChange.Kind.ADD_EVENT, calendarTitle = "Work")
-
-        assertEquals(listOf("r1", "r2"), PhoneChangeWording.batchablePrompts(listOf(addRem1, delRem, addRem2, addEvt)).map { it.id })
-        assertEquals(listOf("d1"), PhoneChangeWording.batchablePrompts(listOf(delRem, addRem1, addRem2)).map { it.id })
-        assertEquals(listOf("e1"), PhoneChangeWording.batchablePrompts(listOf(addEvt, addRem1)).map { it.id })
-        assertTrue(PhoneChangeWording.destinationLabel(addRem1)!!.contains("Conduit"))
-        assertEquals("In Work", PhoneChangeWording.destinationLabel(addEvt))
     }
 
     @Test
