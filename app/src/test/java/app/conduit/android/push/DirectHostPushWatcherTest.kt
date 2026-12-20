@@ -1644,12 +1644,14 @@ class DirectHostPushWatcherTest {
     private fun TestScope.cadenceWatcher(
         sweeps: MutableList<Long>,
         fail: () -> Boolean = { false },
+        rings: MutableList<Long>? = null,
         interval: () -> Long,
     ) = DirectHostPushWatcher(
         dashboard = DashboardRequest { _, path, _, _, _ ->
             if (path == DirectHostPushWatcher.WAITING_PATH) {
                 sweeps += testScheduler.currentTime
             }
+            if (path == DirectHostPushWatcher.RINGS_PATH) rings?.add(testScheduler.currentTime)
             if (fail()) throw IOException("offline")
             JsonObject(emptyMap())
         },
@@ -1658,6 +1660,7 @@ class DirectHostPushWatcherTest {
         memory = DirectPollMemory(),
         onAlert = {},
         pollIntervalMs = interval,
+        ringsPollIntervalMs = { 20_000L },
         clock = { testScheduler.currentTime },
     )
 
@@ -1743,10 +1746,13 @@ class DirectHostPushWatcherTest {
 
         val t0 = testScheduler.currentTime
         val offScreen = mutableListOf<Long>()
-        val bg = cadenceWatcher(offScreen, fail = { true }) { DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS }
+        val rings = mutableListOf<Long>()
+        val bg = cadenceWatcher(offScreen, fail = { true }, rings = rings) { DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS }
+        bg.updateCallsEnabled("default", true)
         bg.start(backgroundScope)
         advanceTimeBy(600_001L)
         assertEquals(listOf(t0, t0 + 300_000L, t0 + 600_000L), offScreen)
+        assertEquals(offScreen, rings)
         bg.stop()
 
         assertEquals(DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS, cadenceWatcher(mutableListOf()) { error("binder died") }.nextDelayMs())
@@ -2017,6 +2023,7 @@ class DirectHostPushWatcherTest {
         watcher.start(backgroundScope)
         runCurrent()
         advanceTimeBy(260_000L)
+        runCurrent()
         assertEquals(1, callsStatusFetches)
 
         // Switch to background just before the 280s sweep so a 5-min wait starts with 20s left on the cache.
@@ -2035,12 +2042,12 @@ class DirectHostPushWatcherTest {
         // Disabled calls keep the full 5-min background sleep with no extra GET /calls or /calls/rings.
         callsEnabled = false
         waitingTimes.clear()
-        advanceTimeBy(260_000L) // reaches t=600s (next 5-min sweep after t=300s), learns callsEnabled=false
+        advanceTimeBy(260_000L) // Full sweep at 580s, disabled status learned on the 600s tick.
         runCurrent()
         assertEquals(3, callsStatusFetches)
-        assertEquals(listOf(600_000L), waitingTimes)
+        assertEquals(listOf(580_000L), waitingTimes)
         ringTimes.clear()
-        advanceTimeBy(299_000L) // t=899s: still sleeping
+        advanceTimeBy(279_000L) // Still before the 880s sweep.
         runCurrent()
         assertEquals(3, callsStatusFetches)
         assertTrue(ringTimes.isEmpty())
@@ -2087,25 +2094,96 @@ class DirectHostPushWatcherTest {
         runCurrent()
         assertEquals(1, callsStatusFetches)
 
-        // Next rings tick runs at t=299.5s and takes 600ms, so cache expires at t=300.0s during pollRingsOnly().
+        // Next rings tick runs at t=299.5s and takes 600ms, so cache expires at t=300.0s during the request.
         ringTimes.clear()
         ringDelayMs = 600L
-        advanceTimeBy(22_000L) // reaches t=301.5s: pollRingsOnly() ends at 300.1s, immediate refresh + ring ends at 300.7s.
+        advanceTimeBy(22_000L)
         runCurrent()
-        assertEquals(2, callsStatusFetches)
-        assertEquals(listOf(300_100L, 300_700L), ringTimes)
+        assertEquals(1, callsStatusFetches)
+        assertEquals(listOf(300_100L), ringTimes)
 
-        // If a subsequent GET /calls refresh fails at expiry, watcher keeps the full 5-min wait (no hot loop).
         ringDelayMs = 0L
+        advanceTimeBy(20_000L)
+        assertEquals(2, callsStatusFetches)
+        assertEquals(listOf(300_100L, 320_100L), ringTimes)
+
         failCallsStatus = true
-        advanceTimeBy(300_000L) // reaches next expiry + failed refresh
-        runCurrent()
-        val fetchesAtFailure = callsStatusFetches
+        advanceTimeBy(320_000L)
+        assertEquals(3, callsStatusFetches)
         ringTimes.clear()
-        advanceTimeBy(298_000L) // t=899.5s (< 900.1s): must not hot-spin while sleeping out the 5-min wait
+        advanceTimeBy(237_000L) // Just before the 879.5s sweep.
         runCurrent()
-        assertEquals(fetchesAtFailure, callsStatusFetches)
+        assertEquals(3, callsStatusFetches)
         assertTrue(ringTimes.isEmpty())
         watcher.stop()
+    }
+
+    @Test
+    fun `staggered expiries refresh only due profiles and leave full sweeps on schedule`() = runTest {
+        val requests = mutableListOf<Pair<Long, String>>()
+        val sweeps = mutableListOf<Long>()
+        val rings = mutableListOf<String>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, profile, _, _ ->
+                if (path == DirectHostPushWatcher.WAITING_PATH && profile == "default") sweeps += testScheduler.currentTime
+                if (path == DirectHostPushWatcher.RINGS_PATH) rings += profile
+                json("""{"waiting":[],"rings":[],"now":100}""")
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            ringProfiles = { listOf("default", "Atlas", "Gone") },
+            pollIntervalMs = { 300_000L }, ringsPollIntervalMs = { 20_000L },
+            clock = { testScheduler.currentTime }, elapsedClock = { testScheduler.currentTime },
+            callsStatus = { profile ->
+                requests += testScheduler.currentTime to profile
+                if (profile == "Gone") throw DashboardHttpException(404, "Not found")
+                HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+            },
+        )
+        watcher.updateCallsEnabled("default", true)
+        watcher.updateCallsEnabled("Gone", true)
+        advanceTimeBy(45_000L)
+        watcher.updateCallsEnabled("Atlas", true)
+        advanceTimeBy(200_000L)
+        watcher.start(backgroundScope)
+        advanceTimeBy(300_000L)
+        assertEquals(listOf(245_000L), sweeps)
+        assertEquals(listOf(305_000L to "default", 305_000L to "Gone", 345_000L to "Atlas"), requests)
+        assertEquals(3, rings.count { it == "Gone" })
+        assertEquals(15, rings.count { it == "Atlas" })
+        runCurrent()
+        assertEquals(listOf(245_000L, 545_000L), sweeps)
+        watcher.stop()
+    }
+
+    @Test
+    fun `sign-out or dashboard switch during refresh prevents stale rings`() = runTest {
+        for (signOut in listOf(true, false)) {
+            var signedIn = true
+            var currentProfile = "default"
+            val rings = mutableListOf<String>()
+            lateinit var watcher: DirectHostPushWatcher
+            watcher = DirectHostPushWatcher(
+                dashboard = DashboardRequest { _, path, profile, _, _ ->
+                    if (path == DirectHostPushWatcher.RINGS_PATH) rings += profile
+                    json("""{"waiting":[],"rings":[],"now":100}""")
+                },
+                activeProfile = { currentProfile }, isSignedIn = { signedIn }, memory = DirectPollMemory(), onAlert = {},
+                pollIntervalMs = { 300_000L }, ringsPollIntervalMs = { 20_000L },
+                clock = { testScheduler.currentTime }, elapsedClock = { testScheduler.currentTime },
+                callsStatus = {
+                    if (signOut) signedIn = false else if (it == "default") {
+                        currentProfile = "Atlas"
+                        watcher.clearReplyCursors()
+                    }
+                    HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+                },
+            )
+            watcher.updateCallsEnabled("default", true)
+            advanceTimeBy(290_000L)
+            watcher.start(backgroundScope)
+            advanceTimeBy(21_000L)
+            assertEquals(if (signOut) listOf("default") else listOf("default", "Atlas"), rings)
+            watcher.stop()
+        }
     }
 }
