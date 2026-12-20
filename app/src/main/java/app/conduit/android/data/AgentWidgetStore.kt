@@ -37,9 +37,14 @@ object AgentWidgetStore {
 
     /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
     @Synchronized
-    fun update(context: Context, id: String, change: (AgentWidgetRecord) -> AgentWidgetRecord): AgentWidgetRecord? {
+    fun update(
+        context: Context,
+        id: String,
+        nonce: String? = null,
+        change: (AgentWidgetRecord) -> AgentWidgetRecord,
+    ): AgentWidgetRecord? {
         val records = all(context)
-        val current = records.firstOrNull { it.id == id } ?: return null
+        val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
         val next = change(current)
         write(context, records.map { if (it.id == id) next else it })
         return next
@@ -82,6 +87,7 @@ object AgentWidgetStore {
             dashboardId = dashboardId,
             profile = profile.ifBlank { "default" },
             createdAt = now,
+            nonce = AgentWidgetLogic.newId(),
         )
         write(context, records + record)
         return record
@@ -94,26 +100,31 @@ object AgentWidgetStore {
             record.copy(spec = next, state = AgentWidgetLogic.carryState(record.spec, next, record.state))
         }
 
-    fun updateState(context: Context, id: String, change: (AgentWidgetState) -> AgentWidgetState): AgentWidgetRecord? =
-        update(context, id) { it.copy(state = change(it.state)) }
+    fun updateState(
+        context: Context,
+        id: String,
+        nonce: String? = null,
+        change: (AgentWidgetState) -> AgentWidgetState,
+    ): AgentWidgetRecord? = update(context, id, nonce) { it.copy(state = change(it.state)) }
 
     /**
      * Counts one agent call against today's cap before it is sent, so an
      * interrupted job can't spend the same allowance twice. False at the cap.
      */
     @Synchronized
-    fun reserveCall(context: Context, id: String, today: String = AgentWidgetLogic.today()): Boolean {
-        val record = get(context, id) ?: return false
+    fun reserveCall(context: Context, id: String, nonce: String? = null, now: Long = System.currentTimeMillis()): Boolean {
+        val today = AgentWidgetLogic.today(now) // read under the lock, so a wait across midnight can't misdate it
+        val record = get(context, id)?.takeIf { nonce == null || it.nonce == nonce } ?: return false
         if (!AgentWidgetLogic.canCall(record.state, today)) return false
-        update(context, id) { it.copy(state = AgentWidgetLogic.recordCall(it.state, today)) }
+        update(context, id, nonce) { it.copy(state = AgentWidgetLogic.recordCall(it.state, today)) }
         return true
     }
 
     /** Ties a widget record to the launcher's appWidgetId; one record per placement. */
     @Synchronized
-    fun bind(context: Context, appWidgetId: Int, widgetId: String) {
+    fun bind(context: Context, appWidgetId: Int, widgetId: String, nonce: String? = null) {
         val records = all(context)
-        if (records.none { it.id == widgetId }) return
+        if (records.none { it.id == widgetId && (nonce == null || it.nonce == nonce) }) return
         val next = records.map { record ->
             when {
                 record.id == widgetId -> record.copy(appWidgetId = appWidgetId)

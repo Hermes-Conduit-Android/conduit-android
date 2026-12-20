@@ -52,8 +52,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
     private fun handlePinned(context: Context, intent: Intent) {
         val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val widgetId = intent.getStringExtra(EXTRA_WIDGET_ID) ?: return
+        val nonce = intent.getStringExtra(EXTRA_NONCE) ?: return
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        AgentWidgetStore.bind(context, appWidgetId, widgetId)
+        // Only the exact record the card asked to pin; a deleted one's late callback binds nothing.
+        if (AgentWidgetStore.get(context, widgetId)?.nonce != nonce) return
+        AgentWidgetStore.bind(context, appWidgetId, widgetId, nonce)
         // Redraw every placement: one that showed this record before now shows the placeholder.
         refreshAll(context)
         AgentWidgetJobService.schedulePeriodic(context)
@@ -102,7 +105,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                             AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
                         } else {
-                            AgentWidgetJobService.runPrompt(context, widgetId, blockId, action)
+                            AgentWidgetJobService.runPrompt(context, record, blockId, action)
                         }
                     }
                 }
@@ -119,6 +122,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         const val EXTRA_WIDGET_ID = "app.conduit.android.extra.AGENT_WIDGET_ID"
         const val EXTRA_BLOCK_ID = "app.conduit.android.extra.AGENT_WIDGET_BLOCK_ID"
         const val EXTRA_TAP = "app.conduit.android.extra.AGENT_WIDGET_TAP"
+        const val EXTRA_NONCE = "app.conduit.android.extra.AGENT_WIDGET_NONCE"
         const val TAP_TITLE = "title"
         const val TAP_REFRESH = "refresh"
         const val TAP_BUTTON = "button"
@@ -203,7 +207,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         if (armed) (block.action as AgentWidgetAction.Prompt).confirm ?: block.label else block.label,
                     )
                     setOnClickPendingIntent(R.id.agent_button_label, tap(context, appWidgetId, record.id, block.id, TAP_BUTTON))
-                    val result = record.state.values[block.id].orEmpty()
+                    val result = AgentWidgetLogic.buttonResult(block.id, record.state) ?: tr("Didn't finish — check the chat")
                     setTextViewText(R.id.agent_button_result, result)
                     setViewVisibility(R.id.agent_button_result, if (result.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
                 }
@@ -260,11 +264,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
          * fills in the new appWidgetId; the intent is explicit to this
          * receiver, so nothing else can be substituted.
          */
-        fun pinCallback(context: Context, widgetId: String): PendingIntent {
+        fun pinCallback(context: Context, widgetId: String, nonce: String): PendingIntent {
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_PINNED
-                data = Uri.Builder().scheme("conduit-widget-pin").authority(widgetId).build()
+                data = Uri.Builder().scheme("conduit-widget-pin").authority(widgetId).appendPath(nonce).build()
                 putExtra(EXTRA_WIDGET_ID, widgetId)
+                putExtra(EXTRA_NONCE, nonce)
             }
             val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)

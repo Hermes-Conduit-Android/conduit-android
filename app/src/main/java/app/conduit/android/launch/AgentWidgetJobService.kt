@@ -11,6 +11,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
@@ -39,12 +40,13 @@ class AgentWidgetJobService : JobService() {
         val widgetId = extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID)
         val blockId = extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID)
         val actionKey = extras.getString(EXTRA_ACTION_KEY)
+        val nonce = extras.getString(AgentWidgetProvider.EXTRA_NONCE)
         val jobId = params.jobId
         running.remove(jobId)?.cancel()
         running[jobId] = app.appScope.launch {
             try {
-                if (actionKey != null && widgetId != null && blockId != null) {
-                    runPromptAction(app, widgetId, blockId, actionKey)
+                if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
+                    runPromptAction(app, widgetId, nonce, blockId, actionKey)
                 } else {
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId)
                 }
@@ -53,7 +55,8 @@ class AgentWidgetJobService : JobService() {
             } catch (_: Throwable) {
                 // A failed refresh keeps the last values; the footer shows the next error.
             } finally {
-                running.remove(jobId)
+                // Only our own entry: a replacement with the same id may already be registered.
+                running.remove(jobId, coroutineContext[Job])
                 jobFinished(params, false)
             }
         }
@@ -71,21 +74,32 @@ class AgentWidgetJobService : JobService() {
      * here and must still match, and the widget must still belong to the
      * signed-in dashboard.
      */
-    private suspend fun runPromptAction(app: ConduitApp, widgetId: String, blockId: String, actionKey: String) {
+    private suspend fun runPromptAction(app: ConduitApp, widgetId: String, nonce: String, blockId: String, actionKey: String) {
         val context = this
-        val record = AgentWidgetStore.get(context, widgetId) ?: return
+        // The nonce pins this to the exact record that was tapped; a deleted
+        // widget's job never writes into a newer one with the same id.
+        val record = AgentWidgetStore.get(context, widgetId)?.takeIf { it.nonce == nonce } ?: return
         val action = (record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Button)?.action
             as? AgentWidgetAction.Prompt
-        fun show(text: String) {
-            AgentWidgetStore.updateState(context, widgetId) { it.copy(values = it.values + (blockId to text)) }
+        fun show(text: String, inFlight: Boolean = false) {
+            AgentWidgetStore.updateState(context, widgetId, nonce) {
+                it.copy(
+                    values = it.values + (blockId to text),
+                    running = if (inFlight) it.running + (blockId to System.currentTimeMillis()) else it.running - blockId,
+                )
+            }
             AgentWidgetProvider.refreshRecord(context, widgetId)
         }
         if (action == null || AgentWidgetLogic.actionKey(action) != actionKey) return show(tr("Changed — tap again"))
         if (!AgentWidgetRefresh.owned(app, record)) return show(tr("Switch to this widget's dashboard"))
-        if (!AgentWidgetStore.reserveCall(context, widgetId)) return show(tr("Daily limit reached"))
-        show("…")
+        if (!AgentWidgetStore.reserveCall(context, widgetId, nonce)) return show(tr("Daily limit reached"))
+        // Marked as running with a start time: if the process dies mid-wait,
+        // the widget later says it didn't finish instead of spinning forever.
+        show("…", inFlight = true)
         try {
-            val reply = AgentWidgetPrompt.run(app, action.prompt, record.profile, record.spec.title)
+            val reply = AgentWidgetPrompt.run(app, action.prompt, record.profile, record.spec.title) {
+                AgentWidgetRefresh.owned(app, record)
+            }
             show(reply ?: tr("No reply yet — check the chat"))
         } catch (e: CancellationException) {
             // The prompt may already have reached the agent, so it is not
@@ -143,10 +157,11 @@ class AgentWidgetJobService : JobService() {
         }
 
         /** Runs a confirmed button's prompt in its own job and puts the reply under the button. */
-        fun runPrompt(context: Context, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt) {
+        fun runPrompt(context: Context, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction.Prompt) {
             val s = scheduler(context) ?: return
             val extras = PersistableBundle().apply {
-                putString(AgentWidgetProvider.EXTRA_WIDGET_ID, widgetId)
+                putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+                putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, blockId)
                 putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(action))
             }

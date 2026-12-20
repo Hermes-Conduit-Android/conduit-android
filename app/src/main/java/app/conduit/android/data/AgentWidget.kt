@@ -118,6 +118,8 @@ data class AgentWidgetState(
     val callsDate: String = "",
     val callsToday: Int = 0,
     val error: String? = null,
+    /** Button prompts in flight: block id -> when they started. */
+    val running: Map<String, Long> = emptyMap(),
 )
 
 /** One widget record: its spec, which dashboard/profile it belongs to, and its state. */
@@ -129,6 +131,12 @@ data class AgentWidgetRecord(
     val appWidgetId: Int? = null,
     val state: AgentWidgetState = AgentWidgetState(),
     val createdAt: Long = 0L,
+    /**
+     * Unique per saved record, never reused: delayed pin callbacks and job
+     * results carry it, so a deleted widget's work can't land on a new one
+     * that happens to reuse its id.
+     */
+    val nonce: String = "",
 )
 
 /** Parsing, limits and the pure rules behind a widget. */
@@ -161,7 +169,8 @@ object AgentWidgetParse {
         var isWidget = false
         val body = StringBuilder()
         for (line in markdown.lines()) {
-            val fence = FENCE_LINE.find(line)
+            // A backtick info string can't contain a backtick (that's inline code), as in MarkdownSplitter.
+            val fence = FENCE_LINE.find(line)?.takeUnless { it.groupValues[1][0] == '`' && '`' in it.groupValues[2] }
             val info = fence?.groupValues?.get(2)?.trim().orEmpty()
             if (open == null) {
                 if (fence != null) {
@@ -399,6 +408,19 @@ object AgentWidgetLogic {
     /** A new record id; the agent may name one, otherwise a UUID. */
     fun newId(): String = UUID.randomUUID().toString()
 
+    /** A list bullet: "•", or "-"/"*" followed by a space (so "-5 °C" keeps its minus). */
+    private val BULLET = Regex("""^(•\s*|[-*]\s+)""")
+
+    /** A button prompt still showing "…" after this long didn't finish (the process may have died). */
+    const val ACTION_STALE_MS = 3 * 60_000L
+
+    /** What shows under a button: its last result, or null when its run never finished (show a note instead). */
+    fun buttonResult(blockId: String, state: AgentWidgetState, now: Long = System.currentTimeMillis()): String? {
+        val started = state.running[blockId]
+        if (started != null && now - started > ACTION_STALE_MS) return null
+        return state.values[blockId].orEmpty()
+    }
+
     /** Slack for the periodic sweep, so a widget on a 30-minute interval isn't skipped for being 20 s early. */
     const val REFRESH_SLACK_MS = 2 * 60_000L
 
@@ -425,6 +447,7 @@ object AgentWidgetLogic {
             values = state.values.filterKeys { it in same },
             items = state.items.filterKeys { it in same },
             counters = state.counters.filterKeys { it in same },
+            running = state.running.filterKeys { it in same },
             error = null,
         )
     }
@@ -446,7 +469,7 @@ object AgentWidgetLogic {
 
     /** A resolved reply as list lines: non-blank lines, bullets stripped, at most [AgentWidgetParse.MAX_ITEMS]. */
     fun asItems(text: String): List<String> =
-        text.lines().map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+        text.lines().map { it.trim().replace(BULLET, "").trim() }
             .filter { it.isNotEmpty() }
             .take(AgentWidgetParse.MAX_ITEMS)
             .map { if (it.length <= 120) it else it.substring(0, 120).trimEnd() }
@@ -461,6 +484,7 @@ object AgentWidgetCodec {
         put("profile", record.profile)
         record.appWidgetId?.let { put("appWidgetId", it) }
         put("createdAt", record.createdAt)
+        put("nonce", record.nonce)
         put("state", encodeState(record.state))
     }
 
@@ -476,6 +500,7 @@ object AgentWidgetCodec {
             appWidgetId = (obj["appWidgetId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull(),
             state = decodeState(obj["state"]),
             createdAt = (obj["createdAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
+            nonce = (obj["nonce"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
         )
     }
 
@@ -489,6 +514,7 @@ object AgentWidgetCodec {
         put("callsDate", state.callsDate)
         put("callsToday", state.callsToday)
         state.error?.let { put("error", it) }
+        put("running", buildJsonObject { state.running.forEach { (k, v) -> put(k, v) } })
     }
 
     fun decodeState(element: JsonElement?): AgentWidgetState {
@@ -510,6 +536,9 @@ object AgentWidgetCodec {
             callsDate = (obj["callsDate"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             callsToday = (obj["callsToday"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
             error = (obj["error"] as? JsonPrimitive)?.contentOrNull,
+            running = (obj["running"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
+                (v as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.let { k to it }
+            }.toMap(),
         )
     }
 

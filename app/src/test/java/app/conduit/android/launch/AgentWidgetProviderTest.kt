@@ -177,8 +177,8 @@ class AgentWidgetProviderTest {
     @Test
     fun callReservationsAreStoredBeforeTheCall() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
-        repeat(AgentWidgetLogic.DAILY_CALL_CAP) { assertTrue(AgentWidgetStore.reserveCall(context, record.id, "2026-12-20")) }
-        assertFalse(AgentWidgetStore.reserveCall(context, record.id, "2026-12-20"))
+        repeat(AgentWidgetLogic.DAILY_CALL_CAP) { assertTrue(AgentWidgetStore.reserveCall(context, record.id)) }
+        assertFalse(AgentWidgetStore.reserveCall(context, record.id))
         assertEquals(AgentWidgetLogic.DAILY_CALL_CAP, AgentWidgetStore.get(context, record.id)!!.state.callsToday)
     }
 
@@ -197,9 +197,28 @@ class AgentWidgetProviderTest {
             action = AgentWidgetProvider.ACTION_PINNED
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
         }
         AgentWidgetProvider().onReceive(context, pinned)
         assertEquals(record.id, AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id)
+    }
+
+    @Test
+    fun aDeletedWidgetsLatePinCallbackDoesNotPlaceItsSuccessor() {
+        val old = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.delete(context, old.id)
+        val successor = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        assertEquals(old.id, successor.id) // the agent's id is reused…
+        assertTrue(old.nonce != successor.nonce) // …but the record is not the same one
+        val late = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_PINNED
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, old.id)
+            putExtra(AgentWidgetProvider.EXTRA_NONCE, old.nonce)
+        }
+        AgentWidgetProvider().onReceive(context, late)
+        assertNull(AgentWidgetStore.recordForAppWidget(context, appWidgetId))
+        assertFalse(AgentWidgetStore.reserveCall(context, successor.id, nonce = old.nonce))
     }
 
     @Test

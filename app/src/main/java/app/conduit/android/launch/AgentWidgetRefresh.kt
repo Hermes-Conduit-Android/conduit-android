@@ -47,18 +47,30 @@ object AgentWidgetPrompt {
     private const val MAX_REPLY_CHARS = 500
 
     /** The reply, cut to what a widget block can show; null when the agent didn't answer in time. */
-    suspend fun run(app: ConduitApp, prompt: String, profile: String, title: String): String? =
-        runFull(app, prompt, profile, title)?.let { reply ->
+    suspend fun run(
+        app: ConduitApp,
+        prompt: String,
+        profile: String,
+        title: String,
+        stillOwned: () -> Boolean,
+    ): String? =
+        runFull(app, prompt, profile, title, stillOwned = stillOwned)?.let { reply ->
             reply.trim().let { if (it.length <= MAX_REPLY_CHARS) it else it.substring(0, MAX_REPLY_CHARS).trimEnd() }
         }
 
-    /** The whole reply, for the widget page's "Tell the agent what to change" (it may carry a new spec). */
+    /**
+     * The whole reply, for the widget page's "Tell the agent what to change"
+     * (it may carry a new spec). [stillOwned] is checked before every request
+     * (session, rename, send, each transcript read), so a dashboard switch
+     * during a wait stops the exchange instead of continuing on the new one.
+     */
     suspend fun runFull(
         app: ConduitApp,
         prompt: String,
         profile: String,
         title: String,
         timeoutMs: Long = REPLY_TIMEOUT_MS,
+        stillOwned: () -> Boolean,
     ): String? {
         val connection = app.connection
         val activeProfile = connection.savedCredentials()?.profile?.trim()?.ifEmpty { null } ?: "default"
@@ -67,6 +79,7 @@ object AgentWidgetPrompt {
             connection.foregrounded()
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connection.state.first { it == SocketState.Open } } ?: return null
         }
+        if (!stillOwned()) return null
         val ids = try {
             connection.createSession(scope)
         } catch (_: TimeoutCancellationException) {
@@ -77,6 +90,7 @@ object AgentWidgetPrompt {
             return null
         }
         val live = ids.live?.ifBlank { null } ?: return null
+        if (!stillOwned()) return null
         try {
             connection.renameSession(live, title.take(60), scope)
         } catch (_: TimeoutCancellationException) {
@@ -85,6 +99,7 @@ object AgentWidgetPrompt {
         } catch (_: Throwable) {
             // An untitled session still works.
         }
+        if (!stillOwned()) return null
         try {
             connection.sendPromptResult(live, prompt, scope)
         } catch (_: TimeoutCancellationException) {
@@ -98,6 +113,7 @@ object AgentWidgetPrompt {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
+            if (!stillOwned()) return null
             val reply = latestAssistantReply(app, stored, profile)
             if (reply != null) return reply
         }
@@ -160,8 +176,8 @@ object AgentWidgetRefresh {
             // The dashboard may have switched, or the spec been edited, while
             // we waited on the network: only commit to the record we resolved.
             if (!owned(app, record)) continue
-            AgentWidgetStore.update(context, record.id) { latest ->
-                if (latest.spec != record.spec) return@update latest
+            AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
                 latest.copy(
                     state = latest.state.copy(
                         values = latest.state.values + result.values,
@@ -197,14 +213,16 @@ object AgentWidgetRefresh {
                 is AgentWidgetBlock.ListBlock -> block.binding
                 else -> null
             } ?: continue
+            if (!owned(app, record)) break // the dashboard switched mid-refresh: no further requests
             try {
                 when (binding) {
                     is AgentWidgetBinding.Prompt -> {
-                        if (!AgentWidgetStore.reserveCall(context, record.id)) {
+                        if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
                             out.put(block, tr("Daily limit reached"))
                             continue
                         }
-                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title)?.let { out.put(block, it) }
+                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title) { owned(app, record) }
+                            ?.let { out.put(block, it) }
                     }
                     is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { out.put(block, it) }
                     AgentWidgetBinding.Pulse -> pulseValue(app)?.let { out.put(block, it) }

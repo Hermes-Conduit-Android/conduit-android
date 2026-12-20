@@ -122,8 +122,10 @@ class AgentWidgetTest {
                 callsDate = "2026-12-20",
                 callsToday = 3,
                 error = null,
+                running = mapOf("restart" to 77L),
             ),
             createdAt = 99L,
+            nonce = "n-1",
         )
         val decoded = AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))).single()
         assertEquals(record, decoded)
@@ -181,6 +183,22 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aBacktickFenceWithBackticksInItsInfoIsNotAFence() {
+        // "```x`y" is inline code, not an opener, so it can't swallow the real widget fence.
+        val other = """{"title":"Real","blocks":[{"type":"text","value":"v"}]}"""
+        assertEquals("Real", AgentWidgetParse.fromMarkdown("```x`y\n\n```conduit-widget\n$other\n```")?.title)
+    }
+
+    @Test
+    fun aButtonRunThatNeverFinishedSaysSo() {
+        val now = 10_000_000L
+        val running = AgentWidgetState(values = mapOf("b" to "…"), running = mapOf("b" to now - 10_000L))
+        assertEquals("…", AgentWidgetLogic.buttonResult("b", running, now))
+        assertNull(AgentWidgetLogic.buttonResult("b", running, now + AgentWidgetLogic.ACTION_STALE_MS))
+        assertEquals("Done", AgentWidgetLogic.buttonResult("b", AgentWidgetState(values = mapOf("b" to "Done")), now))
+    }
+
+    @Test
     fun anEditKeepsStateOnlyForUnchangedSources() {
         val old = AgentWidgetParse.parse(specJson)!!
         val state = AgentWidgetState(
@@ -225,7 +243,7 @@ class AgentWidgetTest {
 
     @Test
     fun repliesBecomeListItems() {
-        assertEquals(listOf("one", "two"), AgentWidgetLogic.asItems("- one\n\n• two\n"))
+        assertEquals(listOf("one", "two", "-5 °C", "*nix"), AgentWidgetLogic.asItems("- one\n\n• two\n-5 °C\n*nix\n"))
         assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..20).joinToString("\n")).size)
     }
 }

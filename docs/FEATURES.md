@@ -279,8 +279,9 @@ Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 
 Each widget has a page (tap its title on the widget, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
-with an updated spec, keeping the widget's `id`), the permissions it uses,
-and Delete. Guardrails: at most 30 agent calls per widget per day
+with an updated spec, keeping the widget's `id`; the page shows the proposed
+widget and what it would do, and nothing changes until you tap **Apply
+changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day
 (refreshes, button prompts and edits all count, and each is counted before
 it is sent); a button with a `confirm` field needs a second tap within 15 s,
 and editing its prompt resets that; a widget only talks to the dashboard it

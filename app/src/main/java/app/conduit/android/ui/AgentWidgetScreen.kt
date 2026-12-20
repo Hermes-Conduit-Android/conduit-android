@@ -50,11 +50,13 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var refreshAsked by remember { mutableStateOf(0L) }
+    // The agent's proposed edit waits here until the user has seen what it would do.
+    var proposed by remember { mutableStateOf<AgentWidgetSpec?>(null) }
     val updatedAt = current?.state?.updatedAt ?: 0L
     LaunchedEffect(updatedAt) {
         if (refreshAsked > 0L && updatedAt >= refreshAsked) {
             refreshAsked = 0L
-            status = tr("Updated.")
+            status = current?.state?.error ?: tr("Updated.")
         }
     }
     if (current == null) {
@@ -95,7 +97,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             busy = false
                             return@launch
                         }
-                        if (!AgentWidgetStore.reserveCall(context, current.id)) {
+                        if (!AgentWidgetStore.reserveCall(context, current.id, current.nonce)) {
                             status = tr("Daily limit reached")
                             busy = false
                             return@launch
@@ -106,15 +108,19 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             "Change it: $request\n\n" +
                             "Reply with the full updated spec in a ```${AgentWidgetSpec.FENCE_LANGUAGE} code block, " +
                             "keeping the id \"${current.id}\"."
-                        val reply = AgentWidgetPrompt.runFull(app, prompt, current.profile, tr("Widget") + ": " + current.spec.title)
+                        fun owned() = AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())
+                        val reply = AgentWidgetPrompt.runFull(
+                            app,
+                            prompt,
+                            current.profile,
+                            tr("Widget") + ": " + current.spec.title,
+                            stillOwned = ::owned,
+                        )
                         val updated = reply?.let { AgentWidgetParse.fromMarkdown(it) }
-                        val stillOwned = AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())
+                        val stillOwned = owned()
                         if (updated != null && stillOwned) {
-                            AgentWidgetStore.updateSpec(context, current.id, updated.copy(id = current.id))
-                            AgentWidgetProvider.refreshRecord(context, current.id)
-                            AgentWidgetJobService.refreshNow(context, current.id)
-                            changeText = ""
-                            status = tr("Updated.")
+                            proposed = updated.copy(id = current.id)
+                            status = null
                         } else {
                             status = when {
                                 !stillOwned -> tr("Switch to this widget's dashboard to change it.")
@@ -127,6 +133,35 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                 },
             )
             status?.let { Footnote(it) }
+        }
+        proposed?.let { next ->
+            // Nothing the agent proposed runs until the user applies it: new
+            // prompts and URLs are listed here first, like on the chat card.
+            InfoSection(tr("Proposed change")) {
+                AgentWidgetBlocks(next, current.copy(state = AgentWidgetLogic.carryState(current.spec, next, current.state)))
+                Footnote(tr("What this widget does:"))
+                for (line in permissions(next)) {
+                    Text(text = "• $line", color = ConduitColors.TextPrimary)
+                }
+                ConduitAccentButton(
+                    label = tr("Apply changes"),
+                    onClick = {
+                        if (AgentWidgetStore.get(context, current.id)?.nonce == current.nonce) {
+                            AgentWidgetStore.updateSpec(context, current.id, next)
+                            AgentWidgetProvider.refreshRecord(context, current.id)
+                            AgentWidgetJobService.refreshNow(context, current.id)
+                            changeText = ""
+                            status = tr("Updated.")
+                        }
+                        proposed = null
+                    },
+                )
+                ConduitAccentButton(
+                    label = tr("Discard"),
+                    style = AccentButtonStyle.TONAL,
+                    onClick = { proposed = null },
+                )
+            }
         }
         InfoSection(tr("Permissions")) {
             val lines = permissions(current.spec)

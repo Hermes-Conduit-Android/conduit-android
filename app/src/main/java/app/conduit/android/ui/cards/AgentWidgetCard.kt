@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +55,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
     val app = context.applicationContext as? ConduitApp
     val activeDashboard = app?.dashboardRegistry?.activeId().orEmpty()
     // The record this card saved (or the same-dashboard widget the spec edits); re-read on every store change.
-    var savedId by remember(spec) { mutableStateOf(spec.id) }
+    // Saveable, so an id-less card still finds its record after scrolling out and back.
+    var savedId by rememberSaveable(spec) { mutableStateOf(spec.id) }
     var pinRequested by remember(spec) { mutableStateOf(false) }
     val revision by AgentWidgetStore.revision.collectAsState()
     val record = remember(savedId, revision, activeDashboard) {
@@ -63,7 +65,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
     }
     CardFrame(title = spec.title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AgentWidgetBlocks(spec, record)
+            // Preview with only the state that would survive saving this spec (same rule as an edit).
+            AgentWidgetBlocks(spec, record?.let { it.copy(state = AgentWidgetLogic.carryState(it.spec, spec, it.state)) })
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in permissions(spec)) {
@@ -99,7 +102,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
                             manager.isRequestPinAppWidgetSupported &&
                             run {
                                 AgentWidgetStore.setPendingPin(context, saved.id)
-                                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id))
+                                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
                             }
                         if (!pinRequested) {
                             Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
