@@ -473,6 +473,8 @@ class ConduitApp : Application() {
         // Launcher shortcuts (New Chat, Talk) and the home-screen widget's words follow the app language.
         app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
+        app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
+        app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
 
         httpClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket

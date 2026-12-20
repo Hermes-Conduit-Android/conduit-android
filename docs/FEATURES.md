@@ -245,6 +245,44 @@ new chat through the same `newChat` link. Current limits: the widget shows
 no workspace or profile labels, no resume-last-chat title, and no chats
 list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
+### Agent-built widgets
+
+Ask your agent in chat for a home-screen widget and it replies with a small
+declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
+card with **Add to home screen** (Android's pin-widget flow); the pinned
+widget stays connected to the agent, refreshes its bindings every 15–60
+minutes (JobScheduler), and runs its buttons without opening the app.
+
+```conduit-widget
+{
+  "title": "Server status",
+  "refresh_minutes": 30,
+  "blocks": [
+    {"type": "text", "id": "status", "label": "Status", "value": "Checking…",
+     "binding": {"kind": "prompt", "prompt": "Is the web app up? Reply with one line."}},
+    {"type": "list", "id": "digest", "label": "Overnight",
+     "binding": {"kind": "cron", "job": "Morning digest"}},
+    {"type": "counter", "id": "water", "label": "Water", "unit": "glasses", "step": 1, "value": 0},
+    {"type": "button", "id": "restart", "label": "Restart web app",
+     "action": {"kind": "prompt", "prompt": "Restart the web app", "confirm": "Restart the web app?"}}
+  ]
+}
+```
+
+Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
+page to type to the agent). Bindings: `prompt` (one-shot session to the
+agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
+`url` (approved http/https URL), `local`. Actions: `prompt` (with optional
+`confirm` for a second tap), `refresh`, `open`.
+
+Each widget has a page (tap its title on the widget, or **Open** on the chat
+card) with a preview, **Tell the agent what to change** (the agent replies
+with an updated spec, keeping the widget's `id`), the permissions it uses,
+and Delete. Guardrails: at most 30 agent calls per widget per day;
+destructive buttons ask for a second tap; App Lock hides the content until
+unlocked; counters and lists stay on the phone. The generic **Agent widget**
+entry in the launcher's widget picker binds to the newest unplaced widget.
+
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.
 

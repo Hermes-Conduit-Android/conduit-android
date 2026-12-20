@@ -1,0 +1,170 @@
+package app.conduit.android.ui
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import app.conduit.android.ConduitApp
+import app.conduit.android.data.AgentWidgetAction
+import app.conduit.android.data.AgentWidgetBinding
+import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetSpec
+import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.tr
+import app.conduit.android.data.trf
+import app.conduit.android.launch.AgentWidgetJobService
+import app.conduit.android.launch.AgentWidgetPrompt
+import app.conduit.android.launch.AgentWidgetProvider
+import app.conduit.android.ui.cards.AgentWidgetBlocks
+import app.conduit.android.ui.theme.AccentButtonStyle
+import app.conduit.android.ui.theme.ConduitAccentButton
+import app.conduit.android.ui.theme.ConduitColors
+import kotlinx.coroutines.launch
+
+/**
+ * One agent-built widget's page (#365): a preview, a "Tell the agent what to
+ * change" box (the agent replies with an updated ```conduit-widget spec),
+ * the permissions the widget uses, and Delete. Opened from the chat card,
+ * the widget's title, or `conduit://widget-agent/<id>`.
+ */
+@Composable
+fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as? ConduitApp
+    val scope = rememberCoroutineScope()
+    var record by remember(widgetId) { mutableStateOf(AgentWidgetStore.get(context, widgetId)) }
+    var changeText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val current = record
+    if (current == null) {
+        InfoPage(tr("Widget"), onBack) {
+            Footnote(tr("This widget was deleted."))
+        }
+        return
+    }
+    InfoPage(current.spec.title, onBack) {
+        InfoSection(tr("Preview")) {
+            AgentWidgetBlocks(current.spec, current)
+            Footnote(tr("This is what the home-screen widget shows. Counters and buttons work on the widget itself."))
+        }
+        InfoSection(tr("Tell the agent what to change")) {
+            OutlinedTextField(
+                value = changeText,
+                onValueChange = { changeText = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                placeholder = { Text(tr("e.g. Show my next meeting instead")) },
+            )
+            ConduitAccentButton(
+                label = if (busy) tr("Asking…") else tr("Send to agent"),
+                enabled = !busy && changeText.isNotBlank(),
+                onClick = {
+                    val request = changeText.trim()
+                    scope.launch {
+                        busy = true
+                        status = null
+                        if (app == null) {
+                            status = tr("Not connected.")
+                            busy = false
+                            return@launch
+                        }
+                        val specJson = AgentWidgetParse.toJson(current.spec).toString()
+                        val prompt = "Here is my Conduit home-screen widget spec:\n\n" +
+                            "```json\n$specJson\n```\n\n" +
+                            "Change it: $request\n\n" +
+                            "Reply with the full updated spec in a ```${AgentWidgetSpec.FENCE_LANGUAGE} code block, " +
+                            "keeping the id \"${current.id}\"."
+                        val reply = AgentWidgetPrompt.runFull(app, prompt, current.profile, tr("Widget") + ": " + current.spec.title)
+                        val updated = reply?.let { AgentWidgetParse.fromMarkdown(it) }
+                        if (updated != null) {
+                            AgentWidgetStore.updateSpec(context, current.id, updated.copy(id = current.id))
+                            record = AgentWidgetStore.get(context, current.id)
+                            AgentWidgetProvider.refreshRecord(context, current.id)
+                            AgentWidgetJobService.refreshNow(context, current.id)
+                            changeText = ""
+                            status = tr("Updated.")
+                        } else {
+                            status = if (reply == null) tr("The agent didn't answer in time.")
+                            else tr("The agent's reply didn't include a widget spec.")
+                        }
+                        busy = false
+                    }
+                },
+            )
+            status?.let { Footnote(it) }
+        }
+        InfoSection(tr("Permissions")) {
+            val lines = permissions(current.spec)
+            for (line in lines) {
+                Text(text = line, color = ConduitColors.TextPrimary)
+            }
+            val today = AgentWidgetLogic.today()
+            val used = AgentWidgetLogic.callsToday(current.state, today)
+            Footnote(trf("%s of %s agent calls used today", used, AgentWidgetLogic.DAILY_CALL_CAP))
+        }
+        InfoSection(tr("Widget")) {
+            ConduitAccentButton(
+                label = tr("Refresh now"),
+                style = AccentButtonStyle.TONAL,
+                onClick = {
+                    AgentWidgetJobService.refreshNow(context, current.id)
+                    status = tr("Refreshing…")
+                },
+            )
+            ConduitAccentButton(
+                label = tr("Delete widget"),
+                style = AccentButtonStyle.DESTRUCTIVE,
+                onClick = {
+                    AgentWidgetStore.delete(context, current.id)
+                    AgentWidgetProvider.refreshAll(context)
+                    onBack()
+                },
+            )
+        }
+    }
+}
+
+/** What the widget may do, in the user's words: one line per binding and action. */
+internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+    for (block in spec.blocks) {
+        val binding = when (block) {
+            is AgentWidgetBlock.Text -> block.binding
+            is AgentWidgetBlock.ListBlock -> block.binding
+            else -> null
+        }
+        binding?.let { add(bindingLine(it)) }
+        when (block) {
+            is AgentWidgetBlock.Button -> add(actionLine(block.label, block.action))
+            is AgentWidgetBlock.Counter -> add(trf("Counter \"%s\" is kept on this phone", block.label))
+            is AgentWidgetBlock.Input -> add(tr("The text box opens this page to ask your agent"))
+            else -> Unit
+        }
+    }
+}.ifEmpty { listOf(tr("Shows the values written in its spec; no network access.")) }
+
+private fun bindingLine(binding: AgentWidgetBinding): String = when (binding) {
+    is AgentWidgetBinding.Prompt -> tr("Asks your agent: ") + binding.prompt.take(120)
+    is AgentWidgetBinding.Cron -> trf("Reads the cron job \"%s\"", binding.job)
+    AgentWidgetBinding.Pulse -> tr("Reads the Pulse feed")
+    is AgentWidgetBinding.Url -> tr("Reads ") + binding.url
+    AgentWidgetBinding.Local -> tr("Keeps its state on this phone")
+}
+
+private fun actionLine(label: String, action: AgentWidgetAction): String = when (action) {
+    is AgentWidgetAction.Prompt -> {
+        val base = trf("Button \"%s\" asks your agent: %s", label, action.prompt.take(120))
+        if (action.confirm != null) base + " " + tr("(asks for a second tap)") else base
+    }
+    AgentWidgetAction.Refresh -> trf("Button \"%s\" refreshes the widget", label)
+    is AgentWidgetAction.Open -> trf("Button \"%s\" opens %s", label, action.url)
+}

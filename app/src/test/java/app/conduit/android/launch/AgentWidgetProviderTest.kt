@@ -1,0 +1,174 @@
+package app.conduit.android.launch
+
+import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import app.conduit.android.R
+import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class AgentWidgetProviderTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private var appWidgetId = 0
+
+    private val spec = AgentWidgetParse.parse(
+        """{
+          "id": "water",
+          "title": "Water",
+          "blocks": [
+            {"type": "text", "id": "status", "label": "Status", "value": "Up"},
+            {"type": "counter", "id": "water", "label": "Water", "unit": "glasses", "step": 1, "value": 2},
+            {"type": "button", "id": "restart", "label": "Restart", "action": {"kind": "prompt", "prompt": "Restart", "confirm": "Really?"}}
+          ]
+        }""",
+    )!!
+
+    @Before
+    fun reset() {
+        context.getSharedPreferences("conduit_agent_widgets", Context.MODE_PRIVATE).edit().clear().commit()
+        val manager = AppWidgetManager.getInstance(context)
+        appWidgetId = org.robolectric.Shadows.shadowOf(manager)
+            .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+    }
+
+    private fun inflate(appWidgetId: Int): View {
+        val views = AgentWidgetProvider.views(context, appWidgetId)
+        return views.apply(context, FrameLayout(context))
+    }
+
+    @Test
+    fun unboundPlaceholderSaysHowToMakeOne() {
+        val view = inflate(appWidgetId)
+        val title = view.findViewById<TextView>(R.id.widget_agent_title)
+        assertEquals("Conduit widget", title.text.toString())
+        val empty = view.findViewById<TextView>(R.id.agent_empty_text)
+        assertTrue(empty.text.toString().contains("Ask your agent"))
+    }
+
+    @Test
+    fun boundWidgetShowsItsBlocks() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val view = inflate(appWidgetId)
+        assertEquals("Water", view.findViewById<TextView>(R.id.widget_agent_title).text.toString())
+        val values = mutableListOf<String>()
+        fun collect(v: View) {
+            if (v is TextView) values += v.text.toString()
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(view)
+        assertTrue(values.contains("Up"))
+        assertTrue(values.contains("2 glasses"))
+        assertTrue(values.contains("Restart"))
+    }
+
+    @Test
+    fun counterTapUpdatesOnDeviceState() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val tap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "water")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_COUNTER_PLUS)
+        }
+        AgentWidgetProvider().onReceive(context, tap)
+        val state = AgentWidgetStore.get(context, record.id)!!.state
+        assertEquals(3, state.counters["water"])
+        val tapMinus = Intent(tap).putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_COUNTER_MINUS)
+        AgentWidgetProvider().onReceive(context, tapMinus)
+        assertEquals(2, AgentWidgetStore.get(context, record.id)!!.state.counters["water"])
+    }
+
+    @Test
+    fun destructiveButtonAsksForASecondTap() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val tap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "restart")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
+        }
+        AgentWidgetProvider().onReceive(context, tap)
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, record.id, "restart"))
+        val view = inflate(appWidgetId)
+        val values = mutableListOf<String>()
+        fun collect(v: View) {
+            if (v is TextView) values += v.text.toString()
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(view)
+        assertTrue(values.contains("Really?"))
+        // The second tap consumes the arm and schedules the prompt job instead of arming again.
+        AgentWidgetProvider().onReceive(context, tap)
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, record.id, "restart"))
+    }
+
+    @Test
+    fun pinCallbackBindsThePlacement() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val pinned = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_PINNED
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+        }
+        AgentWidgetProvider().onReceive(context, pinned)
+        assertEquals(record.id, AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id)
+    }
+
+    @Test
+    fun deletingAPlacementUnbindsButKeepsTheWidget() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AgentWidgetProvider().onDeleted(context, intArrayOf(appWidgetId))
+        assertNull(AgentWidgetStore.recordForAppWidget(context, appWidgetId))
+        assertNotNull(AgentWidgetStore.get(context, record.id))
+    }
+
+    @Test
+    fun launcherAddedWidgetBindsToTheNewestUnplacedRecord() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val bound = AgentWidgetStore.bindUnplaced(context, appWidgetId)
+        assertEquals(record.id, bound?.id)
+        assertEquals(record.id, AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id)
+    }
+
+    @Test
+    fun widgetPageLinkParsesOnlySafeIds() {
+        assertEquals("water-1", AgentWidgetProvider.parseWidgetPageLink("conduit://widget-agent/water-1"))
+        assertNull(AgentWidgetProvider.parseWidgetPageLink("conduit://widget-agent/../x"))
+        assertNull(AgentWidgetProvider.parseWidgetPageLink("conduit://widget/v1/open"))
+        assertNull(AgentWidgetProvider.parseWidgetPageLink("https://example.com/widget-agent/water"))
+    }
+
+    @Test
+    fun editingASpecWithTheSameIdUpdatesInPlace() {
+        val first = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val edited = spec.copy(title = "Water tracker")
+        val second = AgentWidgetStore.createOrUpdate(context, edited, "dash", "ada")
+        assertEquals(first.id, second.id)
+        assertEquals("Water tracker", AgentWidgetStore.get(context, first.id)!!.spec.title)
+        assertEquals(1, AgentWidgetStore.all(context).size)
+    }
+}
