@@ -94,6 +94,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -975,18 +976,6 @@ fun ChatScreen(
         }
     }
 
-    val reply = displayMessages.lastOrNull()
-    if (isLifecycleResumed && !isScreenCovered && !turnStreaming && reply?.role == Role.Assistant) {
-        LaunchedEffect(viewModel, reply) {
-            // Wait for the settled text to be laid out, even if it kept the streaming row's key.
-            androidx.compose.runtime.withFrameNanos { }
-            snapshotFlow {
-                !listState.canScrollForward && listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == reply.id
-            }.first { it }
-            viewModel.replyVisible(reply)
-        }
-    }
-
     val pendingWaitingIndex = remember(displayMessages) {
         displayMessages.indexOfLast {
             (it.role == Role.Clarify && it.clarify?.needsAnswer == true) ||
@@ -1057,7 +1046,24 @@ fun ChatScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize().then(attachMenu.dismissOnOutsideTap())) {
             val besideWidth = ConduitReadableWidth.besideChatWidth(maxWidth)
             val isWide = besideWidth != null
-            val showTrailingWorkPanel = isWide && workPanelOpen && isBotChat && workstreamsEnabled
+            val showWork = workPanelOpen && isBotChat && workstreamsEnabled
+            val showTrailingWorkPanel = isWide && showWork
+            val showWorkSheet = !isWide && showWork
+
+            val reply = displayMessages.replyAtEnd()
+            if (isLifecycleResumed && !isScreenCovered && answeredCall == null && !showWorkSheet &&
+                !turnStreaming && !contextMeter.compressing && reply != null
+            ) {
+                val dashboardProfile by connection.dashboardProfile.collectAsStateWithLifecycle()
+                LaunchedEffect(viewModel, reply, dashboardProfile) {
+                    // Wait for the settled text to be laid out, even if it kept the streaming row's key.
+                    withFrameNanos { }
+                    snapshotFlow {
+                        !listState.canScrollForward && listState.layoutInfo.visibleItemsInfo.any { it.key == reply.id }
+                    }.first { it }
+                    viewModel.replyVisible(reply)
+                }
+            }
 
             LaunchedEffect(isWide) {
                 if (!isWide) workBesideItem = null
@@ -1887,7 +1893,7 @@ fun ChatScreen(
                 }
             }
 
-            if (!isWide && workPanelOpen && isBotChat && workstreamsEnabled) {
+            if (showWorkSheet) {
                 BotOverviewSheet(
                     workStore = botWorkStore,
                     profile = profileName,

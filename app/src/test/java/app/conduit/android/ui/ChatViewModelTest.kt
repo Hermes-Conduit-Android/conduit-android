@@ -127,6 +127,44 @@ class ChatViewModelTest {
         assertEquals(2, conn.unreadCalls.size)
     }
 
+    @Test
+    fun `reaction metadata keeps the same completed reply eligible exactly once`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel.forStored(conn, stored, profile = "mira")
+        advanceUntilIdle()
+        conn.events.emit(StreamEvent.MessageComplete("live-$stored", "one", "First"))
+        advanceUntilIdle()
+        val reply = vm.state.value.messages.last()
+        conn.events.emit(StreamEvent.MessageReaction("live-$stored", 42, listOf(MessageReaction("👍", "agent")), "assistant"))
+        advanceUntilIdle()
+        val updated = vm.state.value.messages.last()
+        assertEquals(42L, updated.rowId)
+        vm.replyVisible(updated.copy(text = "Different"))
+        advanceUntilIdle()
+        assertEquals(1, conn.unreadCalls.size)
+        vm.replyVisible(updated)
+        vm.replyVisible(reply)
+        advanceUntilIdle()
+        assertEquals(2, conn.unreadCalls.size)
+    }
+
+    @Test
+    fun `failed turns and a different dashboard never advance the read mark`() = runTest {
+        val conn = FakeConnection().apply {
+            saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"))
+        }
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        for (status in listOf("interrupted", "error", "complete")) {
+            conn.events.emit(StreamEvent.MessageComplete("live-$stored", status, status, status))
+            advanceUntilIdle()
+            if (status == "complete") conn.saved = conn.saved!!.copy(baseUrl = "https://other.example")
+            vm.replyVisible(vm.state.value.messages.last())
+            advanceUntilIdle()
+            assertEquals(1, conn.unreadCalls.size)
+        }
+    }
+
     // --- seeding ---
 
     @Test

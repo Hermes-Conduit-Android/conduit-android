@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface ConduitConnection {
     /** Connection lifecycle. */
     val state: StateFlow<SocketState>
+    val dashboardProfile: StateFlow<String?>
 
     /**
      * What the chat header's dot and ⋯ menu say about the socket, after iOS
@@ -478,6 +479,7 @@ interface ConduitConnection {
 /** Adapts the real [Connection] to [ConduitConnection]. */
 class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val state: StateFlow<SocketState> get() = inner.state
+    override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
