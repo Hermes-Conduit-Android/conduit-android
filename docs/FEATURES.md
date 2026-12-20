@@ -1023,15 +1023,25 @@ before turning sharing on or requesting Android Contacts permissions):
   broadcast for Tasker / Modes & Routines. **Include with messages** enables
   compact status/Focus context on chat turns when the host advertises
   `phone-turn-status`.
-- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms/timers Conduit
-  set and ask to set an alarm (fixed time or local `HH:MM` + optional weekly
-  repeats), start a timer (5–86,400 s), or cancel one. Conduit schedules exact
-  alarms through `AlarmManager.setAlarmClock` (with an Android Settings prompt
-  when `SCHEDULE_EXACT_ALARM` is denied), posts an insistent `USAGE_ALARM`
-  notification with a **Stop** action (`ConduitAlarmReceiver`), and restores
-  active alarms after reboot or timezone changes (`DirectBootReceiver`). **Add
-  without asking** applies new alarms/timers with an **Undo** banner;
-  cancellations always ask on a destructive confirmation card.
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms Conduit set and
+  ask to set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
+  start a timer (5–86,400 s), or cancel a Conduit-managed alarm. Timers are
+  delegated directly to Android's system Clock app via
+  `AlarmClock.ACTION_SET_TIMER` (`com.android.alarm.permission.SET_ALARM`,
+  `EXTRA_SKIP_UI`, foreground-guarded so Android background-start restrictions
+  never silently drop launches, and reporting failure honestly if no Clock app
+  resolves or the launch fails — never falling back to a Conduit-only timer).
+  Because Android does not let third-party apps read or cancel system Clock
+  timers, Conduit reports that limitation in the receipt and offers a **Clock**
+  button (`AlarmClock.ACTION_SHOW_TIMERS`) in Settings and on the auto-start
+  banner. Alarms continue to use `AlarmManager.setAlarmClock` (with an Android
+  Settings prompt when `SCHEDULE_EXACT_ALARM` is denied), post an insistent
+  `USAGE_ALARM` notification with a **Stop** action (`ConduitAlarmReceiver`),
+  and restore after reboot or timezone changes (`DirectBootReceiver`). **Add
+  without asking** applies new alarms with an **Undo** banner and starts timers
+  while Conduit is open; cancellations always ask on a destructive confirmation
+  card, and approved-change failures surface in an app-wide error banner as well
+  as back to Hermes.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
   Lets you pick individual contacts via Android's system contact picker (reading
   fields from the granted picker URI without bulk address-book access), add a

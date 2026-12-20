@@ -17,8 +17,9 @@ import kotlinx.serialization.json.contentOrNull
  * sign-ins ([app.conduit.android.data.EncryptedRegistryStorage]). Nothing here is
  * backed up (the manifest turns backup off).
  */
-class SharingStorage(context: Context, private val name: String = NAME) {
-    private val prefs: SharedPreferences = open(context)
+class SharingStorage internal constructor(private val name: String, prefsOverride: SharedPreferences?, context: Context?) {
+    constructor(context: Context, name: String = NAME) : this(name, null, context)
+    private val prefs: SharedPreferences = prefsOverride ?: open(requireNotNull(context))
 
     fun get(key: String): String? = prefs.getString(key, null)
     fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }

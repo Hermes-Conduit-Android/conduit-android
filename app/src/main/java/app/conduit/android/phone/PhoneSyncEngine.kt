@@ -146,6 +146,8 @@ class PhoneSyncEngine(
     val prompts: StateFlow<List<PhoneChangePrompt>> = _prompts.asStateFlow()
     private val _autoAdded = MutableStateFlow<PhoneAutoAdded?>(null)
     val autoAdded: StateFlow<PhoneAutoAdded?> = _autoAdded.asStateFlow()
+    private val _changeError = MutableStateFlow<PhoneChangeFailure?>(null)
+    val changeError: StateFlow<PhoneChangeFailure?> = _changeError.asStateFlow()
 
     var onRanWithoutAsking: (suspend () -> Unit)? = null
     var deleteRefusedPluginOff: String? = null
@@ -159,6 +161,7 @@ class PhoneSyncEngine(
 
     fun savePreferences(prefs: PhoneSyncPreferences) { _preferences.value = prefs; onPreferences(prefs) }
     fun dismissAutoAdded(added: PhoneAutoAdded? = null) { if (added == null || _autoAdded.value == added) _autoAdded.value = null }
+    fun dismissChangeError(error: PhoneChangeFailure? = null) { if (error == null || _changeError.value == error) _changeError.value = null }
     fun sendStatusOnNextPass() { statusAsked = true }
 
     fun savePeople(next: List<PhonePerson>) {
@@ -188,6 +191,7 @@ class PhoneSyncEngine(
             approvedOnCard.clear()
         }
         _autoAdded.value = null
+        _changeError.value = null
     }
 
     /** Clears all local state and keys synchronously when the bound dashboard is forgotten. */
@@ -200,6 +204,7 @@ class PhoneSyncEngine(
             _state.value = PhoneSyncState()
         }
         _autoAdded.value = null
+        _changeError.value = null
         _lastError.value = null
         deleteRefusedPluginOff = null
         keys.clear()
@@ -265,6 +270,7 @@ class PhoneSyncEngine(
             approvedOnCard.clear()
         }
         _autoAdded.value = null
+        _changeError.value = null
         return syncMutex.withLock {
             keys.clear()
             deleteRefusedPluginOff = null
@@ -333,6 +339,7 @@ class PhoneSyncEngine(
 
     suspend fun undo(added: PhoneAutoAdded) {
         dismissAutoAdded(added)
+        if (!added.canUndo) return
         try {
             if (added.isAlarm) {
                 if (extraChangeHandler != null) extraChangeHandler.undoAlarm(added.itemId)
@@ -560,7 +567,8 @@ class PhoneSyncEngine(
             when {
                 approved != null && approved.untilMillis > now() && approved.kind == change.kind ->
                     applyNow(change, auto = false, expectedSession = session)
-                change.auto && change.kind.addsWithoutAsking && prefs.autoAdd ->
+                change.auto && change.kind.addsWithoutAsking && prefs.autoAdd &&
+                    (change.kind != PhoneChange.Kind.SET_TIMER || alarmSource.canLaunchSystemTimer) ->
                     applyNow(change, auto = true, expectedSession = session)
                 extraChangeHandler == null && change.kind == PhoneChange.Kind.RUN_SHORTCUT &&
                     change.auto && prefs.effectiveShortcutsAuto && shortcutRunner.canRun -> {
@@ -635,9 +643,7 @@ class PhoneSyncEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = describe(e)
-                recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
-                if (!auto) _lastError.value = msg
+                recordFailure(change.id, e, expectedSession, showUser = !auto)
             }
         } finally {
             synchronized(stateLock) { applying.remove(change.id) }
@@ -646,18 +652,20 @@ class PhoneSyncEngine(
 
     private suspend fun applyAlarm(change: PhoneChange, auto: Boolean, expectedSession: Int) {
         try {
-            val id = alarmSource.apply(change, now())
-            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId = id), expectedSession)
+            val applied = alarmSource.apply(change, now())
+            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, applied.itemId, applied.note), expectedSession)
             if (auto && (change.kind == PhoneChange.Kind.SET_ALARM || change.kind == PhoneChange.Kind.SET_TIMER) && expectedSession == turnOffs) {
-                val label = change.fields.label ?: if (change.kind == PhoneChange.Kind.SET_TIMER) "Timer" else "Alarm"
-                _autoAdded.value = PhoneAutoAdded(change.id, id, label, isEvent = false, isAlarm = true)
+                val isTimer = change.kind == PhoneChange.Kind.SET_TIMER
+                val label = change.fields.label ?: if (isTimer) "Timer" else "Alarm"
+                _autoAdded.value = PhoneAutoAdded(change.id, applied.itemId.orEmpty(), label, isEvent = false, isAlarm = !isTimer, isTimer = isTimer)
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: PhoneAlarmError.NotOnScreen) {
+            // Auto-triggered system timer while backgrounded stays unanswered until Conduit is on screen.
+            if (!auto) recordFailure(change.id, e, expectedSession)
         } catch (e: Exception) {
-            val msg = describe(e)
-            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
-            if (!auto) _lastError.value = msg
+            recordFailure(change.id, e, expectedSession, showUser = !auto || change.kind == PhoneChange.Kind.SET_TIMER)
         }
     }
 
@@ -687,9 +695,7 @@ class PhoneSyncEngine(
             // Leave unanswered so the card returns on the next exchange when Conduit is open.
         } catch (e: Exception) {
             if (!sameAsker()) return
-            val msg = describe(e)
-            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
-            _lastError.value = msg
+            recordFailure(change.id, e, expectedSession)
         }
     }
 
@@ -725,9 +731,16 @@ class PhoneSyncEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val msg = describe(e)
-            recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+            recordFailure(change.id, e, expectedSession)
+        }
+    }
+
+    private fun recordFailure(changeId: String, error: Throwable, expectedSession: Int, showUser: Boolean = true) {
+        val msg = describe(error)
+        recordResult(PhoneChangeResult(changeId, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
+        if (showUser) {
             _lastError.value = msg
+            _changeError.value = PhoneChangeFailure(changeId, msg)
         }
     }
 

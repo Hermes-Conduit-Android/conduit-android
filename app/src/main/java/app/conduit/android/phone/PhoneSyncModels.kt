@@ -468,9 +468,13 @@ data class PhoneAutoAdded(
     val calendarTitle: String? = null,
     val isEvent: Boolean,
     val isAlarm: Boolean = false,
+    val isTimer: Boolean = false,
 ) {
     val id: String get() = changeId
+    val canUndo: Boolean get() = !isTimer && itemId.isNotEmpty()
 }
+
+data class PhoneChangeFailure(val id: String, val message: String)
 
 object PhoneSyncLimits {
     const val MAX_EVENTS = 4_000
@@ -562,19 +566,23 @@ interface PhoneStatusSource {
     }
 }
 
+data class PhoneAlarmApplyResult(val itemId: String? = null, val note: String? = null)
+
 interface PhoneAlarmSource {
     val isSupported: Boolean
     val authorized: Boolean
+    val canLaunchSystemTimer: Boolean get() = true
     fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject>?
-    suspend fun apply(change: PhoneChange, nowMillis: Long): String
+    suspend fun apply(change: PhoneChange, nowMillis: Long): PhoneAlarmApplyResult
     fun cancel(id: String)
     fun title(id: String): String? = null
     companion object {
         val Empty = object : PhoneAlarmSource {
             override val isSupported: Boolean = false
             override val authorized: Boolean = false
+            override val canLaunchSystemTimer: Boolean = false
             override fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject>? = null
-            override suspend fun apply(change: PhoneChange, nowMillis: Long): String = throw PhoneAlarmError.Denied()
+            override suspend fun apply(change: PhoneChange, nowMillis: Long): PhoneAlarmApplyResult = throw PhoneAlarmError.Denied()
             override fun cancel(id: String) {}
         }
     }
