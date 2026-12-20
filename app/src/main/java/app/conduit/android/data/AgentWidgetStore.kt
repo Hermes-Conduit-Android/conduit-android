@@ -21,6 +21,7 @@ object AgentWidgetStore {
     private const val KEY_RECORDS = "records"
     private const val KEY_PENDING_PIN = "pending_pin"
     private const val KEY_CONFIRM_PREFIX = "confirm:"
+    private const val KEY_CARD_PREFIX = "card:"
 
     private val _revision = MutableStateFlow(0L)
 
@@ -57,6 +58,19 @@ object AgentWidgetStore {
         all(context).firstOrNull {
             it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null)
         }
+
+    /**
+     * The record a chat card saved, keyed by its message and segment, so a card
+     * re-created after Show less / Show more still finds it after an edit.
+     */
+    @Synchronized
+    fun cardRecordId(context: Context, key: String): String? =
+        prefs(context).getString(KEY_CARD_PREFIX + key, null)
+
+    @Synchronized
+    fun rememberCardRecordId(context: Context, key: String, id: String) {
+        prefs(context).edit().putString(KEY_CARD_PREFIX + key, id).apply()
+    }
 
     /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
     @Synchronized

@@ -1326,6 +1326,7 @@ private fun RoomMessage(
                             usesAccentSurface = true,
                             textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
                             selectable = false,
+                            messageKey = row.key,
                         )
                     }
                 }
@@ -1373,6 +1374,7 @@ private fun RoomMessage(
                                 textColor = ConduitColors.TextPrimary,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 selectable = false,
+                                messageKey = row.key,
                             )
                         }
                     }

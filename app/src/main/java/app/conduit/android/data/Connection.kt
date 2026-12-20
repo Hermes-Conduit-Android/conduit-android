@@ -2951,12 +2951,27 @@ class Connection(
         sessionId: String,
         profile: String? = null,
         query: List<Pair<String, String>> = emptyList(),
+        dashboardScope: String? = null,
     ): JsonObject {
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8").replace("+", "%20")
         val params = query.toMutableList()
         val named = profile?.trim()
         if (!named.isNullOrEmpty() && named != DEFAULT_PROFILE) params += "profile" to named
-        return restClient().json("GET", "/api/sessions/$encoded/messages", params)
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
+        return http.json("GET", "/api/sessions/$encoded/messages", params)
+    }
+
+    /**
+     * The REST client for [dashboardScope]'s saved sign-in, or null when another
+     * dashboard is active. The client is built for that dashboard's base URL, so
+     * a switch after this returns still sends the request to the saved dashboard.
+     */
+    @Synchronized
+    private fun restClientFor(dashboardScope: String): DashboardHttp? {
+        val current = credentials ?: store.load() ?: return null
+        if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
+        return restClient()
     }
 
     /**

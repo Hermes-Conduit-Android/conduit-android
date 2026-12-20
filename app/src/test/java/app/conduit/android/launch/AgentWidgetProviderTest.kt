@@ -266,6 +266,21 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aCardRecreatedAfterAnEditStillFindsItsWidget() {
+        val noId = spec.copy(id = null)
+        val saved = AgentWidgetStore.createOrUpdate(context, noId, "dash", "ada")
+        val key = "msg-1:0"
+        AgentWidgetStore.rememberCardRecordId(context, key, saved.id)
+        // The user edits the widget on its page: the stored spec no longer matches the card's.
+        AgentWidgetStore.updateSpec(context, saved.id, spec.copy(title = "Water tracker"))
+        assertNull(AgentWidgetStore.findBySpec(context, noId, "dash"))
+        // Show less / Show more recreates the card; it reads its record back by message and segment.
+        val found = AgentWidgetStore.cardRecordId(context, key)?.let { AgentWidgetStore.get(context, it) }
+        assertEquals(saved.id, found?.id)
+        assertEquals("Water tracker", found?.spec?.title)
+    }
+
+    @Test
     fun callReservationsUseTheDayTheyAreGiven() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         val day = 1_700_000_000_000L

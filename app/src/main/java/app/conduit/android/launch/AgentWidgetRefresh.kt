@@ -7,6 +7,7 @@ import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.Connection
 import app.conduit.android.data.tr
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
@@ -76,9 +77,26 @@ object AgentWidgetPrompt {
         dashboardId: String,
         timeoutMs: Long = REPLY_TIMEOUT_MS,
         stillOwned: () -> Boolean,
+    ): String? = runFull(
+        app.connection,
+        app.dashboardRegistry.entry(dashboardId)?.baseUrl,
+        prompt,
+        profile,
+        title,
+        timeoutMs,
+        stillOwned,
+    )
+
+    internal suspend fun runFull(
+        connection: Connection,
+        baseUrl: String?,
+        prompt: String,
+        profile: String,
+        title: String,
+        timeoutMs: Long = REPLY_TIMEOUT_MS,
+        stillOwned: () -> Boolean,
     ): String? {
-        val connection = app.connection
-        val baseUrl = app.dashboardRegistry.entry(dashboardId)?.baseUrl ?: return null
+        if (baseUrl == null) return null
         val activeProfile = connection.savedCredentials()?.profile?.trim()?.ifEmpty { null } ?: "default"
         val scope = profile.trim().takeIf { it.isNotEmpty() && !it.equals(activeProfile, ignoreCase = true) }
         if (connection.state.value != SocketState.Open) {
@@ -99,19 +117,25 @@ object AgentWidgetPrompt {
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val reply = latestAssistantReply(app, stored, profile)
+            val reply = latestAssistantReply(connection, stored, profile, baseUrl)
             if (!bound()) return null
             if (reply != null) return reply
         }
         return null
     }
 
-    private suspend fun latestAssistantReply(app: ConduitApp, sessionId: String, profile: String): String? {
+    private suspend fun latestAssistantReply(
+        connection: Connection,
+        sessionId: String,
+        profile: String,
+        dashboardScope: String,
+    ): String? {
         val response = rpcOrNull {
-            app.connection.sessionMessages(
+            connection.sessionMessages(
                 sessionId,
                 profile,
                 listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
+                dashboardScope = dashboardScope,
             )
         } ?: return null
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null

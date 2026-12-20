@@ -50,13 +50,16 @@ import app.conduit.android.ui.theme.ConduitColors
  * uses, so what you see here is what gets pinned.
  */
 @Composable
-fun AgentWidgetCard(spec: AgentWidgetSpec) {
+fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    val activeDashboard = app?.dashboardRegistry?.activeId().orEmpty()
+    val activeDashboard = dashboardId ?: app?.dashboardRegistry?.activeId().orEmpty()
     // The record this card saved (or the same-dashboard widget the spec edits); re-read on every store change.
-    // Saveable, so an id-less card still finds its record after scrolling out and back.
-    var savedId by rememberSaveable(spec) { mutableStateOf(spec.id) }
+    // Saveable, and remembered by message and segment, so a card re-created after Show less / Show more
+    // still finds its record after the widget was edited on its page.
+    var savedId by rememberSaveable(spec, cardKey) {
+        mutableStateOf(cardKey?.let { AgentWidgetStore.cardRecordId(context, it) } ?: spec.id)
+    }
     var pinRequested by remember(spec) { mutableStateOf(false) }
     val revision by AgentWidgetStore.revision.collectAsState()
     val record = remember(savedId, revision, activeDashboard) {
@@ -91,6 +94,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
                             ?: "default"
                         val saved = AgentWidgetStore.createOrUpdate(context, spec, activeDashboard, profile, existingId = record?.id)
                         savedId = saved.id
+                        cardKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
                         if (saved.appWidgetId != null) {
                             // Already on the home screen: redraw it in place, no second placement.
                             AgentWidgetProvider.refreshRecord(context, saved.id)

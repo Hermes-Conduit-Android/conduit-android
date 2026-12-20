@@ -705,6 +705,7 @@ private fun UserBubble(
                             videoClient = videoClient,
                             readVideoBytes = readVideoBytes,
                             downloadVideoFile = downloadVideoFile,
+                            messageKey = message.id,
                         )
                     }
                     if (message.attachments.isNotEmpty()) {
@@ -1032,6 +1033,7 @@ private fun AssistantMessage(
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
                         downloadVideoFile = downloadVideoFile,
+                        messageKey = message.id,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1544,6 +1546,7 @@ private fun AssistantCardBoard(
             videoClient = videoClient,
             readVideoBytes = readVideoBytes,
             downloadVideoFile = downloadVideoFile,
+            messageKey = rowId,
         )
         return
     }
