@@ -2,6 +2,7 @@ package app.conduit.android
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -216,12 +217,12 @@ class MainActivity : FragmentActivity() {
             val session = call.sessionId
             if (session == null || session == NotificationActions.SURFACE_SESSION_ID ||
                 app.conduitConnection.savedCredentials() == null ||
-                call.ring.dashboardId?.let { it != app.pushService.signedInDashboardId() } == true
+                !call.belongsTo(app.pushService.signedInDashboardId()) ||
+                !ConduitCallManager.openVoice(call)
             ) {
                 call.close()
             } else {
                 incomingCall = call
-                ConduitCallManager.openVoice(call)
             }
             return
         }

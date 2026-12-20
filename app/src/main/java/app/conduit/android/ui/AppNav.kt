@@ -1498,7 +1498,7 @@ private fun ChatRoute(
         val call = answeredCall ?: return@LaunchedEffect
         val session = call.sessionId ?: return@LaunchedEffect
         val opened = viewModel.awaitCallDestination(session)
-        val sameDashboard = call.ring.dashboardId?.let { it == app.pushService.signedInDashboardId() } ?: true
+        val sameDashboard = call.belongsTo(app.pushService.signedInDashboardId())
         if (opened && call.isLive && sameDashboard) {
             readyCall = call
         } else {

@@ -80,6 +80,7 @@ data class DirectAlert(
     val waitKind: String? = null,
     /** Whether this alert came from the profile's canonical Bot Chat. */
     val isBotChat: Boolean = false,
+    val dashboardId: String? = null,
 ) {
     /** Whether this alert supports inline approval answering (honors explicit `decision.push_answers = false`). */
     val allowsPushAnswers: Boolean
@@ -216,6 +217,7 @@ class DirectHostPushWatcher(
      * `dashboard-profiles` capability (`?conduit_profile=` vs `?profile=`); falls back to [dashboard].
      */
     private val workstreamsDashboard: DashboardRequest? = null,
+    private val dashboardIdProvider: () -> String? = { null },
 ) {
     private val pollMutex = Mutex()
     private val loopLock = Any()
@@ -548,6 +550,7 @@ class DirectHostPushWatcher(
     internal suspend fun pollWaiting(profile: String, nowMs: Long = clock()): PollOutcome {
         val startGeneration = replyCursorGeneration
         val cursorKey = cursorKeyFor(profile)
+        val origin = dashboardIdProvider()
         val waitCursorKey = "$WAIT_CURSOR_PREFIX$cursorKey"
         val savedCursor = loadCursor(waitCursorKey)
         val query = listOf("after" to (savedCursor?.toString() ?: "0"))
@@ -633,7 +636,7 @@ class DirectHostPushWatcher(
                     val enrichedBody = entry.alert.body ?: matchingPreview?.text
                     if (isSilentBody(enrichedBody)) continue
 
-                    val enrichedAlert = entry.alert.copy(body = enrichedBody)
+                    val enrichedAlert = entry.alert.copy(body = enrichedBody, dashboardId = origin)
                     try {
                         onAlert(enrichedAlert)
                         count += 1
@@ -754,6 +757,7 @@ class DirectHostPushWatcher(
 
     internal suspend fun pollRings(profile: String): PollOutcome {
         val startGeneration = replyCursorGeneration
+        val origin = dashboardIdProvider()
         val ringCursorKey = "$RING_CURSOR_PREFIX${cursorKeyFor(profile)}"
         val savedCursor = loadCursor(ringCursorKey)
         val query = savedCursor?.let { cursor -> listOf("after" to cursor.toString()) } ?: emptyList()
@@ -773,7 +777,7 @@ class DirectHostPushWatcher(
                 val alert = ringAlert(row, profile, fallbackProfileName = readProfileName(profile))
                 try {
                     if (!hasSeenScoped(alert.id)) {
-                        onAlert(alert)
+                        onAlert(alert.copy(dashboardId = origin))
                         dispatched += 1
                     }
                 } catch (e: CancellationException) {

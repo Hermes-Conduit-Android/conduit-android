@@ -596,6 +596,7 @@ class PushNotifier(
         val formatted = formatDirectAlert(alert, detail)
         val routing = buildJsonObject {
             put("type", alert.type)
+            if (alert.type == "call.requested") alert.dashboardId?.let { put("dashboard_id", it) }
             alert.sessionId?.let { put("session_id", it) }
             alert.durableSessionId?.let { put("stored_session_id", it) }
             alert.profile?.let { put("profile", it) }

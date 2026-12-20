@@ -157,7 +157,12 @@ class IncomingCallReliabilityTest {
         receive(stale)
         assertNull(started())
         assertNull(consume(oldAnswer))
+        prefs.setAutoAnswer(ring.profile, HermesAutoAnswer.After10)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_000))
         receive(current)
+        assertNull(started())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(7_000))
+        receive(alarm())
         assertEquals(ring, consume(started())?.ring)
         receive(alarm(CallActionReceiver.ACTION_TIMEOUT))
         receive(current)
@@ -168,6 +173,7 @@ class IncomingCallReliabilityTest {
 
         withConnection(ring) { connection ->
             connection.onShowIncomingCallUi()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(10_000))
             receive(alarm())
             assertEquals(Connection.STATE_ACTIVE, connection.state)
             val launch = started()
@@ -211,6 +217,8 @@ class IncomingCallReliabilityTest {
         withConnection { old ->
             val prior = AnsweredCall(old.ring, null, old)
             ConduitCallManager.openVoice(prior)
+            assertFalse(ConduitCallManager.openVoice(AnsweredCall(ring("second"), null, null)))
+            assertFalse(old.finished.value)
             assertEquals(prior, ConduitCallManager.answeredCall.value)
             old.endFromVoice()
             assertNull(ConduitCallManager.answeredCall.value)
@@ -315,6 +323,17 @@ class IncomingCallReliabilityTest {
             assertEquals(AudioManager.MODE_IN_CALL, audio.mode)
             audio.mode = AudioManager.MODE_NORMAL
         }
+    }
+
+    @Test
+    fun `a still ringing Answer survives newer rings and belongs only to its dashboard`() {
+        calls.showRingingUi(ring())
+        val first = Intent(shadowOf(ringing().contentIntent).savedIntent)
+        repeat(16) { calls.showRingingUi(ring("new-$it")) }
+        val call = checkNotNull(consume(first))
+        assertTrue(call.belongsTo("dash"))
+        assertFalse(call.belongsTo("other"))
+        assertFalse(AnsweredCall(ring().copy(dashboardId = null), null, null).belongsTo(null))
     }
 
     private fun audioWait() = checkNotNull(ConduitCallManager.pendingAudioWait())

@@ -29,11 +29,16 @@ class CallActionReceiver : BroadcastReceiver() {
         val ring = IncomingCalls.Ring.fromIntent(intent)
         val calls = IncomingCalls(context)
         val ringKey = intent.getStringExtra(IncomingCalls.EXTRA_RING_KEY) ?: return
-        if (!calls.isRinging(ring.notificationId, ringKey)) return
+        val since = calls.ringingSince(ring.notificationId, ringKey) ?: return
         val connection = ConduitCallManager.connectionFor(ring)
         when (intent.action) {
             ACTION_ANSWER, ACTION_AUTO_ANSWER -> {
-                if (intent.action == ACTION_AUTO_ANSWER && HermesCallPrefs(context).autoAnswer(ring.profile).delayMillis == null) return
+                if (intent.action == ACTION_AUTO_ANSWER) {
+                    val delay = HermesCallPrefs(context).autoAnswer(ring.profile).delayMillis ?: return
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - since
+                    if (elapsed >= CallPlan.UNANSWERED_AFTER_MILLIS) return
+                    if (elapsed < delay) return calls.scheduleAutoAnswer(ring, ringKey, delay - elapsed)
+                }
                 when {
                     connection != null -> connection.answerByUser()
                     ring.isTest -> testAnswered(context, ring)

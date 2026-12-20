@@ -211,7 +211,10 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             .setAutoCancel(false)
             .setWhen(System.currentTimeMillis())
             .setContentIntent(answer)
-            .addExtras(Bundle().apply { putString(EXTRA_RING_KEY, ringKey) })
+            .addExtras(Bundle().apply {
+                putString(EXTRA_RING_KEY, ringKey)
+                putLong(EXTRA_RING_START, android.os.SystemClock.elapsedRealtime())
+            })
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
             .addPerson(caller)
             .setFullScreenIntent(fullScreen, true)
@@ -225,7 +228,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             return // A notification the system won't post must not crash the push.
         }
         schedule(ring, ringKey, CallActionReceiver.ACTION_TIMEOUT, CallPlan.UNANSWERED_AFTER_MILLIS, id + 3)
-        prefs.autoAnswer(ring.profile).delayMillis?.let { schedule(ring, ringKey, CallActionReceiver.ACTION_AUTO_ANSWER, it, id + 4) }
+        prefs.autoAnswer(ring.profile).delayMillis?.let { scheduleAutoAnswer(ring, ringKey, it) }
     }
 
     /** Takes a call's ringing notification down (a Telecom connection answered or ended it). */
@@ -243,11 +246,13 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             putExtra(EXTRA_ANSWER_TOKEN, ConduitCallManager.issueAnsweredCallToken(AnsweredCall(ring, ringKey, connection)))
         }
 
-    internal fun isRinging(notificationId: Int, ringKey: String): Boolean {
-        return notifications.activeNotifications.any {
+    internal fun scheduleAutoAnswer(ring: Ring, ringKey: String, delay: Long) =
+        schedule(ring, ringKey, CallActionReceiver.ACTION_AUTO_ANSWER, delay, ring.notificationId + 4)
+
+    internal fun ringingSince(notificationId: Int, ringKey: String): Long? =
+        notifications.activeNotifications.firstOrNull {
             it.id == notificationId && it.tag == null && it.notification.extras.getString(EXTRA_RING_KEY) == ringKey
-        }
-    }
+        }?.notification?.extras?.getLong(EXTRA_RING_START)
 
     private val notifications get() = context.getSystemService(NotificationManager::class.java)
 
@@ -308,7 +313,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             actionIntent(ring, ringKey, action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + afterMillis, pending)
+        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + afterMillis, pending)
     }
 
     /**
@@ -364,6 +369,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
 
         internal const val ACTION_SHOW_RING = "app.conduit.android.call.SHOW_RING"
         internal const val ACTION_OPEN_ANSWERED_CALL = "app.conduit.android.call.OPEN_ANSWERED_CALL"
+        private const val EXTRA_RING_START = "app.conduit.android.call.ring_start"
         internal const val EXTRA_RING_KEY = "app.conduit.android.call.ring_key"
         internal const val EXTRA_ANSWER_TOKEN = "app.conduit.android.call.answer_token"
 

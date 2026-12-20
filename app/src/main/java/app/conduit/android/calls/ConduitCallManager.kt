@@ -11,7 +11,6 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -41,13 +40,12 @@ object ConduitCallManager {
     private val callAudio = MutableStateFlow<CallAudio?>(null)
 
     /** Single-use in-process handoffs for the exported MainActivity. */
-    private val answerTokens = LinkedHashMap<String, AnsweredCall>()
+    private val answerTokens = HashMap<String, AnsweredCall>()
     private val _answeredCall = MutableStateFlow<AnsweredCall?>(null)
     internal val answeredCall = _answeredCall.asStateFlow()
 
-    internal fun openVoice(call: AnsweredCall) {
-        _answeredCall.getAndUpdate { call }?.close()
-    }
+    internal fun openVoice(call: AnsweredCall): Boolean =
+        call.isLive && _answeredCall.compareAndSet(null, call)
 
     internal fun closeVoice(call: AnsweredCall) {
         if (_answeredCall.compareAndSet(call, null)) call.close()
@@ -113,9 +111,8 @@ object ConduitCallManager {
     internal fun issueAnsweredCallToken(call: AnsweredCall): String {
         val token = java.util.UUID.randomUUID().toString()
         synchronized(answerTokens) {
-            while (answerTokens.size >= MAX_ANSWER_TOKENS) {
-                answerTokens.remove(answerTokens.keys.first())
-            }
+            val cutoff = android.os.SystemClock.elapsedRealtime() - CallPlan.UNANSWERED_AFTER_MILLIS
+            answerTokens.values.removeAll { it.issuedAt < cutoff || !it.isLive }
             answerTokens[token] = call
         }
         return token
@@ -127,7 +124,7 @@ object ConduitCallManager {
         val current = if (connection != null) {
             !connection.finished.value && live(call.ring.notificationId) === connection
         } else {
-            call.ringKey?.let { IncomingCalls(context).isRinging(call.ring.notificationId, it) } == true
+            call.ringKey?.let { IncomingCalls(context).ringingSince(call.ring.notificationId, it) } != null
         }
         return call.takeIf { current }
     }
@@ -146,7 +143,6 @@ object ConduitCallManager {
     }
 
     private const val AUDIO_READY_TIMEOUT_MS = 1_500L
-    private const val MAX_ANSWER_TOKENS = 16
 
     private fun live(callId: Int): ConduitCallConnection? = synchronized(connections) { connections[callId] }
 
@@ -183,6 +179,9 @@ class AnsweredCall internal constructor(
     internal val ringKey: String?,
     internal val connection: ConduitCallConnection?,
 ) {
+    internal val issuedAt = android.os.SystemClock.elapsedRealtime()
+    internal fun belongsTo(dashboardId: String?) = !dashboardId.isNullOrBlank() && ring.dashboardId == dashboardId
+
     internal val sessionId = ring.sessionId?.trim()?.takeIf { it.isNotEmpty() }
 
     private val _closed = MutableStateFlow(false)
