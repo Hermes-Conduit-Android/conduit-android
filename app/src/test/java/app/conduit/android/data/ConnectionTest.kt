@@ -3062,6 +3062,26 @@ class ConnectionTest {
     }
 
     @Test
+    fun `widget session calls are fenced to the dashboard socket generation`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"s1","stored_session_id":"s1"}"""))
+        enqueueWs(ws)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+        val gen = conn.openSocketGeneration(baseUrl())!!
+
+        assertEquals("s1", conn.createSession(expectedGeneration = gen).live)
+        conn.sendPromptResult("s1", "hello", expectedGeneration = gen)
+        conn.renameSession("s1", "Widget", expectedGeneration = gen)
+        assertEquals(1, ws.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        // A stale generation is refused before anything is sent.
+        val before = ws.jsonFrames.size
+        val failed = runCatching { conn.createSession(expectedGeneration = gen + 1) }
+        assertTrue(failed.exceptionOrNull() is app.conduit.android.net.RpcSocketClosedException)
+        assertEquals(before, ws.jsonFrames.size)
+    }
+
+    @Test
     fun `openSocketGeneration stays null while tentative sign-in to another dashboard is in flight`() = runBlocking {
         val wsA = FakeServer(respond = autoRespond())
         enqueueWs(wsA)

@@ -255,4 +255,37 @@ class AgentWidgetProviderTest {
         assertEquals("Water tracker", AgentWidgetStore.get(context, first.id)!!.spec.title)
         assertEquals(1, AgentWidgetStore.all(context).size)
     }
+
+    @Test
+    fun aRecreatedCardFindsTheWidgetItSaved() {
+        val noId = spec.copy(id = null)
+        val saved = AgentWidgetStore.createOrUpdate(context, noId, "dash", "ada")
+        assertEquals(saved.id, AgentWidgetStore.findBySpec(context, noId, "dash")?.id)
+        assertNull(AgentWidgetStore.findBySpec(context, noId, "other"))
+        assertNull(AgentWidgetStore.findBySpec(context, noId.copy(title = "Other"), "dash"))
+    }
+
+    @Test
+    fun callReservationsUseTheDayTheyAreGiven() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val day = 1_700_000_000_000L
+        assertTrue(AgentWidgetStore.reserveCall(context, record.id, now = day))
+        assertEquals(AgentWidgetLogic.today(day), AgentWidgetStore.get(context, record.id)!!.state.callsDate)
+    }
+
+    @Test
+    fun refreshStatusClearsWhenTheRefreshCouldNotCommit() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val asked = 1_000L
+        assertEquals("Updated.", app.conduit.android.ui.refreshStatus(asked, record.copy(state = record.state.copy(updatedAt = asked)), true))
+        assertEquals("Up", app.conduit.android.ui.refreshStatus(asked, record.copy(state = record.state.copy(updatedAt = asked, error = "Up")), true))
+        assertEquals(
+            "Switch to this widget's dashboard to refresh it.",
+            app.conduit.android.ui.refreshStatus(asked, record, false),
+        )
+        assertEquals(
+            "Refresh didn't finish — check the widget.",
+            app.conduit.android.ui.refreshStatus(asked, record, true),
+        )
+    }
 }

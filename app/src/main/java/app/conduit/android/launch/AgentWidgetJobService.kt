@@ -17,6 +17,7 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -43,7 +44,9 @@ class AgentWidgetJobService : JobService() {
         val nonce = extras.getString(AgentWidgetProvider.EXTRA_NONCE)
         val jobId = params.jobId
         running.remove(jobId)?.cancel()
-        running[jobId] = app.appScope.launch {
+        // Registered before it starts, so its own finally can't miss the entry
+        // and a replacement with the same id can't be removed by an old run.
+        val job = app.appScope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey)
@@ -60,6 +63,8 @@ class AgentWidgetJobService : JobService() {
                 jobFinished(params, false)
             }
         }
+        running[jobId] = job
+        job.start()
         return true
     }
 
@@ -97,7 +102,7 @@ class AgentWidgetJobService : JobService() {
         // the widget later says it didn't finish instead of spinning forever.
         show("…", inFlight = true)
         try {
-            val reply = AgentWidgetPrompt.run(app, action.prompt, record.profile, record.spec.title) {
+            val reply = AgentWidgetPrompt.run(app, action.prompt, record.profile, record.spec.title, record.dashboardId) {
                 AgentWidgetRefresh.owned(app, record)
             }
             show(reply ?: tr("No reply yet — check the chat"))

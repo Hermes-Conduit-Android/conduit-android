@@ -19,6 +19,7 @@ import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
@@ -52,11 +53,15 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     var refreshAsked by remember { mutableStateOf(0L) }
     // The agent's proposed edit waits here until the user has seen what it would do.
     var proposed by remember { mutableStateOf<AgentWidgetSpec?>(null) }
-    val updatedAt = current?.state?.updatedAt ?: 0L
-    LaunchedEffect(updatedAt) {
-        if (refreshAsked > 0L && updatedAt >= refreshAsked) {
+    val refreshFinished by AgentWidgetStore.refreshFinished.collectAsState()
+    LaunchedEffect(refreshFinished) {
+        val asked = refreshAsked
+        if (asked > 0L && refreshFinished.widgetId == widgetId) {
             refreshAsked = 0L
-            status = current?.state?.error ?: tr("Updated.")
+            val latest = AgentWidgetStore.get(context, widgetId)
+            val owned = app != null && latest != null &&
+                AgentWidgetLogic.ownsDashboard(latest.dashboardId, app.dashboardRegistry.activeId())
+            status = refreshStatus(asked, latest, owned)
         }
     }
     if (current == null) {
@@ -114,6 +119,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             prompt,
                             current.profile,
                             tr("Widget") + ": " + current.spec.title,
+                            current.dashboardId,
                             stillOwned = ::owned,
                         )
                         val updated = reply?.let { AgentWidgetParse.fromMarkdown(it) }
@@ -197,6 +203,14 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             )
         }
     }
+}
+
+/** What the page says once a requested refresh ends, whether or not it could commit a result. */
+internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boolean): String? = when {
+    latest == null -> null
+    latest.state.updatedAt >= asked -> latest.state.error ?: tr("Updated.")
+    !owned -> tr("Switch to this widget's dashboard to refresh it.")
+    else -> latest.state.error ?: tr("Refresh didn't finish — check the widget.")
 }
 
 /** What the widget may do, in the user's words: one line per binding and action. */

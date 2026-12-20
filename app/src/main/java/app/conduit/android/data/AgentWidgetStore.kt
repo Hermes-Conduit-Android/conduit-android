@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * On-device storage for agent-built widgets: one JSON list in its own
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * call reservation made while it was waiting on the network.
  */
 object AgentWidgetStore {
+    /** One requested refresh ending; [seq] bumps so the same widget can end twice. */
+    data class RefreshDone(val widgetId: String, val seq: Long)
+
     private const val PREFS_NAME = "conduit_agent_widgets"
     private const val KEY_RECORDS = "records"
     private const val KEY_PENDING_PIN = "pending_pin"
@@ -22,6 +26,15 @@ object AgentWidgetStore {
 
     /** Bumps on every change, so open screens and cards can re-read. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    private val _refreshFinished = MutableStateFlow(RefreshDone("", 0L))
+
+    /** The last requested refresh that ended, even if it committed nothing (e.g. the dashboard switched). */
+    val refreshFinished: StateFlow<RefreshDone> = _refreshFinished.asStateFlow()
+
+    fun noteRefreshFinished(widgetId: String) {
+        _refreshFinished.update { RefreshDone(widgetId, it.seq + 1) }
+    }
 
     @Synchronized
     fun all(context: Context): List<AgentWidgetRecord> =
@@ -34,6 +47,16 @@ object AgentWidgetStore {
     @Synchronized
     fun recordForAppWidget(context: Context, appWidgetId: Int): AgentWidgetRecord? =
         all(context).firstOrNull { it.appWidgetId == appWidgetId }
+
+    /**
+     * The record on [dashboardId] with this exact spec (ignoring its id), so a
+     * chat card re-created after collapsing or scrolling finds what it saved.
+     */
+    @Synchronized
+    fun findBySpec(context: Context, spec: AgentWidgetSpec, dashboardId: String): AgentWidgetRecord? =
+        all(context).firstOrNull {
+            it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null)
+        }
 
     /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
     @Synchronized
@@ -112,8 +135,9 @@ object AgentWidgetStore {
      * interrupted job can't spend the same allowance twice. False at the cap.
      */
     @Synchronized
-    fun reserveCall(context: Context, id: String, nonce: String? = null, now: Long = System.currentTimeMillis()): Boolean {
-        val today = AgentWidgetLogic.today(now) // read under the lock, so a wait across midnight can't misdate it
+    fun reserveCall(context: Context, id: String, nonce: String? = null, now: Long? = null): Boolean {
+        // The clock is read under the lock, so a wait across midnight can't misdate it.
+        val today = AgentWidgetLogic.today(now ?: System.currentTimeMillis())
         val record = get(context, id)?.takeIf { nonce == null || it.nonce == nonce } ?: return false
         if (!AgentWidgetLogic.canCall(record.state, today)) return false
         update(context, id, nonce) { it.copy(state = AgentWidgetLogic.recordCall(it.state, today)) }

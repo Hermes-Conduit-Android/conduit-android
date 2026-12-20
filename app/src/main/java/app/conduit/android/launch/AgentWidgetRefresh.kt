@@ -16,7 +16,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,27 +54,31 @@ object AgentWidgetPrompt {
         prompt: String,
         profile: String,
         title: String,
+        dashboardId: String,
         stillOwned: () -> Boolean,
     ): String? =
-        runFull(app, prompt, profile, title, stillOwned = stillOwned)?.let { reply ->
+        runFull(app, prompt, profile, title, dashboardId, stillOwned = stillOwned)?.let { reply ->
             reply.trim().let { if (it.length <= MAX_REPLY_CHARS) it else it.substring(0, MAX_REPLY_CHARS).trimEnd() }
         }
 
     /**
      * The whole reply, for the widget page's "Tell the agent what to change"
-     * (it may carry a new spec). [stillOwned] is checked before every request
-     * (session, rename, send, each transcript read), so a dashboard switch
-     * during a wait stops the exchange instead of continuing on the new one.
+     * (it may carry a new spec). Every request is fenced to the socket
+     * generation open on the widget's dashboard, and [stillOwned] is checked
+     * before each one, so a dashboard switch during a wait stops the exchange
+     * instead of continuing on the new one.
      */
     suspend fun runFull(
         app: ConduitApp,
         prompt: String,
         profile: String,
         title: String,
+        dashboardId: String,
         timeoutMs: Long = REPLY_TIMEOUT_MS,
         stillOwned: () -> Boolean,
     ): String? {
         val connection = app.connection
+        val baseUrl = app.dashboardRegistry.entry(dashboardId)?.baseUrl ?: return null
         val activeProfile = connection.savedCredentials()?.profile?.trim()?.ifEmpty { null } ?: "default"
         val scope = profile.trim().takeIf { it.isNotEmpty() && !it.equals(activeProfile, ignoreCase = true) }
         if (connection.state.value != SocketState.Open) {
@@ -80,64 +86,53 @@ object AgentWidgetPrompt {
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connection.state.first { it == SocketState.Open } } ?: return null
         }
         if (!stillOwned()) return null
-        val ids = try {
-            connection.createSession(scope)
-        } catch (_: TimeoutCancellationException) {
-            return null // the RPC's own timeout, not our cancellation
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            return null
-        }
+        val gen = connection.openSocketGeneration(baseUrl) ?: return null
+        fun bound() = stillOwned() && connection.openSocketGeneration(baseUrl) == gen
+        val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
         val live = ids.live?.ifBlank { null } ?: return null
-        if (!stillOwned()) return null
-        try {
-            connection.renameSession(live, title.take(60), scope)
-        } catch (_: TimeoutCancellationException) {
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // An untitled session still works.
-        }
-        if (!stillOwned()) return null
-        try {
-            connection.sendPromptResult(live, prompt, scope)
-        } catch (_: TimeoutCancellationException) {
-            return null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            return null
-        }
+        if (!bound()) return null
+        rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
+        if (!bound()) return null
+        if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
         val stored = ids.stored.ifBlank { live }
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
-            if (!stillOwned()) return null
+            if (!bound()) return null
             val reply = latestAssistantReply(app, stored, profile)
+            if (!bound()) return null
             if (reply != null) return reply
         }
         return null
     }
 
     private suspend fun latestAssistantReply(app: ConduitApp, sessionId: String, profile: String): String? {
-        val response = try {
+        val response = rpcOrNull {
             app.connection.sessionMessages(
                 sessionId,
                 profile,
                 listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
             )
-        } catch (_: TimeoutCancellationException) {
-            return null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            return null
-        }
+        } ?: return null
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
         val messages = Parse.transcript(rows)
         return messages.lastOrNull { it.role == Role.Assistant && it.text.trim().isNotEmpty() }?.text?.trim()
     }
+}
+
+/**
+ * Runs one RPC, returning null on failure. A timeout from the call itself is a
+ * failed call; a timeout that cancelled our caller still propagates.
+ */
+internal suspend fun <T> rpcOrNull(block: suspend () -> T): T? = try {
+    block()
+} catch (_: TimeoutCancellationException) {
+    currentCoroutineContext().ensureActive()
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Throwable) {
+    null
 }
 
 /** Resolves every binding of a widget and redraws its placements. */
@@ -165,29 +160,33 @@ object AgentWidgetRefresh {
      * dashboard are left alone.
      */
     suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
-        val now = System.currentTimeMillis()
-        val records = AgentWidgetStore.all(context).filter { record ->
-            if (widgetId != null) record.id == widgetId
-            else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
-        }
-        for (record in records) {
-            if (!owned(app, record)) continue
-            val result = resolve(context, app, record)
-            // The dashboard may have switched, or the spec been edited, while
-            // we waited on the network: only commit to the record we resolved.
-            if (!owned(app, record)) continue
-            AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
-                if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
-                latest.copy(
-                    state = latest.state.copy(
-                        values = latest.state.values + result.values,
-                        items = latest.state.items + result.items,
-                        error = result.error,
-                        updatedAt = System.currentTimeMillis(),
-                    ),
-                )
+        try {
+            val now = System.currentTimeMillis()
+            val records = AgentWidgetStore.all(context).filter { record ->
+                if (widgetId != null) record.id == widgetId
+                else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
             }
-            AgentWidgetProvider.refreshRecord(context, record.id)
+            for (record in records) {
+                if (!owned(app, record)) continue
+                val result = resolve(context, app, record)
+                // The dashboard may have switched, or the spec been edited, while
+                // we waited on the network: only commit to the record we resolved.
+                if (!owned(app, record)) continue
+                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                    latest.copy(
+                        state = latest.state.copy(
+                            values = latest.state.values + result.values,
+                            items = latest.state.items + result.items,
+                            error = result.error,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                AgentWidgetProvider.refreshRecord(context, record.id)
+            }
+        } finally {
+            if (widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)
         }
     }
 
@@ -221,8 +220,9 @@ object AgentWidgetRefresh {
                             out.put(block, tr("Daily limit reached"))
                             continue
                         }
-                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title) { owned(app, record) }
-                            ?.let { out.put(block, it) }
+                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title, record.dashboardId) {
+                            owned(app, record)
+                        }?.let { out.put(block, it) }
                     }
                     is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { out.put(block, it) }
                     AgentWidgetBinding.Pulse -> pulseValue(app)?.let { out.put(block, it) }

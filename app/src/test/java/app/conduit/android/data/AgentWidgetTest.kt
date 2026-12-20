@@ -246,4 +246,15 @@ class AgentWidgetTest {
         assertEquals(listOf("one", "two", "-5 °C", "*nix"), AgentWidgetLogic.asItems("- one\n\n• two\n-5 °C\n*nix\n"))
         assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..20).joinToString("\n")).size)
     }
+
+    @Test
+    fun aCallerTimeoutIsNotMistakenForAnRpcTimeout() = kotlinx.coroutines.runBlocking {
+        // The RPC's own timeout is a failed call.
+        assertNull(app.conduit.android.launch.rpcOrNull { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(100) } })
+        // A timeout that cancelled our caller still propagates.
+        val thrown = runCatching {
+            kotlinx.coroutines.withTimeout(50) { app.conduit.android.launch.rpcOrNull { kotlinx.coroutines.delay(500) } }
+        }.exceptionOrNull()
+        assertTrue(thrown is kotlinx.coroutines.TimeoutCancellationException)
+    }
 }

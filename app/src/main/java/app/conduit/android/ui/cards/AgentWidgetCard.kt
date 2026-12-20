@@ -60,7 +60,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
     var pinRequested by remember(spec) { mutableStateOf(false) }
     val revision by AgentWidgetStore.revision.collectAsState()
     val record = remember(savedId, revision, activeDashboard) {
-        savedId?.let { AgentWidgetStore.get(context, it) }
+        (savedId?.let { AgentWidgetStore.get(context, it) }
+            ?: AgentWidgetStore.findBySpec(context, spec, activeDashboard))
             ?.takeIf { it.dashboardId.equals(activeDashboard, ignoreCase = true) }
     }
     CardFrame(title = spec.title, source = null) {
