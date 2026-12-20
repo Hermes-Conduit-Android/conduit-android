@@ -13,6 +13,7 @@ import app.conduit.android.location.SyncPause
 import app.conduit.android.location.bool
 import app.conduit.android.location.long
 import app.conduit.android.location.string
+import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttpException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -144,6 +145,7 @@ interface HealthDataSource {
 sealed interface HealthPassOutcome {
     data object Synced : HealthPassOutcome
     data object Off : HealthPassOutcome
+    data object Aborted : HealthPassOutcome
     data class Paused(val pause: SyncPause) : HealthPassOutcome
     data class Failed(val message: String) : HealthPassOutcome
 }
@@ -174,32 +176,45 @@ class HealthSyncEngine(
     var lastError: String? = null
         private set
 
+    private var boundCheck: () -> Boolean = { true }
+
     private fun update(change: (HealthSyncState) -> HealthSyncState) {
+        if (!boundCheck()) throw BoundDestinationChangedException()
         state = change(state)
         onState(state)
     }
 
-    suspend fun sync(preferences: HealthSyncPreferences): HealthPassOutcome {
+    private inline fun <T> readOrNull(read: () -> T): T? = try { read() } catch (_: SecurityException) { null }
+
+    suspend fun sync(preferences: HealthSyncPreferences, isStillBound: () -> Boolean = { true }): HealthPassOutcome {
         val destination = preferences.destination
         if (!preferences.isOn || destination == null) return HealthPassOutcome.Off
-        if (state.destination != destination) {
-            // Health data never follows the user to another destination.
-            keyStore.clear()
-            update { HealthSyncState(deviceId = it.deviceId).copy(destination = destination) }
-        }
-        update { it.copy(pause = null) }
-        lastError = null
+        if (!isStillBound()) return HealthPassOutcome.Aborted
+        boundCheck = isStillBound
         return try {
+            if (state.destination != destination) {
+                // Health data never follows the user to another destination.
+                keyStore.clear()
+                update { HealthSyncState(deviceId = it.deviceId).copy(destination = destination) }
+            }
+            update { it.copy(pause = null) }
+            lastError = null
             ensureKey()
             prepareHistory(preferences)
             val readersChanged = state.sentVoiceReaders != preferences.voiceReaders
             val profilesChanged = state.sentOtherProfiles != preferences.otherProfiles
             if (readersChanged || profilesChanged) sendKeepalive(preferences)
-            sendRecentDays(preferences)
-            sendEvents(preferences)
+            val recentDenied = sendRecentDays(preferences)
+            val eventsDenied = sendEvents(preferences)
             sendHistory(preferences)
+            if (recentDenied || eventsDenied) {
+                if (!boundCheck()) return HealthPassOutcome.Aborted
+                return failed(tr("Health Connect denied access to some selected health data."))
+            }
             update { it.copy(lastSyncMillis = now(), pause = null) }
             HealthPassOutcome.Synced
+        } catch (_: BoundDestinationChangedException) {
+            HealthPassOutcome.Aborted
         } catch (e: SealedRouteMissing) {
             pause(SyncPause.PluginMissing)
         } catch (e: DashboardHttpException) {
@@ -209,6 +224,7 @@ class HealthSyncEngine(
                 status == 404 ->
                     pause(SealedHostClient.pluginOffRemedy(e.detail)?.let { SyncPause.PluginOff(it) } ?: SyncPause.PluginMissing)
                 status == 409 && HostKeyConflict.isKeyLoss(e.detail) -> {
+                    if (!boundCheck()) return HealthPassOutcome.Aborted
                     // The host lost or replaced this phone's key: set it up again next pass.
                     keyStore.clear()
                     lastError = e.detail
@@ -222,10 +238,13 @@ class HealthSyncEngine(
             failed(tr("Couldn't reach the host."))
         } catch (_: SealingScheme.Failure) {
             failed(tr("Couldn't agree a health key."))
+        } finally {
+            boundCheck = { true }
         }
     }
 
     private fun pause(p: SyncPause): HealthPassOutcome {
+        if (!boundCheck()) return HealthPassOutcome.Aborted
         update { it.copy(pause = p) }
         return HealthPassOutcome.Paused(p)
     }
@@ -252,6 +271,7 @@ class HealthSyncEngine(
             update { it.copy(generation = generation ?: it.generation) }
             return
         }
+        if (!boundCheck()) throw BoundDestinationChangedException()
         client.clearKey()
         client.ensureKey(state.deviceId)
         // The host has nothing from this key yet.
@@ -286,37 +306,41 @@ class HealthSyncEngine(
         }
     }
 
-    private suspend fun windows(preferences: HealthSyncPreferences, fromMillis: Long, toMillis: Long): List<HealthWindow> {
+    private suspend fun windows(preferences: HealthSyncPreferences, fromMillis: Long, toMillis: Long): Pair<List<HealthWindow>, Boolean> {
         val z = zone()
         val out = ArrayList<HealthWindow>()
+        var denied = false
         val today = HealthDays.startOfDay(now(), z)
         val hourlyFloor = HealthDays.addDays(today, -HealthSyncLimits.HOURLY_HISTORY_DAYS.toLong(), z)
         for (category in HealthCategory.entries.filter { it in preferences.categories }) {
             for (metric in metricsFor(category)) {
-                val daily = source.buckets(metric, HealthGrain.DAY, fromMillis, toMillis, z)
+                val daily = readOrNull { source.buckets(metric, HealthGrain.DAY, fromMillis, toMillis, z) } ?: run { denied = true; continue }
                 out.add(HealthWindow(metric.wire, HealthGrain.DAY, metric.unit, fromMillis, toMillis, daily))
                 if (metric.hasHourlyBuckets && toMillis > hourlyFloor) {
                     val start = maxOf(fromMillis, hourlyFloor)
-                    out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, start, toMillis, source.buckets(metric, HealthGrain.HOUR, start, toMillis, z)))
+                    val hourly = readOrNull { source.buckets(metric, HealthGrain.HOUR, start, toMillis, z) } ?: run { denied = true; continue }
+                    out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, start, toMillis, hourly))
                 }
             }
         }
         if (HealthCategory.SLEEP in preferences.categories) {
             val (from, to) = HealthSleepNights.window(fromMillis, toMillis, z)
-            val segments = source.sleepSegments(from, to)
-            out.add(HealthWindow("sleep", HealthGrain.NIGHT, "min", from, to, HealthSleepNights.summaries(segments, z)))
+            val segments = readOrNull { source.sleepSegments(from, to) }
+            if (segments != null) out.add(HealthWindow("sleep", HealthGrain.NIGHT, "min", from, to, HealthSleepNights.summaries(segments, z)))
+            else denied = true
         }
-        return out
+        return out to denied
     }
 
     /** Today and the days before it a watch may still fill in: the windows that changed since the host took them, or all of them every few hours. */
-    private suspend fun sendRecentDays(preferences: HealthSyncPreferences) {
+    private suspend fun sendRecentDays(preferences: HealthSyncPreferences): Boolean {
         val z = zone()
         val at = now()
         val today = HealthDays.startOfDay(at, z)
         val from = HealthDays.addDays(today, -(HealthSyncLimits.RECOMPUTED_DAYS - 1).toLong(), z)
         val to = HealthDays.addDays(today, 1, z)
-        var batch = newBatch(preferences).copy(windows = windows(preferences, from, to))
+        val (wins, denied) = windows(preferences, from, to)
+        var batch = newBatch(preferences).copy(windows = wins)
         val prints = batch.windowPrints()
         val whole = state.recentWholeAtMillis.let { it == null || at - it < 0 || at - it >= WHOLE_RESEND_MS }
         if (!whole) {
@@ -326,35 +350,40 @@ class HealthSyncEngine(
         send(batch)
         update { s ->
             s.copy(
-                recentWindows = prints.toMap(),
-                recentWholeAtMillis = if (whole) at else s.recentWholeAtMillis,
-                backfillCursorMillis = s.backfillCursorMillis ?: from,
-                sentOtherProfiles = preferences.otherProfiles,
-                sentVoiceReaders = preferences.voiceReaders,
+                recentWindows = if (denied) s.recentWindows + prints.toMap() else prints.toMap(),
+                recentWholeAtMillis = if (whole && !denied) at else s.recentWholeAtMillis,
+                backfillCursorMillis = if (denied) s.backfillCursorMillis else (s.backfillCursorMillis ?: from),
+                sentOtherProfiles = if (denied && batch.isEmpty) s.sentOtherProfiles else preferences.otherProfiles,
+                sentVoiceReaders = if (denied && batch.isEmpty) s.sentVoiceReaders else preferences.voiceReaders,
             )
         }
+        return denied
     }
 
     /** New workouts and sleep stages since the last pass, each with its own id (the host keeps one per id). */
-    private suspend fun sendEvents(preferences: HealthSyncPreferences) {
-        val start = state.historyStartMillis ?: return
+    private suspend fun sendEvents(preferences: HealthSyncPreferences): Boolean {
+        val start = state.historyStartMillis ?: return false
         val z = zone()
         val upTo = now()
         // Re-reads the last day: a watch syncs late, and a re-sent id replaces itself.
         val from = state.eventsUpToMillis?.let { maxOf(start, it - 24 * 3600_000L) } ?: start
         val events = ArrayList<HealthEvent>()
-        if (HealthCategory.WORKOUTS in preferences.categories) events += source.workouts(from, upTo)
+        var denied = false
+        if (HealthCategory.WORKOUTS in preferences.categories) {
+            readOrNull { source.workouts(from, upTo) }?.let { events += it } ?: run { denied = true }
+        }
         if (HealthCategory.SLEEP in preferences.categories) {
-            for (seg in source.sleepSegments(from, upTo)) {
+            readOrNull { source.sleepSegments(from, upTo) }?.forEach { seg ->
                 events += HealthEvent(
                     id = seg.id, kind = HealthEventKind.SLEEP, metric = "sleep", startMillis = seg.startMillis, endMillis = seg.endMillis,
                     data = mapOf("stage" to HealthValue.Text(seg.stage.wire)), source = seg.source,
                 )
-            }
+            } ?: run { denied = true }
         }
         val fits = events.filter { it.fitsHost }
         if (fits.isNotEmpty()) send(newBatch(preferences).copy(events = fits, zone = z))
-        update { it.copy(eventsUpToMillis = upTo) }
+        if (!denied) update { it.copy(eventsUpToMillis = upTo) }
+        return denied
     }
 
     /** One step further back per pass, newest first, until history is in. */
@@ -373,7 +402,9 @@ class HealthSyncEngine(
         val floor = maxOf(target, source.oldestReading(preferences.categories)?.let { HealthDays.startOfDay(it, z) } ?: target)
         while (cursor > floor) {
             val start = maxOf(floor, HealthDays.addDays(cursor, -HealthSyncLimits.BACKFILL_CHUNK_DAYS.toLong(), z))
-            send(newBatch(preferences).copy(windows = windows(preferences, start, cursor)))
+            val (wins, denied) = windows(preferences, start, cursor)
+            send(newBatch(preferences).copy(windows = wins))
+            if (denied) break
             cursor = start
             update { it.copy(backfillCursorMillis = start) }
         }
@@ -421,6 +452,8 @@ class HealthSyncEngine(
                 // No health sync on this host any more: nothing left to delete. A profile that
                 // turned the plugin off deleted nothing.
                 if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) deleted = true else lastError = e.userMessage
+            } catch (_: BoundDestinationChangedException) {
+                deleted = false
             } catch (_: IOException) {
                 lastError = tr("Couldn't reach the host.")
             }

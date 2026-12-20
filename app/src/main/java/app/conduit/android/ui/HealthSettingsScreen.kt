@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -149,11 +150,16 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
     // Health Connect's own permission screen: what the groups need, in one ask.
     val permissions = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         controller.refreshEnvironment()
-        if (granted.isNotEmpty()) {
+        if (HealthConnectSource.hasAnyCategoryReadPermission(granted)) {
             if (prefs.isOn) controller.setCategories(draft) else controller.turnOn(draft)
         }
     }
-    fun askAndApply() = permissions.launch(HealthConnectSource.permissionsFor(draft))
+    val backgroundPermission = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        controller.refreshEnvironment()
+    }
+    fun askAndApply() = permissions.launch(
+        HealthConnectSource.permissionsFor(draft, includeBackground = ui.backgroundSupported == true),
+    )
 
     val destination = prefs.destination ?: ui.destination
     val profile = destination?.profile ?: "default"
@@ -239,6 +245,15 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
                                 value = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
                             )
                         }
+                        val bgStatus = if (ui.availability != HealthAvailability.AVAILABLE) null else when {
+                            ui.backgroundSupported == false -> tr("Unavailable")
+                            ui.backgroundSupported == true && ui.granted != null -> if (ui.backgroundSyncActive) tr("On") else tr("Off")
+                            else -> null
+                        }
+                        bgStatus?.let { status ->
+                            ConduitHairlineDivider(insetStart = 14.dp)
+                            SettingsInfoRow(label = tr("Background sync"), value = status)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -250,6 +265,15 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
                             }
                             ui.lastError?.let {
                                 SettingsNoticeBanner(message = it, isError = true)
+                            }
+                            if (ui.availability == HealthAvailability.AVAILABLE && ui.backgroundSupported == true && ui.granted != null && !ui.hasBackgroundPermission) {
+                                ConduitAccentButton(
+                                    label = tr("Allow background sync"),
+                                    icon = Icons.Rounded.VerifiedUser,
+                                    style = AccentButtonStyle.TONAL,
+                                    onClick = { backgroundPermission.launch(setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                             ui.sync.backfillCursorMillis?.let { cursor ->
                                 val target = ui.sync.historyStartMillis

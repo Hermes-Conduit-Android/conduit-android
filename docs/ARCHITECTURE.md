@@ -21,7 +21,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
-| `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt` |
+| `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt`, `HealthSyncJobService.kt` |
 | `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, and shortcuts | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
 | `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `AgentWidgetProvider.kt`, `AgentWidgetJobService.kt`, `AgentWidgetRefresh.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
@@ -132,8 +132,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `LocationCrypto` (`SealingScheme`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305) with `SealedHostClient` seals every batch to the bound
   dashboard/profile (`SharingStorage`).
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
-  `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync. Sync runs when Health settings asks and at
-  app open (15-minute floor, `HealthController.MIN_GAP_MS`); there is no background worker yet.
+  `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync, and `HealthSyncJobService` runs a
+  periodic `JobScheduler` pass (~15 min, 5 min flex) when signed in, unlocked, and Health Connect background access
+  (`READ_HEALTH_DATA_IN_BACKGROUND`) plus all selected category read permissions are granted. Each pass pins its HTTP
+  client (with a 30 s cancellable call timeout) and checkpoints to the bound dashboard/profile and aborts if the destination
+  changes mid-pass. Sync also runs when Health settings asks and at app open (15-minute floor, `HealthController.MIN_GAP_MS`).
 - **`phone/`**. Sealed Calendar, Reminders, and phone-services sync (`/api/plugins/conduit_push/phone/{status,key,ingest,exchange,wipe}`):
   `PhoneSyncCrypto` (`PhoneCrypto.scheme`) builds on `SealingScheme` with `conduit-phone-v1` labels and three HKDF-SHA256 keys
   (`ingest`, `exchangeRequest`, `exchangeAnswer`); `CalendarContractPhoneSource` reads/mutates Android `CalendarContract` calendars

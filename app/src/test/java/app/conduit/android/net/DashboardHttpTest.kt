@@ -1,8 +1,12 @@
 package app.conduit.android.net
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -15,6 +19,8 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -507,5 +513,27 @@ class DashboardHttpTest {
 
         assertEquals("session=socket-rotated", rotated?.cookieHeader)
         assertTrue(socket.close(1000, null))
+    }
+
+    @Test
+    fun `stalled HTTP call aborts on coroutine cancellation and callTimeoutMs`() = runBlocking {
+        val infiniteClient = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), infiniteClient)
+
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val job = launch(Dispatchers.Default) { http.json("GET", "/api/plugins/conduit_push/health/status") }
+        assertEquals("/api/plugins/conduit_push/health/status", server.takeRequest(2, TimeUnit.SECONDS)?.path)
+        withTimeout(2_000L) { job.cancelAndJoin() }
+        assertTrue(job.isCancelled)
+
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        withTimeout(2_000L) {
+            try {
+                http.json("GET", "/api/plugins/conduit_push/health/status", callTimeoutMs = 200L)
+                fail("expected timeout DashboardHttpException")
+            } catch (e: DashboardHttpException) {
+                assertEquals(0, e.status)
+            }
+        }
     }
 }

@@ -18,6 +18,7 @@ class DirectBootReceiver : BroadcastReceiver() {
         app.phoneSyncController.alarmSource.rescheduleAll()
         if (action !in BOOT_ACTIONS) return
         app.syncOutboxSchedule()
+        app.syncHealthSchedule()
         if (!app.pushService.shouldRunDirectWatcher()) return
         DirectPushJobService.schedule(context)
         DirectNotificationService.startIfEligible(app)

@@ -39,7 +39,7 @@ If the video or review is a problem, the v1 alternative is removing
 `ACCESS_BACKGROUND_LOCATION` and the Walking past feature; foreground
 location (coarse/fine) needs no declaration.
 
-### Health Connect (`android.permission.health.READ_*`, 23 permissions)
+### Health Connect (`android.permission.health.READ_*`, 24 permissions)
 
 **Declaration data types** (each is read only for the groups the user
 turns on in Settings > Health, after the in-app consent below *and*
@@ -55,6 +55,9 @@ Health Connect's own per-group permission):
 - Weight, height, body fat, lean body mass (Body measurements)
 - `READ_HEALTH_DATA_HISTORY`: backs the user-chosen history window
   (e.g. "last 365 days") in Settings > Health > History.
+- `READ_HEALTH_DATA_IN_BACKGROUND`: lets the periodic `JobScheduler`
+  sync in Settings > Health deliver new readings while Conduit is
+  closed.
 
 **Prominent disclosure (before any Health Connect prompt):**
 

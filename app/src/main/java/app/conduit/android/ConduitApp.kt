@@ -199,6 +199,20 @@ class ConduitApp : Application() {
         }
     }
 
+    /** Keeps [app.conduit.android.health.HealthSyncJobService] aligned with sign-in, lock, and Health Connect state. */
+    fun syncHealthSchedule() {
+        val action = if (credentialStore.load() == null || appLock.locked.value) {
+            app.conduit.android.health.HealthSyncJobService.ScheduleAction.CANCEL
+        } else {
+            healthController.backgroundScheduleAction()
+        }
+        when (action) {
+            app.conduit.android.health.HealthSyncJobService.ScheduleAction.SCHEDULE -> app.conduit.android.health.HealthSyncJobService.schedule(this)
+            app.conduit.android.health.HealthSyncJobService.ScheduleAction.KEEP_EXISTING -> Unit
+            app.conduit.android.health.HealthSyncJobService.ScheduleAction.CANCEL -> app.conduit.android.health.HealthSyncJobService.cancel(this)
+        }
+    }
+
     /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
     val needsYouStore: NeedsYouStore = NeedsYouStore()
 
@@ -405,11 +419,18 @@ class ConduitApp : Application() {
         )
     }
 
+    private fun bindHealthHost(bound: app.conduit.android.location.LocationBinding): app.conduit.android.location.HostCall? {
+        val entry = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == bound.dashboardId } ?: return null
+        val pinned = connection.pinnedPluginClient(entry.baseUrl, bound.profile, app.conduit.android.health.HealthController.REQUEST_TIMEOUT_MS) ?: return null
+        return app.conduit.android.location.HostCall { method, path, query, body -> pinned.request(method, path, bound.profile, query, body) }
+    }
+
     /** Settings > Health: what Health Connect holds, sealed end to end. */
     val healthController: app.conduit.android.health.HealthController by lazy {
         app.conduit.android.health.HealthController(
-            context = this, scope = appScope, request = sharingRequest,
+            context = this, scope = appScope, bindHost = ::bindHealthHost,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+            onScheduleChanged = { syncHealthSchedule() },
         )
     }
 
@@ -899,7 +920,9 @@ class ConduitApp : Application() {
             screenQuestions.discardAll()
             ThingLookupBus.consume()
             phoneSyncController.onSignedOut()
+            healthController.onDestinationChanged()
             syncOutboxSchedule()
+            syncHealthSchedule()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
@@ -910,6 +933,7 @@ class ConduitApp : Application() {
         }
         connection.onSignedIn = {
             syncOutboxSchedule()
+            syncHealthSchedule()
             if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
         }
         connection.onDashboardChanged = {
@@ -933,6 +957,8 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfEmpty(currentDashboardScope)
             phoneSyncController.onDashboardChanged()
+            healthController.onDestinationChanged()
+            syncHealthSchedule()
             appScope.launch { shortcutInbox.drainShortcutInbox() }
             phoneSyncController.onDashboardChanged()
         }
@@ -940,6 +966,7 @@ class ConduitApp : Application() {
             hermesInboxStore.onProfileChanged(profile)
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
+            healthController.onDestinationChanged()
         }
         syncDirectNotificationRuntime()
 
@@ -982,12 +1009,14 @@ class ConduitApp : Application() {
         app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
         app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
         syncOutboxSchedule()
+        syncHealthSchedule()
         appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
+                syncHealthSchedule()
                 if (!locked) outboxDrainController.drainNow()
                 liveTurnController.onForegroundChanged(isMainAppInForeground())
             }

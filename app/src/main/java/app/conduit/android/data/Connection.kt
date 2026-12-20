@@ -7,6 +7,7 @@ import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
 import app.conduit.android.net.DashboardAuth
 import app.conduit.android.net.DashboardSignInDecision
+import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardResponseTooLargeException
@@ -2313,6 +2314,28 @@ class Connection(
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
     )
+
+    /** Pins a plugin request handle to the active dashboard client; aborts if sign-in or profile changes. */
+    fun pinnedPluginClient(
+        expectedBaseUrl: String,
+        expectedProfile: String,
+        callTimeoutMs: Long? = null,
+    ): app.conduit.android.push.DashboardRequest? {
+        val scope = normalizeDashboardScope(expectedBaseUrl)
+        val (gen, pinnedHttp) = synchronized(lifecycleLock) {
+            val c = credentials ?: store.load() ?: return null
+            if (normalizeDashboardScope(c.baseUrl) != scope || c.profile != expectedProfile) return null
+            lifecycleGen to restClient()
+        }
+        return app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            val ok = synchronized(lifecycleLock) {
+                val c = credentials ?: store.load()
+                lifecycleGen == gen && c != null && normalizeDashboardScope(c.baseUrl) == scope && c.profile == expectedProfile
+            }
+            if (!ok) throw BoundDestinationChangedException()
+            pinnedHttp.json(method, path, BotWorkApi.profileQuery(profile, useConduitProfileParam = false) + query, body, callTimeoutMs = callTimeoutMs)
+        }
+    }
 
     /**
      * [BotWorkTransport] backed by this connection's active dashboard REST client, honoring

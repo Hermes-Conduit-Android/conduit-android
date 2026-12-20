@@ -2,7 +2,14 @@ package app.conduit.android.net
 
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -12,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,6 +31,8 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.Buffer
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A dashboard answer larger than the caller can take. iOS' bridge throws
@@ -30,6 +40,26 @@ import java.io.IOException
  * (`AppState+ChatSupport.swift:159-160`).
  */
 class DashboardResponseTooLargeException : IOException("response too large")
+
+/** Raised when a pinned sync pass detects that the signed-in dashboard or profile changed. */
+class BoundDestinationChangedException : IOException("bound destination changed")
+
+/** Runs [block] while forwarding coroutine cancellation immediately to [call]. */
+internal suspend inline fun <T> withCancellableCall(call: Call, crossinline block: suspend () -> T): T = coroutineScope {
+    val finished = AtomicBoolean(false)
+    val guard = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        try { awaitCancellation() } finally { if (!finished.get()) call.cancel() }
+    }
+    try {
+        block()
+    } catch (e: IOException) {
+        if (!currentCoroutineContext().isActive) throw CancellationException("HTTP call cancelled", e)
+        throw e
+    } finally {
+        finished.set(true)
+        guard.cancel()
+    }
+}
 
 /**
  * A dashboard REST call that answered with a non-2xx status. [userMessage]
@@ -153,7 +183,8 @@ class DashboardHttp(
         query: List<Pair<String, String>> = emptyList(),
         body: JsonObject? = null,
         maxResponseBytes: Int = MAX_RESPONSE_BYTES,
-    ): JsonObject = send(method, path, query, body, maxResponseBytes, retryOn401 = true, retryOn429 = true)
+        callTimeoutMs: Long? = null,
+    ): JsonObject = send(method, path, query, body, maxResponseBytes, retryOn401 = true, retryOn429 = true, callTimeoutMs = callTimeoutMs)
 
     private suspend fun send(
         method: String,
@@ -163,6 +194,7 @@ class DashboardHttp(
         maxResponseBytes: Int,
         retryOn401: Boolean,
         retryOn429: Boolean,
+        callTimeoutMs: Long? = null,
     ): JsonObject = withContext(Dispatchers.IO) {
         var url = DashboardUrl.endpoint(base, path)
         if (query.isNotEmpty()) {
@@ -199,16 +231,23 @@ class DashboardHttp(
                 (body?.toString() ?: "").toRequestBody(JSON_MEDIA_TYPE),
             )
         }
-        val response = try {
-            client.newCall(builder.build()).execute()
-        } catch (e: IOException) {
-            throw DashboardHttpException(0, e.message ?: "")
+        val requestClient = callTimeoutMs?.let {
+            client.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).readTimeout(it, TimeUnit.MILLISECONDS).build()
+        } ?: client
+        val call = requestClient.newCall(builder.build())
+        val (response, text) = withCancellableCall(call) {
+            val r = try {
+                call.execute()
+            } catch (e: IOException) {
+                if (!currentCoroutineContext().isActive) throw CancellationException("HTTP call cancelled", e)
+                throw DashboardHttpException(0, e.message ?: "")
+            }
+            r.use { it to readBody(it, maxResponseBytes) }
         }
         var retryAuth = false
         var retryAuthBearer = false
         var retryRateLimitDelayMs: Long? = null
-        response.use {
-            val text = readBody(it, maxResponseBytes)
+        response.let {
             if (mode is AuthMode.CookieSession) applyRotatedCookies(it)
             val retryAfterSeconds = if (it.code == 429) parseRetryAfterSeconds(it.header("Retry-After")) else null
             if (it.code == 401 && retryOn401 && mode is AuthMode.Password) {
@@ -252,6 +291,7 @@ class DashboardHttp(
                 maxResponseBytes,
                 retryOn401 = false,
                 retryOn429 = retryOn429,
+                callTimeoutMs = callTimeoutMs,
             )
         }
         if (retryAuth) {
@@ -266,6 +306,7 @@ class DashboardHttp(
                 maxResponseBytes,
                 retryOn401 = false,
                 retryOn429 = retryOn429,
+                callTimeoutMs = callTimeoutMs,
             )
         }
         retryRateLimitDelayMs?.let { waitMs ->
@@ -278,6 +319,7 @@ class DashboardHttp(
                 maxResponseBytes,
                 retryOn401 = retryOn401,
                 retryOn429 = false,
+                callTimeoutMs = callTimeoutMs,
             )
         }
         JsonObject(emptyMap())
