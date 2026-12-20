@@ -252,6 +252,52 @@ class ChatWorkstreamsTest {
         assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
     }
 
+    @Test
+    fun `answerApproval with expected approval rejects stale or replaced requests and answers exact matches`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        val first = Approval(
+            sessionId = live,
+            requestId = "req-1",
+            executionGeneration = 1L,
+            command = "echo first",
+            description = "First command",
+            choices = listOf("once", "deny"),
+        )
+        val replacement = Approval(
+            sessionId = live,
+            requestId = "req-2",
+            executionGeneration = 2L,
+            command = "rm -rf /tmp/demo",
+            description = "Second command",
+            choices = listOf("once", "deny"),
+        )
+        conn.emitEvent(StreamEvent.ApprovalRequest(live, replacement))
+        advanceUntilIdle()
+
+        // Stale card from before replacement must be rejected.
+        assertFalse(vm.answerApproval(first, "once"))
+        advanceUntilIdle()
+        assertTrue(conn.approvalCalls.isEmpty())
+        assertEquals("req-2", vm.state.value.approval?.requestId)
+
+        // Same requestId with different executionGeneration or command must also be rejected.
+        assertFalse(vm.answerApproval(replacement.copy(executionGeneration = 1L), "once"))
+        assertFalse(vm.answerApproval(replacement.copy(command = "echo other"), "once"))
+        assertFalse(vm.answerApproval(replacement, "always"))
+        advanceUntilIdle()
+        assertTrue(conn.approvalCalls.isEmpty())
+
+        // Exact match with offered choice succeeds; a repeat after clearing returns false.
+        assertTrue(vm.answerApproval(replacement, "once"))
+        advanceUntilIdle()
+        assertNull(vm.state.value.approval)
+        assertFalse(vm.answerApproval(replacement, "once"))
+        assertEquals(listOf("req-2" to "once"), conn.approvalCalls.map { it.first.requestId to it.second })
+    }
+
     // --- Canonical isBotChat, activeWorkstream, title fallback & unmatched lookup ---
 
     @Test

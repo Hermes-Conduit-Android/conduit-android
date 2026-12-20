@@ -326,8 +326,8 @@ records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, 
 `NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
 transports. `VisibleChat` tracks the active chat (including canonical Bot Chat aliases and `workRef`), the wide-screen
 `BotWorkBesidePane` (suppressing only non-waiting pushes since it does not render approval/clarify cards), an assistant
-overlay slot that shadows the base chat while the overlay is active (suppressing only non-waiting reply pushes since the
-overlay cannot answer approval/input cards), and any open `GroupRoomScreen` independently (with
+overlay slot that shadows the base chat while the overlay is active (suppressing only non-waiting reply pushes so
+clarify, private-input, and `phone.changes` waiting alerts still wake the phone), and any open `GroupRoomScreen` independently (with
 dashboard and owner guards) so incoming pushes never interrupt the surface currently on screen. `ChatOnScreenSync` layers the
 same overlay claim over the base host hold, queues every superseded claim for sequential `hold_s = 0` release before renewing the next hold, and restores or releases the base hold when the overlay clears.
 
@@ -428,7 +428,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   transcript spans via `WordFadeTracker`/`LiveTranscriptText` and isolated orb mic-level reads) and a centered `LiquidOrb`
   flanked by Mic mute/unmute and **Live** buttons. Voice mode runs a dictation loop (`AssistantDictationController`) over
   `VoiceListener` and `ReplySpeaker` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
-  capture while the activity is stopped). Swiping up
+  capture while the activity is stopped). When unlocked, `AssistantSheet.kt` also renders pending `PhoneChangeCard`,
+  `PhoneAutoAddedBanner`, and `PhoneChangeErrorBanner` (awaiting a non-queuing `PhoneSyncController.checkPendingChanges()` on open, turn end, and while a turn is busy
+  when phone sync accepts changes and no phone prompt is visible, pausing while prompts are shown and keeping committed native mutations plus receipt recording cancellation-safe in `PhoneSyncEngine.applyNow`) and chat `ApprovalCard` inline inside a bounded scrollable stage above the pinned orb or keyboard composer; `AssistantConfirmation.kt`
+  matches unambiguous spoken or typed confirm/deny phrases (including card-specific verbs and explicit approval scopes, without mapping generic affirmatives to persistent grants or guessing between simultaneous cards), binds keyboard confirmation drafts to the card visible when typing began (via `nextDraftConfirmationKey` / `matchAssistantConfirmation`, while keeping **Stop** available alongside **Send** during busy turns), and binds approval answers to the rendered `Approval` identity via `ChatViewModel.answerApproval(expected, choice)` (returning `Boolean` so stale or replaced cards trigger retry feedback instead of silent consumption or leaking into chat). Unrelated speech while busy queues through `chat.queue(...)` without burning silence retries, and `AssistantDictationController.setConfirmationKey` wakes the mic during blocked turns, restarts capture on card-to-card transitions, preserves active `Listening`/`Transcribing` captures on blank replies, and keeps the active `VoiceTurnWatcher` alive (unless manually muted). Swiping up
   deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials); tapping **Live** adds a `VoiceLaunch.request`
   handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
   wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,

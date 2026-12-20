@@ -13,6 +13,9 @@ import app.conduit.android.push.NotificationE2E
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -222,45 +225,53 @@ class PhoneSyncEngine(
             today.plusDays(_preferences.value.window.days.toLong() + 1L).atStartOfDay(z).toInstant().toEpochMilli()
     }
 
-    suspend fun sync(keepaliveMs: Long = PhoneSyncLimits.KEEPALIVE_MS): PhoneSyncOutcome {
+    suspend fun sync(keepaliveMs: Long = PhoneSyncLimits.KEEPALIVE_MS, waitForLock: Boolean = true): PhoneSyncOutcome {
+        if (waitForLock) syncMutex.lock() else if (!syncMutex.tryLock()) return PhoneSyncOutcome.Unfinished
         var ranAutoShortcut = false
-        val outcome = syncMutex.withLock {
-            val session = turnOffs
-            val prefs = _preferences.value
-            val dest = prefs.destination
-            if (!prefs.isOn || dest == null) return@withLock PhoneSyncOutcome.Off
-            _isSyncing.value = true
-            try {
-                if (_state.value.destination != dest) {
-                    keys.clear()
-                    updateState(session) { it.startedOver().copy(destination = dest) }
-                }
-                updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
-                _lastError.value = null
-                val (key, hostPending) = ensureKey(session) ?: return@withLock PhoneSyncOutcome.Off
-                val pending = upload(prefs, key, hostPending, keepaliveMs, session) ?: return@withLock PhoneSyncOutcome.Off
-                if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
-                    ranAutoShortcut = exchange(key, session)
-                    // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
-                    if (turnOffs == session && _state.value.unreported.isNotEmpty()) {
-                        ranAutoShortcut = exchange(key, session) || ranAutoShortcut
-                    }
-                }
-                if (turnOffs != session) return@withLock PhoneSyncOutcome.Off
-                updateState(session) { it.copy(lastSyncMillis = now()) }
-                PhoneSyncOutcome.Synced
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: DashboardHttpException) {
-                if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
-            } catch (e: Exception) {
-                if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
-            } finally {
-                _isSyncing.value = false
-            }
+        val outcome = try {
+            syncLocked(keepaliveMs) { ranAutoShortcut = true }
+        } finally {
+            syncMutex.unlock()
         }
         if (ranAutoShortcut) onRanWithoutAsking?.invoke()
         return outcome
+    }
+
+    private suspend fun syncLocked(keepaliveMs: Long, onAutoShortcut: () -> Unit): PhoneSyncOutcome {
+        val session = turnOffs
+        val prefs = _preferences.value
+        val dest = prefs.destination
+        if (!prefs.isOn || dest == null) return PhoneSyncOutcome.Off
+        _isSyncing.value = true
+        return try {
+            if (_state.value.destination != dest) {
+                keys.clear()
+                updateState(session) { it.startedOver().copy(destination = dest) }
+            }
+            updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
+            _lastError.value = null
+            val (key, hostPending) = ensureKey(session) ?: return PhoneSyncOutcome.Off
+            val pending = upload(prefs, key, hostPending, keepaliveMs, session) ?: return PhoneSyncOutcome.Off
+            if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
+                var ran = exchange(key, session)
+                // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
+                if (turnOffs == session && _state.value.unreported.isNotEmpty()) {
+                    ran = exchange(key, session) || ran
+                }
+                if (ran) onAutoShortcut()
+            }
+            if (turnOffs != session) return PhoneSyncOutcome.Off
+            updateState(session) { it.copy(lastSyncMillis = now()) }
+            PhoneSyncOutcome.Synced
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DashboardHttpException) {
+            if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
+        } catch (e: Exception) {
+            if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
+        } finally {
+            _isSyncing.value = false
+        }
     }
 
     suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {
@@ -610,44 +621,50 @@ class PhoneSyncEngine(
         expectedSession: Int = turnOffs,
         alreadyClaimed: Boolean = false,
     ) {
+        if (!alreadyClaimed) currentCoroutineContext().ensureActive()
         val claimed = if (alreadyClaimed) true else synchronized(stateLock) {
             if (expectedSession != turnOffs || _state.value.answered.containsKey(change.id)) false
             else applying.add(change.id)
         }
         if (!claimed) return
-        try {
-            if (!_preferences.value.allows(change.kind)) { recordResult(refusal(change), expectedSession); return }
-            if (!change.kind.isEvent && !change.kind.isReminder) {
-                if (extraChangeHandler != null) {
-                    recordResult(extraChangeHandler.apply(change) ?: refusal(change), expectedSession)
-                } else when {
-                    change.kind.isAlarm -> applyAlarm(change, auto, expectedSession)
-                    change.kind == PhoneChange.Kind.RUN_SHORTCUT -> applyShortcut(change, expectedSession)
-                    change.kind.isContact -> applyContact(change, expectedSession)
-                    else -> recordResult(refusal(change), expectedSession)
-                }
-                return
-            }
+        // Once claimed, keep the native mutation and receipt recording atomic across caller cancellation
+        // (e.g. closing the assistant overlay mid-poll) so a committed write is never re-applied.
+        withContext(NonCancellable) {
             try {
-                val itemId = calendarSource.apply(change, currentWindow())
-                recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId), expectedSession)
-                if (change.kind.isAddition && itemId != null && expectedSession == turnOffs) {
-                    updateState { cur ->
-                        if (change.kind.isEvent) cur.copy(eventHashes = mapOf(itemId to "") + cur.eventHashes)
-                        else cur.copy(reminderHashes = mapOf(itemId to "") + cur.reminderHashes)
+                if (!_preferences.value.allows(change.kind)) { recordResult(refusal(change), expectedSession); return@withContext }
+                if (!change.kind.isEvent && !change.kind.isReminder) {
+                    if (extraChangeHandler != null) {
+                        recordResult(extraChangeHandler.apply(change) ?: refusal(change), expectedSession)
+                    } else when {
+                        change.kind.isAlarm -> applyAlarm(change, auto, expectedSession)
+                        change.kind == PhoneChange.Kind.RUN_SHORTCUT -> applyShortcut(change, expectedSession)
+                        change.kind.isContact -> applyContact(change, expectedSession)
+                        else -> recordResult(refusal(change), expectedSession)
                     }
+                    return@withContext
                 }
-                if (auto && itemId != null && expectedSession == turnOffs) {
-                    _autoAdded.value = PhoneAutoAdded(change.id, itemId, change.fields.title.orEmpty(), calendarTitleFor(change), change.kind.isEvent)
+                try {
+                    val itemId = calendarSource.apply(change, currentWindow())
+                    recordResult(PhoneChangeResult(change.id, PhoneChangeResult.Outcome.APPLIED, itemId), expectedSession)
+                    if (change.kind.isAddition && itemId != null && expectedSession == turnOffs) {
+                        updateState { cur ->
+                            if (change.kind.isEvent) cur.copy(eventHashes = mapOf(itemId to "") + cur.eventHashes)
+                            else cur.copy(reminderHashes = mapOf(itemId to "") + cur.reminderHashes)
+                        }
+                    }
+                    if (auto && itemId != null && expectedSession == turnOffs) {
+                        _autoAdded.value = PhoneAutoAdded(change.id, itemId, change.fields.title.orEmpty(), calendarTitleFor(change), change.kind.isEvent)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordFailure(change.id, e, expectedSession, showUser = !auto)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                recordFailure(change.id, e, expectedSession, showUser = !auto)
+            } finally {
+                synchronized(stateLock) { applying.remove(change.id) }
             }
-        } finally {
-            synchronized(stateLock) { applying.remove(change.id) }
         }
+        currentCoroutineContext().ensureActive()
     }
 
     private suspend fun applyAlarm(change: PhoneChange, auto: Boolean, expectedSession: Int) {

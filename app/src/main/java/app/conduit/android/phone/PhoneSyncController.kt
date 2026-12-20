@@ -29,7 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 enum class PhoneSyncReason {
-    CONNECTED, FOREGROUND, MESSAGE_SENT, TURN_FINISHED, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON,
+    CONNECTED, FOREGROUND, MESSAGE_SENT, TURN_FINISHED, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON, ASSISTANT_CHECK,
 }
 
 data class PhoneCalendarRow(val id: String, val title: String, val nativeId: String?, val isReminder: Boolean)
@@ -435,6 +435,8 @@ class PhoneSyncController(
         }
     }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }
+    suspend fun checkPendingChanges(): PhoneSyncOutcome =
+        if (engine.preferences.value.takesChanges) runSync(PhoneSyncReason.ASSISTANT_CHECK) else PhoneSyncOutcome.Off
     fun syncNow() { if (!isLocked()) launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true) }
 
     private fun launchSync(reason: PhoneSyncReason, requireOn: Boolean = true, reloadCalendars: Boolean = false) {
@@ -444,7 +446,8 @@ class PhoneSyncController(
 
     suspend fun runSync(reason: PhoneSyncReason): PhoneSyncOutcome {
         if (isLocked()) return PhoneSyncOutcome.Unfinished
-        finishPendingDeletions()
+        val isAssistantCheck = reason == PhoneSyncReason.ASSISTANT_CHECK
+        if (!isAssistantCheck) finishPendingDeletions()
         val prefs = engine.preferences.value
         val bound = prefs.destination
         if (!prefs.isOn || bound == null) return PhoneSyncOutcome.Off
@@ -461,7 +464,7 @@ class PhoneSyncController(
         if (reason in ROUTINE_REASONS && lastAttempt != null && (now() - lastAttempt) in 0 until ROUTINE_SPACING_MS) {
             return PhoneSyncOutcome.Unfinished
         }
-        return engine.sync()
+        return engine.sync(waitForLock = !isAssistantCheck)
     }
 
     suspend fun finishPendingDeletions() {

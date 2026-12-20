@@ -10,10 +10,17 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatState
+import app.conduit.android.phone.PhoneAutoAdded
+import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeFailure
+import app.conduit.android.phone.PhoneChangeFields
+import app.conduit.android.phone.PhoneChangePrompt
+import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role as MessageRole
 import app.conduit.android.ui.ConduitTypography
 import app.conduit.android.ui.LiquidOrbFramePolicy
+import app.conduit.android.ui.orbs.OrbClock
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -30,8 +37,8 @@ class AssistantSheetUiTest {
         it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Close assistant"
     }
 
-    @Before fun setUp() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = true }
-    @After fun tearDown() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = false }
+    @Before fun setUp() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = true; OrbClock.isHeldStillForTests = true }
+    @After fun tearDown() { AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = false; OrbClock.isHeldStillForTests = false }
 
     private fun setOverlay(
         reduceMotion: Boolean = true,
@@ -341,5 +348,405 @@ class AssistantSheetUiTest {
         composeRule.mainClock.advanceTimeBy(300L)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("What is the weather tomorrow?").assertIsDisplayed()
+    }
+
+    @Test fun `voice stage shows pending timer confirmation card with buttons and voice hint`() {
+        val answers = mutableListOf<Pair<List<PhoneChangePrompt>, Boolean>>()
+        val timerPrompt = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "timer-1",
+                kind = PhoneChange.Kind.SET_TIMER,
+                fields = PhoneChangeFields(seconds = 300),
+            ),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    dictationPhase = AssistantDictationPhase.Listening,
+                    isListeningReady = true,
+                    reduceMotion = true,
+                    phoneChangeBatch = listOf(timerPrompt),
+                    phoneChangeWaiting = 2,
+                ),
+                actions = AssistantStageActions(onAnswerPhoneChange = { batch, ok -> answers += batch to ok }),
+            )
+        }
+        composeRule.onNodeWithText("Hermes wants to start a timer").assertIsDisplayed()
+        composeRule.onNodeWithText("5m").assertIsDisplayed()
+        composeRule.onNodeWithText("1 more waiting").assertIsDisplayed()
+        composeRule.onNodeWithText("Listening · Say yes or no").assertIsDisplayed()
+        composeRule.onNodeWithText("Not now").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Start").assertIsDisplayed().performClick()
+        assertEquals(listOf(listOf(timerPrompt) to false, listOf(timerPrompt) to true), answers)
+    }
+
+    @Test fun `stage shows auto-added undo banner and command approval card inline`() {
+        var undone = 0; var dismissed = 0
+        val choices = mutableListOf<Pair<Approval, String>>()
+        val renderedApproval = Approval(
+            sessionId = "s1",
+            requestId = "r1",
+            command = "ls -la",
+            description = "List workspace files",
+            choices = listOf("once", "deny"),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    chatState = ChatState(approval = renderedApproval),
+                    reduceMotion = true,
+                    phoneAutoAdded = PhoneAutoAdded(
+                        changeId = "c1",
+                        itemId = "a1",
+                        title = "Pasta timer",
+                        isEvent = false,
+                        isAlarm = true,
+                    ),
+                ),
+                actions = AssistantStageActions(
+                    onUndoAutoAdded = { undone++ },
+                    onDismissAutoAdded = { dismissed++ },
+                    onAnswerApproval = { approval, choice -> choices += approval to choice },
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Alarm set").assertIsDisplayed()
+        composeRule.onNodeWithText("Pasta timer").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").assertIsDisplayed().performClick()
+        assertEquals(1, undone)
+        composeRule.onNodeWithText("Approval required").assertIsDisplayed()
+        composeRule.onNodeWithText("ls -la").assertIsDisplayed()
+        composeRule.onNodeWithText("Hermes is waiting for your approval or input.").assertDoesNotExist()
+        composeRule.onNodeWithText("Once").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Deny").assertIsDisplayed().performClick()
+        assertEquals(listOf(renderedApproval to "once", renderedApproval to "deny"), choices)
+        assertEquals(0, dismissed)
+    }
+
+    @Test fun `keyboard stage supports typing confirmation and non-matching follow-up while Hermes is busy`() {
+        var submits = 0; var stops = 0
+        var draft by mutableStateOf("")
+        val timerPrompt = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "timer-kb",
+                kind = PhoneChange.Kind.SET_TIMER,
+                fields = PhoneChangeFields(seconds = 300),
+            ),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    mode = AssistantMode.Keyboard,
+                    headerTitle = "Hermes",
+                    chatState = ChatState(busy = true),
+                    reduceMotion = true,
+                    draft = draft,
+                    phoneChangeBatch = listOf(timerPrompt),
+                    phoneChangeWaiting = 1,
+                ),
+                actions = AssistantStageActions(
+                    onDraftChange = { draft = it },
+                    onSubmitTyped = { submits++ },
+                    onStopChat = { stops++ },
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Type yes or no…").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed().performClick()
+        assertEquals(1, stops)
+
+        composeRule.runOnIdle { draft = "Make it 10 minutes instead" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed().performClick()
+        assertEquals(2, stops)
+        composeRule.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        assertEquals(1, submits)
+
+        composeRule.runOnIdle { draft = "yes" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        assertEquals(2, submits)
+    }
+
+    @Test fun `simultaneous phone and approval cards require explicit tap instead of bare yes or no`() {
+        val timerPrompt = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "timer-both",
+                kind = PhoneChange.Kind.SET_TIMER,
+                fields = PhoneChangeFields(seconds = 300),
+            ),
+        )
+        val approval = Approval(
+            sessionId = "s1",
+            requestId = "r-both",
+            command = "echo ok",
+            description = "Echo test",
+            choices = listOf("once", "deny"),
+        )
+        var mode by mutableStateOf(AssistantMode.Voice)
+        val stageState = AssistantStageState(
+            headerTitle = "Hermes",
+            dictationPhase = AssistantDictationPhase.Listening,
+            isListeningReady = true,
+            reduceMotion = true,
+            draft = "yes",
+            chatState = ChatState(busy = true, approval = approval),
+            phoneChangeBatch = listOf(timerPrompt),
+        )
+        assertTrue(stageState.hasMultipleConfirmations)
+        assertFalse(stageState.hasPendingConfirmation)
+
+        setOverlay { AssistantReadyStage(state = stageState.copy(mode = mode)) }
+        composeRule.onNodeWithText("Listening · Tap a card to confirm").assertIsDisplayed()
+
+        composeRule.runOnIdle { mode = AssistantMode.Keyboard }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Send").assertDoesNotExist()
+    }
+
+    @Test fun `long approval card keeps all choice buttons and controls displayed on 360x640`() {
+        val longDescription = (1..20).joinToString("\n") { "Description line $it explaining why this command needs approval." }
+        val longCommand = (1..20).joinToString("\n") { "echo step-$it --verbose --dry-run" }
+        val approval = Approval(
+            sessionId = "s1",
+            requestId = "r-long",
+            command = longCommand,
+            description = longDescription,
+            choices = listOf("once", "session", "always", "deny"),
+        )
+        var mode by mutableStateOf(AssistantMode.Voice)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    mode = mode,
+                    headerTitle = "Hermes",
+                    dictationPhase = AssistantDictationPhase.Listening,
+                    isListeningReady = true,
+                    reduceMotion = true,
+                    chatState = ChatState(approval = approval),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("This session").assertIsDisplayed()
+        composeRule.onNodeWithText("Always").assertIsDisplayed()
+        composeRule.onNodeWithText("Deny").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Mute microphone").assertIsDisplayed()
+
+        composeRule.runOnIdle { mode = AssistantMode.Keyboard }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("This session").assertIsDisplayed()
+        composeRule.onNodeWithText("Always").assertIsDisplayed()
+        composeRule.onNodeWithText("Deny").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
+    @Test fun `long single phone change reason keeps buttons and controls displayed on 360x640`() {
+        val longReason = (1..30).joinToString("\n") { "Reason line $it describing the requested phone timer change." }
+        val timerPrompt = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "timer-long",
+                kind = PhoneChange.Kind.SET_TIMER,
+                fields = PhoneChangeFields(seconds = 300),
+                reason = longReason,
+            ),
+        )
+        var mode by mutableStateOf(AssistantMode.Voice)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    mode = mode,
+                    headerTitle = "Hermes",
+                    dictationPhase = AssistantDictationPhase.Listening,
+                    isListeningReady = true,
+                    reduceMotion = true,
+                    phoneChangeBatch = listOf(timerPrompt),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Not now").assertIsDisplayed()
+        composeRule.onNodeWithText("Start").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Mute microphone").assertIsDisplayed()
+
+        composeRule.runOnIdle { mode = AssistantMode.Keyboard }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Not now").assertIsDisplayed()
+        composeRule.onNodeWithText("Start").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
+    @Test fun `lock screen hides inline confirmation cards and offers Open in Conduit`() {
+        val timerPrompt = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "timer-lock",
+                kind = PhoneChange.Kind.SET_TIMER,
+                fields = PhoneChangeFields(seconds = 300),
+            ),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    lockScreenMode = true,
+                    reduceMotion = true,
+                    phoneChangeBatch = listOf(timerPrompt),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Hermes wants to start a timer").assertDoesNotExist()
+        composeRule.onNodeWithText("Hermes is waiting for your approval or input.").assertIsDisplayed()
+        composeRule.onNodeWithText("Open in Conduit").assertIsDisplayed()
+    }
+
+    @Test fun `stage displays phone change error banner when unlocked and hides it on lock screen`() {
+        var dismissed = 0
+        var lock by mutableStateOf(false)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    lockScreenMode = lock,
+                    reduceMotion = true,
+                    phoneChangeError = PhoneChangeFailure("chg-err-1", "That alarm time has already passed."),
+                ),
+                actions = AssistantStageActions(onDismissChangeError = { dismissed++ }),
+            )
+        }
+        composeRule.onNodeWithText("That alarm time has already passed.").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Close").onLast().performClick()
+        assertEquals(1, dismissed)
+
+        composeRule.runOnIdle { lock = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("That alarm time has already passed.").assertDoesNotExist()
+    }
+
+    @Test fun `phone change card resets body scroll when advancing to next long prompt`() {
+        val first = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "del-1",
+                kind = PhoneChange.Kind.DELETE_EVENT,
+                fields = PhoneChangeFields(title = "First Dentist Visit"),
+                reason = (1..25).joinToString("\n") { "First reason line $it" },
+            ),
+        )
+        val second = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "del-2",
+                kind = PhoneChange.Kind.DELETE_EVENT,
+                fields = PhoneChangeFields(title = "Second Team Sync"),
+                reason = (1..25).joinToString("\n") { "Second reason line $it" },
+            ),
+        )
+        var current by mutableStateOf(first)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    phoneChangeBatch = listOf(current),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("First Dentist Visit").assertIsDisplayed()
+        repeat(4) {
+            composeRule.onNodeWithText("First reason line 1", substring = true).performTouchInput { swipeUp() }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("First Dentist Visit").assertIsNotDisplayed()
+
+        composeRule.runOnIdle { current = second }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Second Team Sync").assertIsDisplayed()
+    }
+
+    @Test fun `manual scroll up during confirmation card is not yanked down when stage grows`() {
+        val approval = Approval(
+            sessionId = "s1",
+            requestId = "r-scroll",
+            command = (1..15).joinToString("\n") { "echo step-$it" },
+            description = (1..15).joinToString("\n") { "Approval detail line $it" },
+            choices = listOf("once", "session", "always", "deny"),
+        )
+        var messages by mutableStateOf(
+            listOf(
+                ChatMessage(id = "u1", role = MessageRole.User, text = "Run deploy"),
+                ChatMessage(id = "a1", role = MessageRole.Assistant, text = "First line"),
+            ),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    errorMessage = "Top status notice",
+                    canAttachScreenshot = true,
+                    canAttachText = true,
+                    chatState = ChatState(messages = messages, approval = approval),
+                ),
+            )
+        }
+        // Initial card appearance overflows the stage and brings its buttons into view.
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("Top status notice").assertIsNotDisplayed()
+
+        // Scroll up to read the top notice.
+        composeRule.onNodeWithText("Top status notice").performScrollTo().assertIsDisplayed()
+
+        // Growing the stream while the same card stays active must not yank scroll back down.
+        composeRule.runOnIdle {
+            messages = messages + ChatMessage(
+                id = "a2",
+                role = MessageRole.Assistant,
+                text = (1..12).joinToString("\n") { "Extra streamed line $it" },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Top status notice").assertIsDisplayed()
+    }
+
+    @Test fun `switching from one overflowing card to a taller card reveals the new card buttons`() {
+        val first = Approval(
+            sessionId = "s1",
+            requestId = "r-short",
+            command = "echo one",
+            description = null,
+            choices = listOf("once", "deny"),
+        )
+        val taller = Approval(
+            sessionId = "s1",
+            requestId = "r-tall",
+            command = (1..15).joinToString("\n") { "echo step-$it" },
+            description = (1..15).joinToString("\n") { "Detail line $it" },
+            choices = listOf("once", "session", "always", "deny"),
+        )
+        var current by mutableStateOf(first)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    errorMessage = "Top status notice",
+                    canAttachScreenshot = true,
+                    canAttachText = true,
+                    chatState = ChatState(
+                        messages = (1..6).map { ChatMessage(id = "m$it", role = MessageRole.Assistant, text = "Message line $it") },
+                        approval = current,
+                    ),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+
+        composeRule.runOnIdle { current = taller }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("Always").assertIsDisplayed()
+        composeRule.onNodeWithText("Deny").assertIsDisplayed()
     }
 }

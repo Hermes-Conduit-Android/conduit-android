@@ -747,13 +747,14 @@ attachments. Turns sent from the overlay start background progress tracking via
 `handleChatNotification` / `LiveTurnController`; while the overlay is open its
 chat is treated as on screen for reply notifications, so a reply to the
 assistant conversation does not also post a "Hermes finished responding"
-notification (actionable approval/input waiting alerts that the overlay cannot
-answer are not suppressed locally). Closing the overlay or opening the chat in
-Conduit lifts that hold so progress and completion notifications work normally
-for background turns. While the overlay is active and ready (voice or keyboard
-mode, including when allowed on the lock screen), it keeps the screen on so the
-display does not dim or sleep automatically; leaving the overlay, closing it,
-or pressing the power button releases that hold.
+notification (actionable waiting alerts remain delivered locally so clarifies,
+private-input prompts, and phone-change pushes still arrive). Closing the
+overlay or opening the chat in Conduit lifts that hold so progress and
+completion notifications work normally for background turns. While the overlay
+is active and ready (voice or keyboard mode, including when allowed on the lock
+screen), it keeps the screen on so the display does not dim or sleep
+automatically; leaving the overlay, closing it, or pressing the power button
+releases that hold.
 
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
@@ -796,6 +797,23 @@ or pressing the power button releases that hold.
   providers under their policies (submitted screen text also becomes part of
   the saved conversation and transcript cache). `FLAG_SECURE` windows return
   no screenshot.
+- **Inline confirmation cards (tap, voice, or keyboard).** When unlocked,
+  pending phone-change cards (timers, alarms, calendar/reminder edits, contacts,
+  shortcuts, photos), auto-added **Undo** / **Clock** banners, phone-change
+  failure banners, and pending command approval
+  cards appear directly inside the assistant overlay in a scrollable area above
+  the pinned orb or keyboard composer so controls stay reachable without
+  opening Conduit. While a single confirmation card is showing, you can tap its
+  buttons, confirm or deny by voice (for example "yes", "start", "once", "no",
+  or "not now" — the microphone wakes automatically even if Hermes is waiting
+  mid-turn, unless you muted it), or type a confirmation/denial in the keyboard
+  composer. If a command approval does not offer `once`, say or type the
+  explicit choice (`this session` or `always`) rather than a generic "yes".
+  When both a phone-change card and an approval card are showing at the same
+  time, tap the card you mean rather than replying with bare "yes" or "no".
+  Longer or unrelated prompts still go to Hermes as normal messages (queued as
+  the next turn when Hermes is busy). On the lock screen, confirmation cards
+  stay hidden behind an **Open in Conduit** prompt that dismisses Keyguard first.
 - **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
   **Unlock Conduit** gate with no chat history, connection, or screen context
   until unlocked. Signed-out installs show **Conduit isn't signed in** with

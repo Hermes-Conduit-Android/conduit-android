@@ -21,8 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import app.conduit.android.ui.theme.ConduitColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalStatus
@@ -56,6 +58,7 @@ fun ApprovalCard(
     approval: Approval,
     onChoice: (String) -> Unit,
     modifier: Modifier = Modifier,
+    bodyMaxHeight: Dp = 160.dp,
 ) {
     Card(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -64,33 +67,35 @@ fun ApprovalCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
             Text(text = tr("Approval required"), style = MaterialTheme.typography.titleSmall)
-            approval.description?.takeIf { it.isNotBlank() }?.let {
-                SelectionContainer {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 160.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(top = 4.dp),
-                    ) {
-                        Text(text = it, style = MaterialTheme.typography.bodySmall)
+            key(approval.requestId, approval.serverRequestId, approval.command, approval.description) {
+                approval.description?.takeIf { it.isNotBlank() }?.let {
+                    SelectionContainer {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = bodyMaxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 4.dp),
+                        ) {
+                            Text(text = it, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-            }
-            if (approval.command.isNotBlank()) {
-                SelectionContainer {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 160.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(top = 4.dp),
-                    ) {
-                        Text(
-                            text = approval.command,
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                if (approval.command.isNotBlank()) {
+                    SelectionContainer {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = bodyMaxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 4.dp),
+                        ) {
+                            Text(
+                                text = approval.command,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 }
             }

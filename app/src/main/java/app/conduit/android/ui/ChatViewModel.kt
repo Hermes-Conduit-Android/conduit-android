@@ -2299,6 +2299,27 @@ class ChatViewModel(
     }
 
     /**
+     * Answers the pending approval only if it still matches [expected] in every identity field.
+     * Returns `true` when answering started, or `false` if the card changed, settled, or disallowed [choice].
+     */
+    fun answerApproval(expected: Approval, choice: String): Boolean {
+        val approval = _source.value.approval ?: return false
+        if (
+            approval.status != ApprovalStatus.Pending ||
+            approval.sessionId != expected.sessionId ||
+            approval.executionGeneration != expected.executionGeneration ||
+            approval.answerViaWaitingPost != expected.answerViaWaitingPost ||
+            !approval.asksSameAs(expected) ||
+            (approval.choices != null && choice !in approval.choices)
+        ) return false
+        applyImmediate { ChatReducer.beginApprovalAnswer(it) }
+        viewModelScope.launch {
+            executeApprovalAnswer(approval, choice)
+        }
+        return true
+    }
+
+    /**
      * Answers the open chat's pending approval when its [Approval.requestId] matches [requestId],
      * suspending until Hermes accepts or rejects the decision. Returns `true` if answered,
      * `false` if failed, or `null` when this chat does not currently hold that pending approval.
