@@ -459,11 +459,14 @@ class AssistantSheetUiTest {
 
         composeRule.runOnIdle { draft = "Make it 10 minutes instead" }
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed().performClick()
+        assertEquals(2, stops)
         composeRule.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
         assertEquals(1, submits)
 
         composeRule.runOnIdle { draft = "yes" }
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
         assertEquals(2, submits)
     }
@@ -705,5 +708,45 @@ class AssistantSheetUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Top status notice").assertIsDisplayed()
+    }
+
+    @Test fun `switching from one overflowing card to a taller card reveals the new card buttons`() {
+        val first = Approval(
+            sessionId = "s1",
+            requestId = "r-short",
+            command = "echo one",
+            description = null,
+            choices = listOf("once", "deny"),
+        )
+        val taller = Approval(
+            sessionId = "s1",
+            requestId = "r-tall",
+            command = (1..15).joinToString("\n") { "echo step-$it" },
+            description = (1..15).joinToString("\n") { "Detail line $it" },
+            choices = listOf("once", "session", "always", "deny"),
+        )
+        var current by mutableStateOf(first)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    errorMessage = "Top status notice",
+                    canAttachScreenshot = true,
+                    canAttachText = true,
+                    chatState = ChatState(
+                        messages = (1..6).map { ChatMessage(id = "m$it", role = MessageRole.Assistant, text = "Message line $it") },
+                        approval = current,
+                    ),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+
+        composeRule.runOnIdle { current = taller }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("Always").assertIsDisplayed()
+        composeRule.onNodeWithText("Deny").assertIsDisplayed()
     }
 }

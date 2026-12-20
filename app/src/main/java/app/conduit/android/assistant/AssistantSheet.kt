@@ -332,6 +332,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     }
 
     var draft by rememberSaveable(chat) { mutableStateOf("") }
+    var draftConfirmationKey by remember(chat) { mutableStateOf<Any?>(null) }
     var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
     val typedSpeaker = remember(chat, app, mode) { if (mode == AssistantMode.Keyboard) ReplySpeaker(context) { app.voiceBackend } else null }
     DisposableEffect(typedSpeaker) {
@@ -387,7 +388,10 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             onOpenInConduit = activity::openInConduit,
             onModeChange = { mode = it },
             onClose = onClose,
-            onDraftChange = { draft = it },
+            onDraftChange = {
+                draftConfirmationKey = nextDraftConfirmationKey(draft, it, draftConfirmationKey, confirmationKey)
+                draft = it
+            },
             onToggleSpeakTyped = {
                 speakTyped = !speakTyped
                 prefs.speakTypedReplies = speakTyped
@@ -395,15 +399,29 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
             onSubmitTyped = {
                 val q = draft.trim()
-                val confirmOutcome = if (q.isNotEmpty() && !useText && !useShot) latestConfirm.value(confirmationKey, q) else AssistantConfirmationOutcome.NotMatched
+                val confirmOutcome = if (q.isNotEmpty() && !useText && !useShot) latestConfirm.value(draftConfirmationKey, q) else AssistantConfirmationOutcome.NotMatched
                 when {
-                    confirmOutcome == AssistantConfirmationOutcome.Handled -> draft = ""
-                    confirmOutcome == AssistantConfirmationOutcome.Stale -> Unit
-                    state.busy -> if (!useText && !useShot && q.isNotEmpty()) { staleApprovalNotice = null; chat.queue(q); draft = "" }
+                    confirmOutcome == AssistantConfirmationOutcome.Handled -> {
+                        draft = ""
+                        draftConfirmationKey = null
+                    }
+                    confirmOutcome == AssistantConfirmationOutcome.Stale -> {
+                        if (draftConfirmationKey != confirmationKey || hasMultipleConfirmations) {
+                            Haptics.error(view)
+                            staleApprovalNotice = tr("That request changed — try again.")
+                        }
+                        if (confirmationKey == null) draftConfirmationKey = null
+                    }
+                    state.busy -> if (!useText && !useShot && q.isNotEmpty()) {
+                        staleApprovalNotice = null
+                        chat.queue(q)
+                        draft = ""
+                        draftConfirmationKey = null
+                    }
                     q.isNotEmpty() || useText || useShot -> {
                         staleApprovalNotice = null
                         priorReplyId = lastAssistant?.id ?: ""
-                        activity.sendPrompt(q, useText, useShot, onSent = { draft = ""; clearContext() })
+                        activity.sendPrompt(q, useText, useShot, onSent = { draft = ""; draftConfirmationKey = null; clearContext() })
                     }
                 }
             },
@@ -482,7 +500,9 @@ internal fun AssistantReadyStage(
         } else null
         LaunchedEffect(cardKey) {
             if (cardKey != null) {
-                val target = snapshotFlow { middleScroll.maxValue }.first { it > 0 }
+                withFrameNanos {}
+                val target = if (middleScroll.maxValue > 0) middleScroll.maxValue
+                else snapshotFlow { middleScroll.maxValue }.first { it > 0 }
                 middleScroll.scrollTo(target)
             }
         }
@@ -807,6 +827,11 @@ private fun AssistantKeyboardComposer(state: AssistantStageState, actions: Assis
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (sendEnabled && !showStop) { Haptics.tap(view); actions.onSubmitTyped() } }),
                 )
+            }
+            if (busy && sendWhileBusy) {
+                ComposerButton(ConduitIcons.Stop, 17.dp, ConduitColors.Error, Color.White, tr("Stop"), state.reduceMotion) {
+                    Haptics.tap(view); actions.onStopChat()
+                }
             }
             ComposerButton(if (showStop) ConduitIcons.Stop else ConduitIcons.Send, 17.dp, sendFill, if (showStop) Color.White else ConduitColors.OnAccent, if (showStop) tr("Stop") else tr("Send"), state.reduceMotion, sendEnabled, sendAlpha) {
                 Haptics.tap(view); if (showStop) actions.onStopChat() else actions.onSubmitTyped()

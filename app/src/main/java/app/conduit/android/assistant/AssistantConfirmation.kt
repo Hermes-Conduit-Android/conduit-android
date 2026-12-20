@@ -97,3 +97,15 @@ internal fun matchAssistantConfirmation(
         else -> AssistantConfirmationOutcome.NotMatched
     }
 }
+
+/** Binds a keyboard draft to the confirmation card visible when typing starts, clearing when emptied. */
+internal fun nextDraftConfirmationKey(
+    previousDraft: String,
+    nextDraft: String,
+    boundKey: Any?,
+    activeConfirmationKey: Any?,
+): Any? = when {
+    nextDraft.isBlank() -> null
+    previousDraft.isBlank() -> activeConfirmationKey
+    else -> boundKey
+}

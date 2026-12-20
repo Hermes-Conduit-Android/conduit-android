@@ -171,4 +171,44 @@ class AssistantConfirmationTest {
         )
         assertEquals(listOf("once"), approvalAnswers)
     }
+
+    @Test fun `nextDraftConfirmationKey binds on draft start and never rebinds mid-draft to successor card`() {
+        val first = approval().copy(requestId = "req-1")
+        val second = approval().copy(requestId = "req-2", command = "rm -rf /")
+
+        // Typing from empty binds to first card.
+        var bound = nextDraftConfirmationKey("", "a", null, first)
+        assertEquals(first, bound)
+
+        // Second card replaces first mid-draft: bound key stays on first so submit is Stale.
+        bound = nextDraftConfirmationKey("a", "always", bound, second)
+        assertEquals(first, bound)
+        var answered = false
+        assertEquals(
+            AssistantConfirmationOutcome.Stale,
+            matchAssistantConfirmation(
+                expectedKey = bound,
+                currentKey = second,
+                hasMultipleConfirmations = false,
+                raw = "always",
+                phoneBatch = emptyList(),
+                pendingApproval = second,
+                onPhoneAnswer = { _, _ -> answered = true },
+                onApprovalAnswer = { _, _ -> answered = true; true },
+            ),
+        )
+        assertFalse(answered)
+
+        // Clearing the draft resets binding; typing fresh now binds to second.
+        bound = nextDraftConfirmationKey("always", "", bound, second)
+        assertNull(bound)
+        bound = nextDraftConfirmationKey("", "y", bound, second)
+        assertEquals(second, bound)
+
+        // Typing started with no card stays unbound even if a card pops up before Send.
+        var preCard = nextDraftConfirmationKey("", "y", null, null)
+        assertNull(preCard)
+        preCard = nextDraftConfirmationKey("y", "yes", preCard, second)
+        assertNull(preCard)
+    }
 }
