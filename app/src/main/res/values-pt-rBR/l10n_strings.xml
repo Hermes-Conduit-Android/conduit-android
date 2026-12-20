@@ -72,6 +72,7 @@
     <string name="l_067035591f44" formatted="false">"Máximo de bytes de saída de comandos que o Hermes lê."</string>
     <string name="l_06d96d6f189a" formatted="false">"Alguém vinculado a você"</string>
     <string name="l_073b7423f6db" formatted="false">"Este Hermes não tem caixa de entrada."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Um relatório que uma tarefa agendada mostra em um Bot Chat fica recolhido nas primeiras linhas até você abri-lo. Ative para mostrar cada relatório por completo; Ver menos ainda recolhe um."</string>
     <string name="l_07573e5791ec" formatted="false">"Um arquivo na pasta de scripts do Hermes. A saída é adicionada ao prompt ou enviada como mensagem quando não há agente."</string>
     <string name="l_075dd030d831" formatted="false">"O líder"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s disse que não tem mais isso"</string>
@@ -1754,6 +1755,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Salvo"</string>
     <string name="l_c0c6a202749c" formatted="false">"Leitura de imagens"</string>
     <string name="l_c0c9a525e903" formatted="false">"Não foi possível ler a tela"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Relatório de tarefa agendada"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Acompanhamentos"</string>
     <string name="l_c10384d15e44" formatted="false">"O Pulse trouxe isto: %s\n\nComo isso está agora?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Compartilhar com os outros perfis deste host"</string>
@@ -2256,6 +2258,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"O Conduit não está conectado ao Hermes agora. Ele reconecta sozinho, então tente novamente daqui a pouco."</string>
     <string name="l_f9197b55df13" formatted="false">"Perguntando sobre esta foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"O Conduit nunca instala nem configura o Tailscale e não presume um endereço ou porta — o Hermes informa o que usar."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Abrir relatórios por completo"</string>
     <string name="l_f9312169efb2" formatted="false">"Fixados"</string>
     <string name="l_f94225dae379" formatted="false">"Documentos de identidade"</string>
     <string name="l_f9442961fd8c" formatted="false">"Arquiva conversas que ninguém tocou há algum tempo. Conversas fixadas ficam, e nada é apagado."</string>

@@ -70,6 +70,7 @@
     <string name="l_067035591f44" formatted="false">"Höchstzahl an Bytes Befehlsausgabe, die Hermes liest."</string>
     <string name="l_06d96d6f189a" formatted="false">"Eine mit dir verknüpfte Person"</string>
     <string name="l_073b7423f6db" formatted="false">"Dieses Hermes hat keinen Posteingang."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Ein Bericht, den eine geplante Aufgabe in einem Bot-Chat zeigt, ist auf seine ersten Zeilen eingeklappt, bis du ihn öffnest. Schalte dies ein, um jeden Bericht vollständig zu zeigen; Weniger anzeigen klappt einen trotzdem ein."</string>
     <string name="l_07573e5791ec" formatted="false">"Eine Datei im Skriptordner von Hermes. Ihre Ausgabe wird dem Prompt hinzugefügt oder als Nachricht gesendet, wenn kein Agent läuft."</string>
     <string name="l_075dd030d831" formatted="false">"Die Leitung"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s sagt, es hat das nicht mehr"</string>
@@ -1727,6 +1728,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Gespeichert"</string>
     <string name="l_c0c6a202749c" formatted="false">"Bilder lesen"</string>
     <string name="l_c0c9a525e903" formatted="false">"Bildschirm konnte nicht gelesen werden"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Bericht eines geplanten Jobs"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Nachfassen"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse hat das angesprochen: %s\n\nWie steht es damit jetzt?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Mit den anderen Profilen dieses Hosts teilen"</string>
@@ -2225,6 +2227,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit ist gerade nicht mit Hermes verbunden. Die Verbindung wird automatisch wiederhergestellt – versuche es gleich noch einmal."</string>
     <string name="l_f9197b55df13" formatted="false">"Frage zu diesem Foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit installiert oder konfiguriert Tailscale nie und geht von keiner Adresse und keinem Port aus – Hermes sagt dir, was du verwenden sollst."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Berichte vollständig öffnen"</string>
     <string name="l_f9312169efb2" formatted="false">"Angeheftet"</string>
     <string name="l_f94225dae379" formatted="false">"Ausweisdokumente"</string>
     <string name="l_f9442961fd8c" formatted="false">"Chats archivieren, die eine Weile niemand angefasst hat. Angeheftete Chats bleiben, und nichts wird gelöscht."</string>

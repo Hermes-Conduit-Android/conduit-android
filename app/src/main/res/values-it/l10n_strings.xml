@@ -72,6 +72,7 @@
     <string name="l_067035591f44" formatted="false">"Numero massimo di byte di output dei comandi letti da Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Una persona collegata"</string>
     <string name="l_073b7423f6db" formatted="false">"Questo Hermes non ha una posta in arrivo."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Un report che un’attività pianificata mostra in una Bot Chat è ripiegato sulle prime righe finché non lo apri. Attiva questa opzione per mostrare ogni report per intero; Mostra meno ne ripiega comunque uno."</string>
     <string name="l_07573e5791ec" formatted="false">"Un file nella cartella script di Hermes. Il suo output viene aggiunto al prompt o inviato come messaggio quando non c'è un agente."</string>
     <string name="l_075dd030d831" formatted="false">"Il responsabile"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s dice di non averlo più"</string>
@@ -1754,6 +1755,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Salvato"</string>
     <string name="l_c0c6a202749c" formatted="false">"Lettura delle immagini"</string>
     <string name="l_c0c9a525e903" formatted="false">"Impossibile leggere lo schermo"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Report di job pianificato"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Promemoria di seguito"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse ha segnalato questo: %s\n\nA che punto è adesso?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Condividi con gli altri profili di questo host"</string>
@@ -2256,6 +2258,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit al momento non è connesso a Hermes. Si riconnette da solo, quindi riprova tra un momento."</string>
     <string name="l_f9197b55df13" formatted="false">"Domanda su questa foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit non installa né configura mai Tailscale, e non presume alcun indirizzo o porta: è Hermes a dirti cosa usare."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Apri i report per intero"</string>
     <string name="l_f9312169efb2" formatted="false">"In evidenza"</string>
     <string name="l_f94225dae379" formatted="false">"Documenti d’identità"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archivia le chat che nessuno tocca da un po'. Le chat fissate restano e non viene eliminato nulla."</string>

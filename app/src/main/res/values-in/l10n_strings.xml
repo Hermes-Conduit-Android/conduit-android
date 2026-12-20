@@ -68,6 +68,7 @@
     <string name="l_067035591f44" formatted="false">"Jumlah byte keluaran perintah terbanyak yang dibaca Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Seseorang yang tertaut dengan Anda"</string>
     <string name="l_073b7423f6db" formatted="false">"Hermes ini tidak memiliki Kotak Masuk."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Laporan yang ditampilkan tugas terjadwal di Bot Chat dilipat ke baris pertamanya sampai Anda membukanya. Aktifkan ini untuk menampilkan setiap laporan secara penuh; Tampilkan lebih sedikit tetap melipatnya."</string>
     <string name="l_07573e5791ec" formatted="false">"File di folder skrip Hermes. Outputnya ditambahkan ke prompt, atau dikirim sebagai pesan saat tidak ada agen."</string>
     <string name="l_075dd030d831" formatted="false">"Pemimpin"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s bilang sudah tidak memilikinya"</string>
@@ -1700,6 +1701,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Disimpan"</string>
     <string name="l_c0c6a202749c" formatted="false">"Membaca gambar"</string>
     <string name="l_c0c9a525e903" formatted="false">"Tidak dapat membaca layar"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Laporan tugas terjadwal"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Tindak lanjut"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse mengangkat ini: %s\n\nBagaimana statusnya sekarang?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Bagikan ke profil lain di host ini"</string>
@@ -2194,6 +2196,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit tidak terhubung ke Hermes saat ini. Conduit akan terhubung ulang dengan sendirinya, jadi coba lagi sebentar lagi."</string>
     <string name="l_f9197b55df13" formatted="false">"Bertanya tentang foto ini"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit tidak pernah memasang atau mengonfigurasi Tailscale, dan tidak mengasumsikan alamat atau port — Hermes yang memberi tahu apa yang harus digunakan."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Buka laporan secara penuh"</string>
     <string name="l_f9312169efb2" formatted="false">"Disematkan"</string>
     <string name="l_f94225dae379" formatted="false">"Dokumen identitas"</string>
     <string name="l_f9442961fd8c" formatted="false">"Arsipkan chat yang sudah lama tidak disentuh. Chat yang disematkan tetap ada, dan tidak ada yang dihapus."</string>

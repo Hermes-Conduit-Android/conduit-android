@@ -74,6 +74,7 @@
     <string name="l_067035591f44" formatted="false">"Maksymalna liczba bajtów wyniku polecenia, którą czyta Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Osoba połączona z Tobą"</string>
     <string name="l_073b7423f6db" formatted="false">"Ten Hermes nie ma skrzynki odbiorczej."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Raport, który zaplanowane zadanie pokazuje w czacie bota, jest zwinięty do pierwszych wierszy, dopóki go nie otworzysz. Włącz, aby pokazywać każdy raport w całości; Pokaż mniej nadal go zwija."</string>
     <string name="l_07573e5791ec" formatted="false">"Plik w folderze skryptów Hermesa. Jego wynik jest dodawany do promptu lub wysyłany jako wiadomość, gdy nie ma agenta."</string>
     <string name="l_075dd030d831" formatted="false">"Lider"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s mówi, że już tego nie ma"</string>
@@ -1781,6 +1782,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Zapisano"</string>
     <string name="l_c0c6a202749c" formatted="false">"Odczyt obrazów"</string>
     <string name="l_c0c9a525e903" formatted="false">"Nie udało się odczytać ekranu"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Raport zaplanowanego zadania"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Kontynuacje"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse zwrócił na to uwagę: %s\n\nJak to teraz wygląda?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Udostępniaj innym profilom na tym hoście"</string>
@@ -2287,6 +2289,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit nie jest teraz połączony z Hermesem. Połączy się ponownie samodzielnie, więc spróbuj ponownie za chwilę."</string>
     <string name="l_f9197b55df13" formatted="false">"Pytanie o to zdjęcie"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit nigdy nie instaluje ani nie konfiguruje Tailscale i nie zakłada żadnego adresu ani portu — Hermes powie Ci, czego użyć."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Otwieraj raporty w całości"</string>
     <string name="l_f9312169efb2" formatted="false">"Przypięte"</string>
     <string name="l_f94225dae379" formatted="false">"Dokumenty tożsamości"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archiwizuj czaty, których nikt od dawna nie ruszał. Przypięte czaty zostają, a nic nie jest usuwane."</string>

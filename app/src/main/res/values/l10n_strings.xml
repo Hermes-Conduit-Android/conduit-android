@@ -94,6 +94,7 @@
     <string name="l_067035591f44" formatted="false">"Most bytes of command output Hermes reads."</string>
     <string name="l_06d96d6f189a" formatted="false">"Someone you've linked with"</string>
     <string name="l_073b7423f6db" formatted="false">"This Hermes doesn't have an Inbox."</string>
+    <string name="l_073e1f32be8e" formatted="false">"A report a scheduled job shows in a Bot Chat is folded to its first lines until you open it. Turn this on to show every report in full; Show less still folds one."</string>
     <string name="l_07573e5791ec" formatted="false">"A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent."</string>
     <string name="l_075dd030d831" formatted="false">"The lead"</string>
     <string name="l_078404a9afba" formatted="false">"YOU'LL NEED"</string>
@@ -2378,6 +2379,7 @@
     <string name="l_c0af632ee42d" formatted="false">"The touches this phone acknowledges."</string>
     <string name="l_c0c6a202749c" formatted="false">"Image reading"</string>
     <string name="l_c0c9a525e903" formatted="false">"Couldn't read the screen"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Scheduled job report"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Follow-ups"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse brought this up: %s\n\nWhere does that stand now?"</string>
     <string name="l_c105cb475068" formatted="false">"Waiting for the browser…"</string>
@@ -3061,6 +3063,7 @@
     <string name="l_f9197b55df13" formatted="false">"Asking about this photo"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit never installs or configures Tailscale, and it doesn’t assume an address or port — Hermes tells you what to use."</string>
     <string name="l_f92c73b039e7" formatted="false">"A scheduled job's report appears in its chat when it runs."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Open reports in full"</string>
     <string name="l_f9312169efb2" formatted="false">"Pinned"</string>
     <string name="l_f94225dae379" formatted="false">"Identity documents"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archive chats nobody has touched for a while. Pinned chats stay, and nothing is deleted."</string>

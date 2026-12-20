@@ -68,6 +68,7 @@
     <string name="l_067035591f44" formatted="false">"Hermes が読み取るコマンド出力の最大バイト数です。"</string>
     <string name="l_06d96d6f189a" formatted="false">"リンクしている相手"</string>
     <string name="l_073b7423f6db" formatted="false">"このHermesには受信トレイがありません。"</string>
+    <string name="l_073e1f32be8e" formatted="false">"スケジュールジョブがボットチャットに表示するレポートは、開くまで最初の数行に折りたたまれます。オンにするとすべてのレポートを全文で表示します。「表示を減らす」で個別に折りたためます。"</string>
     <string name="l_07573e5791ec" formatted="false">"Hermesのスクリプトフォルダー内のファイルです。出力はプロンプトに追加され、エージェントなしの場合はメッセージとして送信されます。"</string>
     <string name="l_075dd030d831" formatted="false">"リーダー"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s によるともう持っていません"</string>
@@ -1700,6 +1701,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"保存済み"</string>
     <string name="l_c0c6a202749c" formatted="false">"画像の読み取り"</string>
     <string name="l_c0c9a525e903" formatted="false">"画面を読み込めませんでした"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"スケジュールジョブのレポート"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"フォローアップ"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulseからのお知らせ：%s\n\n今はどうなっていますか？"</string>
     <string name="l_c10e240d6ee6" formatted="false">"このホストのほかのプロファイルとも共有"</string>
@@ -2194,6 +2196,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"ConduitはHermesに接続されていません。自動的に再接続するので、しばらくしてからもう一度お試しください。"</string>
     <string name="l_f9197b55df13" formatted="false">"この写真について質問中"</string>
     <string name="l_f92607d1cefd" formatted="false">"ConduitがTailscaleをインストールしたり設定したりすることはなく、アドレスやポートを推測することもありません。使用する値はHermesが案内します。"</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"レポートを全文で開く"</string>
     <string name="l_f9312169efb2" formatted="false">"ピン固定済み"</string>
     <string name="l_f94225dae379" formatted="false">"身分証明書"</string>
     <string name="l_f9442961fd8c" formatted="false">"しばらく誰も触れていないチャットをアーカイブします。ピン留めしたチャットは残り、何も削除されません。"</string>

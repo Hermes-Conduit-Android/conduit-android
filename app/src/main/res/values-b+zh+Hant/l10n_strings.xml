@@ -88,6 +88,7 @@
     <string name="l_067035591f44" formatted="false">"Hermes 讀取的命令輸出最大位元組數。"</string>
     <string name="l_06d96d6f189a" formatted="false">"與你連結的人"</string>
     <string name="l_073b7423f6db" formatted="false">"此 Hermes 沒有收件匣。"</string>
+    <string name="l_073e1f32be8e" formatted="false">"排程工作在機器人聊天中顯示的報告會摺疊為前幾行，直到你展開。開啟後每份報告都完整顯示；「收起」仍可摺疊單份報告。"</string>
     <string name="l_07573e5791ec" formatted="false">"Hermes 指令碼資料夾中的檔案。其輸出會加入提示詞；沒有代理時則作為訊息傳送。"</string>
     <string name="l_075dd030d831" formatted="false">"負責人"</string>
     <string name="l_078404a9afba" formatted="false">"你會需要"</string>
@@ -2297,6 +2298,7 @@
     <string name="l_c0af632ee42d" formatted="false">"這支手機回應的觸控。"</string>
     <string name="l_c0c6a202749c" formatted="false">"讀取圖片"</string>
     <string name="l_c0c9a525e903" formatted="false">"無法讀取螢幕"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"排程任務報告"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"後續追蹤"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse 提到了這件事：%s\n\n現在進展如何？"</string>
     <string name="l_c105cb475068" formatted="false">"正在等待瀏覽器…"</string>
@@ -2968,6 +2970,7 @@
     <string name="l_f9197b55df13" formatted="false">"詢問這張照片"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit 絕不會安裝或設定 Tailscale，也不會預設位址或連接埠：Hermes 會告訴你該用什麼。"</string>
     <string name="l_f92c73b039e7" formatted="false">"排程工作執行時，其報告會出現在該聊天室中。"</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"完整展開報告"</string>
     <string name="l_f9312169efb2" formatted="false">"已釘選"</string>
     <string name="l_f94225dae379" formatted="false">"身分證件"</string>
     <string name="l_f9442961fd8c" formatted="false">"封存一段時間無人處理的聊天。釘選的聊天會保留，且不會刪除任何內容。"</string>

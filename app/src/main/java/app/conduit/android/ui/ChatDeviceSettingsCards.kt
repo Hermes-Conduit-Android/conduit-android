@@ -146,6 +146,11 @@ fun ChatDeviceSettingsCards() {
                 help = "A scheduled job's report appears in its chat when it runs.",
                 checked = values.cronReports,
             ) { on -> update { it.copy(cronReports = on) } }
+            SwitchRow(
+                label = "Open reports in full",
+                help = "A report a scheduled job shows in a Bot Chat is folded to its first lines until you open it. Turn this on to show every report in full; Show less still folds one.",
+                checked = values.openReportsInFull,
+            ) { on -> update { it.copy(openReportsInFull = on) } }
         }
 
         DeviceSettingsCard(
