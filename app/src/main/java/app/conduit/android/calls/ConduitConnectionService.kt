@@ -3,6 +3,8 @@ package app.conduit.android.calls
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -84,6 +86,14 @@ class ConduitCallConnection(
     /** The ringing notification was posted (or the call ended before it could be). */
     private var shown = false
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val launchWatchdog = Runnable {
+        if (!ended && ConduitCallManager.answeredCall.value?.connection !== this) {
+            Log.w("ConduitCalls", "answered call's chat did not open; ending call")
+            finish(DisconnectCause(DisconnectCause.ERROR))
+        }
+    }
+
     /** Ended once: the call's close arrives from the phone's UI and from the voice screen. */
     private val _finished = MutableStateFlow(false)
     internal val finished = _finished.asStateFlow()
@@ -111,7 +121,7 @@ class ConduitCallConnection(
     override fun onShowIncomingCallUi() {
         if (shown || ended) return
         shown = true
-        IncomingCalls(context).showRingingUi(ring, viaTelecom = true)
+        IncomingCalls(context).showRingingUi(ring, viaTelecom = true, connection = this)
     }
 
     /** Answer, from the phone's own call UI or the notification's Answer. */
@@ -120,10 +130,17 @@ class ConduitCallConnection(
     }
 
     fun answerByUser() {
-        if (ended || answered) return
-        if (!ring.isTest && (context as? ConduitApp)?.let { it.conduitConnection.savedCredentials() == null } == true) {
+        answer(launch = true)
+    }
+
+    /** Activates this connection; [launch] is false when MainActivity opened directly from the notification tap. */
+    internal fun answer(launch: Boolean): Boolean {
+        if (ended) return false
+        handler.removeCallbacks(launchWatchdog)
+        if (answered) return true
+        if (launch && !ring.isTest && (context as? ConduitApp)?.let { it.conduitConnection.savedCredentials() == null } == true) {
             finish(DisconnectCause(DisconnectCause.CANCELED))
-            return
+            return false
         }
         answered = true
         if (!ring.isTest) {
@@ -136,19 +153,21 @@ class ConduitCallConnection(
             // Settings' test call (iOS `HermesTestCall`): it says calls work, then hangs up.
             CallActionReceiver.testAnswered(context, ring)
             finish(DisconnectCause(DisconnectCause.LOCAL))
-            return
+            return false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            syncEndpoints()
-        } else {
-            legacyAudioState?.let(::syncLegacyRoute)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) syncEndpoints()
+        else legacyAudioState?.let(::syncLegacyRoute)
+        if (launch) {
+            try {
+                context.startActivity(IncomingCalls(context).answerIntent(ring, connection = this))
+                handler.postDelayed(launchWatchdog, LAUNCH_CONFIRM_TIMEOUT_MS)
+            } catch (e: RuntimeException) {
+                Log.w("ConduitCalls", "couldn't open an answered call's chat", e)
+                finish(DisconnectCause(DisconnectCause.ERROR))
+                return false
+            }
         }
-        try {
-            context.startActivity(IncomingCalls(context).answerIntent(ring, connection = this))
-        } catch (e: RuntimeException) {
-            Log.w("ConduitCalls", "couldn't open an answered call's chat", e)
-            finish(DisconnectCause(DisconnectCause.ERROR))
-        }
+        return true
     }
 
     /** Decline, from the phone's own call UI or the notification's Decline. */
@@ -250,6 +269,7 @@ class ConduitCallConnection(
     private fun finish(cause: DisconnectCause, cancelRinging: Boolean = true) {
         if (ended) return
         _finished.value = true
+        handler.removeCallbacks(launchWatchdog)
         ConduitCallManager.clearAudio(this)
         val wasCurrent = ConduitCallManager.unregister(this)
         setDisconnected(cause)
@@ -257,8 +277,10 @@ class ConduitCallConnection(
         if (cancelRinging && wasCurrent) IncomingCalls(context).cancelRinging(ring)
     }
 
-    private companion object {
+    internal companion object {
         /** Hermes has no number: its address says the calling bot's name (`hermes://<bot>`). */
         const val HANDLE_SCHEME = "hermes"
+        /** Ends the Telecom connection if startActivity is silently aborted (e.g. BAL / START_ABORTED). */
+        const val LAUNCH_CONFIRM_TIMEOUT_MS = 5_000L
     }
 }

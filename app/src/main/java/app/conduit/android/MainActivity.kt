@@ -219,18 +219,19 @@ class MainActivity : FragmentActivity() {
             val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
             intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
             val call = ConduitCallManager.consumeAnsweredCallToken(this, token) ?: return
-            if (call.connection == null) IncomingCalls(this).cancelRinging(call.ring)
+            val connection = call.connection
+            if (connection != null && ConduitCallManager.answeredCall.value?.connection === connection) return
+            if (connection == null) IncomingCalls(this).cancelRinging(call.ring)
             val app = application as ConduitApp
             val session = call.sessionId
-            if (session == null || session == NotificationActions.SURFACE_SESSION_ID ||
-                app.conduitConnection.savedCredentials() == null ||
-                !call.belongsTo(app.pushService.signedInDashboardId()) ||
-                !ConduitCallManager.openVoice(call)
-            ) {
-                call.close()
-            } else {
-                incomingCall = call
-            }
+            val valid = session != null && session != NotificationActions.SURFACE_SESSION_ID &&
+                app.conduitConnection.savedCredentials() != null &&
+                call.belongsTo(app.pushService.signedInDashboardId()) &&
+                ConduitCallManager.answeredCall.value == null
+            if (!valid) call.close()
+            else if (connection != null && !connection.answer(launch = false)) return
+            else if (!ConduitCallManager.openVoice(call)) call.close()
+            else incomingCall = call
             return
         }
         val dataUri = intent.data?.toString()
