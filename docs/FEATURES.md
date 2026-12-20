@@ -879,7 +879,11 @@ a high-priority call notification with a full-screen intent. Where the
 phone refuses a self-managed call (permission denied, registration
 refused, another call already up), that same notification rings the call
 instead, and answering there still opens the chat and starts its voice
-conversation while the app process is alive. Ring rules: a call whose
+conversation while the app process is alive and the matching chat can open.
+The full-screen ring itself leaves the call unanswered. Auto-answer checks
+the bot's current setting when the timer fires. An answered call can show
+its voice screen above the lock screen once the chat is ready, microphone
+permission is granted, and App Lock is cleared. Ring rules: a call whose
 push is more than 90 seconds old lands as "Missed call from Hermes" at
 once; unanswered calls count as missed after 45 seconds; a call that
 arrives mid-call does not ring; with ringing off you get the ordinary

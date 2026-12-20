@@ -428,6 +428,10 @@ class ChatViewModel(
     /** Waits for the initial open attempt, then reports whether this chat has opened successfully. */
     internal suspend fun awaitOpen(): Boolean = openedChat.await() || hasResumed
 
+    /** Cached rows can render before resume succeeds, including for a failed call destination. */
+    internal suspend fun awaitCallDestination(sessionId: String?): Boolean =
+        sessionId != null && awaitOpen() && sessionId in trackedSessionIds()
+
     /** True when the chat has opened successfully, the socket is open, and a session id is ready for uploads. */
     internal fun canSendAttachmentsNow(): Boolean =
         hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())

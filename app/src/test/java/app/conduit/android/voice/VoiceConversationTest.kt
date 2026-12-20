@@ -151,10 +151,12 @@ class VoiceConversationTest {
             backend = { null },
             chat = chat,
             preferCommunication = { true },
-            isCallAudioPending = { true },
-            awaitCallAudio = {
-                awaited++
-                gate.await()
+            pendingCallAudio = {
+                suspend {
+                    awaited++
+                    gate.await()
+                    true
+                }
             },
             now = { nowMs },
         )
@@ -179,6 +181,38 @@ class VoiceConversationTest {
             assertTrue(chat.sent.isEmpty())
         } finally {
             if (!gate.isCompleted) gate.complete(Unit)
+            controller.release()
+        }
+    }
+
+    @Test
+    fun `superseded call audio wait returns to idle without starting the listener`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = VoicePrefs(app).apply { pushToTalk = true }
+        val gate = CompletableDeferred<Boolean>()
+        var listenerStarts = 0
+        val controller = VoiceConversationController(
+            context = app,
+            prefs = prefs,
+            backend = {
+                listenerStarts++
+                null
+            },
+            chat = FakeChatPort(),
+            pendingCallAudio = { suspend { gate.await() } },
+        )
+        try {
+            controller.start()
+            controller.beginPushToTalk()
+            ShadowLooper.idleMainLooper()
+            assertEquals(VoiceState.Listening, controller.state)
+            gate.complete(false)
+            ShadowLooper.idleMainLooper()
+            assertEquals(VoiceState.Idle, controller.state)
+            assertFalse(controller.isPushToTalkHeld)
+            assertFalse(controller.isListeningReady)
+            assertEquals(0, listenerStarts)
+        } finally {
             controller.release()
         }
     }
@@ -249,10 +283,12 @@ class VoiceConversationTest {
             },
             chat = chat,
             preferCommunication = { true },
-            isCallAudioPending = { true },
-            awaitCallAudio = {
-                awaited++
-                gates[awaited - 1].await()
+            pendingCallAudio = {
+                suspend {
+                    awaited++
+                    gates[awaited - 1].await()
+                    true
+                }
             },
         )
         try {
@@ -304,10 +340,12 @@ class VoiceConversationTest {
             backend = { null },
             chat = chat,
             preferCommunication = { true },
-            isCallAudioPending = { true },
-            awaitCallAudio = {
-                awaited = true
-                gate.await()
+            pendingCallAudio = {
+                suspend {
+                    awaited = true
+                    gate.await()
+                    true
+                }
             },
         )
         try {

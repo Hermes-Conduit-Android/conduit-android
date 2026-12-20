@@ -9,9 +9,9 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -36,15 +36,11 @@ object ConduitCallManager {
     /** The calls ringing or on, by their notification id (the id a call's buttons share). */
     private val connections = HashMap<Int, ConduitCallConnection>()
 
-    /** The answered call waiting for Telecom to finish initial audio-route setup, if any. */
-    private val audioPendingCallId = MutableStateFlow<Int?>(null)
+    private data class CallAudio(val connection: ConduitCallConnection, val pending: Boolean)
+    private val callAudio = MutableStateFlow<CallAudio?>(null)
 
-    /**
-     * Single-use in-process tokens proving an `EXTRA_START_VOICE` intent came
-     * from Conduit itself (not an external app invoking the exported
-     * `MainActivity` or a replayed stale intent).
-     */
-    private val answerTokens = LinkedHashMap<String, Int>()
+    /** Single-use in-process handoffs for the exported MainActivity. */
+    private val answerTokens = LinkedHashMap<String, AnsweredCall>()
 
     @Volatile
     private var registered = false
@@ -77,30 +73,23 @@ object ConduitCallManager {
     }
 
     /** The notification's Answer on a real call: the connection answers, as the phone's own UI does. */
-    fun answer(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
+    internal fun answer(ring: IncomingCalls.Ring): Boolean {
+        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
         connection.answerByUser()
         return true
     }
 
     /** The notification's Decline on a real call. */
-    fun decline(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
+    internal fun decline(ring: IncomingCalls.Ring): Boolean {
+        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
         connection.declineByUser()
         return true
     }
 
     /** Its 45 seconds ran out unanswered. */
-    fun missed(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
+    internal fun missed(ring: IncomingCalls.Ring): Boolean {
+        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
         connection.missedByTimer()
-        return true
-    }
-
-    /** The voice conversation it answered ended: the call ends with it (iOS ends the `CXCall`). */
-    fun end(callId: Int): Boolean {
-        val connection = live(callId) ?: return false
-        connection.endFromVoice()
         return true
     }
 
@@ -113,55 +102,50 @@ object ConduitCallManager {
         hasActiveTelecomCall() ||
             (context != null && IncomingCalls(context).inCall())
 
-    internal fun markAudioPending(callId: Int) {
-        audioPendingCallId.value = callId
+    internal fun markAudioPending(connection: ConduitCallConnection) {
+        callAudio.value = CallAudio(connection, pending = true)
     }
 
-    internal fun markAudioReady(callId: Int) {
-        audioPendingCallId.compareAndSet(callId, null)
+    internal fun markAudioReady(connection: ConduitCallConnection) {
+        callAudio.update { if (it?.connection === connection && it.pending) it.copy(pending = false) else it }
     }
 
-    internal fun clearAudio(callId: Int) {
-        markAudioReady(callId)
+    internal fun clearAudio(connection: ConduitCallConnection) {
+        callAudio.update { if (it?.connection === connection) null else it }
     }
 
-    /** Issues a single-use token authorizing [MainActivity] to open voice for [callId]. */
-    internal fun issueAnsweredCallToken(callId: Int): String {
+    internal fun issueAnsweredCallToken(call: AnsweredCall): String {
         val token = java.util.UUID.randomUUID().toString()
         synchronized(answerTokens) {
             while (answerTokens.size >= MAX_ANSWER_TOKENS) {
-                val oldest = answerTokens.entries.firstOrNull()?.key ?: break
-                answerTokens.remove(oldest)
+                answerTokens.remove(answerTokens.keys.first())
             }
-            answerTokens[token] = callId
+            answerTokens[token] = call
         }
         return token
     }
 
-    /** Consumes [token] once if and only if it was issued for [callId]. */
-    fun consumeAnsweredCallToken(token: String?, callId: Int?): Boolean {
-        if (token.isNullOrBlank() || callId == null) return false
-        return synchronized(answerTokens) {
-            val expected = answerTokens.remove(token)
-            expected == callId
+    internal fun consumeAnsweredCallToken(context: Context, token: String?): AnsweredCall? {
+        val call = synchronized(answerTokens) { answerTokens.remove(token) } ?: return null
+        val connection = call.connection
+        val current = if (connection != null) {
+            !connection.finished.value && live(call.ring.notificationId) === connection
+        } else {
+            call.ringKey?.let { IncomingCalls(context).isRinging(call.ring.notificationId, it) } == true
         }
+        return call.takeIf { current }
     }
 
-    /** True while an answered Telecom call is waiting for its initial audio route to settle. */
-    fun isAudioPending(): Boolean = audioPendingCallId.value != null
-
     /**
-     * Waits briefly for an answered Telecom call's audio route to settle before
-     * opening the microphone. Returns immediately when no call is pending.
+     * Captures the pending route at the start of a listen attempt. A timeout
+     * lets this same call continue. Replacement or disconnect abandons the attempt.
      */
-    suspend fun awaitAudioReady(timeoutMs: Long = AUDIO_READY_TIMEOUT_MS): Boolean {
-        val pendingCallId = audioPendingCallId.value ?: return true
-        return withTimeoutOrNull(timeoutMs) {
-            audioPendingCallId.first { it != pendingCallId }
-            audioPendingCallId.value == null
-        } ?: run {
-            markAudioReady(pendingCallId)
-            false
+    internal fun pendingAudioWait(timeoutMs: Long = AUDIO_READY_TIMEOUT_MS): (suspend () -> Boolean)? {
+        val pending = callAudio.value?.takeIf { it.pending } ?: return null
+        return {
+            withTimeoutOrNull(timeoutMs) { callAudio.first { it != pending } }
+                ?: markAudioReady(pending.connection)
+            callAudio.value?.connection === pending.connection && !pending.connection.finished.value
         }
     }
 
@@ -174,8 +158,8 @@ object ConduitCallManager {
         synchronized(connections) { connections[callId] = connection }
     }
 
-    internal fun unregister(callId: Int) {
-        synchronized(connections) { connections.remove(callId) }
+    internal fun unregister(connection: ConduitCallConnection): Boolean = synchronized(connections) {
+        connections.remove(connection.ring.notificationId, connection)
     }
 
     private fun phoneAccountHandle(context: Context): PhoneAccountHandle =
@@ -196,43 +180,20 @@ object ConduitCallManager {
     }
 }
 
-/**
- * A call this phone answered through [ConduitCallManager], held until its
- * chat's screen is composed: the voice conversation opens there once, then
- * ends the call on close (iOS keeps the CallKit call for as long as the voice
- * conversation runs). Kept here rather than on the tap because the chat may
- * already be on screen, where the tap only has to wake it.
- */
-object CallVoiceStart {
+/** One accepted answer, shared by its launch, voice sheet and window lifetime. */
+class AnsweredCall internal constructor(
+    internal val ring: IncomingCalls.Ring,
+    internal val ringKey: String?,
+    internal val connection: ConduitCallConnection?,
+) {
+    internal val sessionId = ring.sessionId?.trim()?.takeIf { it.isNotEmpty() }
 
-    private val lock = Any()
-    private val _pending = MutableStateFlow<Map<String, Int?>>(emptyMap())
+    private val _closed = MutableStateFlow(false)
+    internal val closed = _closed.asStateFlow()
+    internal val isLive get() = !closed.value && connection?.finished?.value != true
 
-    /** The answered calls still waiting for a chat, by its stored id. */
-    val pending: StateFlow<Map<String, Int?>> = _pending.asStateFlow()
-
-    /** [callId] is null for a call with no Telecom connection to end (ringing through the notification). */
-    fun put(sessionId: String, callId: Int?) {
-        if (sessionId.isBlank()) return
-        synchronized(lock) { _pending.value = _pending.value + (sessionId to callId) }
+    internal fun close() {
+        _closed.value = true
+        connection?.endFromVoice()
     }
-
-    /** Takes the call waiting for [sessionId], once; null when nothing waits. */
-    fun take(sessionId: String): Pending? = synchronized(lock) {
-        if (!_pending.value.containsKey(sessionId)) return null
-        val callId = _pending.value[sessionId]
-        _pending.value = _pending.value - sessionId
-        Pending(callId)
-    }
-
-    /** Takes the first call waiting for any id in [sessionIds], once; null when nothing waits. */
-    fun takeMatching(sessionIds: Collection<String>): Pending? = synchronized(lock) {
-        val matched = sessionIds.firstOrNull { it.isNotBlank() && _pending.value.containsKey(it) } ?: return null
-        val callId = _pending.value[matched]
-        _pending.value = _pending.value - matched
-        Pending(callId)
-    }
-
-    /** An answered call: [callId] null when there is no connection to end. */
-    data class Pending(val callId: Int?)
 }

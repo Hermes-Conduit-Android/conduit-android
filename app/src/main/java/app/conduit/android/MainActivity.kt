@@ -2,17 +2,20 @@ package app.conduit.android
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import app.conduit.android.calls.AnsweredCall
+import app.conduit.android.calls.AnsweredCallDisplay
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AppShortcuts
@@ -43,10 +46,17 @@ import app.conduit.android.ui.LegacyWebViewCookies
 import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private var unlocking = false
+    private var answeredCall by mutableStateOf<AnsweredCall?>(null)
+    private var callDisconnect: Job? = null
+    private val callDisplay by lazy {
+        AnsweredCallDisplay(this, (application as ConduitApp).appLock)
+    }
 
     /** The app language (Settings > Appearance > App language) decides the words and dates. */
     override fun attachBaseContext(newBase: Context) {
@@ -62,6 +72,10 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent, allowLockScreenCall = savedInstanceState == null)
 
         val app = application as ConduitApp
+
+        lifecycleScope.launch {
+            app.appLock.locked.collect { callDisplay.refresh() }
+        }
 
         // resume-saved happens once in ConduitApp.onCreate (after the unlock
         // when the saved sign-in asks for one); here only choose start route
@@ -80,9 +94,13 @@ class MainActivity : FragmentActivity() {
                     AppNav(
                         app = app,
                         startSignedIn = app.conduitConnection.savedCredentials() != null,
-                        onAnsweredCallClosed = ::clearAnsweredCallLockDisplay,
+                        answeredCall = answeredCall,
+                        onAnsweredCallVisible = { call ->
+                            if (answeredCall === call) callDisplay.show(call)
+                        },
+                        onAnsweredCallClosed = ::closeAnsweredCall,
                     )
-                    UpdateInstallPermissionDialog(controller = app.appUpdater)
+                    if (answeredCall == null) UpdateInstallPermissionDialog(controller = app.appUpdater)
                 }
             }
         }
@@ -138,9 +156,6 @@ class MainActivity : FragmentActivity() {
     /** Set by a real stop: only a return from the background arms the quiet window. */
     private var enteredBackground = false
 
-    /** True only while presenting an answered call from Hermes above the lock screen. */
-    private var showingAnsweredCallOverLock = false
-
     /** Any touch or key restarts the backdrop drift's idle pause. */
     override fun onUserInteraction() {
         super.onUserInteraction()
@@ -157,6 +172,7 @@ class MainActivity : FragmentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        callDisplay.resume()
         BackdropIdleTracker.noteInteraction()
         val app = application as ConduitApp
         val connection = app.connection
@@ -172,12 +188,19 @@ class MainActivity : FragmentActivity() {
         if (app.appLock.locked.value) promptUnlock()
     }
 
+    override fun onPause() {
+        callDisplay.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        answeredCall?.let(::closeAnsweredCall)
+        super.onDestroy()
+    }
+
     override fun onStop() {
         super.onStop()
         enteredBackground = true
-        if (showingAnsweredCallOverLock && !ConduitCallManager.hasActiveTelecomCall()) {
-            setAnsweredCallLockDisplay(false)
-        }
         val app = application as ConduitApp
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
@@ -206,20 +229,37 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun clearAnsweredCallLockDisplay() {
-        if (showingAnsweredCallOverLock) setAnsweredCallLockDisplay(false)
+    private fun closeAnsweredCall(call: AnsweredCall) {
+        if (answeredCall !== call) return
+        callDisplay.clear(call)
+        answeredCall = null
+        callDisconnect?.cancel()
+        callDisconnect = null
+        call.close()
     }
 
-    private fun setAnsweredCallLockDisplay(enabled: Boolean) {
-        showingAnsweredCallOverLock = enabled
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(enabled)
-            setTurnScreenOn(enabled)
+    private fun acceptAnsweredCall(intent: Intent) {
+        val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
+        intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
+        val call = ConduitCallManager.consumeAnsweredCallToken(this, token) ?: return
+        if (call.connection == null) IncomingCalls(this).cancelRinging(call.ring)
+        if (call.sessionId == null) return
+        answeredCall?.let(::closeAnsweredCall)
+        answeredCall = call
+        callDisconnect = call.connection?.let { connection ->
+            lifecycleScope.launch {
+                connection.finished.first { it }
+                closeAnsweredCall(call)
+            }
         }
     }
 
     private fun handleIntent(intent: Intent?, allowLockScreenCall: Boolean) {
-        if (intent == null) return
+        if (intent == null || intent.action == IncomingCalls.ACTION_SHOW_RING) return
+        if (intent.action == IncomingCalls.ACTION_OPEN_ANSWERED_CALL) {
+            if (allowLockScreenCall) acceptAnsweredCall(intent)
+            return
+        }
         val dataUri = intent.data?.toString()
         if (dataUri != null) {
             if ((application as? ConduitApp)?.phoneSyncController?.onShortcutCallback(dataUri) == true) {
@@ -252,28 +292,8 @@ class MainActivity : FragmentActivity() {
             // A handled share is not read again when the activity is recreated.
             intent.action = Intent.ACTION_MAIN
         }
-        // Answering a ringing call takes its notification down once the app opens.
-        val answeredCall = if (intent.hasExtra(app.conduit.android.calls.IncomingCalls.EXTRA_ANSWERED_CALL_NOTIFICATION)) {
-            intent.getIntExtra(app.conduit.android.calls.IncomingCalls.EXTRA_ANSWERED_CALL_NOTIFICATION, 0)
-        } else {
-            null
-        }
-        if (answeredCall != null) {
-            androidx.core.app.NotificationManagerCompat.from(this).cancel(answeredCall)
-        }
-        val app = application as? ConduitApp
-        val requestsStartVoice = answeredCall != null &&
-            intent.getBooleanExtra(IncomingCalls.EXTRA_START_VOICE, false)
-        val trustedAnsweredCall = allowLockScreenCall &&
-            requestsStartVoice &&
-            ConduitCallManager.consumeAnsweredCallToken(
-                intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN),
-                answeredCall,
-            )
-        if (trustedAnsweredCall && app?.appLock?.locked?.value != true) {
-            setAnsweredCallLockDisplay(true)
-        } else if (!ConduitCallManager.hasActiveTelecomCall()) {
-            clearAnsweredCallLockDisplay()
+        if (intent.hasExtra(IncomingCalls.EXTRA_MISSED_CALL_NOTIFICATION)) {
+            IncomingCalls(this).cancelMissed(intent.getIntExtra(IncomingCalls.EXTRA_MISSED_CALL_NOTIFICATION, 0))
         }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
@@ -284,20 +304,13 @@ class MainActivity : FragmentActivity() {
             }
         }
         // A notification's tap names the chat it opens (iOS routes it to the
-        // same conversation); AppNav opens it once signed in. An answered call
-        // opens its chat's voice too, and hangs the call up when that closes.
+        // same conversation); AppNav opens it once signed in.
         val session = intent.getStringExtra(PushNotifier.EXTRA_SESSION_ID)?.trim()
         if (!session.isNullOrEmpty()) {
-            // Only a trusted answered call (not a missed one, whose tap also
-            // names the notification to take down, nor an external intent)
-            // starts voice or binds the Telecom connection to end.
-            val startVoice = trustedAnsweredCall
             PushTapBus.set(
                 PushTap(
                     sessionId = session,
                     profile = intent.getStringExtra(PushNotifier.EXTRA_PROFILE),
-                    startVoice = startVoice,
-                    callId = if (startVoice) answeredCall else null,
                     type = intent.getStringExtra(PushNotifier.EXTRA_TYPE),
                     durableSessionId = intent.getStringExtra(PushNotifier.EXTRA_DURABLE_SESSION_ID),
                     hasDecision = intent.getBooleanExtra(PushNotifier.EXTRA_HAS_DECISION, false),

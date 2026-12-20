@@ -10,11 +10,14 @@ import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -151,6 +154,29 @@ class OfflineCacheViewModelTest {
 
         assertEquals(cached, vm.state.value.messages)
         assertTrue(vm.state.value.error != null)
+    }
+
+    @Test
+    fun `answered voice waits for a successful resume of the matching destination`() = runTest {
+        val vm = ChatViewModel.forStored(connection(), "s1", cache, dispatcher)
+        val destination = async(start = CoroutineStart.UNDISPATCHED) { vm.awaitCallDestination("s1") }
+        assertFalse(destination.isCompleted)
+        assertFalse(vm.awaitCallDestination(null))
+        runCurrent()
+
+        assertTrue(destination.await())
+        assertTrue(vm.awaitCallDestination("live-s1"))
+        assertFalse(vm.awaitCallDestination("unrelated"))
+    }
+
+    @Test
+    fun `answered voice cannot claim a cached chat whose resume failed`() = runTest {
+        cache.saveTranscript("https://dash.example", "default", "s1", listOf(message("a1", "cached")))
+        val conn = connection().apply { resumeError = RuntimeException("offline") }
+        val vm = ChatViewModel.forStored(conn, "s1", cache, dispatcher)
+        assertFalse(vm.loading.value)
+        advanceUntilIdle()
+        assertFalse(vm.awaitCallDestination("s1"))
     }
 
     @Test

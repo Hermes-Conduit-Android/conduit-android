@@ -388,10 +388,13 @@ phone (`ConduitApp`).
 
 **Calls** (`calls/`): Hermes calls arrive as Android Telecom calls. `ConduitCallManager` registers one self-managed `PhoneAccount`
 labelled **"Hermes"** (`CAPABILITY_SELF_MANAGED`). `ConduitConnectionService` (a Telecom `ConnectionService`) creates the incoming
-connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). Answering issues a single-use in-process token
-(`ConduitCallManager.issueAnsweredCallToken`), waits briefly for Telecom audio-route readiness (`requestCallEndpointChange` on API 34+,
-`onCallAudioStateChanged` or restored `AudioManager` fallback on API 26–33), and opens the call's voice conversation in the app;
-lock-screen display clears as soon as that voice screen closes or stops (and App Lock is never bypassed). While an active Telecom call
+connection and is **incoming-only** (`onCreateOutgoingConnection` returns `null`). The ringing full-screen intent is separate from
+Answer. The auto-answer timer checks the current ring and the bot's setting before answering. A single-use in-process answer token
+binds the handoff to that call. MainActivity can show above keyguard only once the matching chat has opened and its voice sheet is
+visible with microphone permission and App Lock cleared. It clears the window flags when paused, when the sheet closes or is
+disposed, or when the connection ends. On resume it rechecks that the same sheet and call are still eligible.
+Classic voice waits up to 1.5 seconds for the same Telecom call's initial route (`requestCallEndpointChange` on API 34+,
+`onCallAudioStateChanged` or restored `AudioManager` fallback on API 26–33). While an active Telecom call
 is registered, `PcmRecorder` prefers `VOICE_COMMUNICATION` and ignores 1-LSB noise in dead-input detection, and on-device `TextToSpeech`
 uses the same `AudioAttributes` usage as streamed/encoded playback. If Telecom refuses the connection
 (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls` falls back to its full-screen ringing
