@@ -9,6 +9,8 @@ import app.conduit.android.data.tr
 
 /** Quick Settings tile: one tap captures the current screen and opens Conduit to ask Hermes about it. */
 class AskScreenTileService : TileService() {
+    internal var sdkInt: Int = Build.VERSION.SDK_INT
+
     override fun onStartListening() {
         val tile = qsTile ?: return
         val label = tr("Ask about screen")
@@ -23,7 +25,7 @@ class AskScreenTileService : TileService() {
     override fun onClick() {
         val intent = AskScreenIntent.captureIntent(this)
         unlockAndRun {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, flags))
             } else {

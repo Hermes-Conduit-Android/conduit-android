@@ -31,13 +31,14 @@ Local Gradle resources come from `gradle.properties`:
 
 ```properties
 org.gradle.jvmargs=-Xmx2g
-org.gradle.workers.max=2
 kotlin.daemon.jvmargs=-Xmx1g
 android.useAndroidX=true
 org.gradle.caching=true
+org.gradle.parallel=true
+org.gradle.configuration-cache=true
 ```
 
-CI overrides the heap and worker settings for its Gradle steps; see
+CI overrides the daemon heap settings for its Gradle steps; see
 [Local Checks & CI Pipeline](#local-checks--ci-pipeline).
 
 Release shrinking is off on purpose. `app/build.gradle.kts` sets `isMinifyEnabled = false` and
@@ -132,7 +133,9 @@ Jobs:
 | `changes` (`Detect changed areas`, 5 min) | Classifies changed paths into `repo_checks`, `relay`, and `android` outputs | Always |
 | `repo-checks` (`Repo, l10n & manifest checks`, 5 min) | `check_repo.py` plus the `tools/ci` and `tools/l10n` Python unit tests (same commands as the local repo group) | `repo_checks` output is `true` |
 | `relay` (`Push relay tests`, 10 min) | `actions/setup-node` with Node 22, then `npm test` in `relay/` | `relay` output is `true` |
-| `android` (`Android tests, lint & debug build`, 20 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric jars; runs unit tests, then lint + debug build as separate steps (below); uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
+| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric SDK 35 jars; runs `:app:testDebugUnitTest` | `android` output is `true` |
+| `android-lint` (`Android lint`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:lintDebug` in parallel with tests and build | `android` output is `true` |
+| `android-build` (`Android debug build`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:assembleDebug` and uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
 | `ci` (`CI` aggregator, 5 min) | Fails if any needed job ended in a state other than `success` or `skipped` | Always (`if: always()`) |
 
 The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`):
@@ -151,18 +154,18 @@ Workflow and documentation changes are mapped to `repo_checks` on purpose: they 
 build, but they must not show a green board that ran nothing. The repo checks parse the workflow
 YAML (group 3 above), which is the only place that happens.
 
-That is why relay-only and tooling-only PRs skip the Android Gradle build: the
-`android` job's `if` condition is false, so the job is skipped, and the single stable `CI` check
+That is why relay-only and tooling-only PRs skip the Android Gradle jobs: the
+`android-*` jobs' `if` condition is false, so those jobs are skipped, and the single stable `CI` check
 still reports success (it treats `skipped` as passing). Manual `workflow_dispatch` runs (and
 pushes whose `before` SHA is unavailable) set all three outputs to `true` and run everything.
 
 Exact Gradle differences vs local `./tools/check.sh --android`:
 
-| Aspect | Local `check.sh --android` | CI `android` job |
+| Aspect | Local `check.sh --android` | CI `android-tests` / `android-lint` / `android-build` jobs |
 | --- | --- | --- |
-| Invocation | One `./gradlew` call with all three tasks | Two steps: `:app:testDebugUnitTest` first, then `:app:lintDebug :app:assembleDebug` (unit tests first so lint does not contend with the MockWebServer/socket tests on 2-vCPU runners) |
-| Heap | `gradle.properties` defaults (`-Xmx2g` daemon, `-Xmx1g` Kotlin daemon) | `GRADLE_OPTS=-Xmx3g`, `-Dorg.gradle.jvmargs=-Xmx3g`, `-Pkotlin.daemon.jvmargs=-Xmx2g` |
-| Workers | `org.gradle.workers.max=2` | `--max-workers=2` (same value, passed explicitly) |
+| Invocation | One `./gradlew` call with all three tasks | Three parallel jobs (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`) so lint and APK assembly run concurrently with unit tests without contending for CPU |
+| Heap | `gradle.properties` defaults (`-Xmx2g` daemon, `-Xmx1g` Kotlin daemon, `2g` test fork heap) | `-Dorg.gradle.jvmargs=-Xmx4g`, `-Pkotlin.daemon.jvmargs=-Xmx3g`, `2g` test fork heap |
+| Workers | Gradle default (available cores); unit tests use `maxParallelForks = cores / 2` | Gradle default (4 vCPUs on `ubuntu-latest`); unit tests use 2 parallel forks |
 | Console | `--console=plain` | `--console=plain` |
 
 Results should agree; under memory pressure the builds can still fail differently by machine.
@@ -309,8 +312,8 @@ Three setup facts matter:
 - **MockWebServer socket tests run a real local server.** Many `data/*ApiTest.kt` classes plus
   `net/RpcSocketTest.kt`, `net/DashboardHttpTest.kt`, and `data/ConnectionTest.kt` start an
   OkHttp `MockWebServer` and exercise real HTTP/WebSocket traffic against it. They need a
-  loopback listener and are the reason CI runs unit tests before lint (lint analysis would
-  contend with them on 2-vCPU runners).
+  loopback listener and are the reason CI runs unit tests in a separate job from lint and APK
+  assembly.
 
 Run the full unit suite, or targeted tests with Gradle's `--tests` filter (fully-qualified
 class, optionally followed by `.<method>*`):

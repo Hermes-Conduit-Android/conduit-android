@@ -47,8 +47,14 @@ class PushServiceTest {
         server.start()
     }
 
+    private val httpClient = OkHttpClient()
+
     @After fun tearDown() {
         runCatching { server.shutdown() }
+        runCatching {
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
+        }
     }
 
     private fun relayUrl(): String = server.url("/").toString().trimEnd('/')
@@ -165,7 +171,7 @@ class PushServiceTest {
         listProfiles: (suspend () -> List<String>)? = null,
     ) = PushService(
         store = store,
-        relay = RelayClient(OkHttpClient()),
+        relay = RelayClient(httpClient),
         tokens = tokens,
         dashboard = dashboard,
         deviceName = "Pixel Test",

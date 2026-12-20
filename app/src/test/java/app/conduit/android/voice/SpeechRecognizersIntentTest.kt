@@ -83,9 +83,8 @@ class SpeechRecognizersIntentTest {
     }
 
     @Test
-    @Config(sdk = [31])
     fun api33ExtrasAreOmittedBelowApi33() {
-        val intent = SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.Dictation, listOf("Hermes"), "en-US")
+        val intent = SpeechRecognizers.buildIntent(app, SpeechRecognizerProfile.Dictation, listOf("Hermes"), "en-US", sdkInt = 31)
         assertNull(intent.getStringExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING))
         assertNull(intent.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION))
         assertNull(intent.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS))

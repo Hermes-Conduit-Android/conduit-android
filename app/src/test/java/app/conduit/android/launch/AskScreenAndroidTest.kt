@@ -130,9 +130,8 @@ class AskScreenAndroidTest {
     }
 
     @Test
-    @Config(sdk = [33])
     fun tileOnClickLaunchesTrustedScreenCaptureWithIntentBeforeApi34() {
-        buildTile().onClick()
+        buildTile().apply { sdkInt = android.os.Build.VERSION_CODES.TIRAMISU }.onClick()
         val started = shadowOf(app).nextStartedActivity
         assertNotNull("onClick must start ScreenCaptureActivity on API 26-33", started)
         assertTrustedCaptureIntent(started)

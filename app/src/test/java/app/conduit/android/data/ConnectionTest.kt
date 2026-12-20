@@ -84,6 +84,10 @@ class ConnectionTest {
         fakeServers.forEach { it.closeServerSocketIfOpen() }
         scope.cancel()
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     // --- fake server ---

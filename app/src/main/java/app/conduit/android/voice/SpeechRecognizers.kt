@@ -250,6 +250,7 @@ object SpeechRecognizers {
         profile: SpeechRecognizerProfile,
         words: List<String>,
         languageTag: String = Locale.getDefault().toLanguageTag(),
+        sdkInt: Int = Build.VERSION.SDK_INT,
     ): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, profile.partialResults)
@@ -265,7 +266,7 @@ object SpeechRecognizers {
         )
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis.toInt())
         // API 33+: custom words, low-latency formatting/punctuation, and optional segmented sessions.
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && sdkInt >= 33) {
             if (words.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))
             profile.formattingStrategy?.let { putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, it) }
             profile.segmentedSessionExtra?.let { putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, it) }

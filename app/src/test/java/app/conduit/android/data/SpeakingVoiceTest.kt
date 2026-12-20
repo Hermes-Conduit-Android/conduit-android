@@ -39,6 +39,10 @@ class SpeakingVoiceTest {
     @After
     fun tearDown() {
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     private fun api(): SpeakingVoiceApi = SpeakingVoiceApi(

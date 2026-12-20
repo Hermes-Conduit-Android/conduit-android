@@ -38,6 +38,10 @@ class ProfileConfigApiTest {
     @After
     fun tearDown() {
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     private fun api(): ProfileConfigApi =

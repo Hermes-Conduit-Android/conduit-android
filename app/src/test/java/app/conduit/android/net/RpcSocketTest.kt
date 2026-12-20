@@ -69,6 +69,10 @@ class RpcSocketTest {
         scope.cancel()
         // 4. then shut the MockWebServer down
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     // --- helpers ---
