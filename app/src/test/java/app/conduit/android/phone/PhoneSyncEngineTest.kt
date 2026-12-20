@@ -12,6 +12,7 @@ import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -686,5 +687,30 @@ class PhoneSyncEngineTest {
         assertNotNull(pulseSyncFailureMessage(PhoneSyncOutcome.Off))
         assertEquals("Timed out", pulseSyncFailureMessage(PhoneSyncOutcome.Unfinished, lastError = "Timed out"))
         assertNotNull(pulseSyncFailureMessage(PhoneSyncOutcome.Unfinished))
+    }
+
+    @Test
+    fun `sync with waitForLock false returns Unfinished immediately while another sync holds the lock`() = runBlocking {
+        val baseHost = FakePhoneHost()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val blockingCall = HostCall { method, path, query, body ->
+            if (!entered.isCompleted && path.endsWith("/key")) {
+                entered.complete(Unit)
+                release.await()
+            }
+            baseHost.call.call(method, path, query, body)
+        }
+        val engine = PhoneSyncEngine(
+            InMemoryKeyStore(), blockingCall, FakeCalendarSource(),
+            initialPreferences = PhoneSyncPreferences(destination = dest, reminders = true),
+            now = { clock }, zone = { ZoneOffset.UTC },
+        )
+
+        val first = async(Dispatchers.Default) { engine.sync() }
+        entered.await()
+        assertEquals(PhoneSyncOutcome.Unfinished, engine.sync(waitForLock = false))
+        release.complete(Unit)
+        assertEquals(PhoneSyncOutcome.Synced, first.await())
     }
 }

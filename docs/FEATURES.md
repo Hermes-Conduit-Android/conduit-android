@@ -688,7 +688,9 @@ chat uses the same choice):
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
-  stop the reply. Works with any Hermes server; speech-to-text and voice
+  stop the reply. Classic voice turns mark their prompt as a voice turn
+  (`voice_turn: true`), so a Hermes host can apply its voice reply guidance
+  and routing. Works with any Hermes server; speech-to-text and voice
   come from your Hermes setup. Settings > Voice > **Speaks with** offers
   **This phone**, **Hermes**, and **Speech server** (for a speech
   server set up under Local Live). Classic voice and Read Aloud stream
@@ -748,13 +750,18 @@ assistant conversation does not also post a "Hermes finished responding"
 notification (actionable waiting alerts remain delivered locally so clarifies,
 private-input prompts, and phone-change pushes still arrive). Closing the
 overlay or opening the chat in Conduit lifts that hold so progress and
-completion notifications work normally for background turns.
+completion notifications work normally for background turns. While the overlay
+is active and ready (voice or keyboard mode, including when allowed on the lock
+screen), it keeps the screen on so the display does not dim or sleep
+automatically; leaving the overlay, closing it, or pressing the power button
+releases that hold.
 
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
   center flanked by a microphone mute/unmute button and a **Live** button. Live
-  spoken words appear above the orb as you talk, submit to Hermes when you
-  pause, and push upward into a fading Conduit text-message conversation (accent
+  spoken words appear above the orb with a smooth per-word fade-in as you talk
+  (collapsing to instant text under Reduce Motion), submit to Hermes promptly
+  when you pause, and push upward into a fading Conduit text-message conversation (accent
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
@@ -793,15 +800,19 @@ completion notifications work normally for background turns.
 - **Inline confirmation cards (tap, voice, or keyboard).** When unlocked,
   pending phone-change cards (timers, alarms, calendar/reminder edits, contacts,
   shortcuts, photos), auto-added **Undo** banners, and pending command approval
-  cards appear directly inside the assistant overlay above the orb or keyboard
-  composer so you do not have to open Conduit to review them. While a
-  confirmation card is showing, you can tap its buttons, confirm or deny by
-  voice (for example "yes", "start", "once", "no", or "not now" — the
-  microphone wakes automatically even if Hermes is waiting mid-turn, unless you
-  muted it), or type a confirmation/denial in the keyboard composer; longer or
-  unrelated prompts still send to Hermes as normal messages. On the lock screen,
-  confirmation cards stay hidden behind an **Open in Conduit** prompt that
-  dismisses Keyguard first.
+  cards appear directly inside the assistant overlay in a scrollable area above
+  the pinned orb or keyboard composer so controls stay reachable without
+  opening Conduit. While a single confirmation card is showing, you can tap its
+  buttons, confirm or deny by voice (for example "yes", "start", "once", "no",
+  or "not now" — the microphone wakes automatically even if Hermes is waiting
+  mid-turn, unless you muted it), or type a confirmation/denial in the keyboard
+  composer. If a command approval does not offer `once`, say or type the
+  explicit choice (`this session` or `always`) rather than a generic "yes".
+  When both a phone-change card and an approval card are showing at the same
+  time, tap the card you mean rather than replying with bare "yes" or "no".
+  Longer or unrelated prompts still go to Hermes as normal messages (queued as
+  the next turn when Hermes is busy). On the lock screen, confirmation cards
+  stay hidden behind an **Open in Conduit** prompt that dismisses Keyguard first.
 - **App Lock and lock screen.** Biometric App Lock blocks the overlay behind an
   **Unlock Conduit** gate with no chat history, connection, or screen context
   until unlocked. Signed-out installs show **Conduit isn't signed in** with
@@ -825,6 +836,15 @@ conversation** on, it opens a new chat instead. On Android 13+, wake
 listening uses segmented speech sessions (`SpeechRecognizerProfile.Wake`,
 25 s) and holds earcon suppression until wake listening stops, proactively
 ending each segment just before expiry so restart chimes stay muted.
+Matching iOS's default policy, wake listening waits while other media or
+game audio is playing and resumes when playback stops (with no settings
+override yet). Wake listening also yields when Conduit loses foreground
+focus (activity pause, or losing top-resumed status in Android 10+
+split-screen/multi-window). While Conduit remains the focused foreground
+window (for example pressing Play via a Bluetooth headset or hardware media
+controls), Android does not provide a public API for an app to intercept
+another app's audio-focus request before playback starts, so an armed wake
+session can still interrupt media started that way.
 
 Queued voice launches from the Talk shortcut, widget, or wake phrase stay
 fresh for 30 seconds (matching iOS's external launch window) and check the
@@ -837,8 +857,8 @@ in a different workspace is discarded instead of opening Voice later.
 The composer's dictate button fills the draft without sending anything.
 Two engines: the phone's speech recognizer (live partials merge
 `RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
-quality formatting/punctuation and segmented sessions so multi-sentence
-dictation stays open across pauses, an on-device `DictationFormatter`
+low-latency formatting/punctuation and keeps segmented sessions on for
+multi-sentence composer dictation across pauses, an on-device `DictationFormatter`
 pass restores capitalization, punctuation, and custom-word casing when
 Android returns raw text, and the button waits for `onReadyForSpeech`
 with a haptic cue before switching to Stop, falling back to Hermes on
@@ -846,9 +866,11 @@ failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
 to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
 speech detection with a 10 s pause window and a 300 ms manual-stop tail).
-In Classic voice turns, both Android (`VoiceTurn`)
-and Hermes use a shorter 2.2 s trailing-silence cutoff so turns submit
-promptly after a pause, keep a 300 ms release tail on push-to-talk, and
+In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
+single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
+no segmented hold, plus a client-side silence/end-of-speech settle guard so
+stalling on-device services finalize promptly), while Hermes uses a 2.2 s
+trailing-silence cutoff; push-to-talk keeps a 300 ms release tail and both
 signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
 trying until the app restarts and uploads are used instead; a mere
 transport blip only sends that one utterance to the upload.
@@ -928,6 +950,13 @@ when you open Conduit or send a message; background saved-place arrival
 noticing is not built, but with location allowed "all the time" (asked
 only when Precise background sharing is on), Walking past can notice shops
 near you.
+
+**Pulse Do it and Ask.** On a card that links a chat (the Bot Chat
+included), **Do it** or an **Ask** opens that chat with the card's words in
+the composer, ready to edit; nothing is sent. An unsent message restored
+in that composer is kept: the words go after it, or not at all if it
+already holds them. A card with no chat opens a new chat with the words,
+as before.
 
 **Pulse "Walking past."** Pulse cards can ask the phone to watch for a
 kind of shop. The host sends only search words, an intent (opportunity,
@@ -1011,15 +1040,25 @@ before turning sharing on or requesting Android Contacts permissions):
   broadcast for Tasker / Modes & Routines. **Include with messages** enables
   compact status/Focus context on chat turns when the host advertises
   `phone-turn-status`.
-- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms/timers Conduit
-  set and ask to set an alarm (fixed time or local `HH:MM` + optional weekly
-  repeats), start a timer (5–86,400 s), or cancel one. Conduit schedules exact
-  alarms through `AlarmManager.setAlarmClock` (with an Android Settings prompt
-  when `SCHEDULE_EXACT_ALARM` is denied), posts an insistent `USAGE_ALARM`
-  notification with a **Stop** action (`ConduitAlarmReceiver`), and restores
-  active alarms after reboot or timezone changes (`DirectBootReceiver`). **Add
-  without asking** applies new alarms/timers with an **Undo** banner;
-  cancellations always ask on a destructive confirmation card.
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms Conduit set and
+  ask to set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
+  start a timer (5–86,400 s), or cancel a Conduit-managed alarm. Timers are
+  delegated directly to Android's system Clock app via
+  `AlarmClock.ACTION_SET_TIMER` (`com.android.alarm.permission.SET_ALARM`,
+  `EXTRA_SKIP_UI`, foreground-guarded so Android background-start restrictions
+  never silently drop launches, and reporting failure honestly if no Clock app
+  resolves or the launch fails — never falling back to a Conduit-only timer).
+  Because Android does not let third-party apps read or cancel system Clock
+  timers, Conduit reports that limitation in the receipt and offers a **Clock**
+  button (`AlarmClock.ACTION_SHOW_TIMERS`) in Settings and on the auto-start
+  banner. Alarms continue to use `AlarmManager.setAlarmClock` (with an Android
+  Settings prompt when `SCHEDULE_EXACT_ALARM` is denied), post an insistent
+  `USAGE_ALARM` notification with a **Stop** action (`ConduitAlarmReceiver`),
+  and restore after reboot or timezone changes (`DirectBootReceiver`). **Add
+  without asking** applies new alarms with an **Undo** banner and starts timers
+  while Conduit is open; cancellations always ask on a destructive confirmation
+  card, and approved-change failures surface in an app-wide error banner as well
+  as back to Hermes.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
   Lets you pick individual contacts via Android's system contact picker (reading
   fields from the granted picker URI without bulk address-book access), add a

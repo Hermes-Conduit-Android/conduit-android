@@ -2,6 +2,7 @@ package app.conduit.android
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -119,6 +120,13 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            super.onTopResumedActivityChanged(isTopResumedActivity)
+            (application as ConduitApp).wake.onTopResumedChanged(isTopResumedActivity)
+        }
     }
 
     /** Set by a real stop: only a return from the background arms the quiet window. */

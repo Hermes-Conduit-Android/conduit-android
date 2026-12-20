@@ -59,7 +59,7 @@ internal fun parseApprovalConfirmation(raw: String, approval: Approval): String?
         -> "session".takeIf(::allowed)
         "always", "allow always", "always allow", normalize(tr("Always")) -> "always".takeIf(::allowed)
         "cancel", normalize(tr("Deny")), in NEGATIVE -> "deny".takeIf(::allowed)
-        in AFFIRMATIVE -> if (allowed("once")) "once" else offered?.firstOrNull { it != "deny" }
+        in AFFIRMATIVE -> "once".takeIf(::allowed)
         else -> null
     }
 }

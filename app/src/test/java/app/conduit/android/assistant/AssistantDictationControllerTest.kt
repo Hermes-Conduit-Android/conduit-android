@@ -53,12 +53,14 @@ class AssistantDictationControllerTest {
         speaker: FakeSpeaker = FakeSpeaker(),
         speaksWithHermes: Boolean = true,
         speechRate: Float = 1.25f,
-        onConfirmationWords: (String) -> Boolean = { false },
+        onConfirmationWords: (Any?, String) -> Boolean = { _, _ -> false },
+        onBusyChatWords: (String) -> Unit = {},
         onBeforeSpeak: () -> Unit = {},
     ) = AssistantDictationController(
         chat, listener, speaker, { DictationEngine.Android }, { speaksWithHermes }, { speechRate },
         onBeforeSpeak = onBeforeSpeak,
         onConfirmationWords = onConfirmationWords,
+        onBusyChatWords = onBusyChatWords,
         dispatcher = Dispatchers.Unconfined,
     )
 
@@ -192,10 +194,15 @@ class AssistantDictationControllerTest {
 
     @Test fun `blocking confirmation during Thinking wakes mic confirms without sending chat and speaks final reply`() {
         val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
-        val confirmed = mutableListOf<String>()
-        val controller = buildController(chat, listener, speaker, onConfirmationWords = { words ->
-            if (words.equals("Yes.", ignoreCase = true)) { confirmed += words; true } else false
-        })
+        val confirmed = mutableListOf<Pair<Any?, String>>()
+        val busyRouted = mutableListOf<String>()
+        val controller = buildController(
+            chat, listener, speaker,
+            onConfirmationWords = { key, words ->
+                if (words.equals("Yes.", ignoreCase = true)) { confirmed += key to words; true } else false
+            },
+            onBusyChatWords = { busyRouted += it },
+        )
 
         controller.start()
         listener.emit(VoiceListener.Result.Words("Set a 5 minute timer"))
@@ -207,15 +214,19 @@ class AssistantDictationControllerTest {
         assertEquals(AssistantDictationPhase.Listening, controller.phase)
         assertEquals(2, listener.listenCount)
 
-        // Unrecognized words while Hermes is blocked retry listening without sending a second turn.
-        listener.emit(VoiceListener.Result.Words("hmm"))
-        assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        // Repeated unrelated speech while Hermes is blocked routes to chat without burning silence retries.
+        val unrelated = listOf("Make it 10 minutes instead", "Call it tea", "Actually 12 minutes", "And remind me to check")
+        unrelated.forEach { utterance ->
+            listener.emit(VoiceListener.Result.Words(utterance))
+            assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        }
+        assertEquals(unrelated, busyRouted)
         assertEquals(1, chat.sent.size)
-        assertEquals(3, listener.listenCount)
+        assertEquals(2 + unrelated.size, listener.listenCount)
 
         // Spoken confirmation resolves card, does not send to chat, and returns to Thinking for Hermes's reply.
         listener.emit(VoiceListener.Result.Words("Yes."))
-        assertEquals(listOf("Yes."), confirmed)
+        assertEquals(listOf("p:timer-1" to "Yes."), confirmed)
         assertEquals(1, chat.sent.size)
         assertEquals(AssistantDictationPhase.Thinking, controller.phase)
 
@@ -223,7 +234,7 @@ class AssistantDictationControllerTest {
         controller.setConfirmationKey("p:timer-2")
         assertEquals(AssistantDictationPhase.Listening, controller.phase)
         listener.emit(VoiceListener.Result.Words("Yes."))
-        assertEquals(listOf("Yes.", "Yes."), confirmed)
+        assertEquals(listOf("p:timer-1" to "Yes.", "p:timer-2" to "Yes."), confirmed)
         assertEquals(AssistantDictationPhase.Thinking, controller.phase)
 
         controller.setConfirmationKey(null)
@@ -252,7 +263,7 @@ class AssistantDictationControllerTest {
     @Test fun `Hermes reply arriving while listening for confirmation cancels mic before speaking then listens again`() {
         val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
         val confirmed = mutableListOf<String>()
-        val controller = buildController(chat, listener, speaker, onConfirmationWords = { words ->
+        val controller = buildController(chat, listener, speaker, onConfirmationWords = { _, words ->
             if (words.equals("Start", ignoreCase = true)) { confirmed += words; true } else false
         })
         controller.start()
@@ -298,6 +309,75 @@ class AssistantDictationControllerTest {
         assertFalse(controller.isManuallyMuted)
         assertEquals(AssistantDictationPhase.Listening, controller.phase)
         assertEquals(2, listener.listenCount)
+        controller.release()
+    }
+
+    @Test fun `blank reply preserves in-flight confirmation transcription`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
+        val confirmed = mutableListOf<Pair<Any?, String>>()
+        val controller = buildController(chat, listener, speaker, onConfirmationWords = { key, words ->
+            confirmed += key to words
+            true
+        })
+
+        controller.start()
+        listener.emit(VoiceListener.Result.Words("Set a timer"))
+        val userMsg = ChatMessage(id = "u1", role = Role.User, text = "Set a timer")
+        chat.state.value = listOf(userMsg) to true
+
+        controller.setConfirmationKey("p:timer-1")
+        assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        listener.onTranscribing?.invoke()
+        assertEquals(AssistantDictationPhase.Transcribing, controller.phase)
+        val listensBefore = listener.listenCount
+        val cancelsBefore = listener.cancelCount
+
+        // Blank turn completion must not restart the listener and drop the pending transcription.
+        chat.state.value = listOf(userMsg) to false
+        assertEquals(AssistantDictationPhase.Transcribing, controller.phase)
+        assertEquals(listensBefore, listener.listenCount)
+        assertEquals(cancelsBefore, listener.cancelCount)
+
+        listener.emit(VoiceListener.Result.Words("Yes."))
+        assertEquals(listOf("p:timer-1" to "Yes."), confirmed)
+        assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `card transition during capture restarts listening and discards stale utterances`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
+        val confirmed = mutableListOf<Pair<Any?, String>>()
+        val busyRouted = mutableListOf<String>()
+        val controller = buildController(
+            chat, listener, speaker,
+            onConfirmationWords = { key, words -> confirmed += key to words; true },
+            onBusyChatWords = { busyRouted += it },
+        )
+
+        controller.start()
+        listener.emit(VoiceListener.Result.Words("Run two actions"))
+        val userMsg = ChatMessage(id = "u1", role = Role.User, text = "Run two actions")
+        chat.state.value = listOf(userMsg) to true
+
+        controller.setConfirmationKey("p:timer-1")
+        val staleCallback = listener.callback
+        val cancelsBefore = listener.cancelCount
+        val listensBefore = listener.listenCount
+
+        // Replacing card 1 with card 2 mid-capture must cancel and open a fresh listen session.
+        controller.setConfirmationKey("p:timer-2")
+        assertEquals(cancelsBefore + 1, listener.cancelCount)
+        assertEquals(listensBefore + 1, listener.listenCount)
+        assertEquals(AssistantDictationPhase.Listening, controller.phase)
+
+        // Even if the stale callback fires anyway, it must not confirm card 2 or leak into chat.
+        staleCallback?.invoke(VoiceListener.Result.Words("Yes."))
+        assertTrue(confirmed.isEmpty())
+        assertTrue(busyRouted.isEmpty())
+
+        listener.emit(VoiceListener.Result.Words("Yes."))
+        assertEquals(listOf("p:timer-2" to "Yes."), confirmed)
+        assertEquals(AssistantDictationPhase.Thinking, controller.phase)
         controller.release()
     }
 }

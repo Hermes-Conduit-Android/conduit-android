@@ -61,9 +61,10 @@ class ChatOutboxViewModelTest {
         subId: String = "stable-sub-1",
         possiblySent: Boolean = false,
         priorMatchingUserCount: Int? = 0,
+        voiceTurn: Boolean = false,
     ) =
         HeldSends.Held(
-            id = id, text = "rendered body", mode = HeldSendMode.Send,
+            id = id, text = "rendered body", mode = HeldSendMode.Send, voiceTurn = voiceTurn,
             possiblySent = possiblySent,
             draftText = "draft reply", replyQuote = "quoted line",
             profile = "default", dashboard = "https://a.example",
@@ -167,6 +168,61 @@ class ChatOutboxViewModelTest {
         val wireSubId = conn.sendSubmissionIds.single()
         assertNotNull(wireSubId)
         assertEquals(wireSubId, single().submissionId)
+    }
+
+    @Test
+    fun `voice turn survives held queue, socket failure deferral, retry, and foreground replay in order`() = runTest(dispatcher) {
+        // Offline hold: voice turn and typed send keep their own flags and FIFO order.
+        val (connOffline, vmOffline) = openChat(socketState = SocketState.Closed) {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+        }
+        vmOffline.send("classic voice", voiceTurn = true)
+        vmOffline.send("typed message")
+        advanceUntilIdle()
+        assertTrue(connOffline.sendCalls.isEmpty())
+        assertEquals(listOf(true, false), HeldSends.all(stored).map { it.voiceTurn })
+
+        connOffline.state.value = SocketState.Open
+        connOffline.emitReconnected()
+        advanceUntilIdle()
+        assertTrue(HeldSends.all(stored).isEmpty())
+        assertEquals(listOf(true, false), connOffline.sendVoiceTurns)
+
+        // Socket failure under a live send defers it with the voice flag intact; replay keeps it.
+        HeldSends.clear()
+        val (connDrop, vmDrop) = openChat {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+            sendHandler = { _, _, _, _ -> throw RpcSocketClosedException("socket closed: EOF") }
+        }
+        vmDrop.send("spoken before drop", voiceTurn = true)
+        advanceUntilIdle()
+        assertTrue(single().possiblySent)
+        assertTrue(single().voiceTurn)
+        connDrop.sendHandler = null
+        connDrop.sendVoiceTurns.clear()
+        connDrop.emitReconnected()
+        advanceUntilIdle()
+        assertTrue(HeldSends.all(stored).isEmpty())
+        assertEquals(listOf(true), connDrop.sendVoiceTurns)
+
+        // Failed row retry and foreground batch replay preserve each held entry's flag.
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("voice-failed", status = OutboxStatus.Failed, voiceTurn = true))
+        val (connRetry, vmRetry) = openChat()
+        vmRetry.retryFailedOutbox("voice-failed")
+        advanceUntilIdle()
+        assertEquals(listOf(true), connRetry.sendVoiceTurns)
+
+        HeldSends.clear()
+        HeldSends.add(stored, heldEntry("voice-a", status = OutboxStatus.Pending, subId = "sub-a", voiceTurn = true))
+        HeldSends.add(stored, heldEntry("typed-b", status = OutboxStatus.Pending, subId = "sub-b", voiceTurn = false))
+        val (connBatch, vmBatch) = openChat {
+            saved = Credentials("https://a.example", AuthMode.Token("tok"), "default")
+        }
+        connBatch.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), connBatch.sendVoiceTurns)
+        assertTrue(HeldSends.all(stored).isEmpty())
     }
 
     @Test

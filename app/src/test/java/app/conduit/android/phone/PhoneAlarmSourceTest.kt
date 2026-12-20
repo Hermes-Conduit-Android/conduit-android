@@ -94,7 +94,7 @@ class PhoneAlarmSourceTest {
     }
 
     @Test
-    fun engineAutoAddsTimerWithUndoAndAlwaysAsksOnCancel() = runTest {
+    fun engineAutoAddsAlarmWithUndoAndTimerWithoutUndoAndAlwaysAsksOnCancel() = runTest {
         val nowMs = ZonedDateTime.of(2026, 6, 10, 12, 0, 0, 0, utc).toInstant().toEpochMilli()
         val fakeAlarms = FakeAlarmSource()
         val harness = PhoneSyncTestHarness(
@@ -107,6 +107,15 @@ class PhoneAlarmSourceTest {
             nowMs = nowMs,
         )
         harness.enqueueChanges(
+            buildJsonObject {
+                put("id", "ch_alarm")
+                put("kind", "set_alarm")
+                put("auto", true)
+                put("fields", buildJsonObject {
+                    put("at", "2026-06-10T13:00:00Z")
+                    put("label", "Standup")
+                })
+            },
             buildJsonObject {
                 put("id", "ch_set")
                 put("kind", "set_timer")
@@ -133,27 +142,87 @@ class PhoneAlarmSourceTest {
         val outcome = harness.engine.sync()
         assertEquals(PhoneSyncOutcome.Synced, outcome)
 
-        // set_timer auto-added and reported immediately in the same sync pass; Undo banner populated
+        // set_alarm scheduled as Conduit alarm; set_timer delegated to system Clock (not in scheduled records)
         assertEquals(1, fakeAlarms.scheduled.size)
-        val addedId = fakeAlarms.scheduled.keys.single()
-        val autoAdded = harness.engine.autoAdded.value
-        assertEquals(addedId, autoAdded?.itemId)
-        assertTrue(autoAdded?.isAlarm == true)
+        assertEquals(listOf(300 to "Tea"), fakeAlarms.startedTimers)
+        val timerBanner = harness.engine.autoAdded.value
+        assertNotNull(timerBanner)
+        assertTrue(timerBanner!!.isTimer)
+        assertFalse(timerBanner.canUndo)
         assertTrue(harness.exchangedRequests.size >= 2)
-        val reportedResults = (harness.exchangedRequests[1]["results"] as JsonArray)
-            .associate { obj -> (obj as JsonObject).string("id")!! to obj.string("outcome") }
-        assertEquals("applied", reportedResults["ch_set"])
-        assertEquals("failed", reportedResults["ch_past"])
+        val reported = (harness.exchangedRequests[1]["results"] as JsonArray)
+            .associateBy { (it as JsonObject).string("id")!! }
+        assertEquals("applied", (reported["ch_alarm"] as JsonObject).string("outcome"))
+        assertNotNull((reported["ch_alarm"] as JsonObject).string("item_id"))
+        val timerResult = reported["ch_set"] as JsonObject
+        assertEquals("applied", timerResult.string("outcome"))
+        assertNull(timerResult.string("item_id"))
+        assertEquals(AndroidPhoneAlarmSource.SYSTEM_TIMER_APPLIED_NOTE, timerResult.string("note"))
+        assertEquals("failed", (reported["ch_past"] as JsonObject).string("outcome"))
         assertTrue(harness.engine.state.value.unreported.isEmpty())
 
         // cancel_alarm NEVER auto-applies even when auto=true & autoAdd=true
         assertEquals(1, harness.engine.prompts.value.size)
         assertEquals("ch_cancel", harness.engine.prompts.value.single().id)
 
-        // Undo removes the auto-added timer
-        harness.engine.undo(autoAdded!!)
+        // Undo on a system timer banner only dismisses (never attempts cancel(""))
+        harness.engine.undo(timerBanner)
         assertNull(harness.engine.autoAdded.value)
+        assertEquals(1, fakeAlarms.scheduled.size)
+
+        // Undo on a Conduit alarm cancels it
+        val alarmId = fakeAlarms.scheduled.keys.single()
+        harness.engine.undo(PhoneAutoAdded("ch_alarm", alarmId, "Standup", isEvent = false, isAlarm = true))
         assertTrue(fakeAlarms.scheduled.isEmpty())
+    }
+
+    @Test
+    fun engineDefersAutoTimerWhileBackgroundedUntilForeground() = runTest {
+        val fakeAlarms = FakeAlarmSource(canLaunchSystemTimer = false)
+        val harness = PhoneSyncTestHarness(
+            PhoneSyncPreferences(PhoneSyncDestination("d1", "default", "host.local"), alarms = true, autoAdd = true),
+            alarmSource = fakeAlarms,
+        )
+        harness.enqueueChanges(buildJsonObject {
+            put("id", "ch_bg_timer"); put("kind", "set_timer"); put("auto", true)
+            put("fields", buildJsonObject { put("seconds", 300) })
+        })
+
+        assertEquals(PhoneSyncOutcome.Synced, harness.engine.sync())
+        assertTrue(fakeAlarms.startedTimers.isEmpty())
+        assertEquals(listOf("ch_bg_timer"), harness.engine.prompts.value.map { it.id })
+
+        fakeAlarms.canLaunchSystemTimer = true
+        assertEquals(PhoneSyncOutcome.Synced, harness.engine.sync())
+        assertEquals(listOf(300 to null), fakeAlarms.startedTimers)
+        assertTrue(harness.engine.prompts.value.isEmpty())
+    }
+
+    @Test
+    fun engineSurfacesTimerFailuresToHermesAndOverlayAcrossSync() = runTest {
+        val fakeAlarms = FakeAlarmSource(timerFailure = PhoneAlarmError.NoClockApp())
+        val harness = PhoneSyncTestHarness(
+            PhoneSyncPreferences(PhoneSyncDestination("d1", "default", "host.local"), alarms = true, autoAdd = false),
+            alarmSource = fakeAlarms,
+        )
+        harness.enqueueChanges(buildJsonObject {
+            put("id", "ch_fail_timer"); put("kind", "set_timer")
+            put("fields", buildJsonObject { put("seconds", 300); put("label", "Pasta") })
+        })
+
+        assertEquals(PhoneSyncOutcome.Synced, harness.engine.sync())
+        harness.engine.answer(harness.engine.prompts.value.single(), approve = true)
+
+        val error = harness.engine.changeError.value!!
+        assertEquals("ch_fail_timer", error.id)
+        assertTrue(error.message.contains("Clock"))
+
+        // Follow-up sync delivers FAILED to Hermes and keeps the overlay error visible to the user.
+        assertEquals(PhoneSyncOutcome.Synced, harness.engine.sync())
+        assertEquals(error, harness.engine.changeError.value)
+        val reported = (harness.exchangedRequests.last()["results"] as JsonArray).single() as JsonObject
+        assertEquals("failed", reported.string("outcome"))
+        assertEquals(error.message, reported.string("note"))
     }
 
     @Test
@@ -231,22 +300,28 @@ class PhoneAlarmSourceTest {
     }
 }
 
-internal class FakeAlarmSource(override var authorized: Boolean = true) : PhoneAlarmSource {
+internal class FakeAlarmSource(
+    override var authorized: Boolean = true,
+    override var canLaunchSystemTimer: Boolean = true,
+    var timerFailure: Throwable? = null,
+) : PhoneAlarmSource {
     override val isSupported: Boolean = true
     val scheduled = linkedMapOf<String, PhoneAlarmRecord>()
+    val startedTimers = mutableListOf<Pair<Int, String?>>()
     private var counter = 0
 
     override fun alarms(nowMillis: Long, zone: ZoneId): List<JsonObject> =
         scheduled.values.map { it.toWireJson(zone) }
 
-    override suspend fun apply(change: PhoneChange, nowMillis: Long): String {
+    override suspend fun apply(change: PhoneChange, nowMillis: Long): PhoneAlarmApplyResult {
         if (!authorized) throw PhoneAlarmError.Denied()
         return when (change.kind) {
             PhoneChange.Kind.SET_TIMER -> {
                 val seconds = change.fields.seconds?.takeIf { it in 5..86_400 } ?: throw PhoneAlarmError.NotFound()
-                val id = "al_${++counter}"
-                scheduled[id] = PhoneAlarmRecord(id, "timer", change.fields.label, nowMillis + seconds * 1000L, state = "countdown")
-                id
+                if (!canLaunchSystemTimer) throw PhoneAlarmError.NotOnScreen()
+                timerFailure?.let { throw it }
+                startedTimers += seconds to change.fields.label
+                PhoneAlarmApplyResult(itemId = null, note = AndroidPhoneAlarmSource.SYSTEM_TIMER_APPLIED_NOTE)
             }
             PhoneChange.Kind.SET_ALARM -> {
                 val at = change.fields.atMillis
@@ -254,20 +329,20 @@ internal class FakeAlarmSource(override var authorized: Boolean = true) : PhoneA
                     if (at <= nowMillis) throw PhoneAlarmError.Past()
                     val id = "al_${++counter}"
                     scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, at)
-                    id
+                    PhoneAlarmApplyResult(itemId = id)
                 } else {
                     val time = change.fields.time ?: throw PhoneAlarmError.NotFound()
                     val next = PhoneAlarmSources.nextRing(time, change.fields.repeats, nowMillis, ZoneId.of("UTC"))
                         ?: throw PhoneAlarmError.NotFound()
                     val id = "al_${++counter}"
                     scheduled[id] = PhoneAlarmRecord(id, "alarm", change.fields.label, next, time.hour, time.minute, change.fields.repeats)
-                    id
+                    PhoneAlarmApplyResult(itemId = id)
                 }
             }
             PhoneChange.Kind.CANCEL_ALARM -> {
                 val id = change.alarmId ?: throw PhoneAlarmError.NotFound()
                 cancel(id)
-                id
+                PhoneAlarmApplyResult(itemId = id)
             }
             else -> throw PhoneAlarmError.NotFound()
         }

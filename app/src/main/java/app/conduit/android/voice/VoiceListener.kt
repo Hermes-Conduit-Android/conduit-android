@@ -113,7 +113,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 recognizer != null -> {
                     manualStopped = true
                     runCatching { recognizer?.stopListening() }
-                    scheduleManualSettle(gen, MANUAL_SETTLE_MILLIS)
+                    scheduleSettle(gen, MANUAL_SETTLE_MILLIS)
                 }
                 else -> finishTranscriptOrSilence(gen)
             }
@@ -156,7 +156,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         liveFeed?.cancel(); liveFeed = null
         val keepSuppressed = (deferAudioRestore || hadRecognizer || restorePending) && cueSuppressor.isSuppressed
         handler.removeCallbacksAndMessages(null)
-        manualSettleRunnable = null
+        settleRunnable = null
+        idleStopRunnable = null
+        settleDeadlineMs = 0L
+        lastEmittedPartial = ""
         restorePending = false
         isListening = false
         isManual = false
@@ -194,7 +197,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     /** Accumulated segments and latest partial transcript for this turn. */
     private var transcript = DictationTranscript()
 
-    private var manualSettleRunnable: Runnable? = null
+    private var lastEmittedPartial = ""
+    private var settleRunnable: Runnable? = null
+    private var idleStopRunnable: Runnable? = null
+    private var settleDeadlineMs = 0L
 
     /** Formats any unfinalized trailing partial text before delivering a completed Android turn. */
     private fun formattedTurnTranscript(): String {
@@ -210,14 +216,48 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     private fun sinceReadyMs(): Long? =
         readyForSpeechAt.takeIf { it > 0L }?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
 
-    private fun scheduleManualSettle(gen: Long, delayMillis: Long) {
-        manualSettleRunnable?.let(handler::removeCallbacks)
+    private fun cancelTurnTimers() {
+        settleRunnable?.let(handler::removeCallbacks); settleRunnable = null; settleDeadlineMs = 0L
+        idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
+    }
+
+    private fun emitPartialIfChanged(): Boolean {
+        val current = transcript.text.trim()
+        if (current.isEmpty() || current == lastEmittedPartial) return false
+        lastEmittedPartial = current
+        onPartial?.invoke(current)
+        return true
+    }
+
+    private fun scheduleSettle(gen: Long, delayMillis: Long, bounded: Boolean = false) {
+        settleRunnable?.let(handler::removeCallbacks)
+        val now = SystemClock.elapsedRealtime()
+        val effectiveDelay = if (bounded) {
+            if (settleDeadlineMs == 0L) settleDeadlineMs = now + MAX_SETTLE_MILLIS
+            minOf(delayMillis, (settleDeadlineMs - now).coerceAtLeast(0L))
+        } else delayMillis
         val runnable = Runnable {
-            manualSettleRunnable = null
+            settleRunnable = null; settleDeadlineMs = 0L
             if (gen == generation && isListening) finishTranscriptOrSilence(gen)
         }
-        manualSettleRunnable = runnable
-        handler.postDelayed(runnable, delayMillis)
+        settleRunnable = runnable
+        handler.postDelayed(runnable, effectiveDelay)
+    }
+
+    private fun stopAndSettle(gen: Long, delayMillis: Long) {
+        idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
+        runCatching { recognizer?.stopListening() }
+        scheduleSettle(gen, delayMillis, bounded = true)
+    }
+
+    private fun resetIdleStop(gen: Long) {
+        idleStopRunnable?.let(handler::removeCallbacks)
+        val runnable = Runnable {
+            idleStopRunnable = null
+            if (gen == generation && isListening && !isManual) stopAndSettle(gen, END_OF_SPEECH_SETTLE_MILLIS)
+        }
+        idleStopRunnable = runnable
+        handler.postDelayed(runnable, PARTIAL_IDLE_STOP_MILLIS)
     }
 
     /** One automatic retry if the system speech service is still tearing down the previous turn. */
@@ -276,6 +316,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     }
 
     private fun startMaker(gen: Long, maker: RecognizerMaker, words: List<String>, manual: Boolean) {
+        cancelTurnTimers()
         readyForSpeechAt = 0L
         reportReady(false)
         attemptStartedAt = SystemClock.elapsedRealtime()
@@ -298,11 +339,14 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                 if (gen == generation) reportReady(true)
             }
             override fun onRmsChanged(rmsdB: Float) {
-                if (gen != generation) return
-                onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                if (gen == generation) onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
+            override fun onEndOfSpeech() {
+                if (gen != generation || manual || !heardWords) return
+                idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
+                scheduleSettle(gen, END_OF_SPEECH_SETTLE_MILLIS, bounded = true)
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) {
                 if (gen != generation) return
@@ -311,7 +355,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                     reportReady(true)
                     heardWords = true
                     transcript.receive(partial, endsUtterance = false)
-                    onPartial?.invoke(transcript.text.trim())
+                    if (emitPartialIfChanged() && !manual) {
+                        if (settleRunnable != null) scheduleSettle(gen, POST_PARTIAL_SETTLE_MILLIS, bounded = true)
+                        else resetIdleStop(gen)
+                    }
                 }
             }
             override fun onSegmentResults(segmentResults: Bundle) {
@@ -321,8 +368,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                     reportReady(true)
                     heardWords = true
                     transcript.receiveSegment(DictationFormatter.format(segment, words))
-                    onPartial?.invoke(transcript.text.trim())
-                    if (manualStopped) scheduleManualSettle(gen, POST_SEGMENT_SETTLE_MILLIS)
+                    emitPartialIfChanged()
+                    if (manualStopped) scheduleSettle(gen, POST_SEGMENT_SETTLE_MILLIS)
+                    else if (!manual) stopAndSettle(gen, POST_SEGMENT_SETTLE_MILLIS)
                 }
             }
             override fun onEndOfSegmentedSession() {
@@ -565,6 +613,10 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         const val MANUAL_RELEASE_TAIL_MILLIS = 300L
         const val MANUAL_SETTLE_MILLIS = 3_000L
         const val POST_SEGMENT_SETTLE_MILLIS = 400L
+        const val END_OF_SPEECH_SETTLE_MILLIS = 650L
+        const val POST_PARTIAL_SETTLE_MILLIS = 350L
+        const val MAX_SETTLE_MILLIS = 1_500L
+        const val PARTIAL_IDLE_STOP_MILLIS = 1_800L
         const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 2_200L
     }
 }

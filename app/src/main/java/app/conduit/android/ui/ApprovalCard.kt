@@ -23,6 +23,7 @@ import app.conduit.android.ui.theme.ConduitColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalStatus
@@ -56,6 +57,7 @@ fun ApprovalCard(
     approval: Approval,
     onChoice: (String) -> Unit,
     modifier: Modifier = Modifier,
+    bodyMaxHeight: Dp = 160.dp,
 ) {
     Card(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -69,7 +71,7 @@ fun ApprovalCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 160.dp)
+                            .heightIn(max = bodyMaxHeight)
                             .verticalScroll(rememberScrollState())
                             .padding(top = 4.dp),
                     ) {
@@ -82,7 +84,7 @@ fun ApprovalCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 160.dp)
+                            .heightIn(max = bodyMaxHeight)
                             .verticalScroll(rememberScrollState())
                             .padding(top = 4.dp),
                     ) {

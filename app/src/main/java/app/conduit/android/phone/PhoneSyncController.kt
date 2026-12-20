@@ -80,13 +80,13 @@ class PhoneSyncController(
     )
 
     val calendarSource = CalendarContractPhoneSource(context, remindersSource)
-    val alarmSource = AndroidPhoneAlarmSource(context, storage)
+    val alarmSource = AndroidPhoneAlarmSource(context, storage, isForeground = isForeground)
     val statusSource = AndroidPhoneStatusSource(context)
     val focusStore = PhoneFocusStore(context, storage, now)
     val contactsSource = AndroidContactsPhoneSource(context)
     val shortcutRunner = AndroidShortcutRunner(context = context, isForeground = isForeground)
 
-    private var exactAlarmWasAuthorized = alarmSource.authorized
+    private var exactAlarmWasAuthorized = alarmSource.canScheduleExactAlarms
 
     private val deletionMutex = Mutex()
     private val pendingDeletionsLock = Any()
@@ -139,6 +139,7 @@ class PhoneSyncController(
 
     val prompts: StateFlow<List<PhoneChangePrompt>> get() = engine.prompts
     val autoAdded: StateFlow<PhoneAutoAdded?> get() = engine.autoAdded
+    val changeError: StateFlow<PhoneChangeFailure?> get() = engine.changeError
     val preferences: StateFlow<PhoneSyncPreferences> get() = engine.preferences
     val sharingSession: Int get() = engine.sharingSession
 
@@ -182,7 +183,7 @@ class PhoneSyncController(
         focus = focusStore.currentSnapshot(),
         manualFocus = focusStore.manualSnapshot(),
         systemDndActive = focusStore.isSystemDndActive(),
-        canScheduleExactAlarms = alarmSource.authorized,
+        canScheduleExactAlarms = alarmSource.canScheduleExactAlarms,
     )
 
     private fun syncUi(reloadCalendars: Boolean = false) {
@@ -192,7 +193,7 @@ class PhoneSyncController(
     }
 
     fun refreshUiState() {
-        val nowAuthorized = alarmSource.authorized
+        val nowAuthorized = alarmSource.canScheduleExactAlarms
         if (nowAuthorized && !exactAlarmWasAuthorized) alarmSource.rescheduleAll(now())
         exactAlarmWasAuthorized = nowAuthorized
         syncUi(reloadCalendars = true)
@@ -393,6 +394,7 @@ class PhoneSyncController(
     }
 
     fun dismissAutoAdded(added: PhoneAutoAdded? = null) = engine.dismissAutoAdded(added)
+    fun dismissChangeError(error: PhoneChangeFailure? = null) = engine.dismissChangeError(error)
 
     suspend fun applyPulseApproval(changeId: String, kind: PhoneChange.Kind, sharing: Int): PhoneSyncOutcome {
         engine.approveFromCard(changeId, kind, sharing)
@@ -433,7 +435,8 @@ class PhoneSyncController(
         }
     }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }
-    fun checkPendingChanges() { if (engine.preferences.value.takesChanges) launchSync(PhoneSyncReason.ASSISTANT_CHECK) }
+    suspend fun checkPendingChanges(): PhoneSyncOutcome =
+        if (engine.preferences.value.takesChanges) runSync(PhoneSyncReason.ASSISTANT_CHECK) else PhoneSyncOutcome.Off
     fun syncNow() { if (!isLocked()) launchSync(PhoneSyncReason.MANUAL, requireOn = false, reloadCalendars = true) }
 
     private fun launchSync(reason: PhoneSyncReason, requireOn: Boolean = true, reloadCalendars: Boolean = false) {
@@ -443,7 +446,8 @@ class PhoneSyncController(
 
     suspend fun runSync(reason: PhoneSyncReason): PhoneSyncOutcome {
         if (isLocked()) return PhoneSyncOutcome.Unfinished
-        finishPendingDeletions()
+        val isAssistantCheck = reason == PhoneSyncReason.ASSISTANT_CHECK
+        if (!isAssistantCheck) finishPendingDeletions()
         val prefs = engine.preferences.value
         val bound = prefs.destination
         if (!prefs.isOn || bound == null) return PhoneSyncOutcome.Off
@@ -460,7 +464,7 @@ class PhoneSyncController(
         if (reason in ROUTINE_REASONS && lastAttempt != null && (now() - lastAttempt) in 0 until ROUTINE_SPACING_MS) {
             return PhoneSyncOutcome.Unfinished
         }
-        return engine.sync()
+        return engine.sync(waitForLock = !isAssistantCheck)
     }
 
     suspend fun finishPendingDeletions() {

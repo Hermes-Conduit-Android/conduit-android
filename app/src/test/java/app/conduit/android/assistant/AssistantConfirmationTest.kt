@@ -73,5 +73,16 @@ class AssistantConfirmationTest {
         assertNull(parseApprovalConfirmation("Always", restricted))
         assertNull(parseApprovalConfirmation("This session", restricted))
         assertEquals("deny", parseApprovalConfirmation("Deny", restricted))
+
+        val persistentOnly = approval(choices = listOf("always", "deny"))
+        assertNull(parseApprovalConfirmation("Yes", persistentOnly))
+        assertNull(parseApprovalConfirmation("ok", persistentOnly))
+        assertEquals("always", parseApprovalConfirmation("Always", persistentOnly))
+        assertEquals("deny", parseApprovalConfirmation("Deny", persistentOnly))
+
+        val sessionOnly = approval(choices = listOf("session", "deny"))
+        assertNull(parseApprovalConfirmation("Yes", sessionOnly))
+        assertEquals("session", parseApprovalConfirmation("This session", sessionOnly))
+        assertEquals("deny", parseApprovalConfirmation("No", sessionOnly))
     }
 }
