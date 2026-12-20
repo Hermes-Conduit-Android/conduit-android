@@ -1856,6 +1856,50 @@ class ConnectionTest {
         assertEquals("req-fixed-1", firstParams["submission_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("req-fixed-1", retryParams["submission_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("conduit-chan", retryParams["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("stored1", conn.durableIdFor("live-new"))
+        assertTrue(conn.sessionAliases("live-old").contains("live-new"))
+    }
+
+    @Test
+    fun `a subscription recovery preserves the original default profile across a concurrent switchProfile`() = runBlocking {
+        val submits = java.util.concurrent.atomic.AtomicInteger(0)
+        val submitReceived = CompletableDeferred<String>()
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "prompt.submit" -> {
+                    if (submits.incrementAndGet() == 1) {
+                        submitReceived.complete(id.toString())
+                        null
+                    } else {
+                        """{"jsonrpc":"2.0","id":$id,"result":{"status":"queued","execution_generation":4}}"""
+                    }
+                }
+                "session.resume" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live1","resumed":"stored1","running":false,"subscription_id":"sub-1"}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        val sendJob = async { conn.send("stored1", "hello", submissionId = "req-default-switch") }
+        val firstId = withTimeout(5_000) { submitReceived.await() }
+        // Switch active profile on the same open socket while the default-profile submit is in flight.
+        conn.switchProfile(tokenCreds().copy(profile = "work"))
+        listener.socket!!.send(
+            """{"jsonrpc":"2.0","id":$firstId,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}""",
+        )
+        withTimeout(5_000) { sendJob.await() }
+
+        val resumeParams = listener.jsonFrames
+            .first { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" }["params"]!!.jsonObject
+        val retryParams = listener.jsonFrames
+            .last { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }["params"]!!.jsonObject
+        assertEquals("default", resumeParams["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("default", retryParams["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("req-default-switch", retryParams["submission_id"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test

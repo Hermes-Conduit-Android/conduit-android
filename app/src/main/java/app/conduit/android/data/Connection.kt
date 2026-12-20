@@ -1558,6 +1558,8 @@ class Connection(
         voiceTurn: Boolean = false,
     ): JsonElement {
         val live = liveIdFor(id)
+        val (stored, recordedProfile) = resumeTarget(id, profile)
+        val effectiveProfile = recordedProfile ?: profileName()
         val submitId = submissionId?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val params = buildJsonObject {
             put("session_id", live)
@@ -1597,11 +1599,15 @@ class Connection(
                 // same socket generation, confirm the subscription, then retry
                 // once with the same submission_id (#370).
                 val resumeGen = expectedGeneration ?: socket.openedGeneration.takeIf { it >= 0 }
-                val resumed = resumeForSubscription(id, profile, expectedGeneration = resumeGen) ?: throw error
+                val resumed = resumeForSubscription(stored, effectiveProfile, expectedGeneration = resumeGen)
+                    ?: throw error
                 val retryLive = resumed.ids.live?.takeIf { it.isNotBlank() } ?: live
-                val retryParams = if (retryLive == live) params else {
-                    JsonObject(params + ("session_id" to JsonPrimitive(retryLive)))
-                }
+                val retryParams = JsonObject(
+                    params + mapOf(
+                        "session_id" to JsonPrimitive(retryLive),
+                        "profile" to JsonPrimitive(effectiveProfile),
+                    ),
+                )
                 val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
@@ -3498,8 +3504,12 @@ class Connection(
     // ------------------------------------------------------------------
 
     private fun registerChat(ids: ChatIds) {
+        val previousLive = knownChats[ids.stored]?.live?.takeIf { it.isNotBlank() }
         knownChats[ids.stored] = ids
         ids.live?.let { knownChats[it] = ids }
+        if (previousLive != null && previousLive != ids.live) {
+            knownChats[previousLive] = ids
+        }
     }
 
     /**
@@ -3589,13 +3599,12 @@ class Connection(
      * `subscription_id`, so the caller propagates the original refusal.
      */
     private suspend fun resumeForSubscription(
-        id: String,
-        profile: String?,
+        stored: String,
+        profile: String,
         expectedGeneration: Int?,
     ): Resumed? {
-        val (stored, targetProfile) = resumeTarget(id, profile)
         return try {
-            resume(stored, targetProfile, expectedGeneration = expectedGeneration)
+            resume(stored, profile, expectedGeneration = expectedGeneration)
                 .takeIf { !it.subscriptionId.isNullOrBlank() }
         } catch (t: Throwable) {
             if (t is CancellationException || t is RpcSocketClosedException) throw t

@@ -3057,7 +3057,14 @@ class ChatViewModel(
      * (`[SILENT]` / `NO_REPLY`) settled a hidden turn.
      */
     private fun applyStreamEvent(event: StreamEvent) {
-        val forThisChat = event.sessionId.isNotEmpty() && (event.sessionId == ids.live || event.sessionId == ids.stored)
+        val aliasMatched = event.sessionId.isNotEmpty() &&
+            ids.stored.isNotBlank() &&
+            connection.durableIdFor(event.sessionId) == ids.stored
+        if (aliasMatched && event.sessionId != ids.live && event.sessionId != ids.stored) {
+            applyResolvedIds(ChatIds(live = event.sessionId, stored = ids.stored))
+        }
+        val forThisChat = event.sessionId.isNotEmpty() &&
+            (event.sessionId == ids.live || event.sessionId == ids.stored || aliasMatched)
         if (forThisChat) noteDiagHostEvent()
         if (event is StreamEvent.Notice) return applyNotice(event)
         if (event is StreamEvent.NoticeClear) return applyNoticeClear(event)
