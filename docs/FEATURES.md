@@ -813,6 +813,15 @@ conversation** on, it opens a new chat instead. On Android 13+, wake
 listening uses segmented speech sessions (`SpeechRecognizerProfile.Wake`,
 25 s) and holds earcon suppression until wake listening stops, proactively
 ending each segment just before expiry so restart chimes stay muted.
+Matching iOS's default policy, wake listening waits while other media or
+game audio is playing and resumes when playback stops (with no settings
+override yet). Wake listening also yields when Conduit loses foreground
+focus (activity pause, or losing top-resumed status in Android 10+
+split-screen/multi-window). While Conduit remains the focused foreground
+window (for example pressing Play via a Bluetooth headset or hardware media
+controls), Android does not provide a public API for an app to intercept
+another app's audio-focus request before playback starts, so an armed wake
+session can still interrupt media started that way.
 
 Queued voice launches from the Talk shortcut, widget, or wake phrase stay
 fresh for 30 seconds (matching iOS's external launch window) and check the

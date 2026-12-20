@@ -3,8 +3,12 @@ package app.conduit.android.voice
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -36,6 +40,62 @@ private fun SpeechRecognizer.asWakeRecognizer(): WakeRecognizer = object : WakeR
     override fun destroy() = this@asWakeRecognizer.destroy()
 }
 
+/** Minimal seam over Android playback callbacks so [WakeController] other-audio gating unit-tests cleanly. */
+internal interface OtherAudioMonitor {
+    fun isPlaying(): Boolean
+    /** Starts reporting media-playback changes; returns true if monitoring is active. */
+    fun start(handler: Handler, onChanged: (Boolean) -> Unit): Boolean
+    fun stop()
+}
+
+private class AndroidOtherAudioMonitor(context: Context) : OtherAudioMonitor {
+    private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var callback: AudioManager.AudioPlaybackCallback? = null
+
+    override fun isPlaying(): Boolean {
+        val manager = audioManager ?: return false
+        return runCatching { hasMediaPlayback(manager.activePlaybackConfigurations) }.getOrDefault(false)
+    }
+
+    override fun start(handler: Handler, onChanged: (Boolean) -> Unit): Boolean {
+        if (callback != null) return true
+        val manager = audioManager ?: return false
+        val cb = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+                onChanged(hasMediaPlayback(configs))
+            }
+        }
+        callback = cb
+        return runCatching { manager.registerAudioPlaybackCallback(cb, handler) }
+            .onFailure {
+                runCatching { manager.unregisterAudioPlaybackCallback(cb) }
+                callback = null
+            }
+            .isSuccess
+    }
+
+    override fun stop() {
+        val cb = callback ?: return
+        callback = null
+        runCatching { audioManager?.unregisterAudioPlaybackCallback(cb) }
+    }
+}
+
+/**
+ * True when any active playback configuration represents media or game audio.
+ * Public [AudioPlaybackConfiguration] omits `clientUid`, so app-owned or
+ * recognizer-owned `USAGE_MEDIA` audio (including muted active streams) cannot
+ * be excluded here; verify on device whether any target recognizer emits a
+ * `USAGE_MEDIA` earcon.
+ */
+internal fun hasMediaPlayback(configs: List<AudioPlaybackConfiguration>): Boolean =
+    configs.any { config ->
+        when (config.audioAttributes?.usage) {
+            AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME -> true
+            else -> false
+        }
+    }
+
 /**
  * Foreground wake phrase listening (iOS `AppleSpeechWakeWordService` and
  * `AppState+WakePhrase`, issue #174): while Conduit is on screen and this
@@ -48,9 +108,15 @@ private fun SpeechRecognizer.asWakeRecognizer(): WakeRecognizer = object : WakeR
  * Port notes: the recognizer is Android's [SpeechRecognizer] (on the phone when
  * it has an on-device model; iOS insists on that, Android can't always), and
  * its cycle is short, so the loop restarts it as iOS' does every 30 s. Some
- * Android recognizers play a start tone. One language: the phone's; iOS'
- * per-script recognizers (`WakeSpeechLocale`) and the CarPlay and
- * other-audio switches have no counterpart here yet.
+ * Android recognizers play a start tone. Eligibility tracks resumed/top-resumed
+ * activity state so wake yields in split-screen/multi-window when another app
+ * takes focus, and defers while other media or game audio plays (matching iOS's
+ * default policy, with no settings override yet). While Conduit remains the
+ * focused top-resumed window (for example pressing Play on a Bluetooth headset
+ * or hardware media controls), standard Android apps cannot intercept another
+ * app's audio focus request before playback starts. One language: the phone's;
+ * iOS' per-script recognizers (`WakeSpeechLocale`) and the CarPlay switch have
+ * no counterpart here yet.
  * **Not built or run:** see the PR.
  */
 class WakeController internal constructor(
@@ -66,6 +132,7 @@ class WakeController internal constructor(
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false))
     },
+    private val otherAudio: OtherAudioMonitor = AndroidOtherAudioMonitor(app),
 ) {
     constructor(app: Application, prefs: VoicePrefs, profile: () -> String) :
         this(app, prefs, profile, SpeechCueSuppressor.forContext(app))
@@ -76,8 +143,13 @@ class WakeController internal constructor(
     /** One value per detection: whether the phrase starts a new conversation. */
     val detections: SharedFlow<Boolean> = _detections.asSharedFlow()
 
-    private var started = 0
+    private var resumed = 0
+    private var topResumed = false
     private var held = 0
+    private var monitoringOtherAudio = false
+    private var monitorEpoch = 0L
+    private var lastMediaPlaying: Boolean? = null
+    private var teardownTailUntilMs = 0L
     private var recognizer: WakeRecognizer? = null
     private var generation = 0L
     private var failures = 0
@@ -98,13 +170,30 @@ class WakeController internal constructor(
         get() = held > 0
         set(value) { held = if (value) 1 else 0; refresh() }
 
+    /** Called by foreground activities on Android 10+ when multi-resume focus changes. */
+    fun onTopResumedChanged(isTopResumed: Boolean) {
+        if (topResumed == isTopResumed) return
+        topResumed = isTopResumed
+        refresh()
+    }
+
     init {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) { started++; refresh() }
-            override fun onActivityStopped(activity: Activity) { started = (started - 1).coerceAtLeast(0); refresh() }
+            override fun onActivityResumed(activity: Activity) {
+                resumed++
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !activity.isInMultiWindowMode) {
+                    topResumed = true
+                }
+                refresh()
+            }
+            override fun onActivityPaused(activity: Activity) {
+                resumed = (resumed - 1).coerceAtLeast(0)
+                if (resumed == 0) topResumed = false
+                refresh()
+            }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
@@ -112,16 +201,47 @@ class WakeController internal constructor(
 
     private fun phrases(): List<String> = prefs.wakePhrases(profile()).filter(WakePhraseMatcher::isUsable)
 
-    private fun shouldListen(): Boolean =
-        started > 0 && held == 0 && phrases().isNotEmpty() &&
+    private fun canListenIgnoringOtherAudio(): Boolean =
+        resumed > 0 && topResumed && held == 0 && phrases().isNotEmpty() &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             recognitionAvailable()
+
+    private fun shouldListen(): Boolean =
+        canListenIgnoringOtherAudio() && !otherAudio.isPlaying()
 
     /** Starts or stops listening to match what should be happening now. */
     fun refresh() {
         handler.post {
-            if (!shouldListen()) {
-                end()
+            if (!canListenIgnoringOtherAudio()) {
+                monitorEpoch++
+                monitoringOtherAudio = false
+                lastMediaPlaying = null
+                otherAudio.stop()
+                if (recognizer != null || restartRunnable != null || !restorePending) end()
+                return@post
+            }
+            if (!monitoringOtherAudio) {
+                val epoch = ++monitorEpoch
+                monitoringOtherAudio = otherAudio.start(handler) { playing ->
+                    handler.post {
+                        if (!monitoringOtherAudio || epoch != monitorEpoch || lastMediaPlaying == playing) return@post
+                        lastMediaPlaying = playing
+                        if (playing) {
+                            if (recognizer != null || restartRunnable != null) end()
+                        } else if (canListenIgnoringOtherAudio() && recognizer == null && restartRunnable == null) {
+                            if (otherAudio.isPlaying()) {
+                                lastMediaPlaying = true
+                            } else {
+                                begin()
+                            }
+                        }
+                    }
+                }
+            }
+            val playingNow = otherAudio.isPlaying()
+            lastMediaPlaying = playingNow
+            if (playingNow) {
+                if (recognizer != null || restartRunnable != null) end()
             } else if (recognizer == null && restartRunnable == null) {
                 begin()
             }
@@ -139,6 +259,7 @@ class WakeController internal constructor(
 
     private fun restoreNow() {
         suppressedAtMs = null
+        teardownTailUntilMs = 0L
         cueSuppressor.restore()
     }
 
@@ -156,6 +277,7 @@ class WakeController internal constructor(
         val current = recognizer ?: return
         if (suppressStopChime) suppressNow()
         recognizer = null
+        teardownTailUntilMs = SystemClock.elapsedRealtime() + CHIME_TAIL_MILLIS
         current.setRecognitionListener(null)
         runCatching { current.cancel() }
         runCatching { current.destroy() }
@@ -181,10 +303,13 @@ class WakeController internal constructor(
         failures = 0
         val hadRecognizer = recognizer != null
         teardownRecognizer(suppressStopChime = hadRecognizer)
-        if (hadRecognizer || restorePending) {
-            scheduleAudioRestore(CHIME_TAIL_MILLIS)
-        } else {
-            restoreNow()
+        when {
+            hadRecognizer -> scheduleAudioRestore(CHIME_TAIL_MILLIS)
+            restorePending -> Unit // Preserve the already-scheduled restoration deadline.
+            else -> {
+                val remainingTail = teardownTailUntilMs - SystemClock.elapsedRealtime()
+                if (remainingTail > 0L) scheduleAudioRestore(remainingTail) else restoreNow()
+            }
         }
     }
 
