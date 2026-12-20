@@ -199,6 +199,12 @@ class ConduitApp : Application() {
         }
     }
 
+    /** Keeps [app.conduit.android.health.HealthSyncJobService] armed while signed in, unlocked, and allowed. */
+    fun syncHealthSchedule() {
+        val active = credentialStore.load() != null && !appLock.locked.value && healthController.canScheduleBackgroundSync()
+        if (active) app.conduit.android.health.HealthSyncJobService.schedule(this) else app.conduit.android.health.HealthSyncJobService.cancel(this)
+    }
+
     /** App-scoped store for `GET /api/plugins/conduit_push/waiting` items (approvals, questions, workstreams). */
     val needsYouStore: NeedsYouStore = NeedsYouStore()
 
@@ -410,6 +416,7 @@ class ConduitApp : Application() {
         app.conduit.android.health.HealthController(
             context = this, scope = appScope, request = sharingRequest,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
+            onScheduleChanged = { syncHealthSchedule() },
         )
     }
 
@@ -900,6 +907,7 @@ class ConduitApp : Application() {
             ThingLookupBus.consume()
             phoneSyncController.onSignedOut()
             syncOutboxSchedule()
+            syncHealthSchedule()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
@@ -910,6 +918,7 @@ class ConduitApp : Application() {
         }
         connection.onSignedIn = {
             syncOutboxSchedule()
+            syncHealthSchedule()
             if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
         }
         connection.onDashboardChanged = {
@@ -978,11 +987,13 @@ class ConduitApp : Application() {
             }
         }
         syncOutboxSchedule()
+        syncHealthSchedule()
         appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
                 syncOutboxSchedule()
+                syncHealthSchedule()
                 if (!locked) outboxDrainController.drainNow()
                 liveTurnController.onForegroundChanged(isMainAppInForeground())
             }

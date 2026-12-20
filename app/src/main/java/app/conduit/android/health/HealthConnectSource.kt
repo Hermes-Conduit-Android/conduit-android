@@ -277,8 +277,8 @@ class HealthConnectSource(context: Context) : HealthDataSource {
             else -> "other"
         }
 
-        /** The read permissions sharing [categories] needs, plus long history and the sleep and workout streams. */
-        fun permissionsFor(categories: Set<HealthCategory>): Set<String> {
+        /** The read permissions sharing [categories] needs, plus history and optionally background read access. */
+        fun permissionsFor(categories: Set<HealthCategory>, includeBackground: Boolean = false): Set<String> {
             val types = LinkedHashSet<KClass<out Record>>()
             for (category in categories) {
                 if (category == HealthCategory.SLEEP) types.add(SleepSessionRecord::class)
@@ -288,6 +288,7 @@ class HealthConnectSource(context: Context) : HealthDataSource {
             val perms = types.map { androidx.health.connect.client.permission.HealthPermission.getReadPermission(it) }.toMutableSet()
             // Older than 30 days before the grant needs the history permission.
             perms.add(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+            if (includeBackground) perms.add(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
             return perms
         }
 

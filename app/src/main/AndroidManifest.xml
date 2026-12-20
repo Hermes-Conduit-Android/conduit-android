@@ -70,6 +70,7 @@
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
     <!-- The composer's Camera item: the system camera app, where there is one. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -374,6 +375,12 @@
         <!-- Persisted encrypted outbox background drainer (JobScheduler, API 26+). -->
         <service
             android:name=".push.OutboxDrainJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Health Connect periodic background sync (JobScheduler, API 26+). -->
+        <service
+            android:name=".health.HealthSyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

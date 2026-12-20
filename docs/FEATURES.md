@@ -995,9 +995,11 @@ groups Android can actually send. **History** depth is 30 days (default),
 sends recent windows and events (sleep stages, workouts) incrementally.
 
 Sync runs when Conduit opens (and on demand from Settings), at most once
-every 15 minutes unless forced. There is no background worker, so health
-data does not move while the app stays closed. Data goes only to the
-dashboard and profile you bound it to when you turned sharing on; if
+every 15 minutes unless forced. When Health Connect's background access
+permission is supported and granted, a periodic `JobScheduler` job
+(`HealthSyncJobService`) also syncs roughly every 15 minutes while Conduit is
+closed (skipped while signed out or while App Lock is locked). Data goes only
+to the dashboard and profile you bound it to when you turned sharing on; if
 another dashboard is signed in, nothing is sent. Turning sharing off can
 delete this phone's data on the host first.
 
