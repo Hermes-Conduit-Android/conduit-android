@@ -733,6 +733,18 @@ class ChatViewModel(
         }
     }
 
+    private var completedReply: Pair<String, ChatMessage>? = null
+
+    internal fun replyVisible(reply: ChatMessage) {
+        val current = _source.value
+        if (!onScreen || current.busy || current.streaming || completedReply != (ids.stored to reply) ||
+            reply != current.messages.lastOrNull() || heldKey in Compressions.running.value ||
+            activeProfile != cacheProfile || connection.savedCredentials()?.baseUrl != cacheDashboard
+        ) return
+        completedReply = null
+        markOpenedRead()
+    }
+
     /** `PATCH /api/sessions/{id} {unread:false}`, ignored when the host refuses it. */
     private fun markOpenedRead() {
         val stored = ids.stored.takeIf { it.isNotBlank() } ?: return
@@ -3235,6 +3247,7 @@ class ChatViewModel(
         if (filtered.isEmpty()) return
         var next = _source.value
         for (released in filtered) {
+            val previous = next
             next = when (released) {
                 is StreamEvent.InputPromptRequest -> ChatReducer.upsertInputPrompt(
                     next, released.activity.copy(profile = activeProfile), activeSubmissions = inFlightInputPrompts.keys,
@@ -3259,6 +3272,12 @@ class ChatViewModel(
             }
             if (released is StreamEvent.MessageComplete) {
                 val tail = next.messages.lastOrNull()
+                completedReply = when {
+                    source !is ChatSource.Stored || tail?.role != Role.Assistant || tail.text.isBlank() ||
+                        released.status == "interrupted" || released.status == "error" -> null
+                    previous.streaming || tail != previous.messages.lastOrNull() -> ids.stored to tail
+                    else -> completedReply
+                }
                 if (tail != null &&
                     tail.role == Role.Assistant &&
                     tail.text.isEmpty() &&

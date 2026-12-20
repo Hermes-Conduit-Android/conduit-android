@@ -202,6 +202,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -971,6 +972,18 @@ fun ChatScreen(
                     last.index >= info.totalItemsCount - 1 &&
                     (last.offset + last.size - info.viewportEndOffset) <= nearBottomTolerance
             }
+        }
+    }
+
+    val reply = displayMessages.lastOrNull()
+    if (isLifecycleResumed && !isScreenCovered && !turnStreaming && reply?.role == Role.Assistant) {
+        LaunchedEffect(viewModel, reply) {
+            // Wait for the settled text to be laid out, even if it kept the streaming row's key.
+            androidx.compose.runtime.withFrameNanos { }
+            snapshotFlow {
+                !listState.canScrollForward && listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == reply.id
+            }.first { it }
+            viewModel.replyVisible(reply)
         }
     }
 
