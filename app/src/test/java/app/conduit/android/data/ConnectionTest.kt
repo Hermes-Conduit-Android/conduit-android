@@ -3066,6 +3066,89 @@ class ConnectionTest {
     }
 
     @Test
+    fun `widget session calls are fenced to the dashboard socket generation`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"s1","stored_session_id":"s1"}"""))
+        enqueueWs(ws)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+        val gen = conn.openSocketGeneration(baseUrl())!!
+
+        assertEquals("s1", conn.createSession(expectedGeneration = gen).live)
+        conn.sendPromptResult("s1", "hello", expectedGeneration = gen)
+        conn.renameSession("s1", "Widget", expectedGeneration = gen)
+        assertEquals(1, ws.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        // A stale generation is refused before anything is sent.
+        val before = ws.jsonFrames.size
+        val failed = runCatching { conn.createSession(expectedGeneration = gen + 1) }
+        assertTrue(failed.exceptionOrNull() is app.conduit.android.net.RpcSocketClosedException)
+        assertEquals(before, ws.jsonFrames.size)
+    }
+
+    @Test
+    fun `widget prompt stops when the dashboard switches while it waits for a connection`() = runBlocking {
+        val scopeA = baseUrl()
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            val wsB = FakeServer(respond = autoRespond("""{"session_id":"s1","stored_session_id":"s1"}"""))
+            serverB.enqueue(MockResponse().withWebSocketUpgrade(wsB))
+            val conn = connection(delays = { 10 })
+            // The widget lives on dashboard A; nothing is connected yet, so the prompt waits for a socket.
+            val result = async {
+                app.conduit.android.launch.AgentWidgetPrompt.runFull(conn, scopeA, "Make a widget", "default", "Widget", timeoutMs = 5_000) { true }
+            }
+            delay(50)
+            // The person signs in to dashboard B while the prompt is still waiting.
+            conn.signIn(Credentials(baseUrl = serverB.url("/").toString().trimEnd('/'), mode = AuthMode.Token("b"), profile = "default"))
+            assertNull(result.await())
+            // Dashboard B never received the widget's session or prompt.
+            val methods = wsB.jsonFrames.mapNotNull { it["method"]?.jsonPrimitive?.contentOrNull }
+            assertTrue(methods.none { it == "session.create" || it == "session.mutate" || it == "prompt.submit" })
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
+    @Test
+    fun `widget transcript reads stay on the saved dashboard after a switch`() = runBlocking {
+        val pathsA = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                pathsA += request.path.orEmpty()
+                return if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":[]}""")
+            }
+        }
+        val serverB = MockWebServer()
+        serverB.start()
+        try {
+            val pathsB = CopyOnWriteArrayList<String>()
+            serverB.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    pathsB += request.path.orEmpty()
+                    return if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    else MockResponse().setBody("""{"messages":[]}""")
+                }
+            }
+            val conn = connection(delays = { 10 })
+            conn.signIn(tokenCreds())
+            val scopeA = baseUrl()
+            conn.sessionMessages("s1", "ada", dashboardScope = scopeA)
+            assertTrue(pathsA.any { it.startsWith("/api/sessions/s1/messages") })
+
+            // After a switch to B, a transcript read pinned to A is refused instead of reaching B.
+            conn.signIn(Credentials(baseUrl = serverB.url("/").toString().trimEnd('/'), mode = AuthMode.Token("b"), profile = "default"))
+            pathsB.clear()
+            val failed = runCatching { conn.sessionMessages("s1", "ada", dashboardScope = scopeA) }
+            assertTrue(failed.exceptionOrNull() is app.conduit.android.net.RpcSocketClosedException)
+            assertTrue(pathsB.none { it.startsWith("/api/sessions/") })
+        } finally {
+            runCatching { serverB.shutdown() }
+        }
+    }
+
+    @Test
     fun `openSocketGeneration stays null while tentative sign-in to another dashboard is in flight`() = runBlocking {
         val wsA = FakeServer(respond = autoRespond())
         enqueueWs(wsA)

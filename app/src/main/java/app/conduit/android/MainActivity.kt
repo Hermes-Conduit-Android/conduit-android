@@ -17,6 +17,8 @@ import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AppShortcuts
+import app.conduit.android.launch.AgentWidgetOpenBus
+import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
@@ -194,6 +196,8 @@ class MainActivity : FragmentActivity() {
         ConduitSessionLink.parse(uri)?.let { SessionLinkBus.set(it) }
         // A bot's canonical chat (conduit://bot/<profile>), held until signed in.
         ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
+        // An agent-built widget's page (conduit://widget-agent/<id>).
+        AgentWidgetProvider.parseWidgetPageLink(uri)?.let { AgentWidgetOpenBus.set(it) }
         // The new-chat link (conduit://new, with optional ?profile=<name> kept local to the route).
         ConduitNewLink.parse(uri)?.let { newLink ->
             val scoped = newLink.profile

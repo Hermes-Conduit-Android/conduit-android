@@ -91,6 +91,8 @@ import app.conduit.android.ui.render.MarkdownSegment
 import app.conduit.android.ui.render.MathSegment
 import app.conduit.android.ui.render.MermaidSegment
 import app.conduit.android.ui.render.PreviewSegment
+import app.conduit.android.ui.render.WidgetSegment
+import app.conduit.android.ui.cards.AgentWidgetCard
 import app.conduit.android.ui.render.TableAlignment
 import app.conduit.android.ui.render.TextSegment
 import app.conduit.android.ui.render.splitMarkdown
@@ -248,6 +250,8 @@ fun MarkdownContent(
      * one selection covers the whole message instead of one block.
      */
     selectable: Boolean = true,
+    /** The message's id; keys each widget card so a re-created card finds its record. */
+    messageKey: String? = null,
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
@@ -256,7 +260,7 @@ fun MarkdownContent(
             modifier = colModifier,
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
-            segments.forEach { seg ->
+            segments.forEachIndexed { index, seg ->
                 RenderSegment(
                     seg = seg,
                     textColor = textColor,
@@ -273,6 +277,7 @@ fun MarkdownContent(
                     compact = compact,
                     mentionMembers = mentionMembers,
                     mentionColor = mentionColor,
+                    widgetKey = messageKey?.let { "$it:$index" },
                 )
             }
         }
@@ -298,6 +303,7 @@ private fun RenderSegment(
     compact: Boolean = false,
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
+    widgetKey: String? = null,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -446,6 +452,9 @@ private fun RenderSegment(
                     },
                 )
             }
+        }
+        is WidgetSegment -> {
+            AgentWidgetCard(seg.spec, cardKey = widgetKey)
         }
         is PreviewSegment -> {
             val written = seg.html

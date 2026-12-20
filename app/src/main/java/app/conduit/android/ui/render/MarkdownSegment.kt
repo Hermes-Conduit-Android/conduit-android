@@ -1,5 +1,7 @@
 package app.conduit.android.ui.render
 
+import app.conduit.android.data.AgentWidgetSpec
+
 /**
  * A piece of a Markdown document after splitting into renderable segments.
  * Pure data; no Android dependencies, so it is JVM-testable.
@@ -74,6 +76,24 @@ data class VideoSegment(
     val code: String get() = path
     val html: String get() = path
     val url: String get() = path
+}
+
+/**
+ * An agent-built home-screen widget spec (#365): a ```conduit-widget fence
+ * whose JSON parsed into a usable [AgentWidgetSpec]. Drawn as a card with
+ * "Add to home screen".
+ */
+data class WidgetSegment(
+    val spec: AgentWidgetSpec,
+    val json: String,
+) : MarkdownSegment {
+    override val raw: String get() = json
+    override val kind: String get() = "widget"
+    val content: String get() = json
+    val text: String get() = json
+    val code: String get() = json
+    val latex: String get() = json
+    val html: String get() = json
 }
 
 data class PreviewSegment(

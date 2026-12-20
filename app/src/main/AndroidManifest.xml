@@ -143,6 +143,7 @@
                 <data android:scheme="conduit" />
                 <data android:host="session" />
                 <data android:host="bot" />
+                <data android:host="widget-agent" />
             </intent-filter>
             <!-- Automation callback result: conduit://shortcut-result/{done|cancelled|failed}?token=...&result=... -->
             <intent-filter>
@@ -299,6 +300,25 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/launcher_widget_info" />
         </receiver>
+
+        <!-- Agent-built widgets (#365): each placement shows one widget the agent built in chat. -->
+        <receiver
+            android:name=".launch.AgentWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_agent_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agent_widget_info" />
+        </receiver>
+
+        <!-- Periodic binding refresh and one-shot button prompts for agent-built widgets. -->
+        <service
+            android:name=".launch.AgentWidgetJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Quick Settings tile: one tap opens Conduit on a new chat. -->
         <service

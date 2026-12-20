@@ -881,6 +881,7 @@ private fun GroupRoomScreen(
                         items(state.rows, key = { it.key }) { row ->
                             RoomMessage(
                                 row = row,
+                                roomKey = state.room.roomId,
                                 members = state.room.members,
                                 leadMemberId = leadMemberId,
                                 roster = roster,
@@ -1275,6 +1276,7 @@ private fun memberOf(row: GroupRow.Member, members: List<GroupMember>): GroupMem
 @Composable
 private fun RoomMessage(
     row: GroupRow,
+    roomKey: String,
     members: List<GroupMember>,
     leadMemberId: String?,
     pictures: BotPictureCache,
@@ -1326,6 +1328,7 @@ private fun RoomMessage(
                             usesAccentSurface = true,
                             textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
                             selectable = false,
+                            messageKey = "$roomKey:${row.key}",
                         )
                     }
                 }
@@ -1373,6 +1376,7 @@ private fun RoomMessage(
                                 textColor = ConduitColors.TextPrimary,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 selectable = false,
+                                messageKey = "$roomKey:${row.key}",
                             )
                         }
                     }

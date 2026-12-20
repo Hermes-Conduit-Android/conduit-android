@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/agent_input_hint"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="3dp"
+    android:layout_marginBottom="3dp"
+    android:background="@drawable/widget_button_background"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:padding="10dp"
+    android:textColor="#B3FFFFFF"
+    android:textSize="13sp" />

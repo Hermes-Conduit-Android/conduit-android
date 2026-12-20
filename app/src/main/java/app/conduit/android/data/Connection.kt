@@ -1370,13 +1370,13 @@ class Connection(
     }
 
     /** `session.create {"source": "desktop", "profile"?}` -> ChatIds(live = session_id, stored = stored_session_id). */
-    suspend fun createSession(profile: String? = null): ChatIds {
+    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null): ChatIds {
         val params = buildJsonObject {
             put("source", "desktop")
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }
-        val result = socket.call(METHOD_SESSION_CREATE, params)
+        val result = socket.call(METHOD_SESSION_CREATE, params, expectedGeneration = expectedGeneration)
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val stored = stringOf(obj["stored_session_id"]) ?: live ?: ""
@@ -1511,8 +1511,13 @@ class Connection(
      * `prompt.submit {session_id, text, profile?}` -> its gateway result object
      * (`status`, `admission_id`, `forwarded`, ...), for Send to Hermes.
      */
-    suspend fun sendPromptResult(id: String, text: String, profile: String? = null): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile) as? JsonObject
+    suspend fun sendPromptResult(
+        id: String,
+        text: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): JsonObject? =
+        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
@@ -2008,8 +2013,12 @@ class Connection(
      * authority has no `session.title` — the rename is a `session.mutate`
      * there (iOS `setSessionTitle`, HermesClient.swift:3822).
      */
-    suspend fun renameSession(sessionId: String, title: String, profile: String? = null): String =
-        setSessionTitle(sessionId, title, profile)
+    suspend fun renameSession(
+        sessionId: String,
+        title: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String = setSessionTitle(sessionId, title, profile, expectedGeneration)
 
     /**
      * The title write both shapes share (iOS `setSessionTitle`): the
@@ -2019,7 +2028,12 @@ class Connection(
      * owning profile when it isn't the socket's (a Bot Chat's eager title);
      * omitted, the socket's own profile scoping applies as before.
      */
-    private suspend fun setSessionTitle(sessionId: String, title: String, profile: String? = null): String {
+    private suspend fun setSessionTitle(
+        sessionId: String,
+        title: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String {
         if (!speaksSessionAuthority) {
             try {
                 val result = socket.call(
@@ -2030,6 +2044,7 @@ class Connection(
                         val named = profile?.trim()
                         if (!named.isNullOrEmpty()) put("profile", named)
                     },
+                    expectedGeneration = expectedGeneration,
                 )
                 return Parse.keptTitle(result) ?: title
             } catch (e: RpcError) {
@@ -2037,7 +2052,7 @@ class Connection(
                 // The authority has no `session.title`: fall through to the mutation.
             }
         }
-        val result = authorityMutateRename(sessionId, title, profile)
+        val result = authorityMutateRename(sessionId, title, profile, expectedGeneration)
         return Parse.keptTitle(result) ?: title
     }
 
@@ -2052,8 +2067,19 @@ class Connection(
      * rename. A rename fences no generation (iOS sends none for `rename`),
      * so a generation-only refusal retries on revision alone.
      */
-    private suspend fun authorityMutateRename(sessionId: String, title: String, profile: String?): JsonElement =
-        authorityMutation(sessionId, "rename", buildJsonObject { put("title", title) }, profile = profile)
+    private suspend fun authorityMutateRename(
+        sessionId: String,
+        title: String,
+        profile: String?,
+        expectedGeneration: Int? = null,
+    ): JsonElement =
+        authorityMutation(
+            sessionId,
+            "rename",
+            buildJsonObject { put("title", title) },
+            profile = profile,
+            expectedGeneration = expectedGeneration,
+        )
 
     /**
      * A `session.mutate` on the authority (iOS `authorityMutation`,
@@ -2071,6 +2097,7 @@ class Connection(
         profile: String? = null,
         timeoutMs: Long? = null,
         via: RpcSocket = socket,
+        expectedGeneration: Int? = null,
     ): JsonElement {
         fun params(): JsonObject = buildJsonObject {
             put("session_id", sessionId)
@@ -2083,8 +2110,8 @@ class Connection(
             if (!named.isNullOrEmpty()) put("profile", named)
         }
         suspend fun send(): JsonElement =
-            if (timeoutMs != null) via.call(METHOD_SESSION_MUTATE, params(), timeoutMs = timeoutMs)
-            else via.call(METHOD_SESSION_MUTATE, params())
+            if (timeoutMs != null) via.call(METHOD_SESSION_MUTATE, params(), timeoutMs = timeoutMs, expectedGeneration = expectedGeneration)
+            else via.call(METHOD_SESSION_MUTATE, params(), expectedGeneration = expectedGeneration)
         val result = try {
             send()
         } catch (e: RpcError) {
@@ -2924,12 +2951,27 @@ class Connection(
         sessionId: String,
         profile: String? = null,
         query: List<Pair<String, String>> = emptyList(),
+        dashboardScope: String? = null,
     ): JsonObject {
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8").replace("+", "%20")
         val params = query.toMutableList()
         val named = profile?.trim()
         if (!named.isNullOrEmpty() && named != DEFAULT_PROFILE) params += "profile" to named
-        return restClient().json("GET", "/api/sessions/$encoded/messages", params)
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
+        return http.json("GET", "/api/sessions/$encoded/messages", params)
+    }
+
+    /**
+     * The REST client for [dashboardScope]'s saved sign-in, or null when another
+     * dashboard is active. The client is built for that dashboard's base URL, so
+     * a switch after this returns still sends the request to the saved dashboard.
+     */
+    @Synchronized
+    private fun restClientFor(dashboardScope: String): DashboardHttp? {
+        val current = credentials ?: store.load() ?: return null
+        if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
+        return restClient()
     }
 
     /**

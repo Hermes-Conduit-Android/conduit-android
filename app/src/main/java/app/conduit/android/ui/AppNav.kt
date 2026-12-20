@@ -35,6 +35,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.launch.BotLinkBus
+import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
@@ -318,6 +319,16 @@ fun AppNav(
     // The home-screen widget, a launcher shortcut or a conduit://widget link
     // (iOS `WidgetLaunchCoordinator`): open, resume a chat, a new chat, or talk,
     // switching to the link's saved workspace when needed. Held until signed in.
+    // An agent-built widget's page, opened from its title or a conduit://widget-agent link.
+    val agentWidgetId by AgentWidgetOpenBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(agentWidgetId, currentRoute?.destination?.route) {
+        val id = agentWidgetId ?: return@LaunchedEffect
+        val route = currentRoute?.destination?.route
+        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        AgentWidgetOpenBus.consume()
+        nav.navigate("widget-agent/$id") { launchSingleTop = true }
+    }
+
     val launchLink by WidgetLaunchBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(launchLink, currentRoute?.destination?.route) {
         val link = launchLink ?: return@LaunchedEffect
@@ -974,6 +985,17 @@ fun AppNav(
             PhoneSettingsScreen(
                 onBack = { nav.popBackStack() },
                 pluginCapabilities = pluginCaps,
+            )
+        }
+
+        // --- One agent-built widget's page (#365): preview, edit in chat, permissions, delete ---
+        composable(
+            route = ROUTE_AGENT_WIDGET,
+            arguments = listOf(navArgument(ARG_WIDGET) { type = NavType.StringType }),
+        ) { entry ->
+            AgentWidgetScreen(
+                widgetId = entry.arguments?.getString(ARG_WIDGET).orEmpty(),
+                onBack = { nav.popBackStack() },
             )
         }
 
@@ -1915,6 +1937,8 @@ private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
 private const val ROUTE_INBOX = "inbox"
 private const val ROUTE_PHONE_SETTINGS = "phone-settings"
+private const val ARG_WIDGET = "widgetId"
+private const val ROUTE_AGENT_WIDGET = "widget-agent/{$ARG_WIDGET}"
 private const val ROUTE_CHAT_STORED = ChatStoredRoute.PATTERN
 private const val ROUTE_CHAT_NEW = "chat/new"
 private const val ARG_STORED = ChatStoredRoute.ARG_STORED
