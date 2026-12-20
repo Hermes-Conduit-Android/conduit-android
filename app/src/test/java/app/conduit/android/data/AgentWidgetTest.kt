@@ -164,4 +164,68 @@ class AgentWidgetTest {
         assertEquals(listOf("one"), AgentWidgetLogic.listItems(list, AgentWidgetState()))
         assertEquals(listOf("two"), AgentWidgetLogic.listItems(list, AgentWidgetState(items = mapOf("l" to listOf("two")))))
     }
+
+    @Test
+    fun rejectsDuplicateBlockIdsIncludingGeneratedOnes() {
+        assertNull(AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"text","id":"a","value":"1"},{"type":"text","id":"a","value":"2"}]}"""))
+        // The second block has no id, so it falls back to "b1", which the first already took.
+        assertNull(AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"text","id":"b1","value":"1"},{"type":"text","value":"2"}]}"""))
+    }
+
+    @Test
+    fun fromMarkdownIgnoresAWidgetFenceQuotedInsideAnotherFence() {
+        val quoted = "How to write one:\n\n````markdown\n```conduit-widget\n$specJson\n```\n````\n"
+        assertNull(AgentWidgetParse.fromMarkdown(quoted))
+        val other = """{"title":"Real","blocks":[{"type":"text","value":"v"}]}"""
+        assertEquals("Real", AgentWidgetParse.fromMarkdown(quoted + "\n```conduit-widget\n$other\n```")?.title)
+    }
+
+    @Test
+    fun anEditKeepsStateOnlyForUnchangedSources() {
+        val old = AgentWidgetParse.parse(specJson)!!
+        val state = AgentWidgetState(
+            values = mapOf("status" to "Up", "restart" to "Done"),
+            items = mapOf("digest" to listOf("a")),
+            counters = mapOf("water" to 7),
+        )
+        val edited = AgentWidgetParse.parse(
+            specJson.replace("Is the web app up? Reply with one line.", "Is the API up?")
+                .replace("\"prompt\": \"Restart the web app\"", "\"prompt\": \"Delete the database\""),
+        )!!
+        val kept = AgentWidgetLogic.carryState(old, edited, state)
+        assertNull(kept.values["status"])
+        assertNull(kept.values["restart"])
+        assertEquals(listOf("a"), kept.items["digest"])
+        assertEquals(7, kept.counters["water"])
+    }
+
+    @Test
+    fun widgetsOnlyTalkToTheirOwnDashboard() {
+        assertTrue(AgentWidgetLogic.ownsDashboard("dash-A", "DASH-a"))
+        assertFalse(AgentWidgetLogic.ownsDashboard("dash-A", "dash-B"))
+        assertFalse(AgentWidgetLogic.ownsDashboard("dash-A", null))
+        assertFalse(AgentWidgetLogic.ownsDashboard("", ""))
+    }
+
+    @Test
+    fun periodicSweepWaitsForEachWidgetsOwnInterval() {
+        val spec = AgentWidgetParse.parse(specJson)!!.copy(refreshMinutes = 60)
+        val now = 10_000_000L
+        assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(), now))
+        assertFalse(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 20 * 60_000L), now))
+        assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 59 * 60_000L), now))
+    }
+
+    @Test
+    fun actionKeyChangesWithThePrompt() {
+        val a = AgentWidgetAction.Prompt("Restart the web app", "Sure?")
+        assertEquals(AgentWidgetLogic.actionKey(a), AgentWidgetLogic.actionKey(a.copy()))
+        assertTrue(AgentWidgetLogic.actionKey(a) != AgentWidgetLogic.actionKey(a.copy(prompt = "Delete the database")))
+    }
+
+    @Test
+    fun repliesBecomeListItems() {
+        assertEquals(listOf("one", "two"), AgentWidgetLogic.asItems("- one\n\n• two\n"))
+        assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..20).joinToString("\n")).size)
+    }
 }

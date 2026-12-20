@@ -89,6 +89,7 @@ class AgentWidgetScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h860dp-xxhdpi")
     fun chatCard() {
         val cardSpec = AgentWidgetParse.parse(
             """{
@@ -129,7 +130,7 @@ class AgentWidgetScreenshotTest {
     @Test
     fun homeScreenWidget() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
-        AgentWidgetStore.updateState(context, record.id, state)
+        AgentWidgetStore.updateState(context, record.id) { state }
         val manager = AppWidgetManager.getInstance(context)
         val id = shadowOf(manager).createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         AgentWidgetStore.bind(context, id, record.id)
@@ -152,7 +153,7 @@ class AgentWidgetScreenshotTest {
     @Test
     fun widgetPage() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
-        AgentWidgetStore.updateState(context, record.id, state)
+        AgentWidgetStore.updateState(context, record.id) { state }
         composeRule.setContent {
             MaterialTheme(typography = ConduitTypography) {
                 AgentWidgetScreen(widgetId = record.id, onBack = {})

@@ -8,6 +8,8 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import app.conduit.android.R
+import app.conduit.android.data.AgentWidgetAction
+import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
@@ -111,7 +113,7 @@ class AgentWidgetProviderTest {
             putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
         }
         AgentWidgetProvider().onReceive(context, tap)
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, record.id, "restart"))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
         val view = inflate(appWidgetId)
         val values = mutableListOf<String>()
         fun collect(v: View) {
@@ -122,7 +124,70 @@ class AgentWidgetProviderTest {
         assertTrue(values.contains("Really?"))
         // The second tap consumes the arm and schedules the prompt job instead of arming again.
         AgentWidgetProvider().onReceive(context, tap)
-        assertFalse(AgentWidgetStore.isConfirmArmed(context, record.id, "restart"))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+    }
+
+    private fun confirmKey(widgetId: String, prompt: String = "Restart"): String =
+        AgentWidgetStore.confirmKey(appWidgetId, widgetId, "restart", AgentWidgetAction.Prompt(prompt, "Really?"))
+
+    private fun buttonTap(widgetId: String, placement: Int = appWidgetId) =
+        Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, placement)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, widgetId)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "restart")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
+        }
+
+    @Test
+    fun anEditedPromptNeedsItsOwnFirstTap() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AgentWidgetProvider().onReceive(context, buttonTap(record.id))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        val edited = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("\"Restart\",\"confirm\"", "\"Wipe the disk\",\"confirm\""))!!
+        AgentWidgetStore.updateSpec(context, record.id, edited)
+        // The old arm doesn't cover the new prompt: this tap arms it instead of running it.
+        AgentWidgetProvider().onReceive(context, buttonTap(record.id))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id, "Wipe the disk")))
+    }
+
+    @Test
+    fun aTapFromADisplacedPlacementDoesNothing() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val other = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(context))
+            .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        AgentWidgetStore.bind(context, other, record.id)
+        AgentWidgetProvider().onReceive(context, buttonTap(record.id, placement = appWidgetId))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+    }
+
+    @Test
+    fun aSpecNamingAnotherDashboardsWidgetBecomesANewWidget() {
+        val mine = AgentWidgetStore.createOrUpdate(context, spec, "dash-A", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, mine.id)
+        val theirs = AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Hijack"), "dash-B", "ada")
+        assertTrue(mine.id != theirs.id)
+        assertEquals("Water", AgentWidgetStore.get(context, mine.id)!!.spec.title)
+        assertEquals(appWidgetId, AgentWidgetStore.get(context, mine.id)!!.appWidgetId)
+        assertNull(theirs.appWidgetId)
+    }
+
+    @Test
+    fun callReservationsAreStoredBeforeTheCall() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        repeat(AgentWidgetLogic.DAILY_CALL_CAP) { assertTrue(AgentWidgetStore.reserveCall(context, record.id, "2026-12-20")) }
+        assertFalse(AgentWidgetStore.reserveCall(context, record.id, "2026-12-20"))
+        assertEquals(AgentWidgetLogic.DAILY_CALL_CAP, AgentWidgetStore.get(context, record.id)!!.state.callsToday)
+    }
+
+    @Test
+    fun pinCallbackBindsTheCardsWidgetNotTheNewest() {
+        val older = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.createOrUpdate(context, spec.copy(id = null, title = "Newer"), "dash", "ada", now = System.currentTimeMillis() + 1000)
+        AgentWidgetStore.setPendingPin(context, older.id)
+        assertEquals(older.id, AgentWidgetStore.bindUnplaced(context, appWidgetId)?.id)
     }
 
     @Test

@@ -272,15 +272,22 @@ minutes (JobScheduler), and runs its buttons without opening the app.
 Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
 page to type to the agent). Bindings: `prompt` (one-shot session to the
 agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
-`url` (approved http/https URL), `local`. Actions: `prompt` (with optional
-`confirm` for a second tap), `refresh`, `open`.
+`url` (an http/https URL listed on the card before you add it; fetched
+without dashboard credentials or redirects, first 4 KB only), `local`.
+Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
+`open`.
 
 Each widget has a page (tap its title on the widget, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`), the permissions it uses,
-and Delete. Guardrails: at most 30 agent calls per widget per day;
-destructive buttons ask for a second tap; App Lock hides the content until
-unlocked; counters and lists stay on the phone. The generic **Agent widget**
+and Delete. Guardrails: at most 30 agent calls per widget per day
+(refreshes, button prompts and edits all count, and each is counted before
+it is sent); a button with a `confirm` field needs a second tap within 15 s,
+and editing its prompt resets that; a widget only talks to the dashboard it
+was saved on (after a switch it waits, and its page says so); App Lock hides
+everything the agent wrote, title included, until unlocked; counters and
+lists stay on the phone. Only widgets on the home screen refresh in the
+background, each on its own `refresh_minutes`. The generic **Agent widget**
 entry in the launcher's widget picker binds to the newest unplaced widget.
 
 Log to Hermes is available to Android automations through the sealed inbox

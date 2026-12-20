@@ -6,30 +6,39 @@ import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
-import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
-import kotlinx.coroutines.Dispatchers
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /**
  * One-shot prompts for agent-built widgets: a fresh session on the signed-in
  * dashboard, the prompt sent, and the reply read back from the saved
  * transcript (the same route Send to Hermes uses). The session stays in the
  * chat list, titled by the widget, so the user can see what the widget asked.
+ *
+ * Callers check [AgentWidgetLogic.ownsDashboard] and reserve the call
+ * ([AgentWidgetStore.reserveCall]) first; this only talks to the server.
  */
 object AgentWidgetPrompt {
     private const val CONNECT_TIMEOUT_MS = 15_000L
@@ -60,15 +69,28 @@ object AgentWidgetPrompt {
         }
         val ids = try {
             connection.createSession(scope)
-        } catch (e: TimeoutCancellationException) {
-            return null
+        } catch (_: TimeoutCancellationException) {
+            return null // the RPC's own timeout, not our cancellation
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return null
         }
         val live = ids.live?.ifBlank { null } ?: return null
-        runCatching { connection.renameSession(live, title.take(60), scope) }
+        try {
+            connection.renameSession(live, title.take(60), scope)
+        } catch (_: TimeoutCancellationException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // An untitled session still works.
+        }
         try {
             connection.sendPromptResult(live, prompt, scope)
+        } catch (_: TimeoutCancellationException) {
+            return null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return null
         }
@@ -89,6 +111,10 @@ object AgentWidgetPrompt {
                 profile,
                 listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
             )
+        } catch (_: TimeoutCancellationException) {
+            return null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return null
         }
@@ -100,28 +126,71 @@ object AgentWidgetPrompt {
 
 /** Resolves every binding of a widget and redraws its placements. */
 object AgentWidgetRefresh {
-    private const val MAX_URL_BYTES = 4096
+    private const val MAX_URL_BYTES = 4096L
+    private const val URL_TIMEOUT_S = 15L
 
-    /** Refreshes one widget, or every widget when [widgetId] is null. */
+    /**
+     * URL bindings are agent-supplied, so they get their own client: no
+     * Cloudflare Access interceptor (the dashboard's service token must never
+     * ride along), no redirects (a 3xx can't bounce the request elsewhere),
+     * and a hard time limit.
+     */
+    private val urlClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .callTimeout(URL_TIMEOUT_S, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
+     * Refreshes one widget, or (a periodic sweep, [widgetId] null) every
+     * placed widget whose own interval has passed. Widgets saved on another
+     * dashboard are left alone.
+     */
     suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
-        val records = AgentWidgetStore.all(context).filter { widgetId == null || it.id == widgetId }
-        if (records.isEmpty()) return
-        val activeDashboard = app.dashboardRegistry.activeId()
-        val today = AgentWidgetLogic.today()
+        val now = System.currentTimeMillis()
+        val records = AgentWidgetStore.all(context).filter { record ->
+            if (widgetId != null) record.id == widgetId
+            else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
+        }
         for (record in records) {
-            if (record.dashboardId.isNotBlank() && !activeDashboard.isNullOrBlank() &&
-                !record.dashboardId.equals(activeDashboard, ignoreCase = true)
-            ) continue
-            val next = resolve(app, record, today)
-            AgentWidgetStore.updateState(context, record.id, next)
+            if (!owned(app, record)) continue
+            val result = resolve(context, app, record)
+            // The dashboard may have switched, or the spec been edited, while
+            // we waited on the network: only commit to the record we resolved.
+            if (!owned(app, record)) continue
+            AgentWidgetStore.update(context, record.id) { latest ->
+                if (latest.spec != record.spec) return@update latest
+                latest.copy(
+                    state = latest.state.copy(
+                        values = latest.state.values + result.values,
+                        items = latest.state.items + result.items,
+                        error = result.error,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
             AgentWidgetProvider.refreshRecord(context, record.id)
         }
     }
 
-    private suspend fun resolve(app: ConduitApp, record: AgentWidgetRecord, today: String): AgentWidgetState {
-        var state = record.state.copy(error = null)
-        val values = state.values.toMutableMap()
-        val items = state.items.toMutableMap()
+    internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
+        AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
+
+    private class Resolved {
+        val values = mutableMapOf<String, String>()
+        val items = mutableMapOf<String, List<String>>()
+        var error: String? = null
+
+        fun put(block: AgentWidgetBlock, text: String) {
+            if (block is AgentWidgetBlock.ListBlock) items[block.id] = AgentWidgetLogic.asItems(text)
+            else values[block.id] = text
+        }
+    }
+
+    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
+        val out = Resolved()
         for (block in record.spec.blocks) {
             val binding = when (block) {
                 is AgentWidgetBlock.Text -> block.binding
@@ -131,38 +200,24 @@ object AgentWidgetRefresh {
             try {
                 when (binding) {
                     is AgentWidgetBinding.Prompt -> {
-                        if (!AgentWidgetLogic.canCall(state, today)) {
-                            values[block.id] = tr("Daily limit reached")
+                        if (!AgentWidgetStore.reserveCall(context, record.id)) {
+                            out.put(block, tr("Daily limit reached"))
                             continue
                         }
-                        state = AgentWidgetLogic.recordCall(state, today)
-                        val reply = AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title)
-                        if (reply != null) values[block.id] = reply
+                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title)?.let { out.put(block, it) }
                     }
-                    is AgentWidgetBinding.Cron -> {
-                        val text = cronValue(app, binding.job, record.profile)
-                        if (text != null) {
-                            if (block is AgentWidgetBlock.ListBlock) items[block.id] = text.split('\n').take(6)
-                            else values[block.id] = text
-                        }
-                    }
-                    AgentWidgetBinding.Pulse -> {
-                        val text = pulseValue(app)
-                        if (text != null) values[block.id] = text
-                    }
-                    is AgentWidgetBinding.Url -> {
-                        val text = urlValue(app, binding.url)
-                        if (text != null) values[block.id] = text
-                    }
+                    is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { out.put(block, it) }
+                    AgentWidgetBinding.Pulse -> pulseValue(app)?.let { out.put(block, it) }
+                    is AgentWidgetBinding.Url -> urlValue(binding.url)?.let { out.put(block, it) }
                     AgentWidgetBinding.Local -> Unit
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                state = state.copy(error = t.message?.take(120) ?: t.javaClass.simpleName)
+                out.error = t.message?.take(120) ?: t.javaClass.simpleName
             }
         }
-        return state.copy(values = values, items = items, updatedAt = System.currentTimeMillis())
+        return out
     }
 
     private suspend fun cronValue(app: ConduitApp, job: String, profile: String): String? {
@@ -181,16 +236,36 @@ object AgentWidgetRefresh {
         return card.title.trim().ifEmpty { card.quote.trim() }.ifEmpty { card.news.trim() }.takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun urlValue(app: ConduitApp, url: String): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            app.httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                val body = response.body?.string().orEmpty().take(MAX_URL_BYTES).trim()
-                val json = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-                val picked = (json?.get("text") as? JsonPrimitive)?.contentOrNull
-                    ?: (json?.get("value") as? JsonPrimitive)?.contentOrNull
-                (picked ?: body).trim().takeIf { it.isNotEmpty() }
-            }
-        }.getOrNull()
+    /** Reads at most [MAX_URL_BYTES] of the body; the call is cancelled with the refresh. */
+    private suspend fun urlValue(url: String): String? {
+        val request = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return null
+        val body = suspendCancellableCoroutine<String?> { cont ->
+            val call = urlClient.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val text = response.use { r ->
+                        if (!r.isSuccessful) return@use null
+                        runCatching { boundedText(r) }.getOrNull()
+                    }
+                    if (cont.isActive) cont.resume(text)
+                }
+            })
+        } ?: return null
+        val json = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+        val picked = (json?.get("text") as? JsonPrimitive)?.contentOrNull
+            ?: (json?.get("value") as? JsonPrimitive)?.contentOrNull
+        return (picked ?: body).trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun boundedText(response: Response): String {
+        val source = response.body?.source() ?: return ""
+        source.request(MAX_URL_BYTES)
+        val buffer = source.buffer
+        return buffer.readUtf8(minOf(buffer.size, MAX_URL_BYTES)).trim()
     }
 }

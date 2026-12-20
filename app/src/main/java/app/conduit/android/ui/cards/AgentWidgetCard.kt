@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +36,9 @@ import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import app.conduit.android.launch.AgentWidgetJobService
 import app.conduit.android.launch.AgentWidgetProvider
+import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
 
 /**
@@ -49,13 +52,23 @@ import app.conduit.android.ui.theme.ConduitColors
 fun AgentWidgetCard(spec: AgentWidgetSpec) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    var record by remember(spec) {
-        mutableStateOf(spec.id?.let { AgentWidgetStore.get(context, it) })
+    val activeDashboard = app?.dashboardRegistry?.activeId().orEmpty()
+    // The record this card saved (or the same-dashboard widget the spec edits); re-read on every store change.
+    var savedId by remember(spec) { mutableStateOf(spec.id) }
+    var pinRequested by remember(spec) { mutableStateOf(false) }
+    val revision by AgentWidgetStore.revision.collectAsState()
+    val record = remember(savedId, revision, activeDashboard) {
+        savedId?.let { AgentWidgetStore.get(context, it) }
+            ?.takeIf { it.dashboardId.equals(activeDashboard, ignoreCase = true) }
     }
-    var pinned by remember(spec) { mutableStateOf(false) }
     CardFrame(title = spec.title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentWidgetBlocks(spec, record)
+            // What saving grants, shown before the user agrees to it.
+            Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
+            for (line in permissions(spec)) {
+                Text(text = "• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -65,28 +78,32 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
                     primary = true,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        val dashboardId = app?.dashboardRegistry?.activeId().orEmpty()
+                        if (activeDashboard.isBlank()) {
+                            Toast.makeText(context, tr("Sign in to a dashboard first"), Toast.LENGTH_LONG).show()
+                            return@WidgetCardButton
+                        }
                         val profile = app?.connection?.savedCredentials()?.profile
                             ?: app?.credentialStore?.load()?.profile
                             ?: "default"
-                        val saved = AgentWidgetStore.createOrUpdate(context, spec, dashboardId, profile)
-                        record = saved
+                        val saved = AgentWidgetStore.createOrUpdate(context, spec, activeDashboard, profile, existingId = record?.id)
+                        savedId = saved.id
+                        if (saved.appWidgetId != null) {
+                            // Already on the home screen: redraw it in place, no second placement.
+                            AgentWidgetProvider.refreshRecord(context, saved.id)
+                            AgentWidgetJobService.refreshNow(context, saved.id)
+                            return@WidgetCardButton
+                        }
                         val manager = AppWidgetManager.getInstance(context)
                         val provider = ComponentName(context, AgentWidgetProvider::class.java)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
-                            val requested = manager.requestPinAppWidget(
-                                provider,
-                                null,
-                                AgentWidgetProvider.pinCallback(context, saved.id),
-                            )
-                            pinned = requested
-                            if (!requested) {
-                                Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
+                        pinRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            manager.isRequestPinAppWidgetSupported &&
+                            run {
+                                AgentWidgetStore.setPendingPin(context, saved.id)
+                                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id))
                             }
-                        } else {
+                        if (!pinRequested) {
                             Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
                         }
-                        AgentWidgetProvider.refreshRecord(context, saved.id)
                     },
                 )
                 if (record != null) {
@@ -95,16 +112,17 @@ fun AgentWidgetCard(spec: AgentWidgetSpec) {
                         label = tr("Open"),
                         primary = false,
                         modifier = Modifier.weight(1f),
-                        onClick = { AgentWidgetProvider.openWidgetPage(context, record!!.id) },
+                        onClick = { AgentWidgetProvider.openWidgetPage(context, record.id) },
                     )
                 }
             }
-            if (pinned) {
-                Text(
-                    text = tr("Pinned. Tap the title on the widget to edit it."),
-                    color = ConduitColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
+            val note = when {
+                record?.appWidgetId != null -> tr("On your home screen. Tap its title there to edit it.")
+                pinRequested -> tr("Finish placing it on your home screen.")
+                else -> null
+            }
+            if (note != null) {
+                Text(text = note, color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
         }
     }

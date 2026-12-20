@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.RemoteViews
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
@@ -36,7 +37,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        for (id in appWidgetIds) AgentWidgetStore.deleteByAppWidget(context, id)
+        for (id in appWidgetIds) AgentWidgetStore.unbindAppWidget(context, id)
+        AgentWidgetJobService.schedulePeriodic(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -52,7 +54,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
         val widgetId = intent.getStringExtra(EXTRA_WIDGET_ID) ?: return
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
         AgentWidgetStore.bind(context, appWidgetId, widgetId)
-        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, views(context, appWidgetId))
+        // Redraw every placement: one that showed this record before now shows the placeholder.
+        refreshAll(context)
         AgentWidgetJobService.schedulePeriodic(context)
         AgentWidgetJobService.refreshNow(context, widgetId)
     }
@@ -62,9 +65,21 @@ class AgentWidgetProvider : AppWidgetProvider() {
         val widgetId = intent.getStringExtra(EXTRA_WIDGET_ID) ?: return
         val blockId = intent.getStringExtra(EXTRA_BLOCK_ID).orEmpty()
         val tap = intent.getStringExtra(EXTRA_TAP) ?: return
+        if (isLocked(context)) {
+            val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(open) }
+            return
+        }
         val record = AgentWidgetStore.get(context, widgetId)
         if (record == null) {
             openWidgetPage(context, widgetId)
+            return
+        }
+        // A tap from a placement that has since been given to another record is stale.
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+            AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id != widgetId
+        ) {
+            AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, views(context, appWidgetId))
             return
         }
         when (tap) {
@@ -73,8 +88,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             TAP_COUNTER_MINUS, TAP_COUNTER_PLUS -> {
                 val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Counter ?: return
                 val delta = if (tap == TAP_COUNTER_PLUS) 1 else -1
-                val next = AgentWidgetLogic.applyCounter(block, record.state, delta)
-                AgentWidgetStore.updateState(context, widgetId, next)
+                AgentWidgetStore.updateState(context, widgetId) { AgentWidgetLogic.applyCounter(block, it, delta) }
                 refreshRecord(context, widgetId)
             }
             TAP_BUTTON -> {
@@ -83,11 +97,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt -> {
-                        if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, widgetId, blockId)) {
-                            AgentWidgetStore.armConfirm(context, widgetId, blockId)
+                        val key = AgentWidgetStore.confirmKey(appWidgetId, widgetId, blockId, action)
+                        if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
+                            AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
                         } else {
-                            AgentWidgetJobService.runPrompt(context, widgetId, blockId, action.prompt)
+                            AgentWidgetJobService.runPrompt(context, widgetId, blockId, action)
                         }
                     }
                 }
@@ -123,16 +138,22 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_title, openApp(context, 9001))
                 return views
             }
-            val app = context.applicationContext as? ConduitApp
-            val locked = app?.appLock?.locked?.value == true
-            views.setTextViewText(R.id.widget_agent_title, record.spec.title)
-            views.setOnClickPendingIntent(R.id.widget_agent_title, tap(context, appWidgetId, record.id, "", TAP_TITLE, 100))
             views.removeAllViews(R.id.widget_agent_blocks)
-            if (locked) {
-                views.addView(R.id.widget_agent_blocks, emptyRow(context, tr("Locked — tap to open Conduit")))
+            if (isLocked(context)) {
+                // Nothing the agent wrote, not even the title, while App Lock is up.
+                val open = openApp(context, 9001)
+                views.setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))
+                views.setOnClickPendingIntent(R.id.widget_agent_title, open)
+                views.addView(
+                    R.id.widget_agent_blocks,
+                    emptyRow(context, tr("Locked — tap to open Conduit")).apply { setOnClickPendingIntent(R.id.agent_empty_text, open) },
+                )
                 views.setTextViewText(R.id.widget_agent_footer, "")
+                views.setOnClickPendingIntent(R.id.widget_agent_footer, open)
                 return views
             }
+            views.setTextViewText(R.id.widget_agent_title, record.spec.title)
+            views.setOnClickPendingIntent(R.id.widget_agent_title, tap(context, appWidgetId, record.id, "", TAP_TITLE))
             for (block in record.spec.blocks) {
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block))
             }
@@ -143,7 +164,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 else -> tr("Tap to refresh")
             }
             views.setTextViewText(R.id.widget_agent_footer, footer)
-            views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH, 101))
+            views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
             return views
         }
 
@@ -167,25 +188,28 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setTextViewText(R.id.agent_counter_label, block.label)
                     val value = AgentWidgetLogic.counterValue(block, record.state)
                     setTextViewText(R.id.agent_counter_value, block.unit?.let { "$value $it" } ?: value.toString())
-                    setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS, 200))
-                    setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS, 201))
+                    setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS))
+                    setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS))
                 }
                 is AgentWidgetBlock.Button -> RemoteViews(context.packageName, R.layout.widget_agent_button).apply {
                     val armed = block.action is AgentWidgetAction.Prompt &&
                         block.action.confirm != null &&
-                        AgentWidgetStore.isConfirmArmed(context, record.id, block.id)
+                        AgentWidgetStore.isConfirmArmed(
+                            context,
+                            AgentWidgetStore.confirmKey(appWidgetId, record.id, block.id, block.action),
+                        )
                     setTextViewText(
                         R.id.agent_button_label,
                         if (armed) (block.action as AgentWidgetAction.Prompt).confirm ?: block.label else block.label,
                     )
-                    setOnClickPendingIntent(R.id.agent_button_label, tap(context, appWidgetId, record.id, block.id, TAP_BUTTON, 300))
+                    setOnClickPendingIntent(R.id.agent_button_label, tap(context, appWidgetId, record.id, block.id, TAP_BUTTON))
                     val result = record.state.values[block.id].orEmpty()
                     setTextViewText(R.id.agent_button_result, result)
                     setViewVisibility(R.id.agent_button_result, if (result.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
                 }
                 is AgentWidgetBlock.Input -> RemoteViews(context.packageName, R.layout.widget_agent_input).apply {
                     setTextViewText(R.id.agent_input_hint, block.placeholder)
-                    setOnClickPendingIntent(R.id.agent_input_hint, tap(context, appWidgetId, record.id, block.id, TAP_INPUT, 400))
+                    setOnClickPendingIntent(R.id.agent_input_hint, tap(context, appWidgetId, record.id, block.id, TAP_INPUT))
                 }
             }
 
@@ -200,10 +224,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
             widgetId: String,
             blockId: String,
             tap: String,
-            requestCode: Int,
         ): PendingIntent {
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_TAP
+                // The data URI makes each control its own PendingIntent (extras don't count).
+                data = Uri.Builder().scheme("conduit-widget-tap").authority(appWidgetId.toString())
+                    .appendPath(widgetId).appendPath(blockId.ifEmpty { "-" }).appendPath(tap).build()
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_WIDGET_ID, widgetId)
                 putExtra(EXTRA_BLOCK_ID, blockId)
@@ -211,7 +237,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             return PendingIntent.getBroadcast(
                 context,
-                requestCode + appWidgetId * 1000 + blockId.hashCode(),
+                0,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -228,19 +254,25 @@ class AgentWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        /** The success callback for `requestPinAppWidget`: binds the new placement to [widgetId]. */
+        /**
+         * The success callback for `requestPinAppWidget`: binds the new
+         * placement to [widgetId]. It must be mutable, because the launcher
+         * fills in the new appWidgetId; the intent is explicit to this
+         * receiver, so nothing else can be substituted.
+         */
         fun pinCallback(context: Context, widgetId: String): PendingIntent {
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_PINNED
+                data = Uri.Builder().scheme("conduit-widget-pin").authority(widgetId).build()
                 putExtra(EXTRA_WIDGET_ID, widgetId)
             }
-            return PendingIntent.getBroadcast(
-                context,
-                widgetId.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
         }
+
+        /** App Lock is up: widgets show nothing the agent wrote and taps only open Conduit. */
+        fun isLocked(context: Context): Boolean =
+            (context.applicationContext as? ConduitApp)?.appLock?.locked?.value == true
 
         /** Redraws every placement of one widget record. */
         fun refreshRecord(context: Context, widgetId: String) {

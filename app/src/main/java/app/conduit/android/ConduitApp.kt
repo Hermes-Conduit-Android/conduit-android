@@ -473,8 +473,6 @@ class ConduitApp : Application() {
         // Launcher shortcuts (New Chat, Talk) and the home-screen widget's words follow the app language.
         app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
-        app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
-        app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
 
         httpClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
@@ -979,11 +977,16 @@ class ConduitApp : Application() {
                 }
             }
         }
+        // Agent-built widgets publish only now that the lock is decided, so a
+        // locked cold start never shows cached content (#365).
+        app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
+        app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
         syncOutboxSchedule()
         appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
+                app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 if (!locked) outboxDrainController.drainNow()
                 liveTurnController.onForegroundChanged(isMainAppInForeground())

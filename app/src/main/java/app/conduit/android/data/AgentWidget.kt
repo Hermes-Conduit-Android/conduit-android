@@ -143,7 +143,7 @@ object AgentWidgetParse {
     const val MAX_CONFIRM = 80
     const val MAX_ID = 64
 
-    private val FENCE = Regex("""(?m)^\s*(`{3,}|~{3,})\s*${AgentWidgetSpec.FENCE_LANGUAGE}\s*$""")
+    private val FENCE_LINE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 
     /** Parses a spec from JSON; null when it isn't a usable widget. */
     fun parse(json: String): AgentWidgetSpec? {
@@ -151,13 +151,36 @@ object AgentWidgetParse {
         return fromJson(root)
     }
 
-    /** The first ```conduit-widget fence in [markdown], parsed; null when there is none or it's invalid. */
+    /**
+     * The first top-level ```conduit-widget fence in [markdown], parsed; null
+     * when there is none or it's invalid. A widget fence shown as an example
+     * inside another (longer) fence is not a widget, as in the chat renderer.
+     */
     fun fromMarkdown(markdown: String): AgentWidgetSpec? {
-        val open = FENCE.find(markdown) ?: return null
-        val marker = open.groupValues[1]
-        val rest = markdown.substring(open.range.last + 1)
-        val close = Regex("""(?m)^\s*${Regex.escape(marker[0].toString())}{${marker.length},}\s*$""").find(rest) ?: return null
-        return parse(rest.substring(0, close.range.first))
+        var open: String? = null
+        var isWidget = false
+        val body = StringBuilder()
+        for (line in markdown.lines()) {
+            val fence = FENCE_LINE.find(line)
+            val info = fence?.groupValues?.get(2)?.trim().orEmpty()
+            if (open == null) {
+                if (fence != null) {
+                    open = fence.groupValues[1]
+                    isWidget = info.substringBefore(' ').equals(AgentWidgetSpec.FENCE_LANGUAGE, ignoreCase = true)
+                    body.clear()
+                }
+                continue
+            }
+            val closes = fence != null && info.isEmpty() &&
+                fence.groupValues[1][0] == open[0] && fence.groupValues[1].length >= open.length
+            if (closes) {
+                if (isWidget) return parse(body.toString())
+                open = null
+            } else if (isWidget) {
+                body.append(line).append('\n')
+            }
+        }
+        return null
     }
 
     fun fromJson(root: JsonObject): AgentWidgetSpec? {
@@ -167,6 +190,9 @@ object AgentWidgetParse {
             block(element as? JsonObject ?: return@mapIndexedNotNull null, index)
         }
         if (blocks.isEmpty()) return null
+        // State is keyed by block id, so two blocks may never share one
+        // (an explicit "b1" can collide with a generated fallback id).
+        if (blocks.map { it.id }.toSet().size != blocks.size) return null
         val refresh = (root.integer("refresh_minutes") ?: AgentWidgetSpec.DEFAULT_REFRESH_MINUTES)
             .coerceIn(AgentWidgetSpec.MIN_REFRESH_MINUTES, AgentWidgetSpec.MAX_REFRESH_MINUTES)
         return AgentWidgetSpec(
@@ -372,6 +398,58 @@ object AgentWidgetLogic {
 
     /** A new record id; the agent may name one, otherwise a UUID. */
     fun newId(): String = UUID.randomUUID().toString()
+
+    /** Slack for the periodic sweep, so a widget on a 30-minute interval isn't skipped for being 20 s early. */
+    const val REFRESH_SLACK_MS = 2 * 60_000L
+
+    /**
+     * Whether a widget may talk to the signed-in dashboard: only the one it
+     * was saved on. A widget saved without a dashboard never talks to any.
+     */
+    fun ownsDashboard(recordDashboardId: String, activeDashboardId: String?): Boolean =
+        recordDashboardId.isNotBlank() && recordDashboardId.equals(activeDashboardId?.trim(), ignoreCase = true)
+
+    /** Whether a periodic sweep should refresh this widget yet, by its own `refresh_minutes`. */
+    fun isDue(spec: AgentWidgetSpec, state: AgentWidgetState, now: Long = System.currentTimeMillis()): Boolean =
+        state.updatedAt <= 0L || now - state.updatedAt >= spec.refreshMinutes * 60_000L - REFRESH_SLACK_MS
+
+    /**
+     * The state an edited widget keeps: resolved content only for blocks
+     * whose source (binding or action) is unchanged, counters only for
+     * blocks that are still counters. The next refresh fills the rest.
+     */
+    fun carryState(old: AgentWidgetSpec, new: AgentWidgetSpec, state: AgentWidgetState): AgentWidgetState {
+        val before = old.blocks.associateBy { it.id }
+        val same = new.blocks.filter { block -> before[block.id]?.let(::source) == source(block) }.map { it.id }.toSet()
+        return state.copy(
+            values = state.values.filterKeys { it in same },
+            items = state.items.filterKeys { it in same },
+            counters = state.counters.filterKeys { it in same },
+            error = null,
+        )
+    }
+
+    private fun source(block: AgentWidgetBlock): Any = when (block) {
+        is AgentWidgetBlock.Text -> "text" to block.binding
+        is AgentWidgetBlock.ListBlock -> "list" to block.binding
+        is AgentWidgetBlock.Button -> "button" to block.action
+        is AgentWidgetBlock.Counter -> "counter"
+        is AgentWidgetBlock.Input -> "input"
+    }
+
+    /** Identifies one exact prompt action, so a confirmation can't carry over to an edited one. */
+    fun actionKey(action: AgentWidgetAction.Prompt): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((action.prompt + "\u0000" + action.confirm.orEmpty()).toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    /** A resolved reply as list lines: non-blank lines, bullets stripped, at most [AgentWidgetParse.MAX_ITEMS]. */
+    fun asItems(text: String): List<String> =
+        text.lines().map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+            .filter { it.isNotEmpty() }
+            .take(AgentWidgetParse.MAX_ITEMS)
+            .map { if (it.length <= 120) it else it.substring(0, 120).trimEnd() }
 }
 
 /** JSON for the stored records (spec, state and placement). */

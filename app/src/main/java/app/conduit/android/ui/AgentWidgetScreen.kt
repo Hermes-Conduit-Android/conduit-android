@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +43,20 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
     val scope = rememberCoroutineScope()
-    var record by remember(widgetId) { mutableStateOf(AgentWidgetStore.get(context, widgetId)) }
+    // Re-read on every store change, so a refresh or an edit shows up here at once.
+    val revision by AgentWidgetStore.revision.collectAsState()
+    val current = remember(widgetId, revision) { AgentWidgetStore.get(context, widgetId) }
     var changeText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    val current = record
+    var refreshAsked by remember { mutableStateOf(0L) }
+    val updatedAt = current?.state?.updatedAt ?: 0L
+    LaunchedEffect(updatedAt) {
+        if (refreshAsked > 0L && updatedAt >= refreshAsked) {
+            refreshAsked = 0L
+            status = tr("Updated.")
+        }
+    }
     if (current == null) {
         InfoPage(tr("Widget"), onBack) {
             Footnote(tr("This widget was deleted."))
@@ -78,6 +89,17 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             busy = false
                             return@launch
                         }
+                        // The spec only ever goes to the dashboard it was saved on, and counts as a call.
+                        if (!AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
+                            status = tr("Switch to this widget's dashboard to change it.")
+                            busy = false
+                            return@launch
+                        }
+                        if (!AgentWidgetStore.reserveCall(context, current.id)) {
+                            status = tr("Daily limit reached")
+                            busy = false
+                            return@launch
+                        }
                         val specJson = AgentWidgetParse.toJson(current.spec).toString()
                         val prompt = "Here is my Conduit home-screen widget spec:\n\n" +
                             "```json\n$specJson\n```\n\n" +
@@ -86,16 +108,19 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             "keeping the id \"${current.id}\"."
                         val reply = AgentWidgetPrompt.runFull(app, prompt, current.profile, tr("Widget") + ": " + current.spec.title)
                         val updated = reply?.let { AgentWidgetParse.fromMarkdown(it) }
-                        if (updated != null) {
+                        val stillOwned = AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())
+                        if (updated != null && stillOwned) {
                             AgentWidgetStore.updateSpec(context, current.id, updated.copy(id = current.id))
-                            record = AgentWidgetStore.get(context, current.id)
                             AgentWidgetProvider.refreshRecord(context, current.id)
                             AgentWidgetJobService.refreshNow(context, current.id)
                             changeText = ""
                             status = tr("Updated.")
                         } else {
-                            status = if (reply == null) tr("The agent didn't answer in time.")
-                            else tr("The agent's reply didn't include a widget spec.")
+                            status = when {
+                                !stillOwned -> tr("Switch to this widget's dashboard to change it.")
+                                reply == null -> tr("The agent didn't answer in time.")
+                                else -> tr("The agent's reply didn't include a widget spec.")
+                            }
                         }
                         busy = false
                     }
@@ -117,8 +142,13 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                 label = tr("Refresh now"),
                 style = AccentButtonStyle.TONAL,
                 onClick = {
-                    AgentWidgetJobService.refreshNow(context, current.id)
-                    status = tr("Refreshing…")
+                    if (app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
+                        status = tr("Switch to this widget's dashboard to change it.")
+                    } else {
+                        refreshAsked = System.currentTimeMillis()
+                        AgentWidgetJobService.refreshNow(context, current.id)
+                        status = tr("Refreshing…")
+                    }
                 },
             )
             ConduitAccentButton(

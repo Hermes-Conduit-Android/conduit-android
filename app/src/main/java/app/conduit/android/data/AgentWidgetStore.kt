@@ -1,16 +1,27 @@
 package app.conduit.android.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * On-device storage for agent-built widgets: one JSON list in the same
- * `conduit_device`-style preferences the other device-only choices use.
- * Records are small and few, so the whole list is rewritten on each change.
+ * On-device storage for agent-built widgets: one JSON list in its own
+ * preferences file. Records are small and few, so the whole list is
+ * rewritten on each change. Every read-modify-write goes through one
+ * synchronized [update], so a refresh can't roll back a counter tap or a
+ * call reservation made while it was waiting on the network.
  */
 object AgentWidgetStore {
     private const val PREFS_NAME = "conduit_agent_widgets"
     private const val KEY_RECORDS = "records"
-    private const val KEY_CONFIRM_PREFIX = "confirm_"
+    private const val KEY_PENDING_PIN = "pending_pin"
+    private const val KEY_CONFIRM_PREFIX = "confirm:"
+
+    private val _revision = MutableStateFlow(0L)
+
+    /** Bumps on every change, so open screens and cards can re-read. */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
 
     @Synchronized
     fun all(context: Context): List<AgentWidgetRecord> =
@@ -24,18 +35,21 @@ object AgentWidgetStore {
     fun recordForAppWidget(context: Context, appWidgetId: Int): AgentWidgetRecord? =
         all(context).firstOrNull { it.appWidgetId == appWidgetId }
 
+    /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
     @Synchronized
-    fun save(context: Context, record: AgentWidgetRecord) {
+    fun update(context: Context, id: String, change: (AgentWidgetRecord) -> AgentWidgetRecord): AgentWidgetRecord? {
         val records = all(context)
-        val index = records.indexOfFirst { it.id == record.id }
-        val next = if (index >= 0) records.toMutableList().also { it[index] = record } else records + record
-        write(context, next)
+        val current = records.firstOrNull { it.id == id } ?: return null
+        val next = change(current)
+        write(context, records.map { if (it.id == id) next else it })
+        return next
     }
 
     /**
-     * Creates a widget from [spec], or updates the existing widget when the
-     * spec names one (the agent's edit flow keeps the same id). State follows
-     * the widget across edits; the next refresh fills any new bindings.
+     * Creates a widget from [spec], or updates [existingId] (the card's own
+     * saved record) or the widget the spec names. An update only ever
+     * touches a widget saved on the same dashboard: a spec naming another
+     * dashboard's widget becomes a new widget instead of taking it over.
      */
     @Synchronized
     fun createOrUpdate(
@@ -43,12 +57,19 @@ object AgentWidgetStore {
         spec: AgentWidgetSpec,
         dashboardId: String,
         profile: String,
+        existingId: String? = null,
         now: Long = System.currentTimeMillis(),
     ): AgentWidgetRecord {
         val records = all(context)
-        val existing = spec.id?.let { id -> records.firstOrNull { it.id == id } }
+        val existing = (existingId ?: spec.id)?.let { id -> records.firstOrNull { it.id == id } }
+            ?.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) }
         if (existing != null) {
-            val updated = existing.copy(spec = spec.copy(id = existing.id), dashboardId = dashboardId, profile = profile)
+            val updatedSpec = spec.copy(id = existing.id)
+            val updated = existing.copy(
+                spec = updatedSpec,
+                profile = profile.ifBlank { "default" },
+                state = AgentWidgetLogic.carryState(existing.spec, updatedSpec, existing.state),
+            )
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated
         }
@@ -66,22 +87,33 @@ object AgentWidgetStore {
         return record
     }
 
-    @Synchronized
-    fun updateSpec(context: Context, id: String, spec: AgentWidgetSpec) {
-        val record = get(context, id) ?: return
-        save(context, record.copy(spec = spec.copy(id = id)))
-    }
+    /** Replaces a widget's spec after an edit; resolved content whose source changed is dropped. */
+    fun updateSpec(context: Context, id: String, spec: AgentWidgetSpec): AgentWidgetRecord? =
+        update(context, id) { record ->
+            val next = spec.copy(id = id)
+            record.copy(spec = next, state = AgentWidgetLogic.carryState(record.spec, next, record.state))
+        }
 
+    fun updateState(context: Context, id: String, change: (AgentWidgetState) -> AgentWidgetState): AgentWidgetRecord? =
+        update(context, id) { it.copy(state = change(it.state)) }
+
+    /**
+     * Counts one agent call against today's cap before it is sent, so an
+     * interrupted job can't spend the same allowance twice. False at the cap.
+     */
     @Synchronized
-    fun updateState(context: Context, id: String, state: AgentWidgetState) {
-        val record = get(context, id) ?: return
-        save(context, record.copy(state = state))
+    fun reserveCall(context: Context, id: String, today: String = AgentWidgetLogic.today()): Boolean {
+        val record = get(context, id) ?: return false
+        if (!AgentWidgetLogic.canCall(record.state, today)) return false
+        update(context, id) { it.copy(state = AgentWidgetLogic.recordCall(it.state, today)) }
+        return true
     }
 
     /** Ties a widget record to the launcher's appWidgetId; one record per placement. */
     @Synchronized
     fun bind(context: Context, appWidgetId: Int, widgetId: String) {
         val records = all(context)
+        if (records.none { it.id == widgetId }) return
         val next = records.map { record ->
             when {
                 record.id == widgetId -> record.copy(appWidgetId = appWidgetId)
@@ -89,14 +121,26 @@ object AgentWidgetStore {
                 else -> record
             }
         }
+        prefs(context).edit().remove(KEY_PENDING_PIN).apply()
         write(context, next)
     }
 
-    /** Binds a launcher-added generic widget to the newest unplaced record, if one exists. */
+    /** The widget the chat card just asked the launcher to place, so the new placement gets that one. */
+    @Synchronized
+    fun setPendingPin(context: Context, widgetId: String) {
+        prefs(context).edit().putString(KEY_PENDING_PIN, widgetId).apply()
+    }
+
+    /**
+     * Binds a new placement to the widget the card asked to pin, else to the
+     * newest unplaced record (the launcher's own widget picker).
+     */
     @Synchronized
     fun bindUnplaced(context: Context, appWidgetId: Int): AgentWidgetRecord? {
         recordForAppWidget(context, appWidgetId)?.let { return it }
-        val candidate = all(context).filter { it.appWidgetId == null }.maxByOrNull { it.createdAt } ?: return null
+        val unplaced = all(context).filter { it.appWidgetId == null }
+        val pending = prefs(context).getString(KEY_PENDING_PIN, null)
+        val candidate = unplaced.firstOrNull { it.id == pending } ?: unplaced.maxByOrNull { it.createdAt } ?: return null
         bind(context, appWidgetId, candidate.id)
         return get(context, candidate.id)
     }
@@ -106,47 +150,45 @@ object AgentWidgetStore {
         write(context, all(context).filterNot { it.id == id })
     }
 
+    /** The launcher removed a placement: the record stays (its page can re-pin it) but stops refreshing. */
     @Synchronized
-    fun deleteByAppWidget(context: Context, appWidgetId: Int) {
+    fun unbindAppWidget(context: Context, appWidgetId: Int) {
         val records = all(context)
-        val next = records.map { if (it.appWidgetId == appWidgetId) it.copy(appWidgetId = null) else it }
-        write(context, next)
+        write(context, records.map { if (it.appWidgetId == appWidgetId) it.copy(appWidgetId = null) else it })
     }
 
-    /** Arms the "Tap again" check for a destructive action; returns false when it was not armed. */
+    /**
+     * Arms "Tap again" for one exact action on one placement. The key holds
+     * the placement, widget, block and a hash of the prompt, separated by a
+     * character ids can't contain, so an edited prompt needs its own taps.
+     */
     @Synchronized
-    fun armConfirm(context: Context, widgetId: String, blockId: String, now: Long = System.currentTimeMillis()) {
-        prefs(context).edit().putLong(KEY_CONFIRM_PREFIX + widgetId + "_" + blockId, now).apply()
+    fun armConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()) {
+        prefs(context).edit().putLong(KEY_CONFIRM_PREFIX + key, now).apply()
+        _revision.value++
     }
 
-    /** Whether a destructive action is waiting for its second tap. */
+    /** Whether an action is waiting for its second tap. */
     @Synchronized
-    fun isConfirmArmed(
-        context: Context,
-        widgetId: String,
-        blockId: String,
-        now: Long = System.currentTimeMillis(),
-    ): Boolean {
-        val armedAt = prefs(context).getLong(KEY_CONFIRM_PREFIX + widgetId + "_" + blockId, 0L)
+    fun isConfirmArmed(context: Context, key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val armedAt = prefs(context).getLong(KEY_CONFIRM_PREFIX + key, 0L)
         return armedAt > 0L && now - armedAt in 0..AgentWidgetLogic.CONFIRM_WINDOW_MS
     }
 
     /** True when the action was armed within the confirm window; clears the arm either way. */
     @Synchronized
-    fun consumeConfirm(
-        context: Context,
-        widgetId: String,
-        blockId: String,
-        now: Long = System.currentTimeMillis(),
-    ): Boolean {
-        val key = KEY_CONFIRM_PREFIX + widgetId + "_" + blockId
-        val armedAt = prefs(context).getLong(key, 0L)
-        if (armedAt > 0L) prefs(context).edit().remove(key).apply()
-        return armedAt > 0L && now - armedAt in 0..AgentWidgetLogic.CONFIRM_WINDOW_MS
+    fun consumeConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val armed = isConfirmArmed(context, key, now)
+        prefs(context).edit().remove(KEY_CONFIRM_PREFIX + key).apply()
+        return armed
     }
+
+    fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt): String =
+        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
+        _revision.value++
     }
 
     private fun prefs(context: Context) =
