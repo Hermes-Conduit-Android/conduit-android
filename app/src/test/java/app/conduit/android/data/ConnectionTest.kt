@@ -409,6 +409,32 @@ class ConnectionTest {
     // --- session / profile calls ---
 
     @Test
+    fun `a late visibility request cannot restore a signed out grant`() = runBlocking {
+        store.save(tokenCreds(AuthMode.Bearer("old", "refresh", 1L, "self-hosted", "user")))
+        val conn = connection()
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/auth/native/refresh") {
+                    started.complete(Unit)
+                    release.await(3, TimeUnit.SECONDS)
+                    return MockResponse().setBody(
+                        """{"access_token":"new","refresh_token":"next","expires_at":4100000000,"provider":"self-hosted"}""",
+                    )
+                }
+                return MockResponse().setBody("""{"ok":true,"sessions":{}}""")
+            }
+        }
+        val request = async { conn.dashboardPluginRequest("POST", "/api/plugins/conduit_push/sessions/last-visible", "default") }
+        withTimeout(3_000) { started.await() }
+        conn.signOut()
+        release.countDown()
+        request.await()
+        assertEquals(null, store.load())
+    }
+
+    @Test
     fun `hidden activity after a read leaves the chat read until a visible reply arrives`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         var activity = 10

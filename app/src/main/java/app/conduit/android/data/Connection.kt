@@ -2915,19 +2915,28 @@ class Connection(
         rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
-        return DashboardHttp(
+        lateinit var client: DashboardHttp
+        client = DashboardHttp(
             c.baseUrl,
             c.mode,
             http,
             onTokensRotated = { rotated ->
-                val updated = c.copy(mode = rotated)
-                credentials = updated
-                store.save(updated)
+                synchronized(lifecycleLock) {
+                    // A late refresh must not restore a previous sign-in or profile.
+                    if (manualClose || rest !== client) return@synchronized
+                    val current = credentials ?: store.load() ?: return@synchronized
+                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized
+                    val updated = current.copy(mode = rotated)
+                    credentials = updated
+                    store.save(updated)
+                }
             },
             onCookiesRotated = { rotated ->
                 onCookieSessionRotated(c, rotated, resetClient = false)
             },
-        ).also { rest = it }
+        )
+        rest = client
+        return client
     }
 
     /** The profile settings API over the current dashboard; one instance per sign-in. */
