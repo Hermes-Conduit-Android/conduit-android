@@ -1098,6 +1098,7 @@ class Connection(
                 put("title", BotMode.CANONICAL_CHAT_TITLE)
                 put("hidden", true)
                 put("follow_profile_config", true)
+                put("source", "desktop")
             },
         )
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
@@ -1368,9 +1369,10 @@ class Connection(
         }
     }
 
-    /** `session.create {}` (or `{profile?}`) -> ChatIds(live = session_id, stored = stored_session_id). */
+    /** `session.create {"source": "desktop", "profile"?}` -> ChatIds(live = session_id, stored = stored_session_id). */
     suspend fun createSession(profile: String? = null): ChatIds {
         val params = buildJsonObject {
+            put("source", "desktop")
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }
@@ -1396,6 +1398,7 @@ class Connection(
      */
     suspend fun createSessionIn(cwd: String, profile: String?): ChatIds {
         fun params(explicit: Boolean) = buildJsonObject {
+            put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
             put("cwd", cwd)
             if (explicit) put("cwd_explicit", true)

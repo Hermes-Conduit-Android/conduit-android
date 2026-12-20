@@ -717,6 +717,76 @@ class LiveTurnProgressTest {
         assertTrue(d2Id in fake.cancelled)
     }
 
+    @Test
+    fun controllerStaysQuietInForegroundAndPublishesOnBackground() = runTest {
+        var now = 10_000L
+        var foreground = true
+        val ongoing = AdoptedTurnNotification(
+            46_020, "d1|default|adopt-fg",
+            baseAttributes.copy(startedAtMs = now - 30_000L, linkSessionId = "adopt-fg", sessionIds = setOf("adopt-fg"), dashboardId = "d1"),
+            TurnProgressState(phase = TurnPhase.WRITING), now - 30_000L, isOngoing = true,
+        )
+        val fake = FakeTurnNotifier(initialActive = listOf(ongoing))
+        val controller = LiveTurnController(this, { true }, fake, clock = { now }, ioDispatcher = EmptyCoroutineContext, isAppInForeground = { foreground })
+
+        // Adopted ongoing turn is hidden while foregrounded, and a turn finishing in foreground never posts.
+        controller.adoptExisting()
+        controller.turnStarted(setOf("s-fg"), "s-fg", "s-fg", "Bot Chat", "default", dashboardId = "d1")
+        controller.observe(StreamEvent.ToolStart("s-fg", "terminal", null, null))
+        now += 3_000L
+        controller.observe(StreamEvent.MessageComplete("s-fg", "m1", "done"))
+        controller.turnStarted(setOf("s-bg"), "s-bg", "s-bg", "Long task", "default", dashboardId = "d1")
+        controller.observe(StreamEvent.ToolStart("s-bg", "read_file", null, null))
+        runCurrent()
+        assertTrue(fake.posts.isEmpty())
+        assertEquals(listOf(46_020), fake.cancelled)
+
+        // Backgrounding publishes both running turns with accumulated state; returning hides them while keeping tracking.
+        foreground = false
+        controller.onForegroundChanged(false)
+        runCurrent()
+        assertEquals(2, fake.posts.size)
+        val bgPost = fake.posts.first { it.attributes.linkSessionId == "s-bg" }
+        assertEquals(TurnPhase.TOOL, bgPost.state.phase)
+        assertEquals(ToolCategory.FILES, bgPost.state.tool)
+        assertEquals(1, bgPost.state.tools)
+
+        foreground = true
+        controller.onForegroundChanged(true)
+        runCurrent()
+        assertTrue(bgPost.notificationId in fake.cancelled)
+        assertEquals(setOf("default"), controller.activeProfiles())
+
+        // Background throttle holds WRITING, foreground visit advances to TOOL (2 tools), re-backgrounding publishes TOOL (never stale WRITING).
+        foreground = false
+        controller.onForegroundChanged(false)
+        runCurrent()
+        now += 500L
+        controller.observe(StreamEvent.MessageDelta("s-bg", "drafting"))
+        foreground = true
+        controller.onForegroundChanged(true)
+        now += 500L
+        controller.observe(StreamEvent.ToolStart("s-bg", "terminal", null, null))
+        foreground = false
+        now += 500L
+        controller.onForegroundChanged(false)
+        runCurrent()
+        val refreshed = fake.posts.last { it.attributes.linkSessionId == "s-bg" }
+        assertEquals(TurnPhase.TOOL, refreshed.state.phase)
+        assertEquals(ToolCategory.TERMINAL, refreshed.state.tool)
+        assertEquals(2, refreshed.state.tools)
+
+        // Finishing while back in foreground drops the turn without posting "Finished".
+        foreground = true
+        controller.onForegroundChanged(true)
+        val postsBeforeFinish = fake.posts.size
+        controller.observe(StreamEvent.MessageComplete("s-bg", "m2", "done"))
+        controller.observe(StreamEvent.MessageComplete("adopt-fg", "m3", "done"))
+        runCurrent()
+        assertEquals(postsBeforeFinish, fake.posts.size)
+        assertTrue(controller.activeProfiles().isEmpty())
+    }
+
     private data class PostedTurn(
         val notificationId: Int,
         val turnKey: String,

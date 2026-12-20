@@ -6,6 +6,7 @@ import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
+import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.ClarifyOutcome
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
@@ -514,7 +515,7 @@ class ConnectionTest {
     // --- CHANGE A: chat identity ---
 
     @Test
-    fun `create session calls session create empty and returns ChatIds`() = runBlocking {
+    fun `create session calls session create with source desktop and returns ChatIds`() = runBlocking {
         val listener = FakeServer(respond = autoRespond("""{"session_id":"e7d5f071","stored_session_id":"20261201_102828_12a6b6"}"""))
         enqueueWs(listener)
         val conn = connection()
@@ -524,26 +525,51 @@ class ConnectionTest {
 
         assertEquals(ChatIds(live = "e7d5f071", stored = "20261201_102828_12a6b6"), ids)
         val frame = listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
-        // session.create {} - no params required
-        val params = frame["params"]?.jsonObject
-        assertTrue(params == null || params.isEmpty())
+        val params = frame["params"]!!.jsonObject
+        assertEquals("desktop", params["source"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test
-    fun `create session in a folder sends cwd, cwd_explicit and the profile`() = runBlocking {
-        val listener = FakeServer(respond = autoRespond("""{"session_id":"live1","stored_session_id":"stored1"}"""))
+    fun `create session in a folder sends source desktop on explicit and fallback calls`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            if (frame["params"]?.jsonObject?.get("cwd_explicit") != null) {
+                """{"jsonrpc":"2.0","id":$id,"error":{"code":4000,"message":"cwd_explicit: Extra inputs are not permitted"}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live1","stored_session_id":"stored1"}}"""
+            }
+        }
         enqueueWs(listener)
-        val conn = connection()
-        conn.signIn(tokenCreds())
+        val conn = connection().also { it.signIn(tokenCreds()) }
 
-        val ids = conn.createSessionIn("/srv/app", "work")
+        assertEquals(ChatIds(live = "live1", stored = "stored1"), conn.createSessionIn("/srv/app", "work"))
+        val creates = listener.jsonFrames
+            .filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
+            .map { it["params"]!!.jsonObject }
+        assertEquals(2, creates.size)
+        assertEquals("true", creates[0]["cwd_explicit"]?.jsonPrimitive?.contentOrNull)
+        assertNull(creates[1]["cwd_explicit"])
+        creates.forEach {
+            assertEquals("desktop", it["source"]?.jsonPrimitive?.contentOrNull)
+            assertEquals("/srv/app", it["cwd"]?.jsonPrimitive?.contentOrNull)
+            assertEquals("work", it["profile"]?.jsonPrimitive?.contentOrNull)
+        }
+    }
 
-        assertEquals(ChatIds(live = "live1", stored = "stored1"), ids)
+    @Test
+    fun `create bot chat sends source desktop with bot chat metadata`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"session_id":"bot-live","stored_session_id":"bot-stored"}"""))
+        enqueueWs(listener)
+        val conn = connection().also { it.signIn(tokenCreds()) }
+
+        assertEquals("bot-stored", conn.createBotChat("mira"))
         val params = listener.jsonFrames
-            .last { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }["params"]!!.jsonObject
-        assertEquals("/srv/app", params["cwd"]?.jsonPrimitive?.contentOrNull)
-        assertEquals("true", params["cwd_explicit"]?.jsonPrimitive?.contentOrNull)
-        assertEquals("work", params["profile"]?.jsonPrimitive?.contentOrNull)
+            .first { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }["params"]!!.jsonObject
+        assertEquals("desktop", params["source"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("mira", params["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(BotMode.CANONICAL_CHAT_TITLE, params["title"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, params["hidden"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(true, params["follow_profile_config"]?.jsonPrimitive?.booleanOrNull)
     }
 
     @Test

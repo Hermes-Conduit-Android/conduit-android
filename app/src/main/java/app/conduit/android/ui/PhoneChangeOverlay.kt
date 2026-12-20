@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -116,6 +119,39 @@ object PhoneChangeWording {
 
     fun isRemoval(kind: PhoneChange.Kind): Boolean = kind in REMOVALS
 
+    fun batchablePrompts(prompts: List<PhoneChangePrompt>): List<PhoneChangePrompt> {
+        val first = prompts.firstOrNull() ?: return emptyList()
+        if (!first.change.kind.addsWithoutAsking) return listOf(first)
+        return prompts.filter { p ->
+            p.change.kind == first.change.kind && (
+                !first.change.kind.isEvent ||
+                    (p.calendarTitle == first.calendarTitle && p.change.fields.calendarId == first.change.fields.calendarId)
+                )
+        }.takeIf { it.size > 1 } ?: listOf(first)
+    }
+
+    fun batchHeadline(kind: PhoneChange.Kind, count: Int): String = when (kind) {
+        PhoneChange.Kind.ADD_REMINDER -> trf("Add %d reminders", count)
+        PhoneChange.Kind.ADD_EVENT -> trf("Add %d events", count)
+        PhoneChange.Kind.SET_ALARM -> trf("Set %d alarms", count)
+        PhoneChange.Kind.SET_TIMER -> trf("Start %d timers", count)
+        else -> trf("Apply %d changes", count)
+    }
+
+    fun batchApproveTitle(kind: PhoneChange.Kind, count: Int): String = when (kind) {
+        PhoneChange.Kind.SET_ALARM -> trf("Set all (%d)", count)
+        PhoneChange.Kind.SET_TIMER -> trf("Start all (%d)", count)
+        else -> trf("Add all (%d)", count)
+    }
+
+    fun destinationLabel(prompt: PhoneChangePrompt): String? {
+        val title = prompt.calendarTitle ?: return null
+        if (!prompt.change.kind.isAddition) return null
+        return if (prompt.change.kind == PhoneChange.Kind.ADD_REMINDER) {
+            trf("In Conduit · %s (Settings > Calendar & phone)", title)
+        } else trf("In %s", title)
+    }
+
     fun icon(kind: PhoneChange.Kind): ImageVector = when {
         kind == PhoneChange.Kind.SET_TIMER -> Icons.Rounded.Timer
         kind == PhoneChange.Kind.RUN_SHORTCUT -> Icons.Rounded.PlayArrow
@@ -207,7 +243,7 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
     val reduceMotion = rememberReduceMotion()
     val onBoundDashboard = ui.preferences.destination?.dashboardId != null &&
         ui.preferences.destination?.dashboardId == ui.destination?.dashboardId
-    val currentPrompt = if (onBoundDashboard) prompts.firstOrNull() else null
+    val currentBatch = if (onBoundDashboard) PhoneChangeWording.batchablePrompts(prompts) else emptyList()
     val visibleAutoAdded = if (onBoundDashboard) autoAdded else null
     val visibleChangeError = if (onBoundDashboard) changeError else null
 
@@ -220,7 +256,7 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
 
     val enter = if (reduceMotion) fadeIn() else slideInVertically { -it / 2 } + fadeIn()
     val exit = if (reduceMotion) fadeOut() else slideOutVertically { -it / 2 } + fadeOut()
-    val hasContent = currentPrompt != null || visibleAutoAdded != null || visibleChangeError != null
+    val hasContent = currentBatch.isNotEmpty() || visibleAutoAdded != null || visibleChangeError != null
 
     Column(
         modifier = modifier
@@ -229,9 +265,9 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnimatedVisibility(visible = currentPrompt != null, enter = enter, exit = exit) {
-            currentPrompt?.let { prompt ->
-                PhoneChangeCard(prompt, prompts.size, onAnswer = { controller.answerChange(prompt, it) })
+        AnimatedVisibility(visible = currentBatch.isNotEmpty(), enter = enter, exit = exit) {
+            if (currentBatch.isNotEmpty()) {
+                PhoneChangeCard(currentBatch, prompts.size, onAnswer = { controller.answerChanges(currentBatch, it) })
             }
         }
         AnimatedVisibility(visible = visibleAutoAdded != null, enter = enter, exit = exit) {
@@ -251,17 +287,19 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
     }
 }
 
-/** Confirmation card for a change Hermes proposed on the user's calendar or reminders. */
+/** Confirmation card for one proposed change, or a batch of safe additions of the same kind. */
 @Composable
 fun PhoneChangeCard(
-    prompt: PhoneChangePrompt,
+    batch: List<PhoneChangePrompt>,
     waiting: Int,
     onAnswer: (approve: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val prompt = batch.firstOrNull() ?: return
     val change = prompt.change
-    val isRemoval = PhoneChangeWording.isRemoval(change.kind)
+    val isBatch = batch.size > 1
+    val isRemoval = !isBatch && PhoneChangeWording.isRemoval(change.kind)
     val accentTint = if (isRemoval) ConduitColors.Destructive else ConduitColors.Accent
 
     Column(
@@ -275,35 +313,50 @@ fun PhoneChangeCard(
             ) {
                 Icon(PhoneChangeWording.icon(change.kind), contentDescription = null, tint = accentTint, modifier = Modifier.size(18.dp))
             }
-            Text(PhoneChangeWording.headline(change), style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f))
+            Text(
+                if (isBatch) PhoneChangeWording.batchHeadline(change.kind, batch.size) else PhoneChangeWording.headline(change),
+                style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, modifier = Modifier.weight(1f),
+            )
         }
-        val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
-        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
-        if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
-            change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
-                var expanded by remember(prompt.id) { mutableStateOf(false) }
-                val isLong = rawInput.length > 140 || rawInput.count { it == '\n' } >= 2
-                Text(
-                    text = rawInput,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ConduitColors.TextSecondary,
-                    maxLines = if (expanded) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isLong) {
+        if (isBatch) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                batch.forEach { item ->
+                    val line = (item.alarmTitle ?: PhoneChangeWording.detail(item.change, item.personName))
+                        .ifEmpty { PhoneChangeWording.headline(item.change) }
+                    Text("• $line", style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                }
+            }
+        } else {
+            val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+            if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
+                change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
+                    var expanded by remember(prompt.id) { mutableStateOf(false) }
+                    val isLong = rawInput.length > 140 || rawInput.count { it == '\n' } >= 2
                     Text(
-                        text = if (expanded) tr("Show less") else tr("Show all"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ConduitColors.Accent,
-                        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                        text = rawInput,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextSecondary,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (isLong) {
+                        Text(
+                            text = if (expanded) tr("Show less") else tr("Show all"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ConduitColors.Accent,
+                            modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }
-        if (prompt.calendarTitle != null && change.kind.isAddition) {
-            Text(trf("In %s", prompt.calendarTitle), style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+        if (batch.all { it.calendarTitle == prompt.calendarTitle }) {
+            PhoneChangeWording.destinationLabel(prompt)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+            }
         }
-        change.reason?.takeIf { it.isNotBlank() }?.let {
+        if (!isBatch) change.reason?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -312,14 +365,15 @@ fun PhoneChangeCard(
                 onClick = { Haptics.selection(view); onAnswer(false) },
             )
             ConduitAccentButton(
-                label = PhoneChangeWording.approveTitle(change),
+                label = if (isBatch) PhoneChangeWording.batchApproveTitle(change.kind, batch.size) else PhoneChangeWording.approveTitle(change),
                 style = if (isRemoval) AccentButtonStyle.DESTRUCTIVE else AccentButtonStyle.PRIMARY,
                 modifier = Modifier.weight(1f),
                 onClick = { Haptics.success(view); onAnswer(true) },
             )
         }
-        if (waiting > 1) {
-            Text(trf("%d more waiting", waiting - 1), style = MaterialTheme.typography.labelSmall.tabularNumbers(), color = ConduitColors.TextSecondary)
+        val remaining = waiting - batch.size
+        if (remaining > 0) {
+            Text(trf("%d more waiting", remaining), style = MaterialTheme.typography.labelSmall.tabularNumbers(), color = ConduitColors.TextSecondary)
         }
     }
 }
@@ -356,7 +410,7 @@ fun PhoneAutoAddedBanner(
                     added.isTimer -> tr("Timer started")
                     added.isAlarm -> tr("Alarm set")
                     added.isEvent -> tr("Added to your calendar")
-                    else -> tr("Added to your reminders")
+                    else -> tr("Added to Conduit reminders")
                 },
                 style = MaterialTheme.typography.labelMedium, color = ConduitColors.TextSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -343,8 +343,18 @@ instead.
 
 ### Selective notification auto-dismissal
 
-Opening Conduit does not sweep the notification shade; notifications are
-dismissed only when you view or act on the specific thread they belong to:
+While Conduit is open and unlocked in the foreground, incoming push and Direct
+Connection notifications for the active dashboard stay quiet (matching iOS) so
+replies from the main bot, worker bots, and finished tasks never interrupt you
+in-app; alerts for other dashboards, incoming calls, and explicit test
+notifications still deliver. When Conduit is in the background, replies,
+failures, and finished tasks from the same conversation collapse into a single
+Android `MessagingStyle` notification that stacks recent messages instead of
+posting separate notifications (with each bot's workstreams grouped into its
+main Bot Chat and counted as one conversation, while actionable approvals and
+questions remain separate so inline actions stay intact). Opening Conduit does
+not sweep earlier notifications already in the shade; those are dismissed only
+when you view or act on the specific thread they belong to:
 
 - **Chats and missed calls:** opening a chat (or marking it Done) clears its
   delivered reply, failure, and missed-call notifications for that chat while
@@ -381,7 +391,10 @@ quiet **Turn progress** channel (`turn_progress`, low importance, no badge)
 shows what Hermes is doing (`Thinking`, `Writing`, coarse tool categories like
 `Running a command` or `Searching the web`, `Waiting for your approval`, or
 `Waiting for your answer`), a live elapsed timer, tool count, and context window
-progress bar.
+progress bar whenever Conduit is in the background (while Conduit is open and
+unlocked in the foreground, running turns stay tracked silently and publish as
+soon as you leave the app, and turns that finish in-app do not post a
+`Finished` notification).
 
 - Tapping the notification (or its **Review** / **Open chat** action while
   waiting on you) opens that chat directly.
@@ -409,7 +422,7 @@ renders an inline private-input card in the chat transcript matching iOS
 
 - Typed values live strictly in local card UI state, are cleared as soon as the
   card settles or expires, and are never written to the transcript cache or
-  logs.
+  logs. Masked fields include a show/hide eye toggle to inspect what you typed.
 - `vault.save_login` and `vault.code` carry Android autofill hints
   (`username`/`emailAddress`, `password`, `smsOTPCode`), while the composer,
   clarify, `sudo`, `secret`, and `vault.unlock_prompt` fields opt out;
@@ -951,17 +964,22 @@ months**; past events always reach back 7 days), which calendars to share,
 and whether notes, attendees, links, and attendee email addresses are
 included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
-syncs them under the same sealed schema (with a **Read only** option).
+syncs them under the same sealed schema (with a **Read only** option); view,
+complete, reopen, or delete them under **Saved reminders** in **Settings >
+Calendar & phone**.
 
-When Hermes proposes an event or reminder addition, edit, completion, or
-deletion, Conduit shows an app-wide confirmation card (**Add** / **Update**
-/ **Delete** / **Mark done**, or **Not now**) and reports an idempotent
-receipt back to the host so changes are never applied twice. Turning on
-**Add without asking** applies new events and reminders immediately with a
-dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
-suggestion cards, tapping **Add** or **Undo** pre-approves the host's
-returned change id for 15 minutes and syncs immediately so it applies without
-showing a second confirmation card.
+When Hermes proposes a change, Conduit syncs right after a tool call or turn
+ends and shows an app-wide confirmation card (**Add** / **Update** / **Delete**
+/ **Mark done**, or **Not now**). Multiple safe additions of the same kind
+batch into one card (**Add all (N)** / **Set all (N)** / **Start all (N)**);
+updates, completions, and deletions always ask individually. Reminder prompts
+and Undo banners note that items stay inside Conduit. Every decision sends an
+idempotent receipt so changes never apply twice. Turning on **Add without
+asking** applies new events and reminders immediately with a dismissible
+**Undo** banner; updates and deletions always ask. On **Pulse** suggestion
+cards, tapping **Add** or **Undo** pre-approves the host's returned change id
+for 15 minutes and syncs immediately so it applies without showing a second
+confirmation card.
 
 ### Phone services (**Settings > Calendar & phone**)
 

@@ -309,9 +309,18 @@ failed is re-sent instead of stranding the relay on the old token; token-proof c
 `/api/plugins/kanban/profiles`) with the same HTTP routes as a fallback in `PushService`, and surfaces roster-read failures
 instead of silently pairing only the viewed bot.
 
-**Selective auto-dismissal and on-screen suppression:** `PushNotifier` stamps every delivered alert (plus `approval-not-sent`,
+**Selective auto-dismissal, conversation grouping, and on-screen suppression:** `PushNotifier` suppresses incoming push and Direct Connection alerts
+for the active dashboard while the main Conduit app (`MainActivity`) is open and unlocked in the foreground (matching iOS
+foreground suppression; incoming calls, phone-sync wakes, test notifications, other dashboards' alerts, and the
+`AssistantActivity` overlay over other apps remain unaffected). In the background, `PushNotifier` collapses non-waiting
+conversation alerts (`response.ready`, `turn.failed`, `background_task.finished`) into one stable notification ID per
+conversation (`NotificationTracker.conversationKeyFor`) using Android's `NotificationCompat.MessagingStyle` to stack up to 8
+recent messages (recovered from `NotificationManager.activeNotifications` across process restarts and respecting lock-screen
+privacy): each bot's canonical Bot Chat and all of its workstreams share one `bot:<profile>` conversation key and badge key,
+standalone chats share one `chat:<profile>:<session>` key (matching session aliases across active entries), and group rooms
+share one `room:<roomId>` group conversation key, while actionable waiting alerts stay separate. It stamps every delivered alert (plus `approval-not-sent`,
 Pulse quiet-retry, and `IncomingCalls` missed-call notifications) with structured tracking extras (`type`, `dashboardId`,
-`profile`, all known session ID aliases, `roomId`, `workRef`, `waitId`, `waitKind`) alongside in-memory `NotificationTracker`
+`profile`, all known session ID aliases, `roomId`, `workRef`/`workRefs`, `conversationKey`, `waitId`, `waitKind`) alongside in-memory `NotificationTracker`
 records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, `clearQuestion`, `clearForWorkstream`,
 `clearForRoom`, `clearForPulse`) scopes to the active dashboard and reconciles/hydrates surviving entries from Android's
 `NotificationManager.activeNotifications` so notifications posted before process death dismiss accurately across all three
@@ -325,7 +334,10 @@ same overlay claim over the base host hold, queues every superseded claim for se
 **Ongoing turn-progress notifications:** `LiveTurnController` (`push/LiveTurnController.kt`) paired with the pure JVM reducer,
 17-category tool classifier, 2-second urgent-bypass throttle, and two-strike `session.active_list` absence reconciler
 (`push/LiveTurnProgress.kt`) drives ongoing notifications on the dedicated low-importance `turn_progress` channel
-(`PushNotifier.CHANNEL_TURN_PROGRESS`, no badge) directly from `Connection.events` and `Connection.activeSessions`. On cold
+(`PushNotifier.CHANNEL_TURN_PROGRESS`, no badge) directly from `Connection.events` and `Connection.activeSessions`. While
+`MainActivity` is open and unlocked in the foreground, turns remain tracked in memory without posting (and drop quietly if
+they finish on screen), publishing immediately when Conduit moves to the background and hiding ongoing notifications again on
+foreground return. On cold
 restart `LiveTurnController.adoptExisting()` adopts recent active turn notifications and cancels stale ongoing (>15 min) or
 expired finished (>5 min) notifications to prevent zombie chronometers.
 
