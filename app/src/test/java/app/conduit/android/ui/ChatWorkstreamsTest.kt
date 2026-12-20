@@ -278,22 +278,23 @@ class ChatWorkstreamsTest {
         advanceUntilIdle()
 
         // Stale card from before replacement must be rejected.
-        vm.answerApproval(first, "once")
+        assertFalse(vm.answerApproval(first, "once"))
         advanceUntilIdle()
         assertTrue(conn.approvalCalls.isEmpty())
         assertEquals("req-2", vm.state.value.approval?.requestId)
 
         // Same requestId with different executionGeneration or command must also be rejected.
-        vm.answerApproval(replacement.copy(executionGeneration = 1L), "once")
-        vm.answerApproval(replacement.copy(command = "echo other"), "once")
-        vm.answerApproval(replacement, "always")
+        assertFalse(vm.answerApproval(replacement.copy(executionGeneration = 1L), "once"))
+        assertFalse(vm.answerApproval(replacement.copy(command = "echo other"), "once"))
+        assertFalse(vm.answerApproval(replacement, "always"))
         advanceUntilIdle()
         assertTrue(conn.approvalCalls.isEmpty())
 
-        // Exact match with offered choice succeeds.
-        vm.answerApproval(replacement, "once")
+        // Exact match with offered choice succeeds; a repeat after clearing returns false.
+        assertTrue(vm.answerApproval(replacement, "once"))
         advanceUntilIdle()
         assertNull(vm.state.value.approval)
+        assertFalse(vm.answerApproval(replacement, "once"))
         assertEquals(listOf("req-2" to "once"), conn.approvalCalls.map { it.first.requestId to it.second })
     }
 

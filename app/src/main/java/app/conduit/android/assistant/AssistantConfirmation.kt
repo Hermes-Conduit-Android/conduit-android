@@ -6,7 +6,10 @@ import app.conduit.android.proto.Approval
 import app.conduit.android.ui.PhoneChangeWording
 import java.util.Locale
 
-private val EDGE_PUNCT = Regex("^[\\p{Punct}\\s…]+|[\\p{Punct}\\s…]+$")
+/** Result of matching spoken or typed text against the currently shown confirmation card. */
+internal enum class AssistantConfirmationOutcome { NotMatched, Handled, Stale }
+
+private val EDGE_PUNCT = Regex("^[\\p{P}\\s]+|[\\p{P}\\s]+$")
 private val SPACES = Regex("\\s+")
 
 private val AFFIRMATIVE = setOf(
@@ -33,7 +36,7 @@ internal fun parsePhoneConfirmation(raw: String, change: PhoneChange, batchSize:
     val norm = normalize(raw)
     if (norm.isEmpty()) return null
     val verb = normalize(PhoneChangeWording.approveTitle(change))
-    val batchVerb = if (batchSize > 1) normalize(PhoneChangeWording.batchApproveTitle(change.kind, batchSize).substringBefore('(')) else ""
+    val batchVerb = if (batchSize > 1) normalize(PhoneChangeWording.batchApproveTitle(change.kind, batchSize).substringBefore('(').substringBefore('\uFF08')) else ""
     val extras = when (change.kind) {
         PhoneChange.Kind.SET_TIMER -> listOf("start timer", "start the timer", "set timer", "set the timer")
         PhoneChange.Kind.SET_ALARM -> listOf("set alarm", "set the alarm")

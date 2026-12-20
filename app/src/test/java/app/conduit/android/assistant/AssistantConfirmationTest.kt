@@ -34,7 +34,7 @@ class AssistantConfirmationTest {
     )
 
     @Test fun `timer phone change parses affirmative negative curly apostrophe and verb phrases`() {
-        for (phrase in listOf("yes", "Yes.", "  Yeah! ", "y", "ok", "Confirm", "Allow", "Start", "Start it.", "Start the timer!", "Yes, please.")) {
+        for (phrase in listOf("yes", "Yes.", "Yes。", "  Yeah! ", "y", "ok", "Confirm", "Allow", "Start", "Start it.", "Start the timer!", "Yes, please.")) {
             assertEquals("expected approve for '$phrase'", true, parsePhoneConfirmation(phrase, timerChange))
         }
         for (phrase in listOf("no", "No.", "n", "Not now", "Cancel", "Deny", "Don't.", "Don\u2019t.", "Never mind!", "No, thanks.")) {

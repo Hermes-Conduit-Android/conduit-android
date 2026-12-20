@@ -2298,9 +2298,12 @@ class ChatViewModel(
         }
     }
 
-    /** Answers the pending approval only if it still matches [expected] in every identity field. */
-    fun answerApproval(expected: Approval, choice: String) {
-        val approval = _source.value.approval ?: return
+    /**
+     * Answers the pending approval only if it still matches [expected] in every identity field.
+     * Returns `true` when answering started, or `false` if the card changed, settled, or disallowed [choice].
+     */
+    fun answerApproval(expected: Approval, choice: String): Boolean {
+        val approval = _source.value.approval ?: return false
         if (
             approval.status != ApprovalStatus.Pending ||
             approval.sessionId != expected.sessionId ||
@@ -2308,11 +2311,12 @@ class ChatViewModel(
             approval.answerViaWaitingPost != expected.answerViaWaitingPost ||
             !approval.asksSameAs(expected) ||
             (approval.choices != null && choice !in approval.choices)
-        ) return
+        ) return false
         applyImmediate { ChatReducer.beginApprovalAnswer(it) }
         viewModelScope.launch {
             executeApprovalAnswer(approval, choice)
         }
+        return true
     }
 
     /**

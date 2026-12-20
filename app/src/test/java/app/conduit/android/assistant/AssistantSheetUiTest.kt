@@ -12,6 +12,7 @@ import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatState
 import app.conduit.android.phone.PhoneAutoAdded
 import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangeFailure
 import app.conduit.android.phone.PhoneChangeFields
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
@@ -493,7 +494,6 @@ class AssistantSheetUiTest {
         )
         assertTrue(stageState.hasMultipleConfirmations)
         assertFalse(stageState.hasPendingConfirmation)
-        assertFalse(stageState.draftMatchesConfirmation)
 
         setOverlay { AssistantReadyStage(state = stageState) }
         composeRule.onNodeWithText("Listening · Tap a card to confirm").assertIsDisplayed()
@@ -592,5 +592,67 @@ class AssistantSheetUiTest {
         composeRule.onNodeWithText("Hermes wants to start a timer").assertDoesNotExist()
         composeRule.onNodeWithText("Hermes is waiting for your approval or input.").assertIsDisplayed()
         composeRule.onNodeWithText("Open in Conduit").assertIsDisplayed()
+    }
+
+    @Test fun `stage displays phone change error banner when unlocked and hides it on lock screen`() {
+        var dismissed = 0
+        var lock by mutableStateOf(false)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    lockScreenMode = lock,
+                    reduceMotion = true,
+                    phoneChangeError = PhoneChangeFailure("chg-err-1", "That alarm time has already passed."),
+                ),
+                actions = AssistantStageActions(onDismissChangeError = { dismissed++ }),
+            )
+        }
+        composeRule.onNodeWithText("That alarm time has already passed.").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Close").onLast().performClick()
+        assertEquals(1, dismissed)
+
+        composeRule.runOnIdle { lock = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("That alarm time has already passed.").assertDoesNotExist()
+    }
+
+    @Test fun `phone change card resets body scroll when advancing to next long prompt`() {
+        val first = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "del-1",
+                kind = PhoneChange.Kind.DELETE_EVENT,
+                fields = PhoneChangeFields(title = "First Dentist Visit"),
+                reason = (1..25).joinToString("\n") { "First reason line $it" },
+            ),
+        )
+        val second = PhoneChangePrompt(
+            change = PhoneChange(
+                id = "del-2",
+                kind = PhoneChange.Kind.DELETE_EVENT,
+                fields = PhoneChangeFields(title = "Second Team Sync"),
+                reason = (1..25).joinToString("\n") { "Second reason line $it" },
+            ),
+        )
+        var current by mutableStateOf(first)
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    phoneChangeBatch = listOf(current),
+                ),
+            )
+        }
+        composeRule.onNodeWithText("First Dentist Visit").assertIsDisplayed()
+        repeat(4) {
+            composeRule.onNodeWithText("First reason line 1", substring = true).performTouchInput { swipeUp() }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("First Dentist Visit").assertIsNotDisplayed()
+
+        composeRule.runOnIdle { current = second }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Second Team Sync").assertIsDisplayed()
     }
 }

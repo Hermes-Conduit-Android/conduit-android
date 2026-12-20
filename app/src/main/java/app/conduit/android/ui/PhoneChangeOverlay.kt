@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -320,11 +321,13 @@ fun PhoneChangeCard(
             )
         }
         if (isBatch) {
-            Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                batch.forEach { item ->
-                    val line = (item.alarmTitle ?: PhoneChangeWording.detail(item.change, item.personName))
-                        .ifEmpty { PhoneChangeWording.headline(item.change) }
-                    Text("• $line", style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+            key(batch.joinToString(",") { it.id }) {
+                Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    batch.forEach { item ->
+                        val line = (item.alarmTitle ?: PhoneChangeWording.detail(item.change, item.personName))
+                            .ifEmpty { PhoneChangeWording.headline(item.change) }
+                        Text("• $line", style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                    }
                 }
             }
             if (batch.all { it.calendarTitle == prompt.calendarTitle }) {
@@ -333,37 +336,39 @@ fun PhoneChangeCard(
                 }
             }
         } else {
-            Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
-                if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
-                if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
-                    change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
-                        var expanded by remember(prompt.id) { mutableStateOf(false) }
-                        val isLong = rawInput.length > 140 || rawInput.count { it == '\n' } >= 2
-                        Text(
-                            text = rawInput,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ConduitColors.TextSecondary,
-                            maxLines = if (expanded) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (isLong) {
+            key(prompt.id) {
+                Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
+                    if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                    if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
+                        change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
+                            var expanded by remember(prompt.id) { mutableStateOf(false) }
+                            val isLong = rawInput.length > 140 || rawInput.count { it == '\n' } >= 2
                             Text(
-                                text = if (expanded) tr("Show less") else tr("Show all"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ConduitColors.Accent,
-                                modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                                text = rawInput,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ConduitColors.TextSecondary,
+                                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            if (isLong) {
+                                Text(
+                                    text = if (expanded) tr("Show less") else tr("Show all"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ConduitColors.Accent,
+                                    modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                                )
+                            }
                         }
                     }
-                }
-                if (batch.all { it.calendarTitle == prompt.calendarTitle }) {
-                    PhoneChangeWording.destinationLabel(prompt)?.let {
+                    if (batch.all { it.calendarTitle == prompt.calendarTitle }) {
+                        PhoneChangeWording.destinationLabel(prompt)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+                        }
+                    }
+                    change.reason?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
                     }
-                }
-                change.reason?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
                 }
             }
         }

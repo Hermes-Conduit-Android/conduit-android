@@ -799,7 +799,8 @@ releases that hold.
   no screenshot.
 - **Inline confirmation cards (tap, voice, or keyboard).** When unlocked,
   pending phone-change cards (timers, alarms, calendar/reminder edits, contacts,
-  shortcuts, photos), auto-added **Undo** banners, and pending command approval
+  shortcuts, photos), auto-added **Undo** / **Clock** banners, phone-change
+  failure banners, and pending command approval
   cards appear directly inside the assistant overlay in a scrollable area above
   the pinned orb or keyboard composer so controls stay reachable without
   opening Conduit. While a single confirmation card is showing, you can tap its
