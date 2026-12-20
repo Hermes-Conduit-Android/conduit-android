@@ -2327,4 +2327,26 @@ class ChatViewModelTest {
         advanceUntilIdle()
         assertEquals(BusyInputMode.Steer, vm.busyInputMode.value)
     }
+
+    @Test
+    fun `stream event for replacement live id with same durable id is adopted and applied`() = runTest(dispatcher) {
+        val base = FakeConnection().apply {
+            saved = Credentials("https://dash.example", AuthMode.Token("t"), "default")
+            state.value = SocketState.Open
+        }
+        val conn = object : ConduitConnection by base {
+            override fun durableIdFor(id: String): String? =
+                if (id == "live-replacement") ids.stored else null
+        }
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+
+        base.events.emit(
+            StreamEvent.MessageComplete(sessionId = "live-replacement", messageId = "m-recovered", content = "recovered reply"),
+        )
+        advanceUntilIdle()
+
+        assertTrue(vm.trackedSessionIds().contains("live-replacement"))
+        assertTrue(vm.state.value.messages.any { it.text == "recovered reply" })
+    }
 }

@@ -108,6 +108,19 @@ object SessionAuthority {
             error.message.contains("stale_generation", ignoreCase = true)
 
     /**
+     * Whether [error] refuses a session-gated request because this socket no
+     * longer holds a subscription for the session (`gateway/session_contract.py`
+     * tags `reason == "permission_denied"` with `field == "subscription"` and
+     * `detail == "resume required"`).
+     */
+    fun isSubscriptionRequired(error: RpcError): Boolean {
+        val data = errorData(error) ?: return false
+        return reason(error) == "permission_denied" &&
+            (data["field"] as? JsonPrimitive)?.contentOrNull == "subscription" &&
+            (data["detail"] as? JsonPrimitive)?.contentOrNull == "resume required"
+    }
+
+    /**
      * This gateway has no such method (iOS `isMissingRPCMethod`,
      * HermesClient.swift:5451): `-32601`, or the message family Hermes and
      * Desktop answer with — "unknown method: session.title" included.
