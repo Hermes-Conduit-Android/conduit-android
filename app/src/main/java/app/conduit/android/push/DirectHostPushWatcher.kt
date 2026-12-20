@@ -304,12 +304,16 @@ class DirectHostPushWatcher(
         while (currentCoroutineContext().isActive) {
             val remainingMs = (nextFullAt - elapsedClock()).coerceIn(0L, fullWaitMs)
             if (remainingMs <= 0L) break
-            val ringsInterval = ringsPollIntervalMs
-                ?.takeIf { callsAllowed() && cachedCallEnabledProfiles(clock()).isNotEmpty() }
-                ?.let(::safeIntervalMs)
-                ?.takeIf { it < remainingMs }
-            val woken = withTimeoutOrNull(ringsInterval ?: remainingMs) { wakeups.receive() } != null
+            val nowMs = clock()
+            val ringsEnabled = ringsPollIntervalMs != null && callsAllowed()
+            val cacheRemainingMs = if (ringsEnabled) nextCallsStatusExpiryMs(nowMs) else null
+            val ringsInterval = if (ringsEnabled && cachedCallEnabledProfiles(nowMs).isNotEmpty()) {
+                safeIntervalMs(ringsPollIntervalMs).takeIf { it < remainingMs }
+            } else null
+            val waitMs = minOf(ringsInterval ?: remainingMs, cacheRemainingMs ?: remainingMs)
+            val woken = withTimeoutOrNull(waitMs) { wakeups.receive() } != null
             if (ringsInterval == null || woken || !currentCoroutineContext().isActive) break
+            if (cacheRemainingMs != null && cacheRemainingMs <= ringsInterval) break
             if (nextFullAt - elapsedClock() in 1L..fullWaitMs) runGuarded(Unit) { pollRingsOnly() }
         }
     }
@@ -753,6 +757,16 @@ class DirectHostPushWatcher(
                     isSupported(RINGS_PATH, nowMs, entry.profile)
             }
             .map { it.profile }
+    }
+
+    private fun nextCallsStatusExpiryMs(nowMs: Long): Long? = synchronized(stateLock) {
+        callsStatusCache.values
+            .mapNotNull { entry ->
+                if (!entry.enabled || !isSupported(RINGS_PATH, nowMs, entry.profile)) return@mapNotNull null
+                val age = nowMs - entry.fetchedMs
+                if (age in 0L until CALLS_STATUS_CACHE_MS) CALLS_STATUS_CACHE_MS - age else null
+            }
+            .minOrNull()
     }
 
     internal suspend fun pollRings(profile: String): PollOutcome {

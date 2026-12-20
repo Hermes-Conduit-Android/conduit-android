@@ -1977,4 +1977,73 @@ class DirectHostPushWatcherTest {
         assertEquals(2, callsStatusFetches)
         watcher.stop()
     }
+
+    @Test
+    fun `background wait refreshes aged callsStatus cache at expiry instead of sleeping blind`() = runTest {
+        var foreground = true
+        var callsEnabled = true
+        var callsStatusFetches = 0
+        val waitingTimes = mutableListOf<Long>()
+        val ringTimes = mutableListOf<Long>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, _, _, _ ->
+                when (path) {
+                    DirectHostPushWatcher.WAITING_PATH -> {
+                        waitingTimes += testScheduler.currentTime
+                        json("""{"waiting":[],"replies":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
+                    }
+                    DirectHostPushWatcher.RINGS_PATH -> {
+                        ringTimes += testScheduler.currentTime
+                        json("""{"rings":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
+                    }
+                    else -> json("""{"cards":[],"work":[]}""")
+                }
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            pollIntervalMs = {
+                if (foreground) DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS
+                else DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS
+            },
+            ringsPollIntervalMs = { DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS },
+            clock = { testScheduler.currentTime },
+            elapsedClock = { testScheduler.currentTime },
+            callsStatus = {
+                callsStatusFetches += 1
+                HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = callsEnabled))
+            },
+        )
+
+        // Foreground for 4m40s: callsStatus is cached from t=0 and still valid at t=280s.
+        watcher.start(backgroundScope)
+        runCurrent()
+        advanceTimeBy(260_000L)
+        assertEquals(1, callsStatusFetches)
+
+        // Switch to background just before the 280s sweep so a 5-min wait starts with 20s left on the cache.
+        foreground = false
+        advanceTimeBy(20_000L)
+        runCurrent()
+        assertEquals(1, callsStatusFetches)
+
+        // Cache expires at t=300s: watcher must refresh GET /calls and keep polling /calls/rings every 20s.
+        ringTimes.clear()
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(2, callsStatusFetches)
+        assertEquals(listOf(300_000L, 320_000L, 340_000L), ringTimes)
+
+        // Disabled calls keep the full 5-min background sleep with no extra GET /calls or /calls/rings.
+        callsEnabled = false
+        waitingTimes.clear()
+        advanceTimeBy(260_000L) // reaches t=600s (next 5-min sweep after t=300s), learns callsEnabled=false
+        runCurrent()
+        assertEquals(3, callsStatusFetches)
+        assertEquals(listOf(600_000L), waitingTimes)
+        ringTimes.clear()
+        advanceTimeBy(299_000L) // t=899s: still sleeping
+        runCurrent()
+        assertEquals(3, callsStatusFetches)
+        assertTrue(ringTimes.isEmpty())
+        watcher.stop()
+    }
 }
