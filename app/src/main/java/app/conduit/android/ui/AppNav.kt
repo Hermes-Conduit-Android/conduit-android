@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,18 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
@@ -87,7 +85,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Navigation host. All ViewModels created via `viewModel(factory=…)`, scoped to their nav entry. */
@@ -95,9 +92,6 @@ import kotlinx.coroutines.launch
 fun AppNav(
     app: ConduitApp,
     startSignedIn: Boolean = false,
-    answeredCall: AnsweredCall? = null,
-    onAnsweredCallVisible: (AnsweredCall) -> Unit = {},
-    onAnsweredCallClosed: (AnsweredCall) -> Unit = {},
 ) {
     val connection = app.conduitConnection
     val nav = rememberNavController()
@@ -165,42 +159,38 @@ fun AppNav(
     // (iOS routes a push's target to its conversation).
     val pendingTap by PushTapBus.pending.collectAsStateWithLifecycle()
     val currentRoute by nav.currentBackStackEntryAsState()
-    val canOpenCall = currentRoute?.destination?.route?.let { it != ROUTE_SIGNIN } == true
-    var callDestination by remember { mutableStateOf<Pair<AnsweredCall, String>?>(null) }
-    LaunchedEffect(answeredCall, canOpenCall) {
-        callDestination = null
+    val answeredCall by ConduitCallManager.answeredCall.collectAsStateWithLifecycle()
+    var callEntryId by remember(answeredCall) { mutableStateOf<String?>(null) }
+    LaunchedEffect(answeredCall, currentRoute != null) {
         val call = answeredCall ?: return@LaunchedEffect
-        if (!canOpenCall) return@LaunchedEffect
-        val session = call.sessionId
-        if (session == null || session == NotificationActions.SURFACE_SESSION_ID ||
-            call.ring.dashboardId?.let { it != app.pushService.signedInDashboardId() } == true
-        ) {
-            onAnsweredCallClosed(call)
+        val session = call.sessionId ?: return@LaunchedEffect
+        if (!call.isLive || currentRoute?.destination?.route == ROUTE_SIGNIN) {
+            ConduitCallManager.closeVoice(call)
             return@LaunchedEffect
         }
+        if (currentRoute == null) return@LaunchedEffect
+        val entry = nav.currentBackStackEntry
+        val defaultProfile = connection.savedCredentials()?.profile
+        val targetProfile = ChatStoredRoute.profile(call.ring.profile) ?: defaultProfile
+        val openProfile = ChatStoredRoute.profile(entry?.arguments?.getString(ARG_PROFILE)) ?: defaultProfile
         try {
-            nav.navigate(ChatStoredRoute.build(Uri.encode(session), call.ring.profile))
-            val destination = nav.currentBackStackEntry
-            if (destination?.destination?.route == ROUTE_CHAT_STORED &&
-                destination.arguments?.getString(ARG_STORED) == session
+            if (entry?.destination?.route != ROUTE_CHAT_STORED ||
+                entry.arguments?.getString(ARG_STORED) != session || openProfile != targetProfile
             ) {
-                callDestination = call to destination.id
-            } else {
-                onAnsweredCallClosed(call)
+                nav.navigate(ChatStoredRoute.build(Uri.encode(session), call.ring.profile)) { launchSingleTop = true }
             }
-        } catch (e: IllegalArgumentException) {
-            onAnsweredCallClosed(call)
+            callEntryId = nav.currentBackStackEntry?.takeIf {
+                it.destination.route == ROUTE_CHAT_STORED && it.arguments?.getString(ARG_STORED) == session
+            }?.id
+            if (callEntryId == null) ConduitCallManager.closeVoice(call)
+        } catch (_: IllegalArgumentException) {
+            ConduitCallManager.closeVoice(call)
         }
     }
-    val callTarget = callDestination
-    DisposableEffect(nav, callTarget) {
-        val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
-            if (callTarget != null && controller.currentBackStackEntry?.id != callTarget.second) {
-                onAnsweredCallClosed(callTarget.first)
-            }
+    LaunchedEffect(currentRoute?.id, callEntryId) {
+        if (callEntryId != null && nav.currentBackStackEntry?.id != callEntryId) {
+            answeredCall?.let(ConduitCallManager::closeVoice)
         }
-        nav.addOnDestinationChangedListener(listener)
-        onDispose { nav.removeOnDestinationChangedListener(listener) }
     }
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
         val tap = pendingTap ?: return@LaunchedEffect
@@ -1114,7 +1104,7 @@ fun AppNav(
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
             val vm: ChatViewModel = viewModel(
-                key = "chat-$stored",
+                key = "chat-$stored:$chatProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forStored(
                         connection,
@@ -1139,12 +1129,7 @@ fun AppNav(
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
                 stored = stored,
-                answeredCall = callDestination?.takeIf { (call, id) -> call === answeredCall && id == entry.id }?.first,
-                awaitCallDestinationResumed = {
-                    entry.lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
-                },
-                onAnsweredCallVisible = onAnsweredCallVisible,
-                onAnsweredCallClosed = onAnsweredCallClosed,
+                answeredCall = answeredCall?.takeIf { callEntryId == entry.id },
             )
         }
 
@@ -1414,9 +1399,6 @@ private fun ChatRoute(
     onConsumeBotChatOpensWithWork: () -> Unit,
     onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
     answeredCall: AnsweredCall? = null,
-    awaitCallDestinationResumed: suspend () -> Unit = {},
-    onAnsweredCallVisible: (AnsweredCall) -> Unit = {},
-    onAnsweredCallClosed: (AnsweredCall) -> Unit = {},
     stored: String? = null,
     takesShare: Boolean = false,
 ) {
@@ -1512,15 +1494,16 @@ private fun ChatRoute(
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
         ShareActionsBus.show()
     }
-    // A cached chat can already be visible even though its resume later fails.
     var readyCall by remember(answeredCall) { mutableStateOf<AnsweredCall?>(null) }
     LaunchedEffect(answeredCall, viewModel) {
         val call = answeredCall ?: return@LaunchedEffect
-        if (viewModel.awaitCallDestination(call.sessionId)) {
-            awaitCallDestinationResumed()
+        val session = call.sessionId ?: return@LaunchedEffect
+        val opened = viewModel.awaitCallDestination(session)
+        val sameDashboard = call.ring.dashboardId?.let { it == app.pushService.signedInDashboardId() } ?: true
+        if (opened && call.isLive && sameDashboard) {
             readyCall = call
         } else {
-            onAnsweredCallClosed(call)
+            ConduitCallManager.closeVoice(call)
         }
     }
     val initialOpenWorkPanel = botChatOpensWithWork?.matches(
@@ -1543,8 +1526,6 @@ private fun ChatRoute(
                 nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
             },
             answeredCall = readyCall,
-            onAnsweredCallVisible = onAnsweredCallVisible,
-            onAnsweredCallClosed = onAnsweredCallClosed,
             onOpenArtifacts = { ids, folder ->
                 nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
             },

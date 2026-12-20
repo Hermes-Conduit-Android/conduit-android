@@ -63,7 +63,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -285,7 +284,6 @@ fun VoiceConversationSheet(
     onOpenScreenshot: ((Attachment) -> Unit)? = null,
     onMoveScreenshotToNewChat: (() -> Unit)? = null,
     answeredCall: AnsweredCall? = null,
-    onVisible: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
@@ -311,11 +309,8 @@ fun VoiceConversationSheet(
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
     val latestClose = rememberUpdatedState(onClose)
-    var micGranted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) micGranted = true else latestClose.value()
+        if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
     }
     LaunchedEffect(controller, answeredCall) {
         if (answeredCall != null) {
@@ -323,9 +318,14 @@ fun VoiceConversationSheet(
             controller.close()
         }
     }
-    LaunchedEffect(controller, micGranted) {
-        if (answeredCall?.isLive == false) return@LaunchedEffect
-        if (micGranted) controller.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(controller) {
+        if (answeredCall != null) {
+            lifecycle.currentStateFlow.first { it == androidx.lifecycle.Lifecycle.State.RESUMED }
+            if (!answeredCall.isLive) return@LaunchedEffect
+        }
+        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (ok) controller.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     // The conversation owns the microphone and the speaker: wake listening and Read Aloud step aside.
     DisposableEffect(controller) {
@@ -398,12 +398,7 @@ fun VoiceConversationSheet(
 
     // The sheet shares the chat's window: a live handler here keeps the node in the hit test
     // so presses between controls do not fall through to the chat below.
-    val callLayout = if (answeredCall != null && micGranted) {
-        Modifier.onGloballyPositioned { if (answeredCall.isLive) onVisible() }
-    } else {
-        Modifier
-    }
-    ConduitBackdrop(modifier = Modifier.blockTouches().then(callLayout)) {
+    ConduitBackdrop(modifier = Modifier.blockTouches()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

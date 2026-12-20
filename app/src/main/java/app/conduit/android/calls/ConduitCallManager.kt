@@ -11,6 +11,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -41,6 +42,16 @@ object ConduitCallManager {
 
     /** Single-use in-process handoffs for the exported MainActivity. */
     private val answerTokens = LinkedHashMap<String, AnsweredCall>()
+    private val _answeredCall = MutableStateFlow<AnsweredCall?>(null)
+    internal val answeredCall = _answeredCall.asStateFlow()
+
+    internal fun openVoice(call: AnsweredCall) {
+        _answeredCall.getAndUpdate { call }?.close()
+    }
+
+    internal fun closeVoice(call: AnsweredCall) {
+        if (_answeredCall.compareAndSet(call, null)) call.close()
+    }
 
     @Volatile
     private var registered = false
@@ -72,26 +83,9 @@ object ConduitCallManager {
         }
     }
 
-    /** The notification's Answer on a real call: the connection answers, as the phone's own UI does. */
-    internal fun answer(ring: IncomingCalls.Ring): Boolean {
-        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
-        connection.answerByUser()
-        return true
-    }
-
-    /** The notification's Decline on a real call. */
-    internal fun decline(ring: IncomingCalls.Ring): Boolean {
-        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
-        connection.declineByUser()
-        return true
-    }
-
-    /** Its 45 seconds ran out unanswered. */
-    internal fun missed(ring: IncomingCalls.Ring): Boolean {
-        val connection = live(ring.notificationId)?.takeIf { it.ring == ring } ?: return false
-        connection.missedByTimer()
-        return true
-    }
+    /** The exact ring a notification action refers to, if Telecom is still handling it. */
+    internal fun connectionFor(ring: IncomingCalls.Ring): ConduitCallConnection? =
+        live(ring.notificationId)?.takeIf { it.ring == ring }
 
     /** Whether a Hermes Telecom connection is currently registered (ringing or active). */
     fun hasActiveTelecomCall(): Boolean =
@@ -101,6 +95,8 @@ object ConduitCallManager {
     fun hasActiveCall(context: Context? = null): Boolean =
         hasActiveTelecomCall() ||
             (context != null && IncomingCalls(context).inCall())
+
+    internal fun hasAnsweredTelecomCall(): Boolean = callAudio.value != null
 
     internal fun markAudioPending(connection: ConduitCallConnection) {
         callAudio.value = CallAudio(connection, pending = true)
@@ -158,8 +154,9 @@ object ConduitCallManager {
         synchronized(connections) { connections[callId] = connection }
     }
 
-    internal fun unregister(connection: ConduitCallConnection): Boolean = synchronized(connections) {
-        connections.remove(connection.ring.notificationId, connection)
+    internal fun unregister(connection: ConduitCallConnection): Boolean {
+        _answeredCall.value?.takeIf { it.connection === connection }?.let(::closeVoice)
+        return synchronized(connections) { connections.remove(connection.ring.notificationId, connection) }
     }
 
     private fun phoneAccountHandle(context: Context): PhoneAccountHandle =

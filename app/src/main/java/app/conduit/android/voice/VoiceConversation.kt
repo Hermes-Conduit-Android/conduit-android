@@ -47,12 +47,12 @@ class VoiceConversationController(
     private val backend: () -> VoiceBackend?,
     private val chat: VoiceChatPort,
     private val words: () -> List<String> = { emptyList() },
-    private val preferCommunication: () -> Boolean = { ConduitCallManager.hasActiveTelecomCall() },
+    private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
     private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
     private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val listener = VoiceListener(context, backend)
+    private val listener = VoiceListener(context, backend, preferCommunication)
     private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
 
     override var state: VoiceState by mutableStateOf(VoiceState.Idle)
@@ -163,27 +163,25 @@ class VoiceConversationController(
         audioReadyJob = null
         val attempt = ++listenAttempt
         val engine = prefs.voiceMessageEngine()
-        val callAudio = preferCommunication()
-        Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine preferCommunication=$callAudio")
+        Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
+        fun startCapture() {
+            listener.listen(engine, words(), manual = manual) { handle(it, manual) }
+        }
         val waitForAudio = pendingCallAudio()
-        if (waitForAudio != null) {
-            audioReadyJob = scope.launch {
-                val canListen = waitForAudio()
-                if (attempt != listenAttempt || !isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
-                if (!canListen) {
-                    isPushToTalkHeld = false
-                    level = 0f
-                    state = VoiceState.Idle
-                    return@launch
-                }
-                listener.listen(engine, words(), manual = manual, preferCommunication = preferCommunication()) { result ->
-                    handle(result, manual = manual)
-                }
-            }
+        if (waitForAudio == null) {
+            startCapture()
             return
         }
-        listener.listen(engine, words(), manual = manual, preferCommunication = callAudio) { result ->
-            handle(result, manual = manual)
+        audioReadyJob = scope.launch {
+            val canListen = waitForAudio()
+            if (attempt != listenAttempt || !isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
+            if (canListen) {
+                startCapture()
+            } else {
+                isPushToTalkHeld = false
+                level = 0f
+                state = VoiceState.Idle
+            }
         }
     }
 

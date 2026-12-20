@@ -79,8 +79,6 @@ android {
         // Robolectric (src/test ...ChannelsTest): the merged manifest and
         // resources on the unit-test classpath, as Robolectric requires.
         unitTests.isIncludeAndroidResources = true
-        // The call lifecycle tests load multiple Robolectric SDKs in one JVM.
-        unitTests.all { it.maxHeapSize = "1g" }
     }
 
     compileOptions {

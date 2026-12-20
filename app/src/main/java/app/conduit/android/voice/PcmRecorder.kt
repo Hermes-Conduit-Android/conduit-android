@@ -259,7 +259,7 @@ internal object MicInputPolicy {
     )
 
     /** Minimum RMS level considered live mic signal rather than digital zeros or 1-LSB noise. */
-    const val MIN_ACTIVE_LEVEL = 0.001f
+    const val MIN_ACTIVE_LEVEL = 0.00005f
 
     fun sources(preferCommunication: Boolean): List<Int> =
         if (preferCommunication) CALL_SOURCES else SOURCES

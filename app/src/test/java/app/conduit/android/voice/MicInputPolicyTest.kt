@@ -171,18 +171,10 @@ class MicInputPolicyTest {
     }
 
     @Test
-    fun `single LSB noise stays below active mic threshold while speech exceeds it`() {
-        val oneLsb = ByteArray(3200)
-        oneLsb[0] = 1
-        oneLsb[1] = 0
-        assertTrue(PcmRecorder.rmsLevel(oneLsb, oneLsb.size) < MicInputPolicy.MIN_ACTIVE_LEVEL)
-
-        val speech = ByteArray(3200)
-        for (i in speech.indices step 2) {
-            val sample = if ((i / 2) % 2 == 0) 3000 else -3000
-            speech[i] = (sample and 0xFF).toByte()
-            speech[i + 1] = (sample shr 8).toByte()
-        }
-        assertTrue(PcmRecorder.rmsLevel(speech, speech.size) >= MicInputPolicy.MIN_ACTIVE_LEVEL)
+    fun `one LSB noise is ignored and two LSB audio counts`() {
+        val noise = byteArrayOf(1, 0, -1, -1)
+        val quietAudio = byteArrayOf(2, 0, -2, -1)
+        assertTrue(PcmRecorder.rmsLevel(noise, noise.size) < MicInputPolicy.MIN_ACTIVE_LEVEL)
+        assertTrue(PcmRecorder.rmsLevel(quietAudio, quietAudio.size) >= MicInputPolicy.MIN_ACTIVE_LEVEL)
     }
 }

@@ -51,7 +51,6 @@ class NotificationCopyTest {
         sessionId: String = "home1",
         profile: String? = null,
         reply: String? = null,
-        startVoice: Boolean = false,
         type: String? = "response.ready",
         durableSessionId: String? = null,
         hasDecision: Boolean = false,
@@ -60,7 +59,6 @@ class NotificationCopyTest {
         sessionId = sessionId,
         profile = profile,
         reply = reply,
-        startVoice = startVoice,
         type = type,
         durableSessionId = durableSessionId,
         hasDecision = hasDecision,
@@ -82,7 +80,7 @@ class NotificationCopyTest {
         assertFalse(replyTap(reply = "words").isPulseHomeReply("home1", null))
         assertFalse(replyTap(hasDecision = true).isPulseHomeReply("home1", null))
         assertFalse(replyTap(hasCall = true).isPulseHomeReply("home1", null))
-        assertFalse(replyTap(startVoice = true).isPulseHomeReply("home1", null))
+        assertFalse(replyTap(type = "call.requested").isPulseHomeReply("home1", null))
         assertFalse(replyTap(type = "approval.needed").isPulseHomeReply("home1", null))
         assertFalse(replyTap(sessionId = "other").isPulseHomeReply("home1", null))
         assertFalse(replyTap(profile = "mira").isPulseHomeReply("home1", "conduit-chan"))

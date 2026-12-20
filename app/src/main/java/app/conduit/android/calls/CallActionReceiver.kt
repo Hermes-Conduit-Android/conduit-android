@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
-import androidx.core.app.NotificationManagerCompat
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.data.HermesCallsApi
@@ -31,33 +30,32 @@ class CallActionReceiver : BroadcastReceiver() {
         val calls = IncomingCalls(context)
         val ringKey = intent.getStringExtra(IncomingCalls.EXTRA_RING_KEY) ?: return
         if (!calls.isRinging(ring.notificationId, ringKey)) return
+        val connection = ConduitCallManager.connectionFor(ring)
         when (intent.action) {
-            ACTION_ANSWER -> {
-                // A real call answers through its connection, which opens the
-                // chat and its voice; a call whose connection is gone opens the
-                // chat as before, so a button never does nothing.
-                if (ConduitCallManager.answer(ring)) return
-                if (ring.isTest) testAnswered(context, ring) else openChat(context, ring, ringKey)
+            ACTION_ANSWER, ACTION_AUTO_ANSWER -> {
+                if (intent.action == ACTION_AUTO_ANSWER && HermesCallPrefs(context).autoAnswer(ring.profile).delayMillis == null) return
+                when {
+                    connection != null -> connection.answerByUser()
+                    ring.isTest -> testAnswered(context, ring)
+                    else -> openChat(context, ring, ringKey)
+                }
             }
             ACTION_DECLINE -> {
-                if (ConduitCallManager.decline(ring)) return
-                NotificationManagerCompat.from(context).cancel(ring.notificationId)
+                if (connection != null) {
+                    connection.declineByUser()
+                    return
+                }
+                calls.cancelRinging(ring)
                 report(context, ring, HermesCallOutcome.Declined)
             }
             ACTION_TIMEOUT -> {
-                if (ConduitCallManager.missed(ring)) return
-                NotificationManagerCompat.from(context).cancel(ring.notificationId)
+                if (connection != null) {
+                    connection.missedByTimer()
+                    return
+                }
+                calls.cancelRinging(ring)
                 calls.postMissed(ring)
                 report(context, ring, HermesCallOutcome.Missed)
-            }
-            ACTION_AUTO_ANSWER -> {
-                if (HermesCallPrefs(context).autoAnswer(ring.profile).delayMillis == null) return
-                if (ConduitCallManager.answer(ring)) return
-                if (ring.isTest) {
-                    testAnswered(context, ring)
-                } else {
-                    openChat(context, ring, ringKey)
-                }
             }
             ACTION_TEST_ANSWER -> testAnswered(context, ring)
         }
@@ -85,7 +83,7 @@ class CallActionReceiver : BroadcastReceiver() {
 
         /** "Answered, the call says calls work and hangs up" (iOS test call). */
         fun testAnswered(context: Context, ring: IncomingCalls.Ring) {
-            NotificationManagerCompat.from(context).cancel(ring.notificationId)
+            IncomingCalls(context).cancelRinging(ring)
             Toast.makeText(context, "Calls work. Hermes can ring this phone.", Toast.LENGTH_LONG).show()
         }
 

@@ -90,7 +90,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -120,6 +119,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.calls.AnsweredCall
+import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.BotQuestionAnswer
 import app.conduit.android.data.BotWorkAction
@@ -389,14 +389,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     /** Open another chat (a Branch): its STORED session id and the profile it lives in. */
     onOpenChat: (String, String?) -> Unit = { _, _ -> },
-    /**
-     * A call from Hermes this phone answered, about this chat: its voice
-     * conversation opens once, and closing it hangs the call up. Null for a chat
-     * opened any other way.
-     */
     answeredCall: AnsweredCall? = null,
-    onAnsweredCallVisible: (AnsweredCall) -> Unit = {},
-    onAnsweredCallClosed: (AnsweredCall) -> Unit = {},
     /**
      * Opens the Artifacts screen on this chat: its every id (live and stored),
      * and its folder for the Folder screen's way in.
@@ -444,6 +437,8 @@ fun ChatScreen(
             )
         ) voiceOpen = true
     }
+
+    LaunchedEffect(answeredCall) { if (answeredCall != null) voiceOpen = false }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composerText by viewModel.composer.collectAsStateWithLifecycle()
@@ -2006,17 +2001,19 @@ fun ChatScreen(
     }
 
     if (voiceOpen || answeredCall != null) key(answeredCall) {
-        val closeAnsweredCall by rememberUpdatedState(onAnsweredCallClosed)
         DisposableEffect(answeredCall) {
-            onDispose { answeredCall?.let(closeAnsweredCall) }
+            onDispose {
+                if (context.findActivity()?.isChangingConfigurations != true) {
+                    answeredCall?.let(ConduitCallManager::closeVoice)
+                }
+            }
         }
         VoiceConversationSheet(
             viewModel = viewModel,
             profileName = agentName,
             answeredCall = answeredCall,
-            onVisible = { answeredCall?.let(onAnsweredCallVisible) },
             onClose = {
-                answeredCall?.let(onAnsweredCallClosed)
+                answeredCall?.let(ConduitCallManager::closeVoice)
                 voiceOpen = false
                 if (pendingScreenshot != null) focusComposerNonce++
             },
@@ -2027,7 +2024,7 @@ fun ChatScreen(
             },
             onMoveScreenshotToNewChat = if (canMoveScreenshot && pendingScreenshotEntry?.kind == SharedPictureKind.SCREENSHOT) {
                 {
-                    answeredCall?.let(onAnsweredCallClosed)
+                        answeredCall?.let(ConduitCallManager::closeVoice)
                     voiceOpen = false
                     scope.launch {
                         val newId = viewModel.moveVoiceScreenshotToNewChat()

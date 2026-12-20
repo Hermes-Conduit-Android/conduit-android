@@ -5,6 +5,7 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.RpcError
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
@@ -157,26 +158,25 @@ class OfflineCacheViewModelTest {
     }
 
     @Test
-    fun `answered voice waits for a successful resume of the matching destination`() = runTest {
-        val vm = ChatViewModel.forStored(connection(), "s1", cache, dispatcher)
+    fun `answered voice waits through transient resume failure for the matching chat`() = runTest {
+        val conn = connection().apply { resumeError = RuntimeException("offline") }
+        cache.saveTranscript("https://dash.example", "default", "s1", listOf(message("a1", "cached")))
+        val vm = ChatViewModel.forStored(conn, "s1", cache, dispatcher)
         val destination = async(start = CoroutineStart.UNDISPATCHED) { vm.awaitCallDestination("s1") }
-        assertFalse(destination.isCompleted)
-        assertFalse(vm.awaitCallDestination(null))
         runCurrent()
-
+        assertFalse(vm.loading.value)
+        assertFalse(destination.isCompleted)
+        assertFalse(vm.awaitCallDestination("unrelated"))
+        conn.resumeError = null
+        conn.emitReconnected()
         assertTrue(destination.await())
         assertTrue(vm.awaitCallDestination("live-s1"))
-        assertFalse(vm.awaitCallDestination("unrelated"))
     }
 
     @Test
-    fun `answered voice cannot claim a cached chat whose resume failed`() = runTest {
-        cache.saveTranscript("https://dash.example", "default", "s1", listOf(message("a1", "cached")))
-        val conn = connection().apply { resumeError = RuntimeException("offline") }
-        val vm = ChatViewModel.forStored(conn, "s1", cache, dispatcher)
-        assertFalse(vm.loading.value)
-        advanceUntilIdle()
-        assertFalse(vm.awaitCallDestination("s1"))
+    fun `an explicit not-found chat cannot be the voice destination`() = runTest {
+        val conn = connection().apply { resumeError = RpcError(-32000, "not_found", null) }
+        assertFalse(ChatViewModel.forStored(conn, "s1", cache, dispatcher).awaitCallDestination("s1"))
     }
 
     @Test

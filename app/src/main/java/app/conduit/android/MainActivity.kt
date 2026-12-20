@@ -7,15 +7,12 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import app.conduit.android.ui.BiometricAuth
 import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.LockScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import app.conduit.android.calls.AnsweredCall
-import app.conduit.android.calls.AnsweredCallDisplay
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AppShortcuts
@@ -32,6 +29,7 @@ import app.conduit.android.launch.ShareIntentReader
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushTap
 import app.conduit.android.push.PushTapBus
@@ -46,17 +44,11 @@ import app.conduit.android.ui.LegacyWebViewCookies
 import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private var unlocking = false
-    private var answeredCall by mutableStateOf<AnsweredCall?>(null)
-    private var callDisconnect: Job? = null
-    private val callDisplay by lazy {
-        AnsweredCallDisplay(this, (application as ConduitApp).appLock)
-    }
+    private var incomingCall: AnsweredCall? = null
 
     /** The app language (Settings > Appearance > App language) decides the words and dates. */
     override fun attachBaseContext(newBase: Context) {
@@ -69,13 +61,10 @@ class MainActivity : FragmentActivity() {
         // edge-to-edge; insets handled in Compose
         enableEdgeToEdge()
 
-        handleIntent(intent, allowLockScreenCall = savedInstanceState == null)
+        if (savedInstanceState != null) incomingCall = ConduitCallManager.answeredCall.value
+        handleIntent(intent)
 
         val app = application as ConduitApp
-
-        lifecycleScope.launch {
-            app.appLock.locked.collect { callDisplay.refresh() }
-        }
 
         // resume-saved happens once in ConduitApp.onCreate (after the unlock
         // when the saved sign-in asks for one); here only choose start route
@@ -91,16 +80,8 @@ class MainActivity : FragmentActivity() {
                 } else {
                     // Read when the app opens, after any unlock: a sign-in that
                     // was cleared at the lock screen starts at Sign in.
-                    AppNav(
-                        app = app,
-                        startSignedIn = app.conduitConnection.savedCredentials() != null,
-                        answeredCall = answeredCall,
-                        onAnsweredCallVisible = { call ->
-                            if (answeredCall === call) callDisplay.show(call)
-                        },
-                        onAnsweredCallClosed = ::closeAnsweredCall,
-                    )
-                    if (answeredCall == null) UpdateInstallPermissionDialog(controller = app.appUpdater)
+                    AppNav(app = app, startSignedIn = app.conduitConnection.savedCredentials() != null)
+                    UpdateInstallPermissionDialog(controller = app.appUpdater)
                 }
             }
         }
@@ -129,6 +110,7 @@ class MainActivity : FragmentActivity() {
     /** The lock screen's way out when nothing can unlock: end the saved sign-in. */
     private fun signOutFromLock() {
         val app = application as ConduitApp
+        ConduitCallManager.answeredCall.value?.let(ConduitCallManager::closeVoice)
         LegacyWebViewCookies.clearAll()
         HeldSends.clear()
         app.connection.signOut()
@@ -143,7 +125,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent, allowLockScreenCall = true)
+        handleIntent(intent)
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
@@ -172,7 +154,6 @@ class MainActivity : FragmentActivity() {
      */
     override fun onResume() {
         super.onResume()
-        callDisplay.resume()
         BackdropIdleTracker.noteInteraction()
         val app = application as ConduitApp
         val connection = app.connection
@@ -188,13 +169,8 @@ class MainActivity : FragmentActivity() {
         if (app.appLock.locked.value) promptUnlock()
     }
 
-    override fun onPause() {
-        callDisplay.pause()
-        super.onPause()
-    }
-
     override fun onDestroy() {
-        answeredCall?.let(::closeAnsweredCall)
+        if (isFinishing) incomingCall?.let(ConduitCallManager::closeVoice)
         super.onDestroy()
     }
 
@@ -229,35 +205,24 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun closeAnsweredCall(call: AnsweredCall) {
-        if (answeredCall !== call) return
-        callDisplay.clear(call)
-        answeredCall = null
-        callDisconnect?.cancel()
-        callDisconnect = null
-        call.close()
-    }
-
-    private fun acceptAnsweredCall(intent: Intent) {
-        val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
-        intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
-        val call = ConduitCallManager.consumeAnsweredCallToken(this, token) ?: return
-        if (call.connection == null) IncomingCalls(this).cancelRinging(call.ring)
-        if (call.sessionId == null) return
-        answeredCall?.let(::closeAnsweredCall)
-        answeredCall = call
-        callDisconnect = call.connection?.let { connection ->
-            lifecycleScope.launch {
-                connection.finished.first { it }
-                closeAnsweredCall(call)
-            }
-        }
-    }
-
-    private fun handleIntent(intent: Intent?, allowLockScreenCall: Boolean) {
+    private fun handleIntent(intent: Intent?) {
         if (intent == null || intent.action == IncomingCalls.ACTION_SHOW_RING) return
         if (intent.action == IncomingCalls.ACTION_OPEN_ANSWERED_CALL) {
-            if (allowLockScreenCall) acceptAnsweredCall(intent)
+            val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
+            intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
+            val call = ConduitCallManager.consumeAnsweredCallToken(this, token) ?: return
+            if (call.connection == null) IncomingCalls(this).cancelRinging(call.ring)
+            val app = application as ConduitApp
+            val session = call.sessionId
+            if (session == null || session == NotificationActions.SURFACE_SESSION_ID ||
+                app.conduitConnection.savedCredentials() == null ||
+                call.ring.dashboardId?.let { it != app.pushService.signedInDashboardId() } == true
+            ) {
+                call.close()
+            } else {
+                incomingCall = call
+                ConduitCallManager.openVoice(call)
+            }
             return
         }
         val dataUri = intent.data?.toString()
@@ -291,9 +256,6 @@ class MainActivity : FragmentActivity() {
             }
             // A handled share is not read again when the activity is recreated.
             intent.action = Intent.ACTION_MAIN
-        }
-        if (intent.hasExtra(IncomingCalls.EXTRA_MISSED_CALL_NOTIFICATION)) {
-            IncomingCalls(this).cancelMissed(intent.getIntExtra(IncomingCalls.EXTRA_MISSED_CALL_NOTIFICATION, 0))
         }
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)

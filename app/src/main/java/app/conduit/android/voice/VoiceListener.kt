@@ -28,7 +28,11 @@ import kotlinx.coroutines.withContext
  * [SpeechDetector], and sent to `/api/audio/transcribe`).
  * Main thread only. **Not built or run:** see the PR.
  */
-class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) {
+class VoiceListener(
+    context: Context,
+    private val backend: () -> VoiceBackend?,
+    private val preferCommunication: () -> Boolean = { false },
+) {
     private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -68,7 +72,6 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
     private var generation = 0L
     private var liveFeed: HermesLiveFeed? = null
     private var activeCustomWords: List<String> = emptyList()
-    private var activePreferCommunication = false
     private val cueSuppressor = SpeechCueSuppressor.forContext(appContext)
     private var restorePending = false
     private val restoreAudioRunnable = Runnable {
@@ -84,7 +87,6 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         engine: DictationEngine,
         words: List<String>,
         manual: Boolean = false,
-        preferCommunication: Boolean = false,
         onResult: (Result) -> Unit,
     ) {
         // Hermes when this phone's recognizer was found not to work here.
@@ -93,7 +95,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         val chosen = DictationFallback.engine(engine, hasBackend, androidUnusable)
         Log.i(
             VOICE_LOG_TAG,
-            "listen requested=$engine chosen=$chosen manual=$manual preferCommunication=$preferCommunication androidUnusable=$androidUnusable hasBackend=$hasBackend",
+            "listen requested=$engine chosen=$chosen manual=$manual androidUnusable=$androidUnusable hasBackend=$hasBackend",
         )
         // Keep cue suppression continuously engaged across back-to-back Android turns so
         // no chime leaks between a silence timeout and the next startListening().
@@ -101,10 +103,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
         isListening = true
         isManual = manual
         activeCustomWords = words
-        activePreferCommunication = preferCommunication
         done = onResult
         val gen = ++generation
-        if (chosen == DictationEngine.Hermes) listenHermes(gen, manual, preferCommunication) else listenAndroid(gen, words, manual)
+        if (chosen == DictationEngine.Hermes) listenHermes(gen, manual) else listenAndroid(gen, words, manual)
     }
 
     /** Ends a push-to-talk window and transcribes what was said after a brief release tail. */
@@ -531,7 +532,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
             restorePending = true
             handler.postDelayed(restoreAudioRunnable, CHIME_TAIL_MILLIS)
         }
-        listenHermes(gen, isManual, activePreferCommunication)
+        listenHermes(gen, isManual)
     }
 
     private fun intent(words: List<String>, manual: Boolean): Intent =
@@ -543,8 +544,9 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
 
     // --- Hermes' speech to text ---
 
-    private fun listenHermes(gen: Long, manual: Boolean, preferCommunication: Boolean) {
-        Log.i(VOICE_LOG_TAG, "listenHermes start manual=$manual preferCommunication=$preferCommunication")
+    private fun listenHermes(gen: Long, manual: Boolean) {
+        val callAudio = preferCommunication()
+        Log.i(VOICE_LOG_TAG, "listenHermes start manual=$manual preferCommunication=$callAudio")
         val hermes = backend()
         if (hermes == null) {
             finish(gen, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))
@@ -582,7 +584,7 @@ class VoiceListener(context: Context, private val backend: () -> VoiceBackend?) 
                     }
                 }
             },
-            preferCommunication = preferCommunication,
+            preferCommunication = callAudio,
         )
         recorder = rec
         if (!rec.start(onLimit = { handler.post { endHermes(gen, hermes) } })) {
