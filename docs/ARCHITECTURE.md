@@ -134,8 +134,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`health/`**. Health Connect sharing on the same sealed machinery: `HealthConnectSource` reads Health Connect records,
   `HealthSyncEngine` batches chosen categories, `HealthController` drives settings/sync, and `HealthSyncJobService` runs a
   periodic `JobScheduler` pass (~15 min, 5 min flex) when signed in, unlocked, and Health Connect background access
-  (`READ_HEALTH_DATA_IN_BACKGROUND`) is supported and granted. Sync also runs when Health settings asks and at app open
-  (15-minute floor, `HealthController.MIN_GAP_MS`).
+  (`READ_HEALTH_DATA_IN_BACKGROUND`) plus all selected category read permissions are granted. Each pass pins its HTTP
+  client (with a 30 s cancellable call timeout) and checkpoints to the bound dashboard/profile and aborts if the destination
+  changes mid-pass. Sync also runs when Health settings asks and at app open (15-minute floor, `HealthController.MIN_GAP_MS`).
 - **`phone/`**. Sealed Calendar, Reminders, and phone-services sync (`/api/plugins/conduit_push/phone/{status,key,ingest,exchange,wipe}`):
   `PhoneSyncCrypto` (`PhoneCrypto.scheme`) builds on `SealingScheme` with `conduit-phone-v1` labels and three HKDF-SHA256 keys
   (`ingest`, `exchangeRequest`, `exchangeAnswer`); `CalendarContractPhoneSource` reads/mutates Android `CalendarContract` calendars

@@ -998,10 +998,11 @@ Sync runs when Conduit opens (and on demand from Settings), at most once
 every 15 minutes unless forced. When Health Connect's background access
 permission is supported and granted, a periodic `JobScheduler` job
 (`HealthSyncJobService`) also syncs roughly every 15 minutes while Conduit is
-closed (skipped while signed out or while App Lock is locked). Data goes only
-to the dashboard and profile you bound it to when you turned sharing on; if
-another dashboard is signed in, nothing is sent. Turning sharing off can
-delete this phone's data on the host first.
+closed (skipped while signed out, while App Lock is locked, or when any
+selected category's read permission is missing). Data goes only to the
+dashboard and profile you bound it to when you turned sharing on; if another
+dashboard is signed in (including mid-pass), syncing aborts and nothing is
+sent. Turning sharing off can delete this phone's data on the host first.
 
 ### Calendar and reminders (**Settings > Calendar & phone**)
 

@@ -11,17 +11,24 @@ import app.conduit.android.ConduitApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Periodic [JobScheduler] sync for Health Connect sharing (API 26+, zero extra deps). */
 class HealthSyncJobService : JobService() {
 
+    enum class ScheduleAction { SCHEDULE, KEEP_EXISTING, CANCEL }
+
     @Volatile private var activeJob: Job? = null
+    @Volatile private var activeStopped: AtomicBoolean? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as? ConduitApp ?: return false
         if (app.credentialStore.load() == null || !app.healthController.state.value.isOn) { cancel(this); return false }
         if (app.appLock.locked.value) return false
+        activeStopped?.set(true)
         activeJob?.cancel()
+        val jobStopped = AtomicBoolean(false)
+        activeStopped = jobStopped
         activeJob = app.appScope.launch {
             try {
                 app.healthController.syncInBackground()
@@ -30,13 +37,15 @@ class HealthSyncJobService : JobService() {
             } catch (t: Throwable) {
                 Log.w(TAG, "Health background sync failed: ${t.javaClass.simpleName}")
             } finally {
-                jobFinished(params, false)
+                if (!jobStopped.get()) jobFinished(params, false)
             }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        activeStopped?.set(true)
+        activeStopped = null
         activeJob?.cancel()
         activeJob = null
         return true
@@ -50,9 +59,22 @@ class HealthSyncJobService : JobService() {
         const val BACKGROUND_MIN_GAP_MS = PERIODIC_INTERVAL_MS - FLEX_MS
         private const val TAG = "ConduitHealthSync"
 
-        /** Null [backgroundSupported] preserves an armed job on cold start until the async check finishes. */
-        internal fun shouldSchedule(isOn: Boolean, available: Boolean, backgroundSupported: Boolean?, backgroundGranted: Boolean) =
-            isOn && available && (backgroundSupported == null || (backgroundSupported && backgroundGranted))
+        /**
+         * Unknown support or permission state preserves an already-pending job without arming a
+         * fresh one; only confirmed ineligibility cancels the periodic job.
+         */
+        internal fun scheduleAction(
+            isOn: Boolean,
+            available: Boolean,
+            backgroundSupported: Boolean?,
+            backgroundGranted: Boolean?,
+        ): ScheduleAction = when {
+            !isOn || !available -> ScheduleAction.CANCEL
+            backgroundSupported == false -> ScheduleAction.CANCEL
+            backgroundSupported == null || backgroundGranted == null -> ScheduleAction.KEEP_EXISTING
+            backgroundGranted -> ScheduleAction.SCHEDULE
+            else -> ScheduleAction.CANCEL
+        }
 
         private fun scheduler(context: Context) = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
 

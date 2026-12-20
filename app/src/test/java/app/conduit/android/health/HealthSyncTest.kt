@@ -29,7 +29,7 @@ import java.time.ZonedDateTime
 
 private const val H = 3_600_000L
 
-private class HealthHost(val metrics: List<String>? = null) {
+internal class HealthHost(val metrics: List<String>? = null) {
     val hostPrivate = X25519.generatePrivateKey()
     val hostPublic = X25519.publicFromPrivate(hostPrivate)
     var key: SealingScheme.SessionKey? = null
@@ -69,24 +69,34 @@ private class HealthHost(val metrics: List<String>? = null) {
     }
 }
 
-private class Keys : SealedKeyStore {
+internal class Keys : SealedKeyStore {
     var key: SealingScheme.SessionKey? = null
     override fun load() = key
     override fun save(key: SealingScheme.SessionKey): Boolean { this.key = key; return true }
     override fun clear() { key = null }
 }
 
-private class FakeSource : HealthDataSource {
+internal class FakeSource : HealthDataSource {
     var oldest: Long? = null
     val bucketCalls = ArrayList<Triple<String, String, Pair<Long, Long>>>()
     var segments = emptyList<HealthSleepSegment>()
     var workouts = emptyList<HealthEvent>()
+    var deniedMetrics: Set<HealthMetric> = emptySet()
+    var denyWorkouts = false
+    var denyBeforeMillis: Long? = null
+    var onRead: (() -> Unit)? = null
     override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
+        onRead?.invoke()
+        if (metric in deniedMetrics || (denyBeforeMillis != null && fromMillis < denyBeforeMillis!!)) throw SecurityException("denied")
         bucketCalls.add(Triple(metric.wire, grain.wire, fromMillis to toMillis))
         return listOf(HealthBucket(fromMillis, fromMillis + H, sum = if (metric.aggregation == HealthAggregation.SUM) 10.0 else null, avg = if (metric.aggregation == HealthAggregation.STATS) 60.0 else null))
     }
-    override suspend fun sleepSegments(fromMillis: Long, toMillis: Long) = segments
-    override suspend fun workouts(fromMillis: Long, toMillis: Long) = workouts
+    override suspend fun sleepSegments(fromMillis: Long, toMillis: Long): List<HealthSleepSegment> { onRead?.invoke(); return segments }
+    override suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent> {
+        onRead?.invoke()
+        if (denyWorkouts) throw SecurityException("denied")
+        return workouts
+    }
     override suspend fun oldestReading(categories: Set<HealthCategory>) = oldest
 }
 
@@ -294,5 +304,33 @@ class HealthSyncTest {
     @Test fun `history depth days`() {
         assertEquals(30, HealthHistoryDepth.DEFAULT.days)
         assertNull(HealthHistoryDepth.ALL.days)
+    }
+
+    @Test fun `denied reads omit empty replacement windows and keep cursors intact`() = runBlocking {
+        val host = HealthHost(metrics = listOf("steps", "body_mass"))
+        val source = FakeSource().apply {
+            deniedMetrics = setOf(HealthMetric.BODY_MASS); denyWorkouts = true
+            segments = listOf(seg("s1", HealthSleepStage.CORE, 1.0, 5.0))
+        }
+        val engine = HealthSyncEngine(Keys(), host.call, source, "Pixel", now = { noon }, zone = { utc })
+        assertTrue(engine.sync(prefs(HealthCategory.ACTIVITY, HealthCategory.BODY, HealthCategory.WORKOUTS, HealthCategory.SLEEP)) is HealthPassOutcome.Failed)
+        val sent = host.batches.flatMap { it["windows"]!!.jsonArray }.map { it.jsonObject["metric"]!!.jsonPrimitive.content }.toSet()
+        assertTrue("steps" in sent && "body_mass" !in sent)
+        assertNull(engine.state.eventsUpToMillis); assertNull(engine.state.lastSyncMillis); assertNull(engine.state.recentWholeAtMillis)
+    }
+
+    @Test fun `denied history chunk stops backfill without advancing cursor past denied range`() = runBlocking {
+        val recentBoundary = HealthDays.addDays(HealthDays.startOfDay(noon, utc), -(HealthSyncLimits.RECOMPUTED_DAYS - 1).toLong(), utc)
+        val engine = HealthSyncEngine(Keys(), HealthHost(metrics = listOf("steps")).call, FakeSource().apply { denyBeforeMillis = recentBoundary }, "Pixel", now = { noon }, zone = { utc })
+        assertEquals(HealthPassOutcome.Synced, engine.sync(prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.DAYS_90)))
+        assertEquals(recentBoundary, engine.state.backfillCursorMillis)
+        assertTrue(engine.state.backfillCursorMillis!! > engine.state.historyStartMillis!!)
+    }
+
+    @Test fun `destination change mid-pass aborts without advancing checkpoints`() = runBlocking {
+        var stillBound = true
+        val engine = HealthSyncEngine(Keys(), HealthHost().call, FakeSource().apply { onRead = { stillBound = false } }, "Pixel", now = { noon }, zone = { utc })
+        assertEquals(HealthPassOutcome.Aborted, engine.sync(prefs(HealthCategory.ACTIVITY)) { stillBound })
+        assertNull(engine.state.lastSyncMillis); assertNull(engine.state.eventsUpToMillis); assertTrue(engine.state.recentWindows.isEmpty())
     }
 }

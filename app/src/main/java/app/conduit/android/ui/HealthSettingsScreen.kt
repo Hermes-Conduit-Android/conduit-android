@@ -150,7 +150,7 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
     // Health Connect's own permission screen: what the groups need, in one ask.
     val permissions = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         controller.refreshEnvironment()
-        if (granted.isNotEmpty()) {
+        if (HealthConnectSource.hasAnyCategoryReadPermission(granted)) {
             if (prefs.isOn) controller.setCategories(draft) else controller.turnOn(draft)
         }
     }
@@ -245,12 +245,14 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
                                 value = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
                             )
                         }
-                        ui.backgroundSupported?.let { supported ->
+                        val bgStatus = if (ui.availability != HealthAvailability.AVAILABLE) null else when {
+                            ui.backgroundSupported == false -> tr("Unavailable")
+                            ui.backgroundSupported == true && ui.granted != null -> if (ui.backgroundSyncActive) tr("On") else tr("Off")
+                            else -> null
+                        }
+                        bgStatus?.let { status ->
                             ConduitHairlineDivider(insetStart = 14.dp)
-                            SettingsInfoRow(
-                                label = tr("Background sync"),
-                                value = if (!supported) tr("Unavailable") else if (ui.hasBackgroundPermission) tr("On") else tr("Off"),
-                            )
+                            SettingsInfoRow(label = tr("Background sync"), value = status)
                         }
                         Column(
                             modifier = Modifier
@@ -264,7 +266,7 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
                             ui.lastError?.let {
                                 SettingsNoticeBanner(message = it, isError = true)
                             }
-                            if (ui.backgroundSupported == true && !ui.hasBackgroundPermission) {
+                            if (ui.availability == HealthAvailability.AVAILABLE && ui.backgroundSupported == true && ui.granted != null && !ui.hasBackgroundPermission) {
                                 ConduitAccentButton(
                                     label = tr("Allow background sync"),
                                     icon = Icons.Rounded.VerifiedUser,

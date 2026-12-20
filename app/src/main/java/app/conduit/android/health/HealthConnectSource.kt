@@ -118,19 +118,8 @@ class HealthConnectSource(context: Context) : HealthDataSource {
 
     private fun origin(record: Record): String = record.metadata.dataOrigin.packageName
 
-    /**
-     * Data from before the history permission was granted (older than 30 days) is refused
-     * with a SecurityException: that range just has nothing to send.
-     */
-    private inline fun <T> orEmptyIfDenied(read: () -> List<T>): List<T> =
-        try { read() } catch (e: SecurityException) { emptyList() }
-
     override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
         if (toMillis <= fromMillis) return emptyList()
-        return orEmptyIfDenied { bucketsOrThrow(metric, grain, fromMillis, toMillis, zone) }
-    }
-
-    private suspend fun bucketsOrThrow(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
         return when (val spec = spec(metric)) {
             is Spec.Sum -> aggregate(setOf(spec.metric), grain, fromMillis, toMillis, zone) { r ->
                 spec.value(r)?.let { HealthBucket(0, 0, sum = it) }
@@ -190,17 +179,13 @@ class HealthConnectSource(context: Context) : HealthDataSource {
     private suspend fun <T : Record> readAll(type: KClass<T>, from: Instant, to: Instant): List<T> {
         val out = ArrayList<T>()
         var token: String? = null
-        try {
-            do {
-                val response = client.readRecords(
-                    ReadRecordsRequest(recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token),
-                )
-                out.addAll(response.records)
-                token = response.pageToken
-            } while (!token.isNullOrEmpty())
-        } catch (e: SecurityException) {
-            // Older than the history permission allows: nothing to read there.
-        }
+        do {
+            val response = client.readRecords(
+                ReadRecordsRequest(recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token),
+            )
+            out.addAll(response.records)
+            token = response.pageToken
+        } while (!token.isNullOrEmpty())
         return out
     }
 
@@ -277,15 +262,26 @@ class HealthConnectSource(context: Context) : HealthDataSource {
             else -> "other"
         }
 
-        /** The read permissions sharing [categories] needs, plus history and optionally background read access. */
-        fun permissionsFor(categories: Set<HealthCategory>, includeBackground: Boolean = false): Set<String> {
+        /** The per-category record read permissions for [categories] (excluding history and background). */
+        fun categoryReadPermissionsFor(categories: Set<HealthCategory>): Set<String> {
             val types = LinkedHashSet<KClass<out Record>>()
             for (category in categories) {
                 if (category == HealthCategory.SLEEP) types.add(SleepSessionRecord::class)
                 if (category == HealthCategory.WORKOUTS) types.add(ExerciseSessionRecord::class)
                 for (metric in category.metrics) types.addAll(recordTypes(metric))
             }
-            val perms = types.map { androidx.health.connect.client.permission.HealthPermission.getReadPermission(it) }.toMutableSet()
+            return types.map { androidx.health.connect.client.permission.HealthPermission.getReadPermission(it) }.toSet()
+        }
+
+        /** True when [permissions] contains at least one category read grant (not just history/background). */
+        fun hasAnyCategoryReadPermission(permissions: Set<String>): Boolean = permissions.any {
+            it != androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY &&
+                it != androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+        }
+
+        /** The read permissions sharing [categories] needs, plus history and optionally background read access. */
+        fun permissionsFor(categories: Set<HealthCategory>, includeBackground: Boolean = false): Set<String> {
+            val perms = categoryReadPermissionsFor(categories).toMutableSet()
             // Older than 30 days before the grant needs the history permission.
             perms.add(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
             if (includeBackground) perms.add(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)

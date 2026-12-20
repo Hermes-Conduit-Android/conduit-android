@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Authentication failures for dashboard sign-in. Each case maps to its own
@@ -114,6 +115,10 @@ class DashboardAuth(
     private val client: OkHttpClient = client.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
+        .apply {
+            if (client.readTimeoutMillis == 0) readTimeout(AUTH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (client.callTimeoutMillis == 0) callTimeout(AUTH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }
         .addInterceptor(SameOriginRedirectInterceptor)
         .build()
 
@@ -151,15 +156,14 @@ class DashboardAuth(
      */
     suspend fun loopbackToken(): String? = withContext(Dispatchers.IO) {
         try {
-            val response = client.newCall(
-                Request.Builder().url(DashboardUrl.endpoint(baseUrl, "/")).get().build(),
-            ).execute()
-            response.use {
-                if (!it.isSuccessful) return@withContext null
-                val body = (it.body?.string().orEmpty())
-                SESSION_TOKEN_REGEX.find(body)?.groupValues?.get(1)
+            val okCall = client.newCall(Request.Builder().url(DashboardUrl.endpoint(baseUrl, "/")).get().build())
+            withCancellableCall(okCall) {
+                okCall.execute().use {
+                    if (!it.isSuccessful) return@withCancellableCall null
+                    SESSION_TOKEN_REGEX.find(it.body?.string().orEmpty())?.groupValues?.get(1)
+                }
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
         }
     }
@@ -404,7 +408,7 @@ class DashboardAuth(
         object InteractiveRequired : ProvidersAnswer
     }
 
-    private fun fetchProvidersAnswer(): ProvidersAnswer {
+    private suspend fun fetchProvidersAnswer(): ProvidersAnswer {
         val endpoint = DashboardUrl.endpoint(baseUrl, "/api/auth/providers")
         val response = call(Request.Builder().url(endpoint).get().build())
         response.use {
@@ -651,14 +655,14 @@ class DashboardAuth(
 
     // --- internals ---
 
-    private fun call(request: Request): Response =
-        try {
-            client.newCall(request).execute()
-        } catch (e: IOException) {
-            throw AuthError.Network(e)
-        }
+    private suspend fun call(request: Request): Response = try {
+        val okCall = client.newCall(request)
+        withCancellableCall(okCall) { okCall.execute() }
+    } catch (e: IOException) {
+        throw AuthError.Network(e)
+    }
 
-    private fun executeJson(request: Request): String {
+    private suspend fun executeJson(request: Request): String {
         val response = call(request)
         response.use {
             if (!it.isSuccessful) throw errorFor(it.code)
@@ -725,6 +729,7 @@ class DashboardAuth(
         private const val HTTP_FORBIDDEN = 403
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private const val HTTP_SERVICE_UNAVAILABLE = 503
+        private const val AUTH_TIMEOUT_MS = 30_000L
     }
 }
 
