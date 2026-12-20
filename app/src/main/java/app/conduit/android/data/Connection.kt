@@ -73,9 +73,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -142,6 +142,9 @@ data class Resumed(
     val executionGeneration: Long? = null,
     /** Subscription handle returned by a session-authority `session.resume`, if any. */
     val subscriptionId: String? = null,
+    val model: String? = null,
+    val provider: String? = null,
+    val reasoningEffort: String? = null,
 )
 
 class Connection(
@@ -211,8 +214,13 @@ class Connection(
      * parse drops frames it doesn't draw.
      */
     val events: SharedFlow<StreamEvent> =
-        merge(socket.events.onEach { noteGenerationFromEvent(it) }.mapNotNull { Parse.event(it) }, serverEvents)
-            .shareIn(scope, SharingStarted.Eagerly)
+        merge(
+            socket.events.onEach { noteGenerationFromEvent(it) }.transform { frame ->
+                Parse.event(frame)?.let { emit(it) }
+                Parse.sessionRuntime(frame)?.let { emit(it) }
+            },
+            serverEvents,
+        ).shareIn(scope, SharingStarted.Eagerly)
 
     private val _reconnected = MutableSharedFlow<Unit>(
         extraBufferCapacity = 16,
@@ -350,6 +358,9 @@ class Connection(
      * generation, so none is sent and the call keeps its old shape.
      */
     private val sessionGenerations = SessionGenerations()
+
+    /** The authority's `confirm` token per `(sessionId, model, provider)` (iOS `modelConfirmTokens`). */
+    private val modelConfirmTokens = ConcurrentHashMap<String, String>()
 
     init {
         socket.serverRequestHandler = { id, method, params -> onServerRequest(id, method, params) }
@@ -1468,6 +1479,10 @@ class Connection(
         // The chat's working folder, from the snapshot's `cwd` (iOS
         // `SessionRuntimeSnapshot.cwd`, HermesClient.swift:627).
         val cwd = stringOf(obj["cwd"]) ?: info?.let { stringOf(it["cwd"]) }
+        val usage = info?.get("usage") as? JsonObject
+        val model = stringOf(info?.get("model")) ?: stringOf(obj["model"]) ?: stringOf(usage?.get("model"))
+        val provider = stringOf(info?.get("provider")) ?: stringOf(obj["provider"]) ?: stringOf(usage?.get("provider"))
+        val reasoningEffort = Parse.reasoningEffortOf(info) ?: Parse.reasoningEffortOf(obj)
         log("resume ids=${ids.live}/${ids.stored} messages=${messages.size} running=$running approval=${approval?.requestId} clarify=${pendingClarify?.requestId}")
         return Resumed(
             ids = ids,
@@ -1481,6 +1496,9 @@ class Connection(
             cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
             executionGeneration = SessionAuthority.executionGenerationOf(result),
             subscriptionId = stringOf(obj["subscription_id"]),
+            model = model?.trim()?.takeIf { it.isNotEmpty() },
+            provider = provider?.trim()?.takeIf { it.isNotEmpty() },
+            reasoningEffort = reasoningEffort?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -1681,6 +1699,57 @@ class Connection(
         } catch (_: Throwable) {
             BusyInputMode.Interrupt
         }
+    }
+
+    /** Switches one chat's model without touching the profile default (iOS `HermesClient.setModel`). */
+    suspend fun setSessionModel(sessionId: String, provider: String, model: String, confirmed: Boolean = false): ModelSwitchOutcome {
+        val target = liveIdFor(sessionId)
+        val m = model.trim()
+        val p = provider.trim()
+        if (speaksSessionAuthority) return authorityModelPick(target, p, m, confirmed)
+        val value = listOfNotNull(m, p.takeIf { it.isNotEmpty() }?.let { "--provider $it" }, "--session").joinToString(" ")
+        val params = buildJsonObject {
+            put("key", "model"); put("session_id", target); put("value", value)
+            if (confirmed) put("confirm_expensive_model", true)
+        }
+        val result = try {
+            socket.call(METHOD_CONFIG_SET, params)
+        } catch (e: RpcError) {
+            if (!SessionAuthority.modelViaAuthority(e)) throw e
+            return try { authorityModelPick(target, p, m, confirmed) }
+            catch (fb: RpcError) { throw if (SessionAuthority.isUnknownMethod(fb)) e else fb }
+        }
+        return parseModelSwitchOutcome(result, m, fromConfigSet = true)
+    }
+
+    private suspend fun authorityModelPick(target: String, provider: String, model: String, confirmed: Boolean): ModelSwitchOutcome {
+        val key = "${durableIdFor(target) ?: target}\n$model\n$provider"
+        val payload = buildJsonObject {
+            put("model", model)
+            if (provider.isNotEmpty()) put("provider", provider)
+            if (confirmed) modelConfirmTokens[key]?.let { put("confirm", it) }
+        }
+        val obj = authorityMutation(target, "model", payload, fencesGeneration = true) as? JsonObject ?: JsonObject(emptyMap())
+        val outcome = parseModelSwitchOutcome(obj, model, fromConfigSet = false)
+        if (outcome.confirmRequired) stringOf(obj["confirm"])?.trim()?.takeIf { it.isNotEmpty() }?.let { modelConfirmTokens[key] = it }
+        else modelConfirmTokens.remove(key)
+        return outcome
+    }
+
+    private fun parseModelSwitchOutcome(result: JsonElement, requestedModel: String, fromConfigSet: Boolean): ModelSwitchOutcome {
+        val obj = result as? JsonObject ?: JsonObject(emptyMap())
+        val cfgModel = if (fromConfigSet) stringOf(obj["value"])?.substringBefore(" --")?.trim()?.takeIf { it.isNotEmpty() } else null
+        return ModelSwitchOutcome(
+            model = cfgModel ?: stringOf(obj["model"]) ?: stringOf(obj["target_model"]) ?: requestedModel,
+            confirmRequired = (obj["confirm_required"] as? JsonPrimitive)?.booleanOrNull == true,
+            confirmMessage = (stringOf(obj["confirm_message"]) ?: stringOf(obj["warning"]))?.trim().orEmpty(),
+            deferred = (obj["deferred"] as? JsonPrimitive)?.booleanOrNull == true,
+        )
+    }
+
+    /** Sets reasoning effort for one chat (`config.set {key:"reasoning", session_id, value}`). */
+    suspend fun setSessionReasoning(sessionId: String, effort: String) {
+        socket.call(METHOD_CONFIG_SET, buildJsonObject { put("key", "reasoning"); put("session_id", liveIdFor(sessionId)); put("value", effort.trim()) })
     }
 
     /**
@@ -3241,6 +3310,7 @@ class Connection(
         sendsChangeEvents = false          // ditto: its gateway.ready says whether sessions.changed is pushed
         sessionRevisions.clear()           // fences belong to the old socket (iOS clears them on disconnect)
         sessionGenerations.clear()         // ditto: a fresh socket re-reads every chat's generation
+        modelConfirmTokens.clear()         // authority confirm tokens are scoped to the live socket
         socket.profile = c.profile
         val openedGen = socket.openReturningGeneration(url)
         // `gateway.ready` also triggers this; asking here too means a frame

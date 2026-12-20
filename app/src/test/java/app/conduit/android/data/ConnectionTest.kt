@@ -3815,6 +3815,122 @@ class ConnectionTest {
         assertTrue(gen!! > signInGens.single()!!)
     }
 
+    // --- session-scoped model and reasoning (#369) ---
+
+    @Test
+    fun `setSessionModel on legacy gateway uses config set with --session and confirm_expensive_model`() = runBlocking {
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            if (frame["method"]?.jsonPrimitive?.contentOrNull != "config.set") return@FakeServer """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            when (calls.incrementAndGet()) {
+                1 -> """{"jsonrpc":"2.0","id":$id,"result":{"confirm_required":true,"warning":"Expensive!"}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{"value":"claude-opus-4 --provider anthropic --session","deferred":true}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection().apply { signIn(tokenCreds()) }
+
+        val first = conn.setSessionModel("live-1", "anthropic", "claude-opus-4", confirmed = false)
+        assertTrue(first.confirmRequired)
+        assertEquals("Expensive!", first.confirmMessage)
+
+        val second = conn.setSessionModel("live-1", "anthropic", "claude-opus-4", confirmed = true)
+        assertFalse(second.confirmRequired)
+        assertTrue(second.deferred)
+        assertEquals("claude-opus-4", second.model)
+
+        val frames = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "config.set" }
+        assertEquals(2, frames.size)
+        val p1 = frames[0]["params"]!!.jsonObject
+        assertEquals("model", p1["key"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("live-1", p1["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("claude-opus-4 --provider anthropic --session", p1["value"]?.jsonPrimitive?.contentOrNull)
+        assertNull(p1["confirm_expensive_model"])
+        assertEquals("true", frames[1]["params"]!!.jsonObject["confirm_expensive_model"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `setSessionModel on authority socket uses session mutate with generation fence and confirm token`() = runBlocking {
+        val mutateCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live-1","resumed":"stored-1","running":false,"revision":4,"execution_generation":2,"messages":[],"info":{"model":"claude-sonnet-4","provider":"anthropic","reasoning_effort":""}}}"""
+                "session.mutate" -> if (mutateCalls.incrementAndGet() == 1) {
+                    """{"jsonrpc":"2.0","id":$id,"result":{"target_model":"claude-opus-4","confirm_required":true,"confirm_message":"Confirm Opus?","confirm":"tok-abc","revision":4}}"""
+                } else {
+                    """{"jsonrpc":"2.0","id":$id,"result":{"model":"claude-opus-4","deferred":false,"revision":5,"execution_generation":2}}"""
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection().apply { signIn(tokenCreds()) }
+        listener.awaitSocket().send("""{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"session_authority":true}}}""")
+        withTimeout(5_000) { while (!conn.speaksSessionAuthority) delay(10) }
+
+        val resumed = conn.resume("stored-1")
+        assertEquals(Triple("claude-sonnet-4", "anthropic", "none"), Triple(resumed.model, resumed.provider, resumed.reasoningEffort))
+
+        val first = conn.setSessionModel("live-1", "anthropic", "claude-opus-4", confirmed = false)
+        assertTrue(first.confirmRequired)
+        assertEquals("Confirm Opus?", first.confirmMessage)
+        val second = conn.setSessionModel("live-1", "anthropic", "claude-opus-4", confirmed = true)
+        assertFalse(second.confirmRequired)
+        assertEquals("claude-opus-4", second.model)
+
+        assertTrue(listener.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "config.set" })
+        val mutates = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.mutate" }
+        assertEquals(2, mutates.size)
+        val p1 = mutates[0]["params"]!!.jsonObject
+        assertEquals("model", p1["operation"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(4, p1["expected_revision"]?.jsonPrimitive?.int)
+        assertEquals(2, p1["expected_generation"]?.jsonPrimitive?.int)
+        assertNull(p1["payload"]!!.jsonObject["confirm"])
+        assertEquals("tok-abc", mutates[1]["params"]!!.jsonObject["payload"]!!.jsonObject["confirm"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `setSessionModel falls back to session mutate on use_session_mutation_model, setSessionReasoning and SessionRuntime work`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "config.set" -> if (frame["params"]!!.jsonObject["key"]?.jsonPrimitive?.contentOrNull == "model") {
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4001,"message":"use_session_mutation_model","data":{"reason":"use_session_mutation_model"}}}"""
+                } else {
+                    """{"jsonrpc":"2.0","id":$id,"result":{"value":"xhigh"}}"""
+                }
+                "session.mutate" -> """{"jsonrpc":"2.0","id":$id,"result":{"model":"gpt-5","revision":2}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection().apply { signIn(tokenCreds()) }
+
+        assertEquals("gpt-5", conn.setSessionModel("live-1", "openai", "gpt-5").model)
+        conn.setSessionReasoning("live-1", "xhigh")
+
+        val reasoningParams = listener.jsonFrames.last { it["method"]?.jsonPrimitive?.contentOrNull == "config.set" }["params"]!!.jsonObject
+        assertEquals("reasoning", reasoningParams["key"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("live-1", reasoningParams["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("xhigh", reasoningParams["value"]?.jsonPrimitive?.contentOrNull)
+
+        // Separate bot profile chats carry their profile via sessionProfiles on both model & reasoning RPCs.
+        conn.resume("stored-bot", profile = "research")
+        conn.setSessionReasoning("stored-bot", "low")
+        val botParams = listener.jsonFrames.last { it["method"]?.jsonPrimitive?.contentOrNull == "config.set" }["params"]!!.jsonObject
+        assertEquals("research", botParams["profile"]?.jsonPrimitive?.contentOrNull)
+
+        val collected = CopyOnWriteArrayList<StreamEvent>()
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) { conn.events.collect { collected += it } }
+        listener.awaitSocket().send("""{"jsonrpc":"2.0","method":"event","params":{"type":"session.info","session_id":"live-1","payload":{"model":"claude-opus-4","provider":"anthropic","reasoning_effort":"high"}}}""")
+        withTimeout(5_000) { while (collected.none { it is StreamEvent.SessionRuntime }) delay(10) }
+        job.cancel()
+        assertEquals(StreamEvent.SessionRuntime("live-1", "claude-opus-4", "anthropic", "high", fromUsage = false), collected.filterIsInstance<StreamEvent.SessionRuntime>().single())
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }

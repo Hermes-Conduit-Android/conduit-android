@@ -132,7 +132,7 @@ object ChatReducer {
                 removeMessages(s, noticeClearChatIds(ids, e).mapTo(HashSet()) { HermesNotice.rowId(e.key, it) })
             // The context window and prompt cache live outside the transcript;
             // ChatViewModel keeps them (plan 2, task 2.7).
-            is StreamEvent.ContextUpdated, is StreamEvent.UsageTick -> s
+            is StreamEvent.ContextUpdated, is StreamEvent.UsageTick, is StreamEvent.SessionRuntime -> s
         }
     }
 

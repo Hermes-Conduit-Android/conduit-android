@@ -9,8 +9,8 @@ import app.conduit.android.data.DiagLog
 import app.conduit.android.data.HermesInboxItem
 import app.conduit.android.data.HermesInboxListResponse
 import app.conduit.android.data.HermesInboxStore
-import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
+import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.ProfileModelDefaults
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.net.AuthMode
@@ -45,6 +45,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -1842,101 +1843,202 @@ class ChatViewModelTest {
 
     // --- model picker (#5) and default bot display name (#7) ---
 
-    @Test
-    fun `loads model catalog and switches active model and reasoning immediately`() = runTest {
-        val conn = FakeConnection()
-        val anthropic = ProviderInfo(
-            name = "anthropic",
-            displayName = "Anthropic",
-            models = listOf(
-                ModelInfo("claude-sonnet-4", "Claude Sonnet 4", reasoningCapable = true),
-                ModelInfo("claude-opus-4", "Claude Opus 4", reasoningCapable = true),
+    private fun anthropicDefaults(reasoning: String = "medium") = ProfileModelDefaults(
+        providers = listOf(
+            ProviderInfo(
+                name = "anthropic",
+                displayName = "Anthropic",
+                models = listOf(ModelInfo("claude-sonnet-4", "Claude Sonnet 4", true), ModelInfo("claude-opus-4", "Claude Opus 4", true)),
+                isCurrent = true,
             ),
-            isCurrent = true,
-        )
-        conn.modelDefaultsResult = ProfileModelDefaults(
-            providers = listOf(anthropic),
-            model = "claude-sonnet-4",
-            provider = "anthropic",
-            reasoning = "medium",
-        )
-        conn.botRosterResult = BotRosterSnapshot(
-            bots = listOf(BotProfile(name = "default", isDefault = true, displayName = "photon", model = "claude-sonnet-4")),
-        )
+        ),
+        model = "claude-sonnet-4",
+        provider = "anthropic",
+        reasoning = reasoning,
+    )
 
+    @Test
+    fun `loads model catalog and switches active session model and reasoning without mutating profile or roster`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply {
+            modelDefaultsResult = anthropicDefaults()
+            botRosterResult = BotRosterSnapshot(listOf(BotProfile(name = "default", isDefault = true, displayName = "photon", model = "claude-sonnet-4")))
+        }
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
-
-        assertEquals("claude-sonnet-4", vm.modelState.value.model)
-        assertEquals("anthropic", vm.modelState.value.provider)
-        assertEquals("medium", vm.modelState.value.reasoning)
-        assertEquals(1, vm.modelState.value.providers.size)
+        assertEquals(Triple("claude-sonnet-4", "anthropic", "medium"), Triple(vm.modelState.value.model, vm.modelState.value.provider, vm.modelState.value.reasoning))
 
         var dismissed = false
-        vm.selectModel(provider = "anthropic", model = "claude-opus-4", reasoning = "high") { dismissed = true }
+        vm.selectModel("anthropic", "claude-opus-4", "high") { dismissed = true }
         advanceUntilIdle()
 
         assertTrue(dismissed)
-        assertEquals(listOf(Triple("anthropic", "claude-opus-4", "high")), conn.setMainModelCalls)
+        assertTrue(conn.setMainModelCalls.isEmpty())
+        assertEquals(listOf(FakeConnection.SessionModelCall(live, "anthropic", "claude-opus-4", false)), conn.setSessionModelCalls)
+        assertEquals(listOf(live to "high"), conn.setSessionReasoningCalls)
         assertEquals("claude-opus-4", vm.modelState.value.model)
         assertEquals("high", vm.modelState.value.reasoning)
-        assertEquals("claude-opus-4", vm.botRoster.value.single().model)
+        assertEquals("claude-sonnet-4", vm.botRoster.value.single().model)
     }
 
     @Test
-    fun `model switch requiring confirmation surfaces confirmPrompt without mutating active model`() = runTest {
-        val conn = FakeConnection()
-        conn.modelDefaultsResult = ProfileModelDefaults(
-            providers = listOf(
-                ProviderInfo(
-                    name = "anthropic",
-                    models = listOf(
-                        ModelInfo("claude-sonnet-4", null, true),
-                        ModelInfo("claude-opus-4", null, true),
-                    ),
-                    isCurrent = true,
-                ),
-            ),
-            model = "claude-sonnet-4",
-            provider = "anthropic",
-            reasoning = "medium",
-        )
-        conn.setMainModelError = ModelConfirmRequired("Opus costs more per token. Continue?")
-
+    fun `model switch confirmation prompts, retries with confirmed true, and stops looping on repeated refusal`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply { modelDefaultsResult = anthropicDefaults() }
+        conn.setSessionModelHandler = { _, _, model, confirmed ->
+            if (!confirmed) ModelSwitchOutcome(model, confirmRequired = true, confirmMessage = "Opus costs more. Continue?")
+            else ModelSwitchOutcome(model)
+        }
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
 
         var dismissed = false
-        vm.selectModel("anthropic", "claude-opus-4", "medium") { dismissed = true }
+        vm.selectModel("anthropic", "claude-opus-4") { dismissed = true }
         advanceUntilIdle()
-
         assertFalse(dismissed)
         assertEquals("claude-sonnet-4", vm.modelState.value.model)
-        assertEquals("Opus costs more per token. Continue?", vm.modelState.value.confirmPrompt?.message)
+        assertEquals("Opus costs more. Continue?", vm.modelState.value.confirmPrompt?.message)
 
-        vm.dismissModelConfirm()
+        vm.confirmPendingModel { dismissed = true }
+        advanceUntilIdle()
+        assertTrue(dismissed)
         assertNull(vm.modelState.value.confirmPrompt)
+        assertEquals("claude-opus-4", vm.modelState.value.model)
+        assertEquals(listOf(false, true), conn.setSessionModelCalls.map { it.confirmed })
+
+        // A gateway that still asks on a confirmed retry surfaces an error instead of looping.
+        conn.setSessionModelHandler = { _, _, model, _ -> ModelSwitchOutcome(model, confirmRequired = true, confirmMessage = "Token expired.") }
+        vm.selectModel("anthropic", "claude-sonnet-4")
+        advanceUntilIdle()
+        vm.confirmPendingModel()
+        advanceUntilIdle()
+        assertNull(vm.modelState.value.confirmPrompt)
+        assertEquals("Token expired.", vm.modelState.value.error)
     }
 
     @Test
-    fun `selectReasoning updates reasoning effort while keeping current provider and model`() = runTest {
-        val conn = FakeConnection()
-        conn.modelDefaultsResult = ProfileModelDefaults(
-            providers = listOf(ProviderInfo("openai", listOf(ModelInfo("gpt-5", null, true)), isCurrent = true)),
-            model = "gpt-5",
-            provider = "openai",
-            reasoning = "low",
-        )
+    fun `deferred switch stays open, ignores mid-turn usage ticks, and clears when turn ends`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply {
+            modelDefaultsResult = anthropicDefaults()
+            setSessionModelResult = ModelSwitchOutcome("claude-opus-4", deferred = true)
+        }
+        val vm = ChatViewModel(conn, ids, initialBusy = true)
+        advanceUntilIdle()
 
+        var dismissed = false
+        vm.selectModel("anthropic", "claude-opus-4") { dismissed = true }
+        advanceUntilIdle()
+        assertFalse(dismissed)
+        assertEquals("Switches to claude-opus-4 when this reply finishes.", vm.modelState.value.deferredNote)
+
+        conn.emitEvent(StreamEvent.SessionRuntime(live, model = "claude-sonnet-4", fromUsage = true))
+        advanceUntilIdle()
+        assertEquals("claude-opus-4", vm.modelState.value.model)
+
+        conn.emitEvent(StreamEvent.Running(live, running = false))
+        advanceUntilIdle()
+        assertNull(vm.modelState.value.deferredNote)
+
+        // Error also clears deferredNote, and usage ticks for the same unlisted model keep its provider.
+        conn.setSessionModelResult = ModelSwitchOutcome("custom/unlisted", deferred = true)
+        vm.selectModel("anthropic", "custom/unlisted")
+        advanceUntilIdle()
+        assertNotNull(vm.modelState.value.deferredNote)
+        conn.emitEvent(StreamEvent.Error(live, "failed"))
+        advanceUntilIdle()
+        assertNull(vm.modelState.value.deferredNote)
+        conn.emitEvent(StreamEvent.SessionRuntime(live, model = "custom/unlisted", fromUsage = true))
+        advanceUntilIdle()
+        assertEquals("anthropic", vm.modelState.value.provider)
+    }
+
+    @Test
+    fun `selectReasoning updates session reasoning only, and preserves switched model if reasoning fails`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply { modelDefaultsResult = anthropicDefaults(reasoning = "low") }
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
 
         vm.selectReasoning("xhigh")
         advanceUntilIdle()
-
-        assertEquals(listOf(Triple("openai", "gpt-5", "xhigh")), conn.setMainModelCalls)
+        assertTrue(conn.setMainModelCalls.isEmpty())
+        assertTrue(conn.setSessionModelCalls.isEmpty())
+        assertEquals(listOf(live to "xhigh"), conn.setSessionReasoningCalls)
         assertEquals("xhigh", vm.modelState.value.reasoning)
-        assertEquals("gpt-5", vm.modelState.value.model)
+
+        // If model switch succeeds and reasoning subsequently fails, keep the switched model in state.
+        conn.setSessionReasoningError = IllegalStateException("reasoning unsupported")
+        vm.selectModel("anthropic", "claude-opus-4", "high")
+        advanceUntilIdle()
+        assertEquals("claude-opus-4", vm.modelState.value.model)
+        assertEquals("xhigh", vm.modelState.value.reasoning)
+        assertNotNull(vm.modelState.value.error)
+    }
+
+    @Test
+    fun `opening a chat with its own session model shows it over the profile default`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply {
+            modelDefaultsResult = ProfileModelDefaults(
+                providers = listOf(ProviderInfo("openai", listOf(ModelInfo("gpt-5", null, true)), isCurrent = true), ProviderInfo("anthropic", listOf(ModelInfo("claude-opus-4", null, true)))),
+                model = "gpt-5", provider = "openai", reasoning = "low",
+            )
+            resumeResult = app.conduit.android.data.Resumed(ids, emptyList(), running = false, model = "claude-opus-4", provider = "anthropic", reasoningEffort = "high")
+        }
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        assertEquals(Triple("claude-opus-4", "anthropic", "high"), Triple(vm.modelState.value.model, vm.modelState.value.provider, vm.modelState.value.reasoning))
+
+        vm.loadModelCatalog(force = true)
+        advanceUntilIdle()
+        assertEquals(Triple("claude-opus-4", "anthropic", "high"), Triple(vm.modelState.value.model, vm.modelState.value.provider, vm.modelState.value.reasoning))
+    }
+
+    @Test
+    fun `brand-new chat queues model and reasoning pick, retries on reconnect, and reverts on confirmRequired`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection().apply {
+            createSessionGate = gate
+            createSessionResult = ChatIds(live = "live-fresh", stored = "stored-fresh")
+            modelDefaultsResult = anthropicDefaults()
+            setSessionReasoningError = RpcSocketClosedException("socket down")
+        }
+        val vm = ChatViewModel.forNew(conn)
+        runCurrent()
+
+        vm.selectModel("anthropic", "claude-opus-4", "high")
+        runCurrent()
+        assertTrue(conn.setMainModelCalls.isEmpty() && conn.setSessionModelCalls.isEmpty() && conn.setSessionReasoningCalls.isEmpty())
+
+        // Model succeeds; reasoning hits socket-down -> saving clears and reconnect retries reasoning only.
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.modelState.value.saving)
+        assertEquals(1, conn.setSessionModelCalls.size)
+
+        conn.setSessionReasoningError = null
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertEquals(1, conn.setSessionModelCalls.size)
+        assertEquals(2, conn.setSessionReasoningCalls.size)
+        assertEquals("high", vm.modelState.value.reasoning)
+
+        // Queued pick returning confirm_required reverts model and reasoning until confirmed.
+        val gate2 = CompletableDeferred<Unit>()
+        val conn2 = FakeConnection().apply {
+            createSessionGate = gate2
+            createSessionResult = ChatIds(live = "live-2", stored = "stored-2")
+            modelDefaultsResult = anthropicDefaults()
+            setSessionModelResult = ModelSwitchOutcome("claude-opus-4", confirmRequired = true, confirmMessage = "Confirm?")
+        }
+        val vm2 = ChatViewModel.forNew(conn2)
+        runCurrent()
+        vm2.selectModel("anthropic", "claude-opus-4", "high")
+        runCurrent()
+        gate2.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(Triple("claude-sonnet-4", "anthropic", "medium"), Triple(vm2.modelState.value.model, vm2.modelState.value.provider, vm2.modelState.value.reasoning))
+        assertEquals("Confirm?", vm2.modelState.value.confirmPrompt?.message)
+        vm2.dismissModelConfirm()
+        conn2.emitEvent(StreamEvent.SessionRuntime("live-2", reasoningEffort = "low"))
+        advanceUntilIdle()
+        assertEquals("low", vm2.modelState.value.reasoning)
     }
 
     @Test

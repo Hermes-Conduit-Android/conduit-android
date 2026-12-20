@@ -12,7 +12,6 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.BotMentions
-import app.conduit.android.data.BotSaveResult
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ComposerSendChoice
 import app.conduit.android.data.ChatIds
@@ -24,11 +23,11 @@ import app.conduit.android.data.FileOutboxStorage
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.LocalChatNote
 import app.conduit.android.data.LocalChatNoteStore
-import app.conduit.android.data.ModelConfirmRequired
 import app.conduit.android.data.ModelInfo
 import app.conduit.android.data.OutboxStatus
 import app.conduit.android.data.OutboxStorage
 import app.conduit.android.data.ProviderInfo
+import app.conduit.android.data.rowNamed
 import app.conduit.android.data.ReplyPictures
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.Resumed
@@ -144,6 +143,7 @@ data class ChatModelState(
     val saving: Boolean = false,
     val error: String? = null,
     val confirmPrompt: ModelConfirmPrompt? = null,
+    val deferredNote: String? = null,
 )
 
 /**
@@ -531,6 +531,13 @@ class ChatViewModel(
     @Volatile private var liveRosterLoaded: Boolean = false
     @Volatile private var liveModelCatalogLoaded: Boolean = false
 
+    private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean)
+    private data class PendingSessionReasoning(val effort: String, val prevEffort: String, val prevKnown: Boolean)
+    @Volatile private var sessionModelKnown: Boolean = false
+    @Volatile private var sessionReasoningKnown: Boolean = false
+    @Volatile private var pendingSessionModel: PendingSessionModel? = null
+    @Volatile private var pendingSessionReasoning: PendingSessionReasoning? = null
+
     init {
         val cachedBots = cacheDashboard?.takeIf { it.isNotBlank() }?.let { cache?.loadBots(it)?.bots }.orEmpty()
         if (cachedBots.isNotEmpty()) {
@@ -676,6 +683,7 @@ class ChatViewModel(
                             else -> connection.createSession()
                         }
                         applyResolvedIds(newIds)
+                        applyPendingSessionModel()
                         hasResumed = true
                         _folder.value = src.cwd?.trim()?.takeIf { it.isNotEmpty() }
                         _contextMeter.value = ContextMeter()
@@ -1031,9 +1039,161 @@ class ChatViewModel(
             }
     }
 
+    private fun currentSessionId(): String? =
+        ids.live?.trim()?.takeIf { it.isNotEmpty() } ?: ids.stored.trim().takeIf { it.isNotEmpty() }
+
+    private fun resolveProvider(providers: List<ProviderInfo>, explicit: String?, model: String, fallback: String): String {
+        val clean = explicit?.trim().orEmpty()
+        if (clean.isNotEmpty()) return providers.rowNamed(clean)?.name ?: clean
+        val wanted = ProviderInfo.normalized(model)
+        if (wanted.isNotEmpty()) {
+            providers.rowNamed(fallback)?.takeIf { r -> r.models.any { ProviderInfo.normalized(it.id) == wanted } }?.let { return it.name }
+            providers.filter { r -> r.models.any { ProviderInfo.normalized(it.id) == wanted } }.singleOrNull()?.let { return it.name }
+        }
+        return if (providers.isEmpty()) fallback else ""
+    }
+
+    private fun seedSessionRuntime(model: String?, provider: String?, reasoningEffort: String?, fromUsage: Boolean = false) {
+        val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanProvider = provider?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanReasoning = reasoningEffort?.trim()?.takeIf { it.isNotEmpty() }
+        if (fromUsage && _modelState.value.deferredNote != null) return
+        val applyModel = pendingSessionModel == null && (cleanModel != null || cleanProvider != null)
+        val applyReasoning = pendingSessionReasoning == null && cleanReasoning != null
+        if (!applyModel && !applyReasoning) return
+        if (applyModel && cleanModel != null) sessionModelKnown = true
+        if (applyReasoning) sessionReasoningKnown = true
+        _modelState.update { state ->
+            val nextModel = if (applyModel) cleanModel ?: state.model else state.model
+            val nextProvider = when {
+                !applyModel -> state.provider
+                cleanProvider == null && cleanModel != null && cleanModel.equals(state.model.trim(), ignoreCase = true) && state.provider.isNotBlank() ->
+                    state.provider
+                else -> resolveProvider(state.providers, cleanProvider, nextModel, state.provider)
+            }
+            state.copy(
+                providers = modelProvidersIncludingCurrent(state.providers, nextModel, nextProvider),
+                model = nextModel,
+                provider = nextProvider,
+                reasoning = if (applyReasoning) cleanReasoning else state.reasoning,
+            )
+        }
+    }
+
+    /** Sends a session-scoped model and/or reasoning switch. Returns true if it completed immediately. */
+    private suspend fun commitSessionModelChange(
+        sessionId: String,
+        provider: String?,
+        model: String?,
+        reasoning: String?,
+        confirmed: Boolean,
+        pendingModel: PendingSessionModel? = null,
+        pendingReasoning: PendingSessionReasoning? = null,
+    ): Boolean {
+        var deferred = false
+        fun revertReasoning(state: ChatModelState): ChatModelState =
+            pendingReasoning?.let {
+                sessionReasoningKnown = it.prevKnown
+                state.copy(reasoning = it.prevEffort)
+            } ?: state
+        if (model != null) {
+            val outcome = try {
+                connection.setSessionModel(sessionId, provider.orEmpty(), model, confirmed)
+            } catch (t: Throwable) {
+                if (t !is CancellationException && !isSocketDown(t)) {
+                    if (pendingModel != null) {
+                        pendingSessionModel = null
+                        sessionModelKnown = pendingModel.prevKnown
+                    }
+                    if (pendingReasoning != null) pendingSessionReasoning = null
+                    _modelState.update { state ->
+                        val reverted = pendingModel?.let { state.copy(provider = it.prevProvider, model = it.prevModel) } ?: state
+                        revertReasoning(reverted)
+                    }
+                }
+                throw t
+            }
+            if (outcome.confirmRequired) {
+                val message = outcome.confirmMessage.ifBlank {
+                    if (confirmed) tr("Hermes did not accept the model switch.")
+                    else tr("Hermes requires confirmation before using this model.")
+                }
+                if (pendingModel != null) {
+                    pendingSessionModel = null
+                    sessionModelKnown = pendingModel.prevKnown
+                }
+                if (pendingReasoning != null) pendingSessionReasoning = null
+                _modelState.update { state ->
+                    val reverted = pendingModel?.let { state.copy(provider = it.prevProvider, model = it.prevModel) } ?: state
+                    val base = revertReasoning(reverted)
+                    base.copy(
+                        saving = false,
+                        confirmPrompt = if (confirmed) null else ModelConfirmPrompt(provider.orEmpty(), model, reasoning ?: base.reasoning, message),
+                        error = if (confirmed) message else null,
+                    )
+                }
+                return false
+            }
+            pendingSessionModel = null
+            sessionModelKnown = true
+            deferred = outcome.deferred
+            val resolvedModel = outcome.model.trim().ifEmpty { model }
+            val note = if (deferred) trf("Switches to %s when this reply finishes.", resolvedModel) else null
+            _modelState.update { state ->
+                val resolvedProvider = resolveProvider(state.providers, provider, resolvedModel, state.provider)
+                state.copy(
+                    providers = modelProvidersIncludingCurrent(state.providers, resolvedModel, resolvedProvider),
+                    provider = resolvedProvider,
+                    model = resolvedModel,
+                    saving = reasoning != null,
+                    error = null,
+                    confirmPrompt = null,
+                    deferredNote = note,
+                )
+            }
+        }
+        if (reasoning != null) {
+            try {
+                connection.setSessionReasoning(sessionId, reasoning)
+            } catch (t: Throwable) {
+                if (t !is CancellationException && !isSocketDown(t) && pendingReasoning != null) {
+                    pendingSessionReasoning = null
+                    _modelState.update(::revertReasoning)
+                }
+                throw t
+            }
+            pendingSessionReasoning = null
+            sessionReasoningKnown = true
+            _modelState.update { it.copy(reasoning = reasoning, saving = false, error = null) }
+        }
+        return !deferred
+    }
+
+    private suspend fun applyPendingSessionModel() {
+        val sessionId = currentSessionId() ?: return
+        val pendingModel = pendingSessionModel
+        val pendingReasoning = pendingSessionReasoning
+        if (pendingModel == null && pendingReasoning == null) return
+        _modelState.update { it.copy(saving = true, error = null) }
+        try {
+            commitSessionModelChange(
+                sessionId, pendingModel?.provider, pendingModel?.model, pendingReasoning?.effort,
+                confirmed = false, pendingModel = pendingModel, pendingReasoning = pendingReasoning,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (!isSocketDown(t)) {
+                _modelState.update { it.copy(saving = false, error = dashboardErrorMessage(t)) }
+            }
+        } finally {
+            if (_modelState.value.saving) _modelState.update { it.copy(saving = false) }
+        }
+    }
+
     /**
-     * Loads the gateway's provider/model catalog and this chat's active model & reasoning effort.
-     * When [force] is false (background seed on chat open), failures stay silent.
+     * Loads the gateway's provider/model catalog and falls back to the profile default
+     * only when the session hasn't reported its own. When [force] is false, failures stay silent.
      */
     fun loadModelCatalog(force: Boolean = true) {
         viewModelScope.launch {
@@ -1074,13 +1234,20 @@ class ChatViewModel(
                 val resolvedReasoning = defaults?.reasoning?.trim().orEmpty()
                     .ifEmpty { _modelState.value.reasoning }
                 val rawProviders = defaults?.providers ?: _modelState.value.providers
-                val providers = modelProvidersIncludingCurrent(rawProviders, resolvedModel, resolvedProvider)
                 _modelState.update { state ->
+                    val keepSession = sessionModelKnown && state.model.isNotBlank()
+                    val finalModel = if (keepSession) state.model else resolvedModel.ifEmpty { state.model }
+                    val finalProvider = if (keepSession) {
+                        resolveProvider(rawProviders, state.provider, finalModel, resolvedProvider)
+                    } else {
+                        resolvedProvider.ifEmpty { state.provider }
+                    }
+                    val providers = modelProvidersIncludingCurrent(rawProviders, finalModel, finalProvider)
                     state.copy(
                         providers = providers,
-                        model = resolvedModel.ifEmpty { state.model },
-                        provider = resolvedProvider.ifEmpty { state.provider },
-                        reasoning = resolvedReasoning,
+                        model = finalModel,
+                        provider = finalProvider,
+                        reasoning = if (sessionReasoningKnown) state.reasoning else resolvedReasoning,
                         loading = false,
                         error = if (force && defaults == null && providers.isEmpty()) {
                             tr("Couldn't load Hermes' model catalog.")
@@ -1102,10 +1269,7 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * Switches the active chat/profile model and reasoning effort immediately.
-     * Updates both [modelState] and the matching [botRoster] entry on success.
-     */
+    /** Switches this chat's model (and reasoning effort, if changed) on the open session only. */
     fun selectModel(
         provider: String,
         model: String,
@@ -1116,114 +1280,103 @@ class ChatViewModel(
         val current = _modelState.value
         val targetModel = model.trim()
         if (targetModel.isEmpty()) return
-        val targetProvider = provider.trim()
-            .ifEmpty { current.provider.trim() }
-            .ifEmpty { current.providers.firstOrNull { it.isCurrent }?.name.orEmpty() }
-            .ifEmpty { current.providers.firstOrNull()?.name.orEmpty() }
+        val targetProvider = if (confirmed) {
+            provider.trim()
+        } else {
+            provider.trim()
+                .ifEmpty { current.provider.trim() }
+                .ifEmpty { current.providers.firstOrNull { it.isCurrent }?.name.orEmpty() }
+                .ifEmpty { current.providers.firstOrNull()?.name.orEmpty() }
+        }
         val targetReasoning = reasoning.trim().ifEmpty { current.reasoning.ifEmpty { "medium" } }
         val modelChanged = targetModel != current.model.trim() ||
-            ProviderInfo.normalized(targetProvider) != ProviderInfo.normalized(current.provider)
-        val reasoningChanged = targetReasoning.lowercase() != current.reasoning.trim().lowercase()
+            ProviderInfo.normalized(targetProvider) != ProviderInfo.normalized(current.provider) ||
+            pendingSessionModel != null
+        val reasoningChanged = !targetReasoning.equals(current.reasoning.trim(), ignoreCase = true) ||
+            pendingSessionReasoning != null
         if (!modelChanged && !reasoningChanged && !confirmed) {
             onSuccess()
             return
         }
+        val sessionId = currentSessionId()
+        if (sessionId == null) {
+            if (modelChanged || confirmed) {
+                pendingSessionModel = PendingSessionModel(
+                    targetProvider, targetModel,
+                    pendingSessionModel?.prevProvider ?: current.provider,
+                    pendingSessionModel?.prevModel ?: current.model,
+                    pendingSessionModel?.prevKnown ?: sessionModelKnown,
+                )
+                sessionModelKnown = true
+            }
+            if (reasoningChanged) {
+                pendingSessionReasoning = PendingSessionReasoning(
+                    targetReasoning,
+                    pendingSessionReasoning?.prevEffort ?: current.reasoning,
+                    pendingSessionReasoning?.prevKnown ?: sessionReasoningKnown,
+                )
+                sessionReasoningKnown = true
+            }
+            _modelState.update { state ->
+                state.copy(
+                    providers = modelProvidersIncludingCurrent(state.providers, targetModel, targetProvider),
+                    provider = targetProvider,
+                    model = targetModel,
+                    reasoning = targetReasoning,
+                    saving = false,
+                    error = null,
+                    confirmPrompt = null,
+                    deferredNote = null,
+                )
+            }
+            onSuccess()
+            return
+        }
         viewModelScope.launch {
-            _modelState.update { it.copy(saving = true, error = null, confirmPrompt = null) }
+            _modelState.update { it.copy(saving = true, error = null, confirmPrompt = null, deferredNote = null) }
             try {
-                val isSeparateBot = !activeProfile.equals(profile, ignoreCase = true)
-                val manager = connection.botManager()
-                if ((isSeparateBot || confirmed) && manager != null) {
-                    if (modelChanged || confirmed) {
-                        when (val res = manager.saveModel(activeProfile, targetProvider, targetModel, confirmed)) {
-                            is BotSaveResult.ConfirmModel -> {
-                                _modelState.update {
-                                    it.copy(
-                                        saving = false,
-                                        confirmPrompt = ModelConfirmPrompt(
-                                            provider = targetProvider,
-                                            model = targetModel,
-                                            reasoning = targetReasoning,
-                                            message = res.message,
-                                        ),
-                                    )
-                                }
-                                return@launch
-                            }
-                            is BotSaveResult.Failed -> {
-                                _modelState.update { it.copy(saving = false, error = res.message) }
-                                return@launch
-                            }
-                            is BotSaveResult.Saved -> Unit
-                        }
-                    }
-                    if (reasoningChanged) {
-                        val saved = manager.reasoningWriter?.invoke(activeProfile, targetReasoning) ?: true
-                        if (!saved) {
-                            _modelState.update {
-                                it.copy(saving = false, error = tr("The reasoning was not saved."))
-                            }
-                            return@launch
-                        }
-                    }
-                } else {
-                    connection.setMainModel(targetProvider, targetModel, targetReasoning)
-                }
-                _modelState.update { state ->
-                    state.copy(
-                        providers = modelProvidersIncludingCurrent(state.providers, targetModel, targetProvider),
-                        provider = targetProvider,
-                        model = targetModel,
-                        reasoning = targetReasoning,
-                        saving = false,
-                        error = null,
-                        confirmPrompt = null,
-                    )
-                }
-                // Reflect the updated model immediately in botRoster for chat header & chips.
-                val updatedRoster = _botRoster.value.map { bot ->
-                    val matches = bot.name.equals(activeProfile, ignoreCase = true) ||
-                        (BotMode.isDefaultProfile(activeProfile) && (bot.isDefault || BotMode.isDefaultProfile(bot.name)))
-                    if (matches) bot.copy(model = targetModel, provider = targetProvider.ifEmpty { bot.provider }) else bot
-                }
-                mentionRoster = updatedRoster
-                _botRoster.value = updatedRoster
-                onSuccess()
+                val done = commitSessionModelChange(
+                    sessionId = sessionId,
+                    provider = if (modelChanged || confirmed) targetProvider else null,
+                    model = if (modelChanged || confirmed) targetModel else null,
+                    reasoning = if (reasoningChanged) targetReasoning else null,
+                    confirmed = confirmed,
+                )
+                if (done) onSuccess()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: ModelConfirmRequired) {
-                _modelState.update {
-                    it.copy(
-                        saving = false,
-                        confirmPrompt = ModelConfirmPrompt(
-                            provider = targetProvider,
-                            model = targetModel,
-                            reasoning = targetReasoning,
-                            message = e.message?.takeIf { m -> m.isNotBlank() }
-                                ?: tr("Hermes requires confirmation before using this model."),
-                        ),
-                    )
-                }
             } catch (t: Throwable) {
-                _modelState.update {
-                    it.copy(
-                        saving = false,
-                        error = dashboardErrorMessage(t),
-                    )
-                }
+                _modelState.update { it.copy(saving = false, error = dashboardErrorMessage(t)) }
             }
         }
     }
 
-    /** Updates reasoning effort while keeping the current model and provider. */
+    /** Updates reasoning effort for this chat only while keeping its current model. */
     fun selectReasoning(reasoning: String) {
+        val target = reasoning.trim()
         val current = _modelState.value
-        val model = current.model.ifBlank { matchingBot(_botRoster.value)?.model.orEmpty() }
-        if (model.isBlank()) {
-            _modelState.update { it.copy(reasoning = reasoning) }
+        if (target.isEmpty() || (target.equals(current.reasoning.trim(), ignoreCase = true) && pendingSessionReasoning == null)) return
+        val sessionId = currentSessionId()
+        if (sessionId == null) {
+            pendingSessionReasoning = PendingSessionReasoning(
+                target,
+                pendingSessionReasoning?.prevEffort ?: current.reasoning,
+                pendingSessionReasoning?.prevKnown ?: sessionReasoningKnown,
+            )
+            sessionReasoningKnown = true
+            _modelState.update { it.copy(reasoning = target, error = null) }
             return
         }
-        selectModel(provider = current.provider, model = model, reasoning = reasoning)
+        viewModelScope.launch {
+            _modelState.update { it.copy(saving = true, error = null) }
+            try {
+                commitSessionModelChange(sessionId, provider = null, model = null, reasoning = target, confirmed = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _modelState.update { it.copy(saving = false, error = dashboardErrorMessage(t)) }
+            }
+        }
     }
 
     /** Confirms a guarded/expensive model switch that Hermes asked the user to confirm. */
@@ -2597,7 +2750,7 @@ class ChatViewModel(
         loadContextBreakdown()
     }
 
-    /** A resume or `session.info` snapshot seeds the ring and the cache pill. */
+    /** A resume or `session.info` snapshot seeds the ring, cache pill, and session model. */
     private fun seedContext(resumed: Resumed) {
         val context = resumed.context
         _contextMeter.update {
@@ -2608,6 +2761,10 @@ class ChatViewModel(
                 promptCacheWarmUntil = resumed.promptCacheWarmUntil ?: it.promptCacheWarmUntil,
             )
         }
+        if (!resumed.running && _modelState.value.deferredNote != null) {
+            _modelState.update { it.copy(deferredNote = null) }
+        }
+        seedSessionRuntime(resumed.model, resumed.provider, resumed.reasoningEffort)
     }
 
     // --- pictures in replies (plan 2, task 2.3) ---
@@ -3003,6 +3160,7 @@ class ChatViewModel(
                     hasResumed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
+                    applyPendingSessionModel()
                     val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
                     markDiagRunning(resumed.running)
                     applyImmediate {
@@ -3038,8 +3196,9 @@ class ChatViewModel(
     // --- internals ---
 
     private fun onEvent(event: StreamEvent) {
-        // The window and the cache pill follow every tick, held or not.
+        // The window, cache pill, and runtime model follow every tick, held or not.
         applyContextEvent(event)
+        applySessionRuntimeEvent(event)
         // The gateway's word on the turn, held across a resume so a turn that
         // ended while its answer was on the way still settles (see
         // [withResumeGap]).
@@ -3209,6 +3368,17 @@ class ChatViewModel(
         }
     }
 
+    private fun applySessionRuntimeEvent(event: StreamEvent) {
+        if (event.sessionId.isEmpty() || (event.sessionId != ids.live && event.sessionId != ids.stored)) return
+        val turnSettled = event is StreamEvent.MessageComplete || event is StreamEvent.Interrupted ||
+            event is StreamEvent.Error ||
+            (event is StreamEvent.Running && !event.running) || (event is StreamEvent.Busy && !event.busy)
+        when {
+            event is StreamEvent.SessionRuntime -> seedSessionRuntime(event.model, event.provider, event.reasoningEffort, event.fromUsage)
+            turnSettled && _modelState.value.deferredNote != null -> _modelState.update { it.copy(deferredNote = null) }
+        }
+    }
+
     /** Whether [event] must wait across an in-flight resume instead of being overwritten by the snapshot. */
     private fun settlesTurn(event: StreamEvent): Boolean = when (event) {
         is StreamEvent.MessageComplete, is StreamEvent.Interrupted, is StreamEvent.Error,
@@ -3234,6 +3404,7 @@ class ChatViewModel(
                     hasResumed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
+                    applyPendingSessionModel()
                     val key = heldKey
                     settlementsPersisted = HeldSends.flushPendingSettlements(key).allPersisted
                     // A send that may have been written is resent only when the resumed
