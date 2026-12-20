@@ -1810,6 +1810,177 @@ class ConnectionTest {
     }
 
     @Test
+    fun `a send refused for missing subscription resumes verifies and retries once with same submission id`() = runBlocking {
+        val resumes = java.util.concurrent.atomic.AtomicInteger(0)
+        val submits = java.util.concurrent.atomic.AtomicInteger(0)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" -> {
+                    val count = resumes.incrementAndGet()
+                    if (count == 1) {
+                        """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live-old","resumed":"stored1","running":false,"subscription_id":"sub-1"}}"""
+                    } else {
+                        """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live-new","resumed":"stored1","running":false,"subscription_id":"sub-2"}}"""
+                    }
+                }
+                "prompt.submit" -> {
+                    if (submits.incrementAndGet() == 1) {
+                        """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"""
+                    } else {
+                        """{"jsonrpc":"2.0","id":$id,"result":{"status":"queued","execution_generation":4}}"""
+                    }
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        conn.resume("stored1", "conduit-chan")
+        conn.send("stored1", "hello", submissionId = "req-fixed-1")
+
+        val resumeFrames = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" }
+        assertEquals(2, resumeFrames.size)
+        val retryResume = resumeFrames[1]["params"]!!.jsonObject
+        assertEquals("stored1", retryResume["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("conduit-chan", retryResume["profile"]?.jsonPrimitive?.contentOrNull)
+
+        val submitFrames = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+        assertEquals(2, submitFrames.size)
+        val firstParams = submitFrames[0]["params"]!!.jsonObject
+        val retryParams = submitFrames[1]["params"]!!.jsonObject
+        assertEquals("live-old", firstParams["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("live-new", retryParams["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("req-fixed-1", firstParams["submission_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("req-fixed-1", retryParams["submission_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("conduit-chan", retryParams["profile"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `a bare permission_denied send refusal does not resume or retry`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "prompt.submit" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        var refused: RpcError? = null
+        try {
+            conn.send("stored1", "hello")
+        } catch (e: RpcError) {
+            refused = e
+        }
+
+        assertEquals(4030, refused?.code)
+        assertEquals(0, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" })
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `a subscription refusal whose resume omits subscription_id propagates without retrying`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live1","resumed":"stored1","running":false}}"""
+                "prompt.submit" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"""
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        var refused: RpcError? = null
+        try {
+            conn.send("stored1", "hello")
+        } catch (e: RpcError) {
+            refused = e
+        }
+
+        assertEquals(4030, refused?.code)
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" })
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `a subscription refusal that fails again after resume stops after one retry`() = runBlocking {
+        val submits = java.util.concurrent.atomic.AtomicInteger(0)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live1","resumed":"stored1","running":false,"subscription_id":"sub-1"}}"""
+                "prompt.submit" -> {
+                    submits.incrementAndGet()
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"""
+                }
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        var refused: RpcError? = null
+        try {
+            conn.send("stored1", "hello", submissionId = "req-once")
+        } catch (e: RpcError) {
+            refused = e
+        }
+
+        assertEquals(4030, refused?.code)
+        assertEquals(2, submits.get())
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" })
+    }
+
+    @Test
+    fun `a subscription refusal whose resume hits a closed socket throws RpcSocketClosedException`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "prompt.submit" ->
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"""
+                "session.resume" -> null // drop socket right after receiving resume
+                else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection(delays = { 60_000 })
+        conn.signIn(tokenCreds())
+
+        val sendJob = async {
+            try {
+                conn.send("stored1", "hello")
+                null
+            } catch (t: Throwable) {
+                t
+            }
+        }
+        withTimeout(5_000) {
+            while (listener.jsonFrames.none { it["method"]?.jsonPrimitive?.contentOrNull == "session.resume" }) {
+                delay(10)
+            }
+        }
+        listener.closeServerSocket()
+
+        val thrown = withTimeout(5_000) { sendJob.await() }
+        assertTrue(
+            "Expected RpcSocketClosedException, got $thrown",
+            thrown is app.conduit.android.net.RpcSocketClosedException,
+        )
+    }
+
+    @Test
     fun `a revision conflict on the mutate goes again once with the carried revision`() = runBlocking {
         val mutateCalls = java.util.concurrent.atomic.AtomicInteger(0)
         val listener = FakeServer { frame ->

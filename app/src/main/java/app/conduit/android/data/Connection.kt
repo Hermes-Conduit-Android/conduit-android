@@ -139,6 +139,8 @@ data class Resumed(
      * a steer/interrupt of the running turn must echo (#136).
      */
     val executionGeneration: Long? = null,
+    /** Subscription handle returned by a session-authority `session.resume`, if any. */
+    val subscriptionId: String? = null,
 )
 
 class Connection(
@@ -1477,6 +1479,7 @@ class Connection(
             promptCacheWarmUntil = promptCacheWarmUntil,
             cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
             executionGeneration = SessionAuthority.executionGenerationOf(result),
+            subscriptionId = stringOf(obj["subscription_id"]),
         )
     }
 
@@ -1586,6 +1589,21 @@ class Connection(
                 refreshGeneration(id, error, expectedGeneration = expectedGeneration, profile = profile) ?: throw error
                 val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
+                return result
+            }
+            if (SessionAuthority.isSubscriptionRequired(error)) {
+                // This socket lost its subscription for the session (for example
+                // after a reconnect). Resume the same session and profile on the
+                // same socket generation, confirm the subscription, then retry
+                // once with the same submission_id (#370).
+                val resumeGen = expectedGeneration ?: socket.openedGeneration.takeIf { it >= 0 }
+                val resumed = resumeForSubscription(id, profile, expectedGeneration = resumeGen) ?: throw error
+                val retryLive = resumed.ids.live?.takeIf { it.isNotBlank() } ?: live
+                val retryParams = if (retryLive == live) params else {
+                    JsonObject(params + ("session_id" to JsonPrimitive(retryLive)))
+                }
+                val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
+                sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
             // The id is the app's own to mint, so any 4000 refusal of the
@@ -3555,6 +3573,37 @@ class Connection(
         noteGeneration(sessionId, generation)
     }
 
+    private fun resumeTarget(id: String, profile: String?): Pair<String, String?> {
+        val stored = knownChats[id]?.stored
+            ?: knownChats[liveIdFor(id)]?.stored
+            ?: id
+        val targetProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
+            ?: sessionProfiles[stored]
+            ?: sessionProfiles[id]
+        return stored to targetProfile
+    }
+
+    /**
+     * Re-subscribes this socket to [id] after Hermes refuses a submit for a
+     * missing subscription. Returns null if the resume fails or confirms no
+     * `subscription_id`, so the caller propagates the original refusal.
+     */
+    private suspend fun resumeForSubscription(
+        id: String,
+        profile: String?,
+        expectedGeneration: Int?,
+    ): Resumed? {
+        val (stored, targetProfile) = resumeTarget(id, profile)
+        return try {
+            resume(stored, targetProfile, expectedGeneration = expectedGeneration)
+                .takeIf { !it.subscriptionId.isNullOrBlank() }
+        } catch (t: Throwable) {
+            if (t is CancellationException || t is RpcSocketClosedException) throw t
+            log("subscription resume failed: ${t.message}")
+            null
+        }
+    }
+
     /**
      * The current generation after a `stale_generation` refusal: the fence
      * the refusal itself carries (`error.data.execution_generation`), else
@@ -3574,10 +3623,7 @@ class Connection(
             noteGeneration(liveIdFor(id), generation)
             return generation
         }
-        val stored = knownChats[id]?.stored
-            ?: knownChats[liveIdFor(id)]?.stored
-            ?: id
-        val targetProfile = profile?.trim()?.takeIf { it.isNotEmpty() } ?: sessionProfiles[stored] ?: sessionProfiles[id]
+        val (stored, targetProfile) = resumeTarget(id, profile)
         return try {
             resume(stored, targetProfile, expectedGeneration = expectedGeneration).executionGeneration
                 ?: sessionGenerations.known(stored)

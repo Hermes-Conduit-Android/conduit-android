@@ -192,6 +192,52 @@ class SessionAuthorityTest {
     }
 
     @Test
+    fun `a subscription refusal matches only permission_denied tagged for resume`() {
+        assertTrue(
+            SessionAuthority.isSubscriptionRequired(
+                error(
+                    4030,
+                    "permission_denied",
+                    """{"reason":"permission_denied","field":"subscription","detail":"resume required"}""",
+                ),
+            ),
+        )
+        assertFalse(
+            SessionAuthority.isSubscriptionRequired(
+                error(4030, "permission_denied", """{"reason":"permission_denied"}"""),
+            ),
+        )
+        assertFalse(
+            SessionAuthority.isSubscriptionRequired(
+                error(
+                    4030,
+                    "permission_denied",
+                    """{"reason":"permission_denied","field":"profile","detail":"resume required"}""",
+                ),
+            ),
+        )
+        assertFalse(
+            SessionAuthority.isSubscriptionRequired(
+                error(
+                    4030,
+                    "permission_denied",
+                    """{"reason":"permission_denied","field":"subscription","detail":"other"}""",
+                ),
+            ),
+        )
+        assertFalse(
+            SessionAuthority.isSubscriptionRequired(
+                error(
+                    4030,
+                    "other",
+                    """{"reason":"other","field":"subscription","detail":"resume required"}""",
+                ),
+            ),
+        )
+        assertFalse(SessionAuthority.isSubscriptionRequired(error(4030, "permission_denied")))
+    }
+
+    @Test
     fun `a result generation reads top level then info, whole numbers only`() {
         assertEquals(
             7L,
