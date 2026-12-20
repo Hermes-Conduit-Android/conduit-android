@@ -8,13 +8,18 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -2065,7 +2070,7 @@ class DirectHostPushWatcherTest {
                 when (path) {
                     DirectHostPushWatcher.WAITING_PATH -> json("""{"waiting":[],"replies":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
                     DirectHostPushWatcher.RINGS_PATH -> {
-                        if (ringDelayMs > 0L) kotlinx.coroutines.delay(ringDelayMs)
+                        if (ringDelayMs > 0L) delay(ringDelayMs)
                         ringTimes += testScheduler.currentTime
                         json("""{"rings":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
                     }
@@ -2183,6 +2188,157 @@ class DirectHostPushWatcherTest {
             watcher.start(backgroundScope)
             advanceTimeBy(21_000L)
             assertEquals(if (signOut) listOf("default") else listOf("default", "Atlas"), rings)
+            watcher.stop()
+        }
+    }
+
+    @Test
+    fun `status expiring during a full sweep refreshes on the next tick despite another profile changing`() = runTest {
+        val rings = mutableListOf<Pair<Long, String>>()
+        val refreshes = mutableListOf<String>()
+        lateinit var watcher: DirectHostPushWatcher
+        watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, profile, _, _ ->
+                if (path == DirectHostPushWatcher.RINGS_PATH) {
+                    rings += testScheduler.currentTime to profile
+                    if (rings.size == 1) delay(2_000L)
+                }
+                json("""{"waiting":[],"rings":[],"now":100}""")
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            pollIntervalMs = { 300_000L }, ringsPollIntervalMs = { 20_000L }, clock = { testScheduler.currentTime },
+            callsStatus = {
+                refreshes += it
+                watcher.updateCallsEnabled("Atlas", false)
+                HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+            },
+        )
+        watcher.updateCallsEnabled("default", true)
+        advanceTimeBy(299_000L)
+        watcher.start(backgroundScope)
+        advanceTimeBy(43_000L)
+        assertEquals(listOf("default"), refreshes)
+        assertEquals(listOf(299_000L, 321_000L, 341_000L), rings.map { it.first })
+        watcher.stop()
+    }
+
+    @Test
+    fun `unsupported calls status from a previous dashboard cannot suppress the new one`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var attempts = 0
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, _, _, _, _ -> JsonObject(emptyMap()) },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            clock = { testScheduler.currentTime },
+            callsStatus = {
+                if (++attempts == 1) {
+                    release.await()
+                    throw DashboardHttpException(404, "Not found")
+                }
+                HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+            },
+        )
+        val old = async { watcher.ringsGateAllows("default") }
+        runCurrent()
+        watcher.clearReplyCursors()
+        release.complete(Unit)
+        assertFalse(old.await())
+        assertTrue(watcher.ringsGateAllows("default"))
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `late rings 404 cannot suppress the same profile on a new dashboard`() = runTest {
+        var attempts = 0
+        val release = CompletableDeferred<Unit>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, _, _, _, _ ->
+                if (++attempts == 1) {
+                    release.await()
+                    throw DashboardHttpException(404, "Not found")
+                }
+                json("""{"rings":[],"now":100}""")
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            clock = { testScheduler.currentTime },
+        )
+        val old = async { watcher.pollRingsOnce("default") }
+        runCurrent()
+        watcher.clearReplyCursors()
+        release.complete(Unit)
+        old.await()
+        watcher.pollRingsOnce("default")
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `slow status refresh leaves other rings and waiting checks free and ends at the sweep deadline`() = runTest {
+        val rings = mutableListOf<Long>()
+        val waits = mutableListOf<Long>()
+        var attempts = 0
+        var cancelled = false
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, profile, _, _ ->
+                if (path == DirectHostPushWatcher.RINGS_PATH && profile == "Atlas") rings += testScheduler.currentTime
+                if (path == DirectHostPushWatcher.WAITING_PATH && profile == "default") waits += testScheduler.currentTime
+                json("""{"waiting":[],"rings":[],"now":100}""")
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            ringProfiles = { listOf("default", "Atlas") },
+            pollIntervalMs = { 60_000L }, ringsPollIntervalMs = { 20_000L }, clock = { testScheduler.currentTime },
+            callsStatus = {
+                if (++attempts == 1) {
+                    // Blocking HTTP may finish after its coroutine has been cancelled.
+                    withContext(NonCancellable) { delay(50_000L) }
+                    cancelled = !currentCoroutineContext().isActive
+                    throw DashboardHttpException(404, "Late response")
+                }
+                HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+            },
+        )
+        watcher.updateCallsEnabled("default", true)
+        advanceTimeBy(290_000L)
+        watcher.updateCallsEnabled("Atlas", true)
+        watcher.start(backgroundScope)
+        advanceTimeBy(21_000L)
+        val waiting = async { watcher.pollWaitingOnly("default") }
+        runCurrent()
+        assertTrue(waiting.isCompleted)
+        advanceTimeBy(40_000L)
+        assertEquals(listOf(290_000L, 310_000L, 330_000L, 350_000L), rings)
+        assertEquals(listOf(290_000L, 311_000L, 350_000L), waits)
+        assertEquals(2, attempts)
+        advanceTimeBy(11_000L)
+        assertTrue(cancelled)
+        watcher.stop()
+    }
+
+    @Test
+    fun `late or superseded status refresh does not duplicate a rings request`() = runTest {
+        for ((latency, superseded) in listOf(2_000L to true, 19_900L to false, 25_000L to true)) {
+            val start = testScheduler.currentTime
+            val rings = mutableListOf<Long>()
+            var attempts = 0
+            val watcher = DirectHostPushWatcher(
+                dashboard = DashboardRequest { _, path, _, _, _ ->
+                    if (path == DirectHostPushWatcher.RINGS_PATH) rings += testScheduler.currentTime - start
+                    json("""{"waiting":[],"rings":[],"now":100}""")
+                },
+                activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+                pollIntervalMs = { 300_000L }, ringsPollIntervalMs = { 20_000L }, clock = { testScheduler.currentTime },
+                callsStatus = {
+                    if (++attempts == 1) delay(latency)
+                    HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+                },
+            )
+            watcher.updateCallsEnabled("default", true)
+            advanceTimeBy(290_000L)
+            watcher.start(backgroundScope)
+            advanceTimeBy(21_000L)
+            if (superseded) watcher.pollOnce("default")
+            advanceTimeBy(25_000L)
+            val expected = if (superseded) listOf(290_000L, 311_000L, 330_000L) else listOf(290_000L, 330_000L)
+            assertEquals(expected, rings)
             watcher.stop()
         }
     }

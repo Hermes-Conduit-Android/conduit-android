@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -183,7 +184,7 @@ class DirectHostPushWatcher(
     private val callsAllowed: () -> Boolean = { true },
     private val workstreamsAllowed: () -> Boolean = { true },
     /**
-     * The profile's call settings (`GET /calls`), read once per sweep to gate
+     * The profile's call settings (`GET /calls`), read on cache expiry to gate
      * rings polling; null (unwired) means no gate. A null or failed answer
      * fails closed for that sweep: this cycle's rings wait for the next one.
      */
@@ -241,7 +242,9 @@ class DirectHostPushWatcher(
 
     /** Cached `callsStatus` result per profile (lowercase key); guarded by [stateLock]. */
     private val callsStatusCache = mutableMapOf<String, CachedCallsStatus>()
-    private var callsStatusGeneration: Long = 0L
+
+    @Volatile
+    private var backoffGeneration: Long = 0L
 
     /** Monotonic [elapsedClock] timestamp of the last completed full sweep (0L if none yet). */
     @Volatile
@@ -297,25 +300,44 @@ class DirectHostPushWatcher(
         }
     }
 
-    private suspend fun waitUntilNextFullSweep() {
+    private suspend fun CoroutineScope.waitUntilNextFullSweep() {
         val fullWaitMs = nextDelayMs()
         val startElapsed = elapsedClock()
         val nextFullAt = if (fullWaitMs > Long.MAX_VALUE - startElapsed) Long.MAX_VALUE else startElapsed + fullWaitMs
         val generation = replyCursorGeneration
-        var tracked = cachedCallEnabledProfiles(clock())
+        val refreshing = mutableMapOf<String, Job>()
         while (currentCoroutineContext().isActive && generation == replyCursorGeneration) {
             val remainingMs = (nextFullAt - elapsedClock()).coerceIn(0L, fullWaitMs)
             if (remainingMs <= 0L) break
             val ringsInterval = ringsPollIntervalMs
-                ?.takeIf { consecutiveFailures == 0 && tracked.isNotEmpty() && callsAllowed() }
+                ?.takeIf { consecutiveFailures == 0 && callsAllowed() && enabledCalls(clock()).isNotEmpty() }
                 ?.let(::safeIntervalMs)
                 ?.takeIf { it < remainingMs }
             val woken = withTimeoutOrNull(ringsInterval ?: remainingMs) { wakeups.receive() } != null
             if (ringsInterval == null || woken || !currentCoroutineContext().isActive) break
-            if (nextFullAt - elapsedClock() in 1L..fullWaitMs) runGuarded(Unit) {
-                tracked = pollRingsTick(tracked, generation)
+            val tickStart = elapsedClock()
+            if (nextFullAt - tickStart !in 1L..fullWaitMs) break
+            val nowMs = clock()
+            for (entry in enabledCalls(nowMs)) {
+                val key = entry.profile.lowercase()
+                if (entry.fresh(nowMs)) {
+                    runGuarded(Unit) { pollCachedRings(entry.profile, generation) }
+                } else if (refreshing[key]?.isActive != true) {
+                    // Once closer to the next tick, let it use the result instead of ringing twice.
+                    val cutoff = tickStart + minOf(ringsInterval, nextFullAt - tickStart) / 2
+                    refreshing[key] = launch {
+                        runGuarded(Unit) {
+                            if (generation == replyCursorGeneration && isSignedIn() &&
+                                ringsGateAllows(entry.profile, nowMs, entry)
+                            ) pollCachedRings(entry.profile, generation, cutoff)
+                            if (generation != replyCursorGeneration) wake()
+                        }
+                    }
+                }
             }
         }
+        // Blocking HTTP can outlive cancellation. The loop owns these jobs so the sweep needn't join them.
+        refreshing.values.forEach { it.cancel() }
     }
 
     /** Stops the periodic polling loop. */
@@ -346,7 +368,6 @@ class DirectHostPushWatcher(
         val canonical = profile.trim().ifEmpty { DEFAULT_PROFILE }
         val key = canonical.lowercase()
         val wasEnabled = synchronized(stateLock) {
-            callsStatusGeneration += 1L
             val prev = callsStatusCache[key]?.enabled == true
             callsStatusCache[key] = CachedCallsStatus(canonical, enabled, clock())
             prev
@@ -371,24 +392,32 @@ class DirectHostPushWatcher(
         block: () -> PollOutcome,
     ): PollOutcome? {
         if (!isSupported(path, nowMs, profile)) return null
-        return block().also { if (it is PollOutcome.Unsupported) markUnsupported(path, nowMs, profile) }
+        val generation = backoffGeneration
+        val result = block()
+        if (result is PollOutcome.Unsupported) {
+            currentCoroutineContext().ensureActive()
+            synchronized(stateLock) {
+                if (generation == backoffGeneration) markUnsupported(path, nowMs, profile)
+            }
+        }
+        return result
     }
 
     /** Clears backoff timers (e.g., after signing into a new dashboard, plugin update, or tapping Refresh). */
     fun resetBackoff() {
         consecutiveFailures = 0
         synchronized(stateLock) {
-            callsStatusGeneration += 1L
+            backoffGeneration += 1L
             callsStatusCache.clear()
+            unsupportedUntilMs.clear()
         }
-        unsupportedUntilMs.clear()
     }
 
     /** Clears cached in-memory cursors, caches, and seeding state (e.g., on disarm, sign-out, or dashboard switch). */
     fun clearReplyCursors() {
         synchronized(stateLock) {
             replyCursorGeneration += 1L
-            callsStatusGeneration += 1L
+            backoffGeneration += 1L
             cursors.clear()
             lastWaitingPollHostNow.clear()
             lastSeenMessageCounts.clear()
@@ -399,9 +428,9 @@ class DirectHostPushWatcher(
             feedReportsSeeded = false
             knownActiveWorkstreams.clear()
             workstreamsSeededProfiles.clear()
+            unsupportedUntilMs.clear()
         }
         lastFullSweepElapsedMs = 0L
-        unsupportedUntilMs.clear()
     }
 
     private fun unsupportedKey(path: String, profile: String? = null): String =
@@ -542,29 +571,21 @@ class DirectHostPushWatcher(
         (waiting?.dispatched ?: 0) + (fallback?.dispatched ?: 0)
     }
 
-    private suspend fun pollRingsTick(tracked: List<String>, generation: Long): List<String> = pollMutex.withLock {
-        fun active() = generation == replyCursorGeneration && isSignedIn() && callsAllowed()
+    private suspend fun pollCachedRings(profile: String, generation: Long, cutoff: Long = Long.MAX_VALUE) = pollMutex.withLock {
+        if (elapsedClock() >= cutoff) return@withLock
+        if (generation != replyCursorGeneration || !isSignedIn() || !callsAllowed()) return@withLock
         val nowMs = clock()
-        // The gate reuses fresh status. Skip profiles removed or disabled since the last tick.
-        for (profile in tracked) {
-            if (!active()) return@withLock emptyList()
-            val enabled = synchronized(stateLock) { callsStatusCache[profile.lowercase()]?.enabled == true }
-            if (enabled) ringsGateAllows(profile, nowMs)
+        val entry = synchronized(stateLock) { callsStatusCache[profile.lowercase()] }
+        if (entry != null && entry.enabled && entry.fresh(nowMs)) {
+            runSupported(RINGS_PATH, nowMs, entry.profile) { pollRings(entry.profile) }
         }
-        // Re-read after suspended requests so failed refreshes drop out and local changes win.
-        val fresh = cachedCallEnabledProfiles(clock(), tickStartMs = nowMs)
-        for (profile in fresh) {
-            if (!active()) return@withLock emptyList()
-            runSupported(RINGS_PATH, nowMs, profile) { pollRings(profile) }
-        }
-        fresh
     }
 
     /** Off-screen rings-only tick for cached call-enabled profiles (no `GET /calls`). */
     internal suspend fun pollRingsOnly(): Int = pollMutex.withLock {
         if (!isSignedIn() || !callsAllowed()) return@withLock 0
         val nowMs = clock()
-        cachedCallEnabledProfiles(nowMs).sumOf { profile ->
+        enabledCalls(nowMs).filter { it.fresh(nowMs) }.sumOf { (profile) ->
             (runSupported(RINGS_PATH, nowMs, profile) { pollRings(profile) } as? PollOutcome.Ok)?.dispatched ?: 0
         }
     }
@@ -738,43 +759,48 @@ class DirectHostPushWatcher(
             .distinct()
     }
 
-    internal suspend fun ringsGateAllows(profile: String, nowMs: Long = clock()): Boolean {
+    internal suspend fun ringsGateAllows(profile: String, nowMs: Long = clock()): Boolean =
+        ringsGateAllows(profile, nowMs, expected = null)
+
+    private suspend fun ringsGateAllows(profile: String, nowMs: Long, expected: CachedCallsStatus?): Boolean {
         if (!callsAllowed() || !isSupported(RINGS_PATH, nowMs, profile)) return false
         val provider = callsStatus ?: return true
         val canonical = profile.trim().ifEmpty { DEFAULT_PROFILE }
         val key = canonical.lowercase()
-        val startGeneration = replyCursorGeneration
-        val startCallsGen = synchronized(stateLock) {
-            callsStatusCache[key]?.takeIf { nowMs - it.fetchedMs in 0L until CALLS_STATUS_CACHE_MS }?.let { return it.enabled }
-            callsStatusGeneration
+        val origin = dashboardIdProvider()
+        val (generation, previous) = synchronized(stateLock) {
+            val entry = callsStatusCache[key]
+            if (expected != null && entry !== expected) return false
+            if (entry != null && entry.fresh(nowMs)) return entry.enabled
+            backoffGeneration to entry
         }
         if (!isSupported(CALLS_STATUS_PATH, nowMs, canonical)) return false
+        var unsupported = false
         val enabled = try {
-            provider(canonical)?.settings?.enabled ?: return false
+            provider(canonical)?.settings?.enabled
         } catch (e: CancellationException) {
             throw e
         } catch (e: DashboardHttpException) {
-            if (e.status in UNSUPPORTED_HTTP_STATUSES) markUnsupported(CALLS_STATUS_PATH, nowMs, canonical)
-            return false
+            unsupported = e.status in UNSUPPORTED_HTTP_STATUSES
+            null
         } catch (_: Throwable) {
-            return false
+            null
         }
+        // Resets invalidate every request. A settings change replaces only that profile's entry.
+        currentCoroutineContext().ensureActive()
+        if (origin != dashboardIdProvider()) return false
         synchronized(stateLock) {
-            if (replyCursorGeneration == startGeneration && callsStatusGeneration == startCallsGen) {
-                callsStatusCache[key] = CachedCallsStatus(canonical, enabled, nowMs)
-            }
+            if (backoffGeneration != generation) return false
+            if (callsStatusCache[key] !== previous) return expected == null && enabled == true
+            if (unsupported) markUnsupported(CALLS_STATUS_PATH, nowMs, canonical)
+            if (enabled == null) callsStatusCache.remove(key)
+            else callsStatusCache[key] = CachedCallsStatus(canonical, enabled, nowMs)
         }
-        return enabled
+        return enabled == true
     }
 
-    private fun cachedCallEnabledProfiles(nowMs: Long, tickStartMs: Long = nowMs): List<String> = synchronized(stateLock) {
-        callsStatusCache.values
-            .filter { entry ->
-                entry.enabled &&
-                    entry.fetchedMs <= nowMs && tickStartMs - entry.fetchedMs < CALLS_STATUS_CACHE_MS &&
-                    isSupported(RINGS_PATH, nowMs, entry.profile)
-            }
-            .map { it.profile }
+    private fun enabledCalls(nowMs: Long): List<CachedCallsStatus> = synchronized(stateLock) {
+        callsStatusCache.values.filter { it.enabled && isSupported(RINGS_PATH, nowMs, it.profile) }
     }
 
     internal suspend fun pollRings(profile: String): PollOutcome {
@@ -783,12 +809,13 @@ class DirectHostPushWatcher(
         val ringCursorKey = "$RING_CURSOR_PREFIX${cursorKeyFor(profile)}"
         val savedCursor = loadCursor(ringCursorKey)
         val query = savedCursor?.let { cursor -> listOf("after" to cursor.toString()) } ?: emptyList()
-        val response = when (val res = requestEndpoint(RINGS_PATH, profile, query)) {
-            is RequestResult.Ok -> res.body
+        val result = requestEndpoint(RINGS_PATH, profile, query)
+        if (replyCursorGeneration != startGeneration || origin != dashboardIdProvider()) return PollOutcome.Ok(0)
+        val response = when (result) {
+            is RequestResult.Ok -> result.body
             RequestResult.Unsupported -> return PollOutcome.Unsupported
             RequestResult.TransientError -> return PollOutcome.TransientError
         }
-        if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(0)
 
         val page = parseRingRows(response)
         var dispatched = 0
@@ -1215,7 +1242,9 @@ class DirectHostPushWatcher(
         }
     }
 
-    private data class CachedCallsStatus(val profile: String, val enabled: Boolean, val fetchedMs: Long)
+    private data class CachedCallsStatus(val profile: String, val enabled: Boolean, val fetchedMs: Long) {
+        fun fresh(nowMs: Long) = nowMs - fetchedMs in 0L until CALLS_STATUS_CACHE_MS
+    }
 
     private sealed interface RequestResult {
         data class Ok(val body: JsonObject) : RequestResult
