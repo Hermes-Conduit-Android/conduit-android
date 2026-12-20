@@ -1452,3 +1452,10 @@ internal fun Intent.putPushTapExtras(tap: PushTap) {
     tap.command?.let { putExtra(PushNotifier.EXTRA_COMMAND, it) }
     tap.description?.let { putExtra(PushNotifier.EXTRA_DESCRIPTION, it) }
 }
+
+internal fun Intent.clearPushTapExtras() = listOf(
+    PushNotifier.EXTRA_SESSION_ID, PushNotifier.EXTRA_PROFILE, PushNotifier.EXTRA_TYPE,
+    PushNotifier.EXTRA_DURABLE_SESSION_ID, PushNotifier.EXTRA_HAS_DECISION, PushNotifier.EXTRA_HAS_CALL,
+    PushNotifier.EXTRA_ALTERNATE_SESSION_IDS, PushNotifier.EXTRA_WORK_REF, PushNotifier.EXTRA_ROOM_ID,
+    PushNotifier.EXTRA_DECISION, PushNotifier.EXTRA_COMMAND, PushNotifier.EXTRA_DESCRIPTION,
+).forEach(::removeExtra)

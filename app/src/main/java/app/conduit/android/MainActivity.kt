@@ -37,6 +37,7 @@ import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushTap
 import app.conduit.android.push.PushTapBus
 import app.conduit.android.push.TapChat
+import app.conduit.android.push.clearPushTapExtras
 import app.conduit.android.data.tr
 import app.conduit.android.ui.AppLanguageController
 import app.conduit.android.ui.AppNav
@@ -65,9 +66,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
 
         if (savedInstanceState != null) incomingCall = ConduitCallManager.answeredCall.value
-        handleIntent(intent)
+        else handleIntent(intent)
 
-        val app = application as ConduitApp
+        val app = application as? ConduitApp ?: return
 
         // resume-saved happens once in ConduitApp.onCreate (after the unlock
         // when the saved sign-in asks for one); here only choose start route
@@ -134,7 +135,7 @@ class MainActivity : FragmentActivity() {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             super.onTopResumedActivityChanged(isTopResumedActivity)
-            (application as ConduitApp).wake.onTopResumedChanged(isTopResumedActivity)
+            (application as? ConduitApp)?.wake?.onTopResumedChanged(isTopResumedActivity)
         }
     }
 
@@ -158,7 +159,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         BackdropIdleTracker.noteInteraction()
-        val app = application as ConduitApp
+        val app = application as? ConduitApp ?: return
         val connection = app.connection
         if (enteredBackground) {
             enteredBackground = false
@@ -180,7 +181,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         enteredBackground = true
-        val app = application as ConduitApp
+        val app = application as? ConduitApp ?: return
         // Off screen, nothing keeps quiet (iOS `endQuietReturn`,
         // AppState+ConnectionTimeline.swift:466).
         app.connection.enteredBackground()
@@ -212,6 +213,8 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null || intent.action == IncomingCalls.ACTION_SHOW_RING) return
+        // Reopening a task from Recents replays its original launch intent; never re-trigger old taps or links.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         if (intent.action == IncomingCalls.ACTION_OPEN_ANSWERED_CALL) {
             val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
             intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
@@ -250,8 +253,8 @@ class MainActivity : FragmentActivity() {
             CallBotBus.set(request)
             intent.action = Intent.ACTION_MAIN
             intent.removeExtra(CallBotAction.EXTRA_PROFILE)
-            intent.data = null
         }
+        if (dataUri != null) intent.data = null
         // The share sheet: the files are copied now, while the sender's read permission lasts.
         if (ShareIntentReader.isShare(intent)) {
             val shared = intent
@@ -265,6 +268,8 @@ class MainActivity : FragmentActivity() {
         if (intent.hasExtra(PushNotifier.EXTRA_NOTIFICATION_ID)) {
             val tappedId = intent.getIntExtra(PushNotifier.EXTRA_NOTIFICATION_ID, 0)
             val tappedTag = intent.getStringExtra(PushNotifier.EXTRA_NOTIFICATION_TAG)
+            intent.removeExtra(PushNotifier.EXTRA_NOTIFICATION_ID)
+            intent.removeExtra(PushNotifier.EXTRA_NOTIFICATION_TAG)
             (application as? ConduitApp)?.pushNotifier?.tracker?.remove(tappedId, tappedTag)
             if (tappedTag == null) {
                 (application as? ConduitApp)?.liveTurnController?.onNotificationTapped(tappedId)
@@ -299,6 +304,7 @@ class MainActivity : FragmentActivity() {
                     description = intent.getStringExtra(PushNotifier.EXTRA_DESCRIPTION),
                 ),
             )
+            intent.clearPushTapExtras()
         }
     }
 }
