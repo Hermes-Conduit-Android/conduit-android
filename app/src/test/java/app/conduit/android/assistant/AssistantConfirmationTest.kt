@@ -3,6 +3,7 @@ package app.conduit.android.assistant
 import app.conduit.android.data.AppStrings
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangeFields
+import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
 import org.junit.After
 import org.junit.Assert.*
@@ -84,5 +85,90 @@ class AssistantConfirmationTest {
         assertNull(parseApprovalConfirmation("Yes", sessionOnly))
         assertEquals("session", parseApprovalConfirmation("This session", sessionOnly))
         assertEquals("deny", parseApprovalConfirmation("No", sessionOnly))
+    }
+
+    @Test fun `matchAssistantConfirmation returns Stale on target drift or multi-card ambiguity`() {
+        val prompt = PhoneChangePrompt(change = timerChange)
+        val pending = approval()
+        val phoneAnswers = mutableListOf<Boolean>()
+        val approvalAnswers = mutableListOf<String>()
+
+        // No expected key (e.g. keyboard submit when no single card is active) passes through.
+        assertEquals(
+            AssistantConfirmationOutcome.NotMatched,
+            matchAssistantConfirmation(
+                expectedKey = null,
+                currentKey = null,
+                hasMultipleConfirmations = false,
+                raw = "Yes.",
+                phoneBatch = listOf(prompt),
+                pendingApproval = null,
+                onPhoneAnswer = { _, ok -> phoneAnswers += ok },
+                onApprovalAnswer = { _, choice -> approvalAnswers += choice; true },
+            ),
+        )
+
+        // Card replaced or cleared before LaunchedEffect synced controller -> Stale (never leaks to chat).
+        assertEquals(
+            AssistantConfirmationOutcome.Stale,
+            matchAssistantConfirmation(
+                expectedKey = "p:chg-timer-1",
+                currentKey = "p:chg-timer-2",
+                hasMultipleConfirmations = false,
+                raw = "Yes.",
+                phoneBatch = listOf(prompt),
+                pendingApproval = null,
+                onPhoneAnswer = { _, ok -> phoneAnswers += ok },
+                onApprovalAnswer = { _, choice -> approvalAnswers += choice; true },
+            ),
+        )
+
+        // Second card appeared mid-capture -> Stale instead of leaking "Yes." to chat.
+        assertEquals(
+            AssistantConfirmationOutcome.Stale,
+            matchAssistantConfirmation(
+                expectedKey = "p:chg-timer-1",
+                currentKey = null,
+                hasMultipleConfirmations = true,
+                raw = "Yes.",
+                phoneBatch = listOf(prompt),
+                pendingApproval = pending,
+                onPhoneAnswer = { _, ok -> phoneAnswers += ok },
+                onApprovalAnswer = { _, choice -> approvalAnswers += choice; true },
+            ),
+        )
+        assertTrue(phoneAnswers.isEmpty())
+        assertTrue(approvalAnswers.isEmpty())
+
+        // Exact key match dispatches cleanly, and rejected approval reports Stale.
+        assertEquals(
+            AssistantConfirmationOutcome.Handled,
+            matchAssistantConfirmation(
+                expectedKey = "p:chg-timer-1",
+                currentKey = "p:chg-timer-1",
+                hasMultipleConfirmations = false,
+                raw = "Yes.",
+                phoneBatch = listOf(prompt),
+                pendingApproval = null,
+                onPhoneAnswer = { _, ok -> phoneAnswers += ok },
+                onApprovalAnswer = { _, choice -> approvalAnswers += choice; true },
+            ),
+        )
+        assertEquals(listOf(true), phoneAnswers)
+
+        assertEquals(
+            AssistantConfirmationOutcome.Stale,
+            matchAssistantConfirmation(
+                expectedKey = pending,
+                currentKey = pending,
+                hasMultipleConfirmations = false,
+                raw = "Yes.",
+                phoneBatch = emptyList(),
+                pendingApproval = pending,
+                onPhoneAnswer = { _, ok -> phoneAnswers += ok },
+                onApprovalAnswer = { _, choice -> approvalAnswers += choice; false },
+            ),
+        )
+        assertEquals(listOf("once"), approvalAnswers)
     }
 }

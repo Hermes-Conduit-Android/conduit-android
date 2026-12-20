@@ -229,57 +229,49 @@ class PhoneSyncEngine(
         if (waitForLock) syncMutex.lock() else if (!syncMutex.tryLock()) return PhoneSyncOutcome.Unfinished
         var ranAutoShortcut = false
         val outcome = try {
-            val session = turnOffs
-            val prefs = _preferences.value
-            val dest = prefs.destination
-            if (!prefs.isOn || dest == null) PhoneSyncOutcome.Off
-            else {
-                _isSyncing.value = true
-                try {
-                    if (_state.value.destination != dest) {
-                        keys.clear()
-                        updateState(session) { it.startedOver().copy(destination = dest) }
-                    }
-                    updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
-                    _lastError.value = null
-                    val keyPair = ensureKey(session)
-                    if (keyPair == null) {
-                        PhoneSyncOutcome.Off
-                    } else {
-                        val (key, hostPending) = keyPair
-                        val pending = upload(prefs, key, hostPending, keepaliveMs, session)
-                        if (pending == null) {
-                            PhoneSyncOutcome.Off
-                        } else {
-                            if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
-                                ranAutoShortcut = exchange(key, session)
-                                // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
-                                if (turnOffs == session && _state.value.unreported.isNotEmpty()) {
-                                    ranAutoShortcut = exchange(key, session) || ranAutoShortcut
-                                }
-                            }
-                            if (turnOffs != session) PhoneSyncOutcome.Off
-                            else {
-                                updateState(session) { it.copy(lastSyncMillis = now()) }
-                                PhoneSyncOutcome.Synced
-                            }
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: DashboardHttpException) {
-                    if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
-                } catch (e: Exception) {
-                    if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
-                } finally {
-                    _isSyncing.value = false
-                }
-            }
+            syncLocked(keepaliveMs) { ranAutoShortcut = true }
         } finally {
             syncMutex.unlock()
         }
         if (ranAutoShortcut) onRanWithoutAsking?.invoke()
         return outcome
+    }
+
+    private suspend fun syncLocked(keepaliveMs: Long, onAutoShortcut: () -> Unit): PhoneSyncOutcome {
+        val session = turnOffs
+        val prefs = _preferences.value
+        val dest = prefs.destination
+        if (!prefs.isOn || dest == null) return PhoneSyncOutcome.Off
+        _isSyncing.value = true
+        return try {
+            if (_state.value.destination != dest) {
+                keys.clear()
+                updateState(session) { it.startedOver().copy(destination = dest) }
+            }
+            updateState(session) { it.copy(lastAttemptMillis = now(), pause = null) }
+            _lastError.value = null
+            val (key, hostPending) = ensureKey(session) ?: return PhoneSyncOutcome.Off
+            val pending = upload(prefs, key, hostPending, keepaliveMs, session) ?: return PhoneSyncOutcome.Off
+            if (pending > 0 || _state.value.unreported.isNotEmpty() || _prompts.value.isNotEmpty()) {
+                var ran = exchange(key, session)
+                // Deliver any receipts created during exchange (autoAdd or read-only refusals) right away.
+                if (turnOffs == session && _state.value.unreported.isNotEmpty()) {
+                    ran = exchange(key, session) || ran
+                }
+                if (ran) onAutoShortcut()
+            }
+            if (turnOffs != session) return PhoneSyncOutcome.Off
+            updateState(session) { it.copy(lastSyncMillis = now()) }
+            PhoneSyncOutcome.Synced
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DashboardHttpException) {
+            if (turnOffs != session) PhoneSyncOutcome.Off else handleHttpError(e, session)
+        } catch (e: Exception) {
+            if (turnOffs != session) PhoneSyncOutcome.Off else describe(e).also { _lastError.value = it }.let(PhoneSyncOutcome::Failed)
+        } finally {
+            _isSyncing.value = false
+        }
     }
 
     suspend fun turnOff(deleteFromHost: Boolean, wipeCall: (suspend (deviceId: String) -> Unit)? = null): Boolean {

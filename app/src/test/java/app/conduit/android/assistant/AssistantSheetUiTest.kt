@@ -483,20 +483,26 @@ class AssistantSheetUiTest {
             description = "Echo test",
             choices = listOf("once", "deny"),
         )
+        var mode by mutableStateOf(AssistantMode.Voice)
         val stageState = AssistantStageState(
             headerTitle = "Hermes",
             dictationPhase = AssistantDictationPhase.Listening,
             isListeningReady = true,
             reduceMotion = true,
             draft = "yes",
-            chatState = ChatState(approval = approval),
+            chatState = ChatState(busy = true, approval = approval),
             phoneChangeBatch = listOf(timerPrompt),
         )
         assertTrue(stageState.hasMultipleConfirmations)
         assertFalse(stageState.hasPendingConfirmation)
 
-        setOverlay { AssistantReadyStage(state = stageState) }
+        setOverlay { AssistantReadyStage(state = stageState.copy(mode = mode)) }
         composeRule.onNodeWithText("Listening · Tap a card to confirm").assertIsDisplayed()
+
+        composeRule.runOnIdle { mode = AssistantMode.Keyboard }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Send").assertDoesNotExist()
     }
 
     @Test fun `long approval card keeps all choice buttons and controls displayed on 360x640`() {
@@ -654,5 +660,50 @@ class AssistantSheetUiTest {
         composeRule.runOnIdle { current = second }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Second Team Sync").assertIsDisplayed()
+    }
+
+    @Test fun `manual scroll up during confirmation card is not yanked down when stage grows`() {
+        val approval = Approval(
+            sessionId = "s1",
+            requestId = "r-scroll",
+            command = (1..15).joinToString("\n") { "echo step-$it" },
+            description = (1..15).joinToString("\n") { "Approval detail line $it" },
+            choices = listOf("once", "session", "always", "deny"),
+        )
+        var messages by mutableStateOf(
+            listOf(
+                ChatMessage(id = "u1", role = MessageRole.User, text = "Run deploy"),
+                ChatMessage(id = "a1", role = MessageRole.Assistant, text = "First line"),
+            ),
+        )
+        setOverlay {
+            AssistantReadyStage(
+                state = AssistantStageState(
+                    headerTitle = "Hermes",
+                    reduceMotion = true,
+                    errorMessage = "Top status notice",
+                    canAttachScreenshot = true,
+                    canAttachText = true,
+                    chatState = ChatState(messages = messages, approval = approval),
+                ),
+            )
+        }
+        // Initial card appearance overflows the stage and brings its buttons into view.
+        composeRule.onNodeWithText("Once").assertIsDisplayed()
+        composeRule.onNodeWithText("Top status notice").assertIsNotDisplayed()
+
+        // Scroll up to read the top notice.
+        composeRule.onNodeWithText("Top status notice").performScrollTo().assertIsDisplayed()
+
+        // Growing the stream while the same card stays active must not yank scroll back down.
+        composeRule.runOnIdle {
+            messages = messages + ChatMessage(
+                id = "a2",
+                role = MessageRole.Assistant,
+                text = (1..12).joinToString("\n") { "Extra streamed line $it" },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Top status notice").assertIsDisplayed()
     }
 }

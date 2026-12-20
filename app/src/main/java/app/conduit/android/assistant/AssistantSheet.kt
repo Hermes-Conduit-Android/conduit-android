@@ -218,33 +218,30 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         else -> pendingApproval
     }
     val latestConfirm = rememberUpdatedState<(Any?, String) -> AssistantConfirmationOutcome>({ expectedKey, raw ->
-        if (hasMultipleConfirmations || expectedKey == null || expectedKey != confirmationKey) {
-            return@rememberUpdatedState AssistantConfirmationOutcome.NotMatched
-        }
-        when {
-            visiblePhoneBatch.isNotEmpty() -> {
-                val ok = parsePhoneConfirmation(raw, visiblePhoneBatch.first().change, visiblePhoneBatch.size)
-                    ?: return@rememberUpdatedState AssistantConfirmationOutcome.NotMatched
+        matchAssistantConfirmation(
+            expectedKey = expectedKey,
+            currentKey = confirmationKey,
+            hasMultipleConfirmations = hasMultipleConfirmations,
+            raw = raw,
+            phoneBatch = visiblePhoneBatch,
+            pendingApproval = pendingApproval,
+            onPhoneAnswer = { batch, ok ->
                 staleApprovalNotice = null
-                phoneController.answerChanges(visiblePhoneBatch, ok)
+                phoneController.answerChanges(batch, ok)
                 if (ok) Haptics.success(view) else Haptics.selection(view)
-                AssistantConfirmationOutcome.Handled
-            }
-            pendingApproval != null -> {
-                val choice = parseApprovalConfirmation(raw, pendingApproval)
-                    ?: return@rememberUpdatedState AssistantConfirmationOutcome.NotMatched
-                if (chat.answerApproval(pendingApproval, choice)) {
+            },
+            onApprovalAnswer = { approval, choice ->
+                if (chat.answerApproval(approval, choice)) {
                     staleApprovalNotice = null
                     if (choice != "deny") Haptics.success(view) else Haptics.selection(view)
-                    AssistantConfirmationOutcome.Handled
+                    true
                 } else {
                     Haptics.error(view)
                     staleApprovalNotice = tr("That approval changed — try again.")
-                    AssistantConfirmationOutcome.Stale
+                    false
                 }
-            }
-            else -> AssistantConfirmationOutcome.NotMatched
-        }
+            },
+        )
     })
     val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> chat.queue(text) })
     var mode by remember(chat, lock) { mutableStateOf(if (!lock && prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice) }
@@ -483,9 +480,10 @@ internal fun AssistantReadyStage(
                 state.chatState.approval?.let { "${it.requestId}:${it.status}" },
             ).joinToString("|").takeIf { it.isNotEmpty() }
         } else null
-        LaunchedEffect(cardKey, middleScroll.maxValue) {
-            if (cardKey != null && middleScroll.maxValue > 0) {
-                middleScroll.scrollTo(middleScroll.maxValue)
+        LaunchedEffect(cardKey) {
+            if (cardKey != null) {
+                val target = snapshotFlow { middleScroll.maxValue }.first { it > 0 }
+                middleScroll.scrollTo(target)
             }
         }
         Column(
@@ -791,7 +789,7 @@ private fun AssistantKeyboardComposer(state: AssistantStageState, actions: Assis
     val busy = state.chatState.busy
     val hasDraft = state.draft.isNotBlank()
     val hasAttachments = (state.attachText && state.canAttachText) || (state.attachScreenshot && state.canAttachScreenshot)
-    val sendWhileBusy = busy && hasDraft && !hasAttachments && (state.hasPendingConfirmation || state.hasMultipleConfirmations)
+    val sendWhileBusy = busy && hasDraft && !hasAttachments && state.hasPendingConfirmation
     val showStop = busy && !sendWhileBusy
     val sendEnabled = showStop || (!state.sendingPrompt && (sendWhileBusy || (!busy && (hasDraft || hasAttachments))))
     val sendAlpha by animateFloatAsState(if (sendEnabled) 1f else 0.45f, ConduitMotion.settleSpec(state.reduceMotion), label = "assistantSendAlpha")

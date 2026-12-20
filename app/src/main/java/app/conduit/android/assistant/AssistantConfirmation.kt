@@ -2,6 +2,7 @@ package app.conduit.android.assistant
 
 import app.conduit.android.data.tr
 import app.conduit.android.phone.PhoneChange
+import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
 import app.conduit.android.ui.PhoneChangeWording
 import java.util.Locale
@@ -64,5 +65,35 @@ internal fun parseApprovalConfirmation(raw: String, approval: Approval): String?
         "cancel", normalize(tr("Deny")), in NEGATIVE -> "deny".takeIf(::allowed)
         in AFFIRMATIVE -> "once".takeIf(::allowed)
         else -> null
+    }
+}
+
+/** Dispatches spoken/typed confirmation input against the currently active card, marking stale target transitions. */
+internal fun matchAssistantConfirmation(
+    expectedKey: Any?,
+    currentKey: Any?,
+    hasMultipleConfirmations: Boolean,
+    raw: String,
+    phoneBatch: List<PhoneChangePrompt>,
+    pendingApproval: Approval?,
+    onPhoneAnswer: (List<PhoneChangePrompt>, Boolean) -> Unit,
+    onApprovalAnswer: (Approval, String) -> Boolean,
+): AssistantConfirmationOutcome {
+    if (expectedKey == null) return AssistantConfirmationOutcome.NotMatched
+    if (hasMultipleConfirmations || expectedKey != currentKey) return AssistantConfirmationOutcome.Stale
+    return when {
+        phoneBatch.isNotEmpty() -> {
+            val ok = parsePhoneConfirmation(raw, phoneBatch.first().change, phoneBatch.size)
+                ?: return AssistantConfirmationOutcome.NotMatched
+            onPhoneAnswer(phoneBatch, ok)
+            AssistantConfirmationOutcome.Handled
+        }
+        pendingApproval != null -> {
+            val choice = parseApprovalConfirmation(raw, pendingApproval)
+                ?: return AssistantConfirmationOutcome.NotMatched
+            if (onApprovalAnswer(pendingApproval, choice)) AssistantConfirmationOutcome.Handled
+            else AssistantConfirmationOutcome.Stale
+        }
+        else -> AssistantConfirmationOutcome.NotMatched
     }
 }
