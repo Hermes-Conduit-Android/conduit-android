@@ -19,6 +19,7 @@ import app.conduit.android.data.HermesAutoAnswer
 import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.proto.HermesTestCallResult
+import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -69,9 +71,13 @@ class IncomingCallReliabilityTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun alarm(action: String = CallActionReceiver.ACTION_AUTO_ANSWER): Intent =
+    private fun scheduledAlarm(action: String) =
         shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
-            .map { shadowOf(it.operation).savedIntent }.last { it.action == action }
+            .last { shadowOf(it.operation).savedIntent.action == action }
+
+    @Suppress("DEPRECATION")
+    private fun alarm(action: String = CallActionReceiver.ACTION_AUTO_ANSWER): Intent =
+        shadowOf(scheduledAlarm(action).operation).savedIntent
 
     @Test
     fun `posted full-screen presentation has no authority on fallback Telecom or test rings`() {
@@ -158,10 +164,12 @@ class IncomingCallReliabilityTest {
         assertNull(started())
         assertNull(consume(oldAnswer))
         prefs.setAutoAnswer(ring.profile, HermesAutoAnswer.After10)
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_000))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
         receive(current)
         assertNull(started())
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(7_000))
+        val retry = scheduledAlarm(CallActionReceiver.ACTION_AUTO_ANSWER)
+        assertEquals(android.os.SystemClock.elapsedRealtime() + 7_000, retry.triggerAtMs)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(7))
         receive(alarm())
         assertEquals(ring, consume(started())?.ring)
         receive(alarm(CallActionReceiver.ACTION_TIMEOUT))
@@ -173,7 +181,7 @@ class IncomingCallReliabilityTest {
 
         withConnection(ring) { connection ->
             connection.onShowIncomingCallUi()
-            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(10_000))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
             receive(alarm())
             assertEquals(Connection.STATE_ACTIVE, connection.state)
             val launch = started()
