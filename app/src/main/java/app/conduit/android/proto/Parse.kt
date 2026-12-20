@@ -105,6 +105,10 @@ object Parse {
                 model = nonBlank(stringOf(obj["model"])),
                 source = nonBlank(stringOf(obj["source"])),
                 unread = boolOf(obj["unread"]),
+                // A single segment's last visible row can't speak for a whole lineage.
+                lastReadAt = numberOf(obj["last_read_at"])?.takeIf {
+                    "_lineage_ids" !in obj && "_lineage_root_id" !in obj && numberOf(obj["last_active"]) != null
+                },
             )
         }
     }

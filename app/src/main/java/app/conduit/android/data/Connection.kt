@@ -83,6 +83,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -910,6 +911,7 @@ class Connection(
      */
     suspend fun sessions(): List<SessionSummary> = try {
         val profile = profileName()
+        val generation = synchronized(lifecycleLock) { lifecycleGen }
         coroutineScope {
             val chats = async {
                 dashboardSessionPages(profile, SESSION_LIST_CHAT_QUERY, SESSION_LIST_MAX_PAGES)
@@ -921,12 +923,52 @@ class Connection(
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
             }
-            (chats.await() + cron.await()).distinctBy { it.id }
+            val rows = (chats.await() + cron.await()).distinctBy { it.id }
+            withVisibleUnread(rows, profile, generation)
         }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
+    }
+
+    // Like iOS ChatReadState, check whether anything visible arrived after the read.
+    // Keep the answer local to this listing. A shared read could clear a newer reply.
+    private suspend fun withVisibleUnread(
+        rows: List<SessionSummary>,
+        profile: String,
+        generation: Long,
+    ): List<SessionSummary> {
+        val ids = rows.asSequence().filter { row ->
+            val read = row.lastReadAt ?: return@filter false
+            row.unread == true && row.profile == profile && read > 0 && (row.updatedAt ?: 0.0) > read
+        }.map { it.id }.take(200).toSet()
+        if (ids.isEmpty()) return rows
+        val client = synchronized(lifecycleLock) {
+            if (generation != lifecycleGen || profileName() != profile) return rows
+            restClient()
+        }
+        val answer = try {
+            client.json(
+                "POST", "/api/plugins/conduit_push/sessions/last-visible",
+                BotWorkApi.profileQuery(profile, usesConduitProfileParam),
+                buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) },
+                callTimeoutMs = 2_000,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return rows
+        }
+        if (answer["ok"] != JsonPrimitive(true) || synchronized(lifecycleLock) { generation != lifecycleGen }) return rows
+        val visible = answer["sessions"] as? JsonObject ?: return rows
+        return rows.map { row ->
+            if (row.id !in ids) return@map row
+            val read = row.lastReadAt ?: return@map row
+            val value = visible[row.id]
+            val at = (value as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+            if (value == JsonNull || (at != null && at > 0 && at <= read)) row.copy(unread = false) else row
+        }
     }
 
     /**
