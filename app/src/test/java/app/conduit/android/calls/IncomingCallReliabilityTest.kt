@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Looper
 import android.os.ParcelUuid
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -84,47 +85,55 @@ class IncomingCallReliabilityTest {
         data class Case(val viaTelecom: Boolean, val test: Boolean, val answerAction: String)
         for (case in listOf(
             Case(false, false, IncomingCalls.ACTION_OPEN_ANSWERED_CALL),
-            Case(true, false, CallActionReceiver.ACTION_ANSWER),
+            Case(true, false, IncomingCalls.ACTION_OPEN_ANSWERED_CALL),
             Case(false, true, CallActionReceiver.ACTION_TEST_ANSWER),
             Case(true, true, CallActionReceiver.ACTION_ANSWER),
         )) {
             val ring = ring(case.toString(), if (case.test) HermesTestCallResult.TEST_SESSION_ID else "stored")
-            calls.showRingingUi(ring, case.viaTelecom)
-            val posted = ringing()
-            val answer = posted.actions.single { shadowOf(it.actionIntent).savedIntent.action == case.answerAction }.actionIntent
-            assertEquals(answer, posted.contentIntent)
-            assertNotEquals(answer, posted.fullScreenIntent)
-            posted.fullScreenIntent.send()
-            val presentation = started()
-            assertEquals(MainActivity::class.java.name, presentation.component?.className)
-            assertEquals(IncomingCalls.ACTION_SHOW_RING, presentation.action)
-            assertNull(presentation.extras)
-            assertEquals(posted, ringing())
-            val answerIntent = shadowOf(answer).savedIntent
-            when {
-                case.viaTelecom -> withConnection(ring) { connection ->
-                    receive(answerIntent)
-                    if (case.test) {
-                        assertTrue(connection.finished.value)
+            val connection = if (case.viaTelecom) ConduitCallConnection(app, ring) else null
+            try {
+                calls.showRingingUi(ring, case.viaTelecom, connection)
+                val posted = ringing()
+                val answer = posted.actions.single { shadowOf(it.actionIntent).savedIntent.action == case.answerAction }.actionIntent
+                assertEquals(answer, posted.contentIntent)
+                assertNotEquals(answer, posted.fullScreenIntent)
+                posted.fullScreenIntent.send()
+                val presentation = started()
+                assertEquals(MainActivity::class.java.name, presentation.component?.className)
+                assertEquals(IncomingCalls.ACTION_SHOW_RING, presentation.action)
+                assertNull(presentation.extras)
+                assertEquals(posted, ringing())
+                val answerIntent = shadowOf(answer).savedIntent
+                when {
+                    case.viaTelecom && case.test -> {
+                        receive(answerIntent)
+                        assertTrue(checkNotNull(connection).finished.value)
                         assertNull(started())
-                    } else {
-                        assertEquals(connection, consume(started())?.connection)
+                    }
+                    case.test -> {
+                        receive(answerIntent)
+                        assertNull(started())
+                        assertTrue(notifications.isEmpty())
+                    }
+                    else -> {
+                        answer.send()
+                        val launch = started()
+                        assertEquals(IncomingCalls.ACTION_OPEN_ANSWERED_CALL, launch.action)
+                        val call = checkNotNull(consume(launch))
+                        assertEquals(ring, call.ring)
+                        assertEquals(connection, call.connection)
+                        if (connection != null) {
+                            assertTrue(connection.answer(launch = false))
+                            assertEquals(Connection.STATE_ACTIVE, connection.state)
+                            assertTrue(notifications.isEmpty())
+                        }
+                        assertNull(consume(answerIntent))
                     }
                 }
-                case.test -> {
-                    receive(answerIntent)
-                    assertNull(started())
-                    assertTrue(notifications.isEmpty())
-                }
-                else -> {
-                    answer.send()
-                    val launch = started()
-                    assertEquals(IncomingCalls.ACTION_OPEN_ANSWERED_CALL, launch.action)
-                    assertEquals(ring, consume(launch)?.ring)
-                    assertNull(consume(answerIntent))
-                }
+            } finally {
+                connection?.endFromVoice()
+                calls.cancelRinging(ring)
             }
-            calls.cancelRinging(ring)
         }
     }
 
@@ -135,15 +144,16 @@ class IncomingCallReliabilityTest {
             val connection = if (telecom) ConduitCallConnection(app, ring) else null
             try {
                 prefs.setAutoAnswer(ring.profile, HermesAutoAnswer.After3)
-                calls.showRingingUi(ring, telecom)
+                calls.showRingingUi(ring, telecom, connection)
                 prefs.setAutoAnswer(ring.profile, HermesAutoAnswer.Off)
                 prefs.setAutoAnswer("another", HermesAutoAnswer.After3)
                 receive(alarm())
                 assertNull(started())
                 connection?.let { assertEquals(Connection.STATE_RINGING, it.state) }
-                val manual = ringing().contentIntent
-                if (telecom) receive(shadowOf(manual).savedIntent) else manual.send()
-                assertEquals(ring, consume(started())?.ring)
+                ringing().contentIntent.send()
+                val launch = started()
+                assertEquals(IncomingCalls.ACTION_OPEN_ANSWERED_CALL, launch.action)
+                assertEquals(ring, consume(launch)?.ring)
             } finally {
                 connection?.endFromVoice()
                 calls.cancelRinging(ring)
@@ -217,6 +227,42 @@ class IncomingCallReliabilityTest {
             assertTrue(notifications.isEmpty())
         } finally {
             connection.endFromVoice()
+        }
+    }
+
+    @Test
+    fun `silent activity abort ends the answered Telecom call after timeout unless opened`() {
+        var launch: Intent? = null
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun startActivity(intent: Intent) { launch = intent }
+        }
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        val aborted = ConduitCallConnection(context, ring("aborted"))
+        try {
+            aborted.onShowIncomingCallUi()
+            aborted.answerByUser()
+            // Duplicate Telecom Answer before confirmation must keep the watchdog armed.
+            aborted.answerByUser()
+            mainLooper.idleFor(Duration.ofMillis(ConduitCallConnection.LAUNCH_CONFIRM_TIMEOUT_MS - 1))
+            assertFalse(aborted.finished.value)
+            mainLooper.idleFor(Duration.ofMillis(1))
+            assertEquals(DisconnectCause.ERROR, aborted.disconnectCause?.code)
+            assertFalse(ConduitCallManager.hasActiveTelecomCall())
+            assertNull(ConduitCallManager.pendingAudioWait())
+            assertNull(consume(launch))
+        } finally {
+            aborted.endFromVoice()
+        }
+
+        val opened = ConduitCallConnection(context, ring("opened"))
+        try {
+            opened.answerByUser()
+            assertTrue(opened.answer(launch = false))
+            mainLooper.idleFor(Duration.ofMillis(ConduitCallConnection.LAUNCH_CONFIRM_TIMEOUT_MS))
+            assertFalse(opened.finished.value)
+        } finally {
+            opened.endFromVoice()
         }
     }
 
@@ -342,6 +388,19 @@ class IncomingCallReliabilityTest {
         assertTrue(call.belongsTo("dash"))
         assertFalse(call.belongsTo("other"))
         assertFalse(AnsweredCall(ring().copy(dashboardId = null), null, null).belongsTo(null))
+
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        withConnection(ring("telecom-live")) { connection ->
+            connection.onShowIncomingCallUi()
+            val telecomAnswer = Intent(shadowOf(ringing().contentIntent).savedIntent)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(CallPlan.UNANSWERED_AFTER_MILLIS + 1))
+            calls.showRingingUi(ring("other-ring"))
+            assertEquals(connection, consume(telecomAnswer)?.connection)
+            // Unregistering a finished connection also drops its unconsumed token.
+            val stale = IncomingCalls(app).answerIntent(connection.ring, connection = connection)
+            connection.endFromVoice()
+            assertNull(consume(stale))
+        }
     }
 
     private fun audioWait() = checkNotNull(ConduitCallManager.pendingAudioWait())

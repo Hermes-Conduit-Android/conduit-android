@@ -171,28 +171,29 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
      * Posts the ringing notification: the channel and its tone, Answer and
      * Decline, the full-screen intent and the alarms that make it missed.
      * [viaTelecom] when a self-managed connection answers it (from
-     * [ConduitConnectionService.onShowIncomingCallUi]): its buttons then act on
-     * the connection, which opens the chat and its voice, rather than on the
-     * app alone.
+     * [ConduitConnectionService.onShowIncomingCallUi]): real calls still launch
+     * [MainActivity] directly with a single-use token (no broadcast trampoline)
+     * and activate [connection] once opened.
      */
-    fun showRingingUi(ring: Ring, viaTelecom: Boolean = false) {
+    fun showRingingUi(ring: Ring, viaTelecom: Boolean = false, connection: ConduitCallConnection? = null) {
         val channel = ensureRingChannel(prefs.ringtoneFor(ring.profile))
         val id = ring.notificationId
         val ringKey = java.util.UUID.randomUUID().toString()
         val caller = Person.Builder().setName(ring.botName).setImportant(true).build()
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
-        // A test call's Answer is a broadcast to `CallActionReceiver`; a real
-        // call's Answer opens the chat, so only that one is an activity. A real
-        // call's Answer, on a Telecom call, is the connection's.
-        val answer = when {
-            viaTelecom -> PendingIntent.getBroadcast(
-                context, id + 1, actionIntent(ring, ringKey, CallActionReceiver.ACTION_ANSWER), pendingFlags,
+        // Test calls show a toast and hang up without launching an Activity, so
+        // they stay broadcasts. Real calls (Telecom or fallback) open MainActivity
+        // directly to avoid Android 12+ notification trampoline blocks.
+        val answer = if (ring.isTest) {
+            val action = if (viaTelecom) CallActionReceiver.ACTION_ANSWER else CallActionReceiver.ACTION_TEST_ANSWER
+            PendingIntent.getBroadcast(context, id + 1, actionIntent(ring, ringKey, action), pendingFlags)
+        } else {
+            PendingIntent.getActivity(
+                context, id + 1,
+                answerIntent(ring, ringKey, connection ?: if (viaTelecom) ConduitCallManager.connectionFor(ring) else null),
+                pendingFlags,
             )
-            ring.isTest -> PendingIntent.getBroadcast(
-                context, id + 1, actionIntent(ring, ringKey, CallActionReceiver.ACTION_TEST_ANSWER), pendingFlags,
-            )
-            else -> PendingIntent.getActivity(context, id + 1, answerIntent(ring, ringKey), pendingFlags)
         }
         val fullScreen = PendingIntent.getActivity(
             context, id + 6, activityIntent().setAction(ACTION_SHOW_RING), pendingFlags,
