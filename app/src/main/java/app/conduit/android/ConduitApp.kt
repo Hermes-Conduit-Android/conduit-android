@@ -730,20 +730,7 @@ class ConduitApp : Application() {
         IncomingCalls(this).ensureStartupChannels()
         UpdateNotifier(this).ensureChannel()
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
-            connection.dashboardPluginRequest(
-                method, path, profile, query, body,
-                useConduitProfileParam = connection.usesConduitProfileParam && path.startsWith(DirectHostPushWatcher.CONDUIT_PUSH_PREFIX),
-            )
-        }
-        val workstreamsDashboard = DashboardRequest { method, path, profile, query, body ->
-            connection.dashboardPluginRequest(
-                method = method,
-                path = path,
-                profile = profile,
-                query = query,
-                body = body,
-                useConduitProfileParam = connection.usesConduitProfileParam,
-            )
+            connection.dashboardPluginRequest(method, path, profile, query, body)
         }
         connection.onBotRosterLoaded = { snapshot ->
             val dashboardUrl = currentDashboardScope()
@@ -845,7 +832,7 @@ class ConduitApp : Application() {
                     pushStore.directPulseHomeChats = (pushStore.directPulseHomeChats - scope) + (scope to homeChatId)
                 }
             },
-            workstreamsDashboard = workstreamsDashboard,
+            workstreamsDashboard = pushDashboard,
             ensureCapabilities = {
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     connection.refreshPluginCapabilities()
@@ -943,6 +930,7 @@ class ConduitApp : Application() {
         connection.onSignedIn = {
             syncOutboxSchedule()
             syncHealthSchedule()
+            syncDirectNotificationRuntime()
             if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
         }
         connection.onDashboardChanged = {

@@ -94,11 +94,11 @@ object DiagLog {
     }
 
     /** Updates whether Direct Connection polling is armed, recording only transitions. */
-    fun setDirectArmed(armed: Boolean, log: Boolean = true) = synchronized(buffer) {
+    fun setDirectArmed(armed: Boolean) = synchronized(buffer) {
         val current = _directStatus.value
         if (current.armed == armed) return@synchronized
         _directStatus.value = if (armed) current.copy(armed = true) else DiagDirectPushStatus()
-        if (log) appendLocked(DiagEntry(System.currentTimeMillis(), "direct", "armed=$armed"))
+        appendLocked(DiagEntry(System.currentTimeMillis(), "direct", "armed=$armed"))
     }
 
     /** Updates Direct Connection sweep summary without flooding the ring on quiet sweeps. */
@@ -112,27 +112,34 @@ object DiagLog {
         val prev = _directStatus.value
         val cleanProfiles = profiles.map(String::trim).filter(String::isNotEmpty).distinct()
         val cleanError = lastError?.let(::redact)
+        val alerts = if (dispatched == 1) "1 alert" else "$dispatched alerts"
         val result = when {
             cleanError != null && !anySuccess -> "error"
-            cleanError != null -> "partial ($dispatched alerts)"
-            else -> "ok ($dispatched alerts)"
+            cleanError != null -> "partial ($alerts)"
+            !anySuccess -> "unsupported"
+            else -> "ok ($alerts)"
         }
         _directStatus.value = prev.copy(
             lastSweepAt = at, lastResult = result, lastError = cleanError, profilesPolled = cleanProfiles,
         )
-        if (prev.profilesPolled != cleanProfiles || prev.lastError != cleanError || dispatched > 0) {
+        val kindChanged = prev.lastResult?.substringBefore(' ') != result.substringBefore(' ')
+        if (prev.profilesPolled != cleanProfiles || prev.lastError != cleanError || kindChanged || dispatched > 0) {
             val err = cleanError?.let { " error=$it" }.orEmpty()
             appendLocked(DiagEntry(at, "direct", redact("profiles=${cleanProfiles.joinToString(",")} result=$result$err")))
         }
     }
 
-    fun clear() {
+    fun clear(preserveDirectArmed: Boolean = false) {
         synchronized(buffer) {
             buffer.clear()
             _entries.value = emptyList()
             chatOwner = null
             _chatStatus.value = DiagChatStatus()
-            _directStatus.value = DiagDirectPushStatus()
+            _directStatus.value = if (preserveDirectArmed) {
+                DiagDirectPushStatus(armed = _directStatus.value.armed)
+            } else {
+                DiagDirectPushStatus()
+            }
         }
         runCatching { crashFile?.delete() }
     }

@@ -224,24 +224,37 @@ class DiagLogTest {
         }
     }
 
-    @Test fun `direct push status tracks armed state, sweeps, redaction, and snapshot output`() {
+    @Test fun `direct push status tracks armed state, sweeps, redaction, clear, and snapshot output`() {
         val empty = DiagLog.formatSnapshot("H\n", now = 10_000L)
         listOf("direct armed: no", "direct profiles: none", "direct last sweep: none", "direct last result: none", "direct last error: none")
             .forEach { assertTrue(empty.contains("$it\n")) }
         DiagLog.setDirectArmed(true)
         DiagLog.setDirectArmed(true)
-        DiagLog.setDirectArmed(true, log = false)
         assertEquals(1, DiagLog.entries.value.count { it.tag == "direct" })
         DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, true, null, at = 6_000L)
         DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, true, null, at = 8_000L)
         assertEquals(2, DiagLog.entries.value.count { it.tag == "direct" })
+        DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 1, true, null, at = 8_500L)
+        assertEquals("ok (1 alert)", DiagLog.directStatus.value.lastResult)
         DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, false, "token=secret123 HTTP 401", at = 9_000L)
         val out = DiagLog.formatSnapshot("H\n", now = 10_000L)
         listOf("direct armed: yes", "direct profiles: default, chloe-fitness", "direct last sweep: 1s ago", "direct last result: error", "direct last error: token=[redacted] HTTP 401")
             .forEach { assertTrue(out.contains("$it\n")) }
         assertFalse(out.contains("secret123"))
+        // Transition from error -> partial with the same error string still records a ring entry.
+        val countBeforePartial = DiagLog.entries.value.count { it.tag == "direct" }
+        DiagLog.noteDirectSweep(listOf("default", "chloe-fitness"), 0, true, "token=secret123 HTTP 401", at = 9_500L)
+        assertEquals("partial (0 alerts)", DiagLog.directStatus.value.lastResult)
+        assertEquals(countBeforePartial + 1, DiagLog.entries.value.count { it.tag == "direct" })
+        // Sweeps where every endpoint is unsupported report "unsupported", not "ok".
+        DiagLog.noteDirectSweep(listOf("default"), 0, false, null, at = 9_800L)
+        assertEquals("unsupported", DiagLog.directStatus.value.lastResult)
+        // Clearing Diagnostics preserves live armed state without appending a synthetic entry.
+        DiagLog.clear(preserveDirectArmed = true)
+        assertTrue(DiagLog.entries.value.isEmpty())
+        assertTrue(DiagLog.directStatus.value.armed)
+        assertTrue(DiagLog.directStatus.value.profilesPolled.isEmpty())
         DiagLog.setDirectArmed(false)
         assertFalse(DiagLog.directStatus.value.armed)
-        assertTrue(DiagLog.directStatus.value.profilesPolled.isEmpty())
     }
 }

@@ -113,7 +113,8 @@ data class NotifierPluginCapabilities(
         get() = if (usesConduitProfileParam) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
 
     companion object {
-        const val PATH = "/api/plugins/conduit_push/capabilities"
+        const val CONDUIT_PUSH_PREFIX = "/api/plugins/conduit_push/"
+        const val PATH = "${CONDUIT_PUSH_PREFIX}capabilities"
 
         const val CAPABILITY_BOT_WORKSTREAMS = BotWorkApi.CAPABILITY_WORKSTREAMS
         const val CAPABILITY_BOT_WORK_SETTINGS = BotWorkApi.CAPABILITY_WORK_SETTINGS

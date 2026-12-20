@@ -2337,8 +2337,11 @@ class Connection(
      * Drops the result if the user signed out or switched dashboards while the request was in flight.
      */
     suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
-        val c = credentials ?: store.load() ?: return _pluginCapabilities.value
-        val expectedDashboard = c.baseUrl.trim().trimEnd('/').lowercase()
+        val (c, expectedGen) = synchronized(lifecycleLock) {
+            if (manualClose) return _pluginCapabilities.value
+            (credentials ?: store.load()) to lifecycleGen
+        }
+        val expectedDashboard = c?.baseUrl?.trim()?.trimEnd('/')?.lowercase() ?: return _pluginCapabilities.value
         val next = try {
             val response = restClient().json("GET", NotifierPluginCapabilities.PATH)
             NotifierPluginCapabilities.parse(response)
@@ -2352,8 +2355,11 @@ class Connection(
                 return _pluginCapabilities.value
             }
         }
-        val currentDashboard = (credentials ?: store.load())?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
-        if (!signedIn || currentDashboard != expectedDashboard) return _pluginCapabilities.value
+        val accepted = synchronized(lifecycleLock) {
+            val currentDashboard = (credentials ?: store.load())?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
+            !manualClose && lifecycleGen == expectedGen && currentDashboard == expectedDashboard
+        }
+        if (!accepted) return _pluginCapabilities.value
         if (_pluginCapabilities.value != next) {
             _pluginCapabilities.value = next
         }
@@ -2376,7 +2382,8 @@ class Connection(
         profile: String,
         query: List<Pair<String, String>> = emptyList(),
         body: JsonObject? = null,
-        useConduitProfileParam: Boolean = false,
+        useConduitProfileParam: Boolean = usesConduitProfileParam &&
+            path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX),
     ): JsonObject = restClient().json(
         method,
         path,

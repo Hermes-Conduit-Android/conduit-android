@@ -484,93 +484,96 @@ class DirectHostPushWatcher(
         var anySuccess = false
         var anyTransientError = false
         currentSweepError = null
-        runGuarded(Unit) { ensureCapabilities?.invoke() }
+        try {
+            runGuarded(Unit) { ensureCapabilities?.invoke() }
 
-        val profiles = if (profileOverride != null) {
-            listOf(primary)
-        } else {
-            profilesToPoll(primary, nowMs)
-        }
-        if (profileOverride == null && replyCursorGeneration == startGeneration) {
-            val activeKeys = profiles.map { it.trim().lowercase() }.toSet()
-            synchronized(stateLock) {
-                if (replyCursorGeneration == startGeneration) {
-                    callsStatusCache.keys.retainAll(activeKeys)
+            val profiles = if (profileOverride != null) {
+                listOf(primary)
+            } else {
+                profilesToPoll(primary, nowMs)
+            }
+            if (profileOverride == null && replyCursorGeneration == startGeneration) {
+                val activeKeys = profiles.map { it.trim().lowercase() }.toSet()
+                synchronized(stateLock) {
+                    if (replyCursorGeneration == startGeneration) {
+                        callsStatusCache.keys.retainAll(activeKeys)
+                    }
                 }
             }
-        }
 
-        val waitingRepliesCovered = mutableSetOf<String>()
+            val waitingRepliesCovered = mutableSetOf<String>()
 
-        suspend fun runEndpoint(path: String, block: suspend () -> PollOutcome) {
-            when (val result = runSupported(path, nowMs) { block() }) {
-                is PollOutcome.Ok -> { dispatched += result.dispatched; anySuccess = true }
-                PollOutcome.TransientError -> anyTransientError = true
-                else -> Unit
-            }
-        }
-
-        suspend fun runPerProfile(
-            path: String,
-            targets: List<String> = profiles,
-            onOk: (String, PollOutcome.Ok) -> Unit = { _, _ -> },
-            block: suspend (String) -> PollOutcome,
-        ) {
-            for (profile in targets) {
-                when (val result = runSupported(path, nowMs, profile) { block(profile) }) {
-                    is PollOutcome.Ok -> { dispatched += result.dispatched; anySuccess = true; onOk(profile, result) }
+            suspend fun runEndpoint(path: String, block: suspend () -> PollOutcome) {
+                when (val result = runSupported(path, nowMs) { block() }) {
+                    is PollOutcome.Ok -> { dispatched += result.dispatched; anySuccess = true }
                     PollOutcome.TransientError -> anyTransientError = true
                     else -> Unit
                 }
             }
-        }
 
-        // 1. Authoritative `/waiting?after=` feed (approvals, questions, workstreams, replies).
-        runPerProfile(
-            path = WAITING_PATH,
-            onOk = { profile, ok -> if (ok.repliesFeedActive) waitingRepliesCovered += profile },
-        ) { profile -> pollWaiting(profile, nowMs) }
-
-        // 2. Incoming call rings across every host profile.
-        runPerProfile(
-            path = RINGS_PATH,
-            targets = profiles.filter { ringsGateAllows(it, nowMs) },
-        ) { profile -> pollRings(profile) }
-
-        // 3. Root-scoped Pulse feed runs BEFORE legacy `pollReplies()` so `pulseHomeChatId`
-        //    is populated and persisted before session snapshots are filtered.
-        runEndpoint(PULSE_FEED_PATH) { pollPulseFeed() }
-
-        // 4. Legacy session-based reply polling on hosts `< 0.255.2` or after offline gaps > 9m.
-        runPerProfile(
-            path = PROFILE_SESSIONS_PATH,
-            targets = profiles.filterNot { it in waitingRepliesCovered },
-        ) { profile -> pollReplies(profile, nowMs) }
-
-        // 5. Workstream terminal transitions (`background_task.finished` / `turn.failed`).
-        if (workstreamsAllowed()) {
-            runPerProfile(WORKSTREAMS_PATH) { profile -> pollWorkstreams(profile) }
-        }
-
-        // 6. Root-scoped rooms, feeds, and link asks.
-        runEndpoint(ROOM_INVITES_PATH) { pollSimpleFeed(ROOM_INVITES_PATH, ::parseRoomInviteAlerts) }
-        runEndpoint(ROOM_APPROVALS_PATH) { pollSimpleFeed(ROOM_APPROVALS_PATH, ::parseRoomApprovalAlerts) }
-        runEndpoint(FEED_REPORTS_PATH) { pollFeedReports() }
-        runEndpoint(LINK_ASKS_PATH) { pollSimpleFeed(LINK_ASKS_PATH, ::parseLinkAskAlerts) }
-
-        if (replyCursorGeneration == startGeneration) {
-            consecutiveFailures = when {
-                anySuccess -> 0
-                anyTransientError -> (consecutiveFailures + 1).coerceAtMost(MAX_BACKOFF_SHIFT)
-                else -> consecutiveFailures
+            suspend fun runPerProfile(
+                path: String,
+                targets: List<String> = profiles,
+                onOk: (String, PollOutcome.Ok) -> Unit = { _, _ -> },
+                block: suspend (String) -> PollOutcome,
+            ) {
+                for (profile in targets) {
+                    when (val result = runSupported(path, nowMs, profile) { block(profile) }) {
+                        is PollOutcome.Ok -> { dispatched += result.dispatched; anySuccess = true; onOk(profile, result) }
+                        PollOutcome.TransientError -> anyTransientError = true
+                        else -> Unit
+                    }
+                }
             }
-            if (profileOverride == null) {
-                if (anySuccess || !anyTransientError) lastFullSweepElapsedMs = elapsedClock()
-                onSweepStatus?.invoke(profiles, dispatched, anySuccess, if (anyTransientError) currentSweepError ?: "transient error" else null)
+
+            // 1. Authoritative `/waiting?after=` feed (approvals, questions, workstreams, replies).
+            runPerProfile(
+                path = WAITING_PATH,
+                onOk = { profile, ok -> if (ok.repliesFeedActive) waitingRepliesCovered += profile },
+            ) { profile -> pollWaiting(profile, nowMs) }
+
+            // 2. Incoming call rings across every host profile.
+            runPerProfile(
+                path = RINGS_PATH,
+                targets = profiles.filter { ringsGateAllows(it, nowMs) },
+            ) { profile -> pollRings(profile) }
+
+            // 3. Root-scoped Pulse feed runs BEFORE legacy `pollReplies()` so `pulseHomeChatId`
+            //    is populated and persisted before session snapshots are filtered.
+            runEndpoint(PULSE_FEED_PATH) { pollPulseFeed() }
+
+            // 4. Legacy session-based reply polling on hosts `< 0.255.2` or after offline gaps > 9m.
+            runPerProfile(
+                path = PROFILE_SESSIONS_PATH,
+                targets = profiles.filterNot { it in waitingRepliesCovered },
+            ) { profile -> pollReplies(profile, nowMs) }
+
+            // 5. Workstream terminal transitions (`background_task.finished` / `turn.failed`).
+            if (workstreamsAllowed()) {
+                runPerProfile(WORKSTREAMS_PATH) { profile -> pollWorkstreams(profile) }
             }
+
+            // 6. Root-scoped rooms, feeds, and link asks.
+            runEndpoint(ROOM_INVITES_PATH) { pollSimpleFeed(ROOM_INVITES_PATH, ::parseRoomInviteAlerts) }
+            runEndpoint(ROOM_APPROVALS_PATH) { pollSimpleFeed(ROOM_APPROVALS_PATH, ::parseRoomApprovalAlerts) }
+            runEndpoint(FEED_REPORTS_PATH) { pollFeedReports() }
+            runEndpoint(LINK_ASKS_PATH) { pollSimpleFeed(LINK_ASKS_PATH, ::parseLinkAskAlerts) }
+
+            if (replyCursorGeneration == startGeneration) {
+                consecutiveFailures = when {
+                    anySuccess -> 0
+                    anyTransientError -> (consecutiveFailures + 1).coerceAtMost(MAX_BACKOFF_SHIFT)
+                    else -> consecutiveFailures
+                }
+                if (profileOverride == null) {
+                    if (anySuccess || !anyTransientError) lastFullSweepElapsedMs = elapsedClock()
+                    onSweepStatus?.invoke(profiles, dispatched, anySuccess, if (anyTransientError) currentSweepError ?: "transient error" else null)
+                }
+            }
+            dispatched
+        } finally {
+            currentSweepError = null
         }
-        currentSweepError = null
-        dispatched
     }
 
     /** Lightweight single-profile `/waiting` sweep (falls back to sessions if replies feed inactive). */
@@ -1278,7 +1281,6 @@ class DirectHostPushWatcher(
     )
 
     companion object {
-        const val CONDUIT_PUSH_PREFIX = "/api/plugins/conduit_push/"
         const val WAITING_PATH = "/api/plugins/conduit_push/waiting"
         const val CALLS_STATUS_PATH = "/api/plugins/conduit_push/calls"
         const val RINGS_PATH = "/api/plugins/conduit_push/calls/rings"

@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.conduit.android.ConduitApp
 import app.conduit.android.data.DiagEntry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.tr
@@ -157,14 +156,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     contentDescription = tr("Clear"),
                     tint = ConduitColors.Destructive,
                     onClick = {
-                        DiagLog.clear()
-                        (context.applicationContext as? ConduitApp)?.let { app ->
-                            DiagLog.setDirectArmed(
-                                app.pushService.shouldRunDirectWatcher() &&
-                                    (app.connection.savedCredentials() != null || app.credentialStore.load() != null),
-                                log = false,
-                            )
-                        }
+                        DiagLog.clear(preserveDirectArmed = true)
                         report(tr("Diagnostics cleared."), true)
                     },
                 )
