@@ -409,7 +409,7 @@ renders an inline private-input card in the chat transcript matching iOS
 
 - Typed values live strictly in local card UI state, are cleared as soon as the
   card settles or expires, and are never written to the transcript cache or
-  logs.
+  logs. Masked fields include a show/hide eye toggle to inspect what you typed.
 - `vault.save_login` and `vault.code` carry Android autofill hints
   (`username`/`emailAddress`, `password`, `smsOTPCode`), while the composer,
   clarify, `sudo`, `secret`, and `vault.unlock_prompt` fields opt out;
