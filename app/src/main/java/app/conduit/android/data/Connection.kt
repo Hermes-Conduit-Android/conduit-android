@@ -2833,7 +2833,7 @@ class Connection(
     fun cronApi(): CronApi = CronApi(restClient())
 
     /** The Pulse routes over the current dashboard (the Pulse screen; one per host, no profile). */
-    fun pulseApi(): PulseApi = PulseApi(restClient())
+    fun pulseApi(): PulseApi = PulseApi(restClient()) { pluginCapabilities.value }
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
