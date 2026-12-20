@@ -265,6 +265,9 @@ The transport in between sees routing fields only.
 - **Direct Connection**: no relay or Google services; `DirectHostPushWatcher` (`push/DirectHostPushWatcher.kt`) polls the signed-in
   dashboard's plugin feeds (foreground loop, `DirectNotificationService` foreground service, `DirectPushJobService` JobScheduler
   sweep, `DirectBootReceiver` re-arming after reboot, `DirectWebSocketBridge` for instant alerts) and hands alerts to `PushNotifier`.
+  While backgrounded with the socket up, full sweeps back off to 5 minutes with 20–30 second rings-only ticks for cached call-enabled
+  profiles; if a qualifying enabled `callsStatus` cache entry expires before (or during) a rings tick, the wait ends early for a normal
+  sweep to refresh it, while disabled or failed call-status states keep the full wait.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:
   `HeldSends` persists waiting messages synchronously via checked `SharedPreferences.Editor.commit()` in `AndroidOutboxStorage`
   (`SharingStorage("conduit_chat_outbox")`, rolling back in-memory mutations if disk persistence fails — except revocation via

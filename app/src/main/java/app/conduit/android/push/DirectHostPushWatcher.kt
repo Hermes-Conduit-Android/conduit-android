@@ -315,6 +315,7 @@ class DirectHostPushWatcher(
             if (ringsInterval == null || woken || !currentCoroutineContext().isActive) break
             if (cacheRemainingMs != null && cacheRemainingMs <= ringsInterval) break
             if (nextFullAt - elapsedClock() in 1L..fullWaitMs) runGuarded(Unit) { pollRingsOnly() }
+            if (cacheRemainingMs != null && callsAllowed() && clock() - nowMs !in 0L until cacheRemainingMs) break
         }
     }
 

@@ -2046,4 +2046,66 @@ class DirectHostPushWatcherTest {
         assertTrue(ringTimes.isEmpty())
         watcher.stop()
     }
+
+    @Test
+    fun `background wait refreshes callsStatus when cache expires during a rings request and backs off on failed refresh`() = runTest {
+        var failCallsStatus = false
+        var callsStatusFetches = 0
+        var ringDelayMs = 0L
+        val ringTimes = mutableListOf<Long>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, _, _, _ ->
+                when (path) {
+                    DirectHostPushWatcher.WAITING_PATH -> json("""{"waiting":[],"replies":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
+                    DirectHostPushWatcher.RINGS_PATH -> {
+                        if (ringDelayMs > 0L) kotlinx.coroutines.delay(ringDelayMs)
+                        ringTimes += testScheduler.currentTime
+                        json("""{"rings":[],"now":${testScheduler.currentTime / 1000.0 + 100.0}}""")
+                    }
+                    else -> json("""{"cards":[],"work":[]}""")
+                }
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(), onAlert = {},
+            pollIntervalMs = { DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS },
+            ringsPollIntervalMs = { DirectHostPushWatcher.DEFAULT_POLL_INTERVAL_MS },
+            clock = { testScheduler.currentTime },
+            elapsedClock = { testScheduler.currentTime },
+            callsStatus = {
+                callsStatusFetches += 1
+                if (failCallsStatus) null else HermesCallsStatus(paired = false, settings = HermesCallSettings(enabled = true))
+            },
+        )
+
+        // Start in background at t=0, then wake at t=279.5s so cacheRemainingMs (20.5s) > ringsInterval (20s).
+        watcher.start(backgroundScope)
+        runCurrent()
+        assertEquals(1, callsStatusFetches)
+
+        advanceTimeBy(279_500L)
+        runCurrent()
+        watcher.wake()
+        runCurrent()
+        assertEquals(1, callsStatusFetches)
+
+        // Next rings tick runs at t=299.5s and takes 600ms, so cache expires at t=300.0s during pollRingsOnly().
+        ringTimes.clear()
+        ringDelayMs = 600L
+        advanceTimeBy(22_000L) // reaches t=301.5s: pollRingsOnly() ends at 300.1s, immediate refresh + ring ends at 300.7s.
+        runCurrent()
+        assertEquals(2, callsStatusFetches)
+        assertEquals(listOf(300_100L, 300_700L), ringTimes)
+
+        // If a subsequent GET /calls refresh fails at expiry, watcher keeps the full 5-min wait (no hot loop).
+        ringDelayMs = 0L
+        failCallsStatus = true
+        advanceTimeBy(300_000L) // reaches next expiry + failed refresh
+        runCurrent()
+        val fetchesAtFailure = callsStatusFetches
+        ringTimes.clear()
+        advanceTimeBy(298_000L) // t=899.5s (< 900.1s): must not hot-spin while sleeping out the 5-min wait
+        runCurrent()
+        assertEquals(fetchesAtFailure, callsStatusFetches)
+        assertTrue(ringTimes.isEmpty())
+        watcher.stop()
+    }
 }
