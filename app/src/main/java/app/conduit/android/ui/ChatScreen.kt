@@ -1546,6 +1546,7 @@ fun ChatScreen(
                                                 readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                                 downloadVideoFile = { path, dest -> viewModel.downloadGatewayFile(path, dest) },
                                                 liveRows = liveRows,
+                                                widgetScope = chatKey,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,
                                                     isLatestAssistant = msg.id == latestAssistantId,

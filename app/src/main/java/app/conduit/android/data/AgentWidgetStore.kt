@@ -14,9 +14,6 @@ import kotlinx.coroutines.flow.update
  * call reservation made while it was waiting on the network.
  */
 object AgentWidgetStore {
-    /** One requested refresh ending; [seq] bumps so the same widget can end twice. */
-    data class RefreshDone(val widgetId: String, val seq: Long)
-
     private const val PREFS_NAME = "conduit_agent_widgets"
     private const val KEY_RECORDS = "records"
     private const val KEY_PENDING_PIN = "pending_pin"
@@ -28,13 +25,13 @@ object AgentWidgetStore {
     /** Bumps on every change, so open screens and cards can re-read. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
-    private val _refreshFinished = MutableStateFlow(RefreshDone("", 0L))
+    private val _refreshFinished = MutableStateFlow<Map<String, Long>>(emptyMap())
 
-    /** The last requested refresh that ended, even if it committed nothing (e.g. the dashboard switched). */
-    val refreshFinished: StateFlow<RefreshDone> = _refreshFinished.asStateFlow()
+    /** Each requested refresh that ended, by widget id, even if it committed nothing (e.g. the dashboard switched). */
+    val refreshFinished: StateFlow<Map<String, Long>> = _refreshFinished.asStateFlow()
 
     fun noteRefreshFinished(widgetId: String) {
-        _refreshFinished.update { RefreshDone(widgetId, it.seq + 1) }
+        _refreshFinished.update { it + (widgetId to ((it[widgetId] ?: 0L) + 1L)) }
     }
 
     @Synchronized

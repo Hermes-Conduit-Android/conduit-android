@@ -215,6 +215,8 @@ fun MessageItem(
     onOpenWorkstreamLink: ((BotWorkLink) -> Unit)? = null,
     /** Opens a workstream referenced by a [BotWorkCall] tool card's expanded "Open W#" button. */
     onOpenWorkCallSession: ((sessionId: String, profile: String?) -> Unit)? = null,
+    /** The chat's stable identity (session id), scoping each widget card's remembered record. */
+    widgetScope: String = "",
     modifier: Modifier = Modifier,
 ) {
     when (message.role) {
@@ -243,6 +245,7 @@ fun MessageItem(
             } else {
                 UserBubble(
                     message = message,
+                    widgetScope = widgetScope,
                     canReact = canReact,
                     pinned = pinned,
                     onQuote = onQuote,
@@ -265,6 +268,7 @@ fun MessageItem(
         }
         Role.Assistant -> AssistantMessage(
             message = message,
+            widgetScope = widgetScope,
             canReact = canReact,
             onReply = onReply,
             onReact = onReact,
@@ -604,6 +608,7 @@ internal fun ChatWorkingLine(
 @Composable
 private fun UserBubble(
     message: ChatMessage,
+    widgetScope: String,
     canReact: Boolean,
     pinned: Boolean,
     onQuote: (String) -> Unit,
@@ -705,7 +710,7 @@ private fun UserBubble(
                             videoClient = videoClient,
                             readVideoBytes = readVideoBytes,
                             downloadVideoFile = downloadVideoFile,
-                            messageKey = message.id,
+                            messageKey = "$widgetScope:${message.id}:prose",
                         )
                     }
                     if (message.attachments.isNotEmpty()) {
@@ -826,6 +831,7 @@ fun ReplyReferenceQuoteCard(quote: String, modifier: Modifier = Modifier) {
 @Composable
 private fun AssistantMessage(
     message: ChatMessage,
+    widgetScope: String,
     turnStartedAtMillis: Long? = null,
     canReact: Boolean,
     onReply: (String) -> Unit,
@@ -1033,7 +1039,7 @@ private fun AssistantMessage(
                         videoClient = videoClient,
                         readVideoBytes = readVideoBytes,
                         downloadVideoFile = downloadVideoFile,
-                        messageKey = message.id,
+                        messageKey = "$widgetScope:${message.id}:prose",
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1095,10 +1101,11 @@ private fun AssistantMessage(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        boards.forEach { board ->
+                        boards.forEachIndexed { index, board ->
                             AssistantCardBoard(
                                 board = board,
                                 rowId = message.id,
+                                widgetKey = "$widgetScope:${message.id}:board:$index",
                                 liveRows = liveRows,
                                 readPreview = readPreview,
                                 isComplete = isComplete,
@@ -1521,6 +1528,7 @@ private fun formatElapsed(totalSeconds: Long): String {
 private fun AssistantCardBoard(
     board: CardBoard,
     rowId: String,
+    widgetKey: String,
     liveRows: Map<String, String>,
     readPreview: (suspend (String) -> String?)?,
     isComplete: Boolean,
@@ -1546,7 +1554,7 @@ private fun AssistantCardBoard(
             videoClient = videoClient,
             readVideoBytes = readVideoBytes,
             downloadVideoFile = downloadVideoFile,
-            messageKey = rowId,
+            messageKey = widgetKey,
         )
         return
     }

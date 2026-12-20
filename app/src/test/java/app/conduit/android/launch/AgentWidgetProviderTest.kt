@@ -289,6 +289,16 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun refreshCompletionsAreKeptPerWidget() {
+        val before = AgentWidgetStore.refreshFinished.value
+        AgentWidgetStore.noteRefreshFinished("a")
+        AgentWidgetStore.noteRefreshFinished("b")
+        val after = AgentWidgetStore.refreshFinished.value
+        assertEquals((before["a"] ?: 0L) + 1L, after["a"])
+        assertEquals((before["b"] ?: 0L) + 1L, after["b"])
+    }
+
+    @Test
     fun refreshStatusClearsWhenTheRefreshCouldNotCommit() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         val asked = 1_000L

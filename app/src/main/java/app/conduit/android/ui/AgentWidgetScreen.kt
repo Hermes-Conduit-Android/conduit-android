@@ -51,13 +51,16 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var refreshAsked by remember { mutableStateOf(0L) }
+    var refreshSeqAtAsk by remember { mutableStateOf<Long?>(null) }
     // The agent's proposed edit waits here until the user has seen what it would do.
     var proposed by remember { mutableStateOf<AgentWidgetSpec?>(null) }
     val refreshFinished by AgentWidgetStore.refreshFinished.collectAsState()
-    LaunchedEffect(refreshFinished) {
+    val refreshSeq = refreshFinished[widgetId]
+    LaunchedEffect(refreshSeq) {
         val asked = refreshAsked
-        if (asked > 0L && refreshFinished.widgetId == widgetId) {
+        if (asked > 0L && refreshSeq != null && refreshSeq != refreshSeqAtAsk) {
             refreshAsked = 0L
+            refreshSeqAtAsk = null
             val latest = AgentWidgetStore.get(context, widgetId)
             val owned = app != null && latest != null &&
                 AgentWidgetLogic.ownsDashboard(latest.dashboardId, app.dashboardRegistry.activeId())
@@ -186,6 +189,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                     if (app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
                         status = tr("Switch to this widget's dashboard to change it.")
                     } else {
+                        refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
                         refreshAsked = System.currentTimeMillis()
                         AgentWidgetJobService.refreshNow(context, current.id)
                         status = tr("Refreshing…")

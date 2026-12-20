@@ -54,11 +54,15 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
     val activeDashboard = dashboardId ?: app?.dashboardRegistry?.activeId().orEmpty()
+    val profile = app?.connection?.savedCredentials()?.profile
+        ?: app?.credentialStore?.load()?.profile
+        ?: "default"
     // The record this card saved (or the same-dashboard widget the spec edits); re-read on every store change.
-    // Saveable, and remembered by message and segment, so a card re-created after Show less / Show more
-    // still finds its record after the widget was edited on its page.
-    var savedId by rememberSaveable(spec, cardKey) {
-        mutableStateOf(cardKey?.let { AgentWidgetStore.cardRecordId(context, it) } ?: spec.id)
+    // Saveable, and remembered by dashboard, profile, chat, message and segment, so a card re-created
+    // after Show less / Show more still finds its record after the widget was edited on its page.
+    val recordKey = cardKey?.let { "$activeDashboard|$profile|$it" }
+    var savedId by rememberSaveable(spec, recordKey) {
+        mutableStateOf(recordKey?.let { AgentWidgetStore.cardRecordId(context, it) } ?: spec.id)
     }
     var pinRequested by remember(spec) { mutableStateOf(false) }
     val revision by AgentWidgetStore.revision.collectAsState()
@@ -89,12 +93,9 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                             Toast.makeText(context, tr("Sign in to a dashboard first"), Toast.LENGTH_LONG).show()
                             return@WidgetCardButton
                         }
-                        val profile = app?.connection?.savedCredentials()?.profile
-                            ?: app?.credentialStore?.load()?.profile
-                            ?: "default"
                         val saved = AgentWidgetStore.createOrUpdate(context, spec, activeDashboard, profile, existingId = record?.id)
                         savedId = saved.id
-                        cardKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
+                        recordKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
                         if (saved.appWidgetId != null) {
                             // Already on the home screen: redraw it in place, no second placement.
                             AgentWidgetProvider.refreshRecord(context, saved.id)

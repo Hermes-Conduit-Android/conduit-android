@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AgentWidgetParse
@@ -57,5 +58,21 @@ class AgentWidgetCardUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Update widget").assertIsDisplayed()
         assertEquals(1, AgentWidgetStore.all(context).size)
+    }
+
+    @Test
+    fun cardsInDifferentChatsSaveSeparateWidgets() {
+        val steps = spec.copy(title = "Steps")
+        composeRule.setContent {
+            androidx.compose.foundation.layout.Column {
+                AgentWidgetCard(spec, cardKey = "chat-1:0:prose:0", dashboardId = "dash")
+                AgentWidgetCard(steps, cardKey = "chat-2:0:prose:0", dashboardId = "dash")
+            }
+        }
+        composeRule.onAllNodesWithText("Add to home screen")[0].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Add to home screen")[0].performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("Water", "Steps"), AgentWidgetStore.all(context).map { it.spec.title }.toSet())
     }
 }
