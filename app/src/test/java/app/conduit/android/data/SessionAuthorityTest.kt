@@ -96,6 +96,16 @@ class SessionAuthorityTest {
     }
 
     @Test
+    fun `model switch falls back to authority on use_session_mutation_model or shape refusal`() {
+        assertTrue(SessionAuthority.modelViaAuthority(error(4001, "refused", """{"reason":"use_session_mutation_model"}""")))
+        assertTrue(SessionAuthority.modelViaAuthority(error(-32000, "use_session_mutation_model: use session.mutate")))
+        assertTrue(SessionAuthority.modelViaAuthority(error(-32601, "unknown method: config.set")))
+        assertTrue(SessionAuthority.modelViaAuthority(error(4001, "invalid_params", """{"reason":"invalid_params"}""")))
+        assertFalse(SessionAuthority.modelViaAuthority(error(-32000, "session not found")))
+        assertFalse(SessionAuthority.modelViaAuthority(error(4001, "busy", """{"reason":"busy"}""")))
+    }
+
+    @Test
     fun `a revision retry needs its reason and a carried fence`() {
         val conflict = error(
             4090, "revision_conflict",

@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.Resumed
@@ -158,11 +159,18 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var sessionsCalls = 0
 
     // models
+    data class SessionModelCall(val sessionId: String, val provider: String, val model: String, val confirmed: Boolean)
     var modelDefaultsResult: app.conduit.android.data.ProfileModelDefaults? = null
     var modelDefaultsError: Throwable? = null
     var modelDefaultsCalls = 0
     val setMainModelCalls = mutableListOf<Triple<String, String, String>>()
     var setMainModelError: Throwable? = null
+    val setSessionModelCalls = mutableListOf<SessionModelCall>()
+    var setSessionModelResult: ModelSwitchOutcome? = null
+    var setSessionModelHandler: (suspend (String, String, String, Boolean) -> ModelSwitchOutcome)? = null
+    var setSessionModelError: Throwable? = null
+    val setSessionReasoningCalls = mutableListOf<Pair<String, String>>()
+    var setSessionReasoningError: Throwable? = null
 
     // chat management (plan 2, task 2.2)
     var renameResult: String? = null
@@ -218,10 +226,22 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         setMainModelCalls += Triple(provider, model, reasoning)
         setMainModelError?.let { throw it }
     }
+    override suspend fun setSessionModel(sessionId: String, provider: String, model: String, confirmed: Boolean): ModelSwitchOutcome {
+        setSessionModelCalls += SessionModelCall(sessionId, provider, model, confirmed)
+        setSessionModelError?.let { throw it }
+        return setSessionModelHandler?.invoke(sessionId, provider, model, confirmed)
+            ?: setSessionModelResult ?: ModelSwitchOutcome(model = model)
+    }
+    override suspend fun setSessionReasoning(sessionId: String, effort: String) {
+        setSessionReasoningCalls += sessionId to effort
+        setSessionReasoningError?.let { throw it }
+    }
     var createSessionError: Throwable? = null
     var createSessionResult: ChatIds = ChatIds(live = "live-new", stored = "stored-new")
+    var createSessionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun createSession(): ChatIds {
+        createSessionGate?.await()
         createSessionError?.let { throw it }
         return createSessionResult
     }

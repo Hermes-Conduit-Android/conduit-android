@@ -7,6 +7,7 @@ import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.ProfileConfigOptions
@@ -160,6 +161,13 @@ interface ConduitConnection {
 
     /** The profile's busy input mode (`config.set {key:"busy", value:"status"}`). */
     suspend fun busyInputMode(): BusyInputMode
+
+    /** Switches one chat's model without changing the profile default. */
+    suspend fun setSessionModel(sessionId: String, provider: String, model: String, confirmed: Boolean = false): ModelSwitchOutcome =
+        ModelSwitchOutcome(model = model)
+
+    /** Sets reasoning effort for one chat without changing the profile default. */
+    suspend fun setSessionReasoning(sessionId: String, effort: String) {}
 
     /** `message.react {session_id, author, emoji | null, row_id | newest_role}`. */
     suspend fun react(id: String, target: ReactionTarget, emoji: String?): ReactionResult
@@ -519,6 +527,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     ) = inner.sendQueued(id, text, images, submissionId, voiceTurn)
     override suspend fun redirect(id: String, text: String): RedirectOutcome = inner.redirect(id, text)
     override suspend fun busyInputMode(): BusyInputMode = inner.busyInputMode()
+    override suspend fun setSessionModel(sessionId: String, provider: String, model: String, confirmed: Boolean): ModelSwitchOutcome =
+        inner.setSessionModel(sessionId, provider, model, confirmed)
+    override suspend fun setSessionReasoning(sessionId: String, effort: String) = inner.setSessionReasoning(sessionId, effort)
     override suspend fun react(id: String, target: ReactionTarget, emoji: String?): ReactionResult =
         inner.react(id, target, emoji)
     override suspend fun slashCatalog(id: String?): SlashCatalog = inner.slashCatalog(id)

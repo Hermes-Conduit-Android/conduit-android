@@ -117,6 +117,14 @@ data class ProfileModelDefaults(
 /** What `POST /api/model/set` said when the pick needs confirming first. */
 class ModelConfirmRequired(message: String) : IOException(message)
 
+/** Answer to a session-scoped model switch (iOS `ModelSwitchOutcome`, HermesClient.swift:6423). */
+data class ModelSwitchOutcome(
+    val model: String,
+    val confirmRequired: Boolean = false,
+    val confirmMessage: String = "",
+    val deferred: Boolean = false,
+)
+
 /**
  * The Model page's reads and its save, ported from iOS
  * `AppState+ProfileConfig.swift` (`loadProfileModelDefaults`,

@@ -836,6 +836,28 @@ class ParseTest {
     }
 
     @Test
+    fun sessionRuntimeExtractsModelProviderAndReasoning() {
+        assertEquals(
+            StreamEvent.SessionRuntime("s1", "claude-opus-4", "anthropic", "high", fromUsage = false),
+            Parse.sessionRuntime(event("session.info", payload = """{"model":"claude-opus-4","provider":"anthropic","reasoning_effort":"high"}""")),
+        )
+        assertEquals(
+            StreamEvent.SessionRuntime("s1", "m", null, "none", fromUsage = false),
+            Parse.sessionRuntime(event("session.info", payload = """{"model":"m","reasoning_effort":""}""")),
+        )
+        assertEquals(
+            StreamEvent.SessionRuntime("s1", null, null, "none", fromUsage = false),
+            Parse.sessionRuntime(event("session.control.update", payload = """{"reasoning_effort":"OFF"}""")),
+        )
+        assertEquals(
+            StreamEvent.SessionRuntime("s1", "gpt-5", null, null, fromUsage = true),
+            Parse.sessionRuntime(event("session.usage", payload = """{"usage":{"model":"gpt-5","reasoning":42,"context_used":100,"context_max":1000}}""")),
+        )
+        assertNull(Parse.sessionRuntime(event("session.info", payload = """{"running":true,"reasoning":12}""")))
+        assertNull(Parse.sessionRuntime(event("message.delta", payload = """{"text":"hi"}""")))
+    }
+
+    @Test
     fun error() {
         assertEquals(
             StreamEvent.Error(sessionId = "s1", message = "boom"),

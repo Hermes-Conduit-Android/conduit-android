@@ -190,6 +190,7 @@ import app.conduit.android.ui.theme.ProfileGlowAssignment
 import app.conduit.android.ui.theme.ProfileGlowColors
 import app.conduit.android.ui.theme.ProfileGlowRgb
 import app.conduit.android.ui.theme.ReadableContentWidth
+import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsStatusPill
 import app.conduit.android.ui.theme.conduitMenuItemColors
 import app.conduit.android.ui.theme.conduitPressable
@@ -1968,6 +1969,29 @@ fun ChatScreen(
         ChatModelPickerSheet(viewModel = viewModel, onDismiss = { modelPickerOpen = false })
     }
 
+    modelState.confirmPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissModelConfirm() },
+            title = { Text(tr("Confirm model switch")) },
+            text = { Text(prompt.message) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        Haptics.tap(view)
+                        viewModel.confirmPendingModel(onSuccess = { modelPickerOpen = false })
+                    },
+                ) {
+                    Text(tr("Switch"), color = ConduitColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissModelConfirm() }) {
+                    Text(tr("Cancel"))
+                }
+            },
+        )
+    }
+
     if (botScreenOpen) {
         chatBot?.let { bot ->
             ChatBotScreenDialog(
@@ -2527,6 +2551,13 @@ private fun ChatModelPickerSheet(
                     }
                 }
 
+                // Deferred switch banner when a reply is still running
+                modelState.deferredNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    item(key = "model-deferred-note") {
+                        SettingsNoticeBanner(message = note)
+                    }
+                }
+
                 // Error banner (non-blocking when providers are cached, retry CTA when empty)
                 modelState.error?.takeIf { it.isNotBlank() }?.let { err ->
                     item(key = "model-error") {
@@ -2735,29 +2766,6 @@ private fun ChatModelPickerSheet(
                 }
             }
         }
-    }
-
-    modelState.confirmPrompt?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissModelConfirm() },
-            title = { Text(tr("Confirm model switch")) },
-            text = { Text(prompt.message) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        Haptics.tap(view)
-                        viewModel.confirmPendingModel(onSuccess = onDismiss)
-                    },
-                ) {
-                    Text(tr("Switch"), color = ConduitColors.Accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissModelConfirm() }) {
-                    Text(tr("Cancel"))
-                }
-            },
-        )
     }
 }
 

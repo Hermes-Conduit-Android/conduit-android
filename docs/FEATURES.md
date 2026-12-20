@@ -477,6 +477,17 @@ renders an inline private-input card in the chat transcript matching iOS
   reopening or reconnecting to a chat, expired on `request.cancel`, and
   reachable via the chat's waiting jump button.
 
+### In-chat model and reasoning picker
+
+Picking a model or reasoning effort inside a chat switches only that session
+(`session.mutate` `operation: "model"` on session-authority hosts, or
+session-scoped `config.set` on older gateways), leaving the profile default in
+**Settings > Models & providers** / **Edit Bot** and the bot roster unchanged.
+The picker reads the session's active model from `session.resume`,
+`session.info`, `session.control.update`, and `session.usage`, queues picks
+made before `session.create` finishes, and shows a notice when a mid-turn
+switch is deferred until the current reply finishes.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,

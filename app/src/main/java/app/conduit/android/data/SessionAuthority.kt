@@ -156,6 +156,12 @@ object SessionAuthority {
     fun renameViaAuthority(error: RpcError, speaksAuthority: Boolean): Boolean =
         isUnknownMethod(error) || (speaksAuthority && refusesShape(error))
 
+    /** Authority refuses `config.set model` with `use_session_mutation_model` or a shape refusal. */
+    fun modelViaAuthority(error: RpcError): Boolean =
+        reason(error) == "use_session_mutation_model" ||
+            error.message.contains("use_session_mutation_model", ignoreCase = true) ||
+            isUnknownMethod(error) || refusesShape(error)
+
     /**
      * A `session.mutate` refused for its fence (iOS `authorityMutation`,
      * HermesClient.swift:2929): `revision_conflict` or `stale_generation`

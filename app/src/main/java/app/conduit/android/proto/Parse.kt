@@ -14,6 +14,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import java.util.Locale
 
 /** Pure parsers from Hermes wire JSON into protocol models. */
 object Parse {
@@ -938,6 +939,36 @@ object Parse {
 
             else -> null
         }
+    }
+
+    /** Runtime model/provider/reasoning from `session.info`, `session.control.update`, or `session.usage`. */
+    fun sessionRuntime(params: JsonObject): StreamEvent.SessionRuntime? {
+        val obj = if (params["type"] == null || params["type"] is JsonNull) (params["params"] as? JsonObject) ?: params else params
+        val type = stringOf(obj["type"])?.trim() ?: return null
+        val sessionId = stringOf(obj["session_id"])?.trim().orEmpty().ifEmpty { return null }
+        val payload = obj["payload"] as? JsonObject ?: return null
+        val usage = payload["usage"] as? JsonObject
+        val fromUsage = when (type) {
+            "session.info", "session.control.update" -> false
+            "session.usage" -> true
+            else -> return null
+        }
+        val model = (if (fromUsage) firstNonBlank(stringOf(usage?.get("model")), stringOf(payload["model"]))
+            else firstNonBlank(stringOf(payload["model"]), stringOf(usage?.get("model"))))?.trim()
+        val provider = (if (fromUsage) firstNonBlank(stringOf(usage?.get("provider")), stringOf(payload["provider"]))
+            else firstNonBlank(stringOf(payload["provider"]), stringOf(usage?.get("provider"))))?.trim()?.takeIf { it.isNotEmpty() }
+        val reasoning = if (fromUsage) null else reasoningEffortOf(payload)
+        if (model == null && provider == null && reasoning == null) return null
+        return StreamEvent.SessionRuntime(sessionId, model, provider, reasoning, fromUsage)
+    }
+
+    /** Reads `reasoning_effort` / `reasoning` from a runtime snapshot; explicit `""` or `"off"` means `"none"`. */
+    fun reasoningEffortOf(obj: JsonObject?): String? {
+        val raw = (obj?.get("reasoning_effort") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            ?: (obj?.get("reasoning") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            ?: return null
+        val word = raw.trim().lowercase(Locale.ROOT)
+        return if (word.isEmpty() || word == "off") "none" else word
     }
 
     // ------------------------------------------------------------------

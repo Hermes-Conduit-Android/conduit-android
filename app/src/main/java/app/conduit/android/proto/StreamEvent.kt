@@ -118,6 +118,15 @@ sealed interface StreamEvent {
         val promptCache: PromptCacheReading,
     ) : StreamEvent
 
+    /** Runtime model/provider/reasoning from `session.info`, `session.control.update`, or `session.usage`. */
+    data class SessionRuntime(
+        override val sessionId: String,
+        val model: String? = null,
+        val provider: String? = null,
+        val reasoningEffort: String? = null,
+        val fromUsage: Boolean = false,
+    ) : StreamEvent
+
     data class Interrupted(override val sessionId: String) : StreamEvent
 
     data class Error(override val sessionId: String, val message: String) : StreamEvent
