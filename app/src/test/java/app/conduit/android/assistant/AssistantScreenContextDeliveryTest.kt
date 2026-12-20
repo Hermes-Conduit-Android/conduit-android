@@ -216,12 +216,13 @@ class AssistantScreenContextDeliveryTest {
         assertTrue(store.forToken(token2)!!.assistDone)
     }
 
-    @Test @Config(sdk = [28], application = Application::class)
+    @Test
     fun `api 28 empty focused onHandleAssist waits for onHandleAssistSecondary content`() {
         val session = ConduitVoiceInteractionSession(app).apply {
             testStore = store
             startOverlay = {}
             offerScreenContext = { true }
+            sdkInt = android.os.Build.VERSION_CODES.P
         }
         val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
         session.onShow(Bundle(), flags)

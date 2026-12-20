@@ -71,6 +71,10 @@ android {
         disable += "MissingTranslation"
         // Keep PR lint fast by focusing on shipping code/resources rather than test fixtures.
         ignoreTestSources = true
+        // Skip unused report formats in CI; console/text output and baseline checks stay active.
+        htmlReport = false
+        xmlReport = false
+        sarifReport = false
         // Track pre-existing findings so PRs fail only on newly introduced lint errors.
         baseline = file("lint-baseline.xml")
     }
@@ -79,6 +83,11 @@ android {
         // Robolectric (src/test ...ChannelsTest): the merged manifest and
         // resources on the unit-test classpath, as Robolectric requires.
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+            it.systemProperty("robolectric.logging.enabled", "false")
+        }
     }
 
     compileOptions {

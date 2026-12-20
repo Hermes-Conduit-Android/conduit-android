@@ -32,13 +32,19 @@ class ProviderSettingsTest {
         server = MockWebServer().also { it.start() }
     }
 
+    private val httpClient = OkHttpClient()
+
     @After
     fun tearDown() {
         runCatching { server.shutdown() }
+        runCatching {
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
+        }
     }
 
     private fun api(): ProviderSettingsApi {
-        val http = DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("tok"), OkHttpClient())
+        val http = DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("tok"), httpClient)
         return ProviderSettingsApi(http, ProfileConfigApi(http))
     }
 

@@ -54,6 +54,10 @@ class ProfileSwitchConnectionTest {
         serverSockets.forEach { runCatching { it.close(1000, null) } }
         scope.cancel()
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     private fun baseUrl(): String = server.url("/").toString().trimEnd('/')

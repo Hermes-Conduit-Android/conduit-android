@@ -37,6 +37,10 @@ class DashboardHttpTest {
 
     @After fun tearDown() {
         runCatching { server.shutdown() }
+        runCatching {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 
     private fun baseUrl(): String = server.url("/").toString().trimEnd('/')

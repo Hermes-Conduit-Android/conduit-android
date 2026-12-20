@@ -189,6 +189,7 @@ object NoOpUnifiedPushController : UnifiedPushController {
 class UnifiedPushConnector(
     private val context: Context,
     private val store: PushStore,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) : UnifiedPushController {
 
     override fun availableDistributors(): List<UnifiedPushDistributor> {
@@ -232,7 +233,7 @@ class UnifiedPushConnector(
         val token = store.unifiedPushToken?.takeIf { it.isNotBlank() }
             ?: UUID.randomUUID().toString().also { store.unifiedPushToken = it }
         store.unifiedPushDistributor = target
-        return sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_REGISTER, target, token) {
+        return sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_REGISTER, target, token, sdkInt) {
             val pi = PendingIntent.getBroadcast(context, 0, Intent(UnifiedPushProtocol.ACTION_DUMMY_APP), PendingIntent.FLAG_IMMUTABLE)
             putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
             putExtra(UnifiedPushProtocol.EXTRA_MESSAGE, tr("Conduit notifications"))
@@ -251,7 +252,7 @@ class UnifiedPushConnector(
     }
 
     private fun sendUnregister(distributorPackage: String, token: String?) {
-        sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_UNREGISTER, distributorPackage, token) {
+        sendDistributorBroadcast(context, UnifiedPushProtocol.ACTION_UNREGISTER, distributorPackage, token, sdkInt) {
             putExtra(UnifiedPushProtocol.EXTRA_APPLICATION, context.packageName)
         }
     }
@@ -272,6 +273,7 @@ class UnifiedPushConnector(
             action: String,
             distributorPackage: String,
             token: String?,
+            sdkInt: Int = Build.VERSION.SDK_INT,
             configure: Intent.() -> Unit = {},
         ): Boolean {
             val target = distributorPackage.trim().takeIf { it.isNotEmpty() } ?: return false
@@ -281,7 +283,7 @@ class UnifiedPushConnector(
                     .setPackage(target)
                     .putExtra(UnifiedPushProtocol.EXTRA_TOKEN, cleanToken)
                     .apply(configure)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     context.sendBroadcast(intent, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
                 } else {
                     context.sendBroadcast(intent)

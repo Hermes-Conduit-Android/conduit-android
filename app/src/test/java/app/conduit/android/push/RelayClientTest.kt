@@ -23,7 +23,8 @@ import org.junit.Test
 class RelayClientTest {
 
     private lateinit var server: MockWebServer
-    private val client = RelayClient(OkHttpClient())
+    private val httpClient = OkHttpClient()
+    private val client = RelayClient(httpClient)
 
     @Before fun setUp() {
         server = MockWebServer()
@@ -33,6 +34,10 @@ class RelayClientTest {
     @After fun tearDown() {
         AppStrings.resolver = null
         runCatching { server.shutdown() }
+        runCatching {
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
+        }
     }
 
     private fun relayUrl(): String = server.url("/").toString().trimEnd('/')

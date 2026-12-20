@@ -237,11 +237,10 @@ class UnifiedPushAndroidTest {
     }
 
     @Test
-    @Config(sdk = [33])
     fun registerOnApiBelow34UsesPlainBroadcastWithDummyAppPendingIntent() {
         val ctx = CapturingBroadcastContext(app)
         val store = InMemoryPushStore()
-        val connector = UnifiedPushConnector(ctx, store)
+        val connector = UnifiedPushConnector(ctx, store, sdkInt = android.os.Build.VERSION_CODES.TIRAMISU)
 
         assertTrue(connector.register("io.heckel.ntfy"))
         assertEquals(1, ctx.broadcasts.size)

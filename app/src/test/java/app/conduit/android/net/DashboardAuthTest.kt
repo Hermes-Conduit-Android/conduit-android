@@ -26,13 +26,19 @@ class DashboardAuthTest {
         server.start()
     }
 
+    private val httpClient = OkHttpClient()
+
     @After
     fun tearDown() {
         server.shutdown()
+        runCatching {
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
+        }
     }
 
     private fun auth(): DashboardAuth =
-        DashboardAuth(server.url("/").toString().trimEnd('/'), OkHttpClient())
+        DashboardAuth(server.url("/").toString().trimEnd('/'), httpClient)
 
     private fun fixture(name: String): String =
         javaClass.classLoader!!.getResource("fixtures/$name")!!.readText()

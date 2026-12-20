@@ -38,6 +38,7 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     internal var testStore: AssistantContextStore? = null
     internal var startOverlay: ((Intent) -> Unit)? = null
     internal var offerScreenContext: (() -> Boolean)? = null
+    internal var sdkInt: Int = Build.VERSION.SDK_INT
     private val contextStore get() = testStore ?: (context.applicationContext as? ConduitApp)?.assistantContext
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) { super.onPrepareShow(args, showFlags); setUiEnabled(false) }
@@ -76,7 +77,7 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
     override fun onHandleAssist(data: Bundle?, structure: AssistStructure?, content: AssistContent?) {
         // Pre-Q delivers secondary windows separately without a total count in this callback,
         // so pass 0 (unknown) and wait for secondary content or timeout if focused is empty.
-        val count = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) 0 else 1
+        val count = if (sdkInt < Build.VERSION_CODES.Q) 0 else 1
         deliverAssistWindow(0, count, isFocused = true, structure, content?.webUri?.toString())
     }
 

@@ -78,8 +78,8 @@ class ConduitTileServiceTest {
         assertNewChatIntent(pi.savedIntent)
     }
 
-    @Test @Config(sdk = [33]) fun onClickStartsNewChatWithIntentBeforeApi34() {
-        buildTile().onClick()
+    @Test fun onClickStartsNewChatWithIntentBeforeApi34() {
+        buildTile().apply { sdkInt = android.os.Build.VERSION_CODES.TIRAMISU }.onClick()
         val started = shadowOf(app).nextStartedActivity
         assertNotNull("onClick must start MainActivity on API 26-33", started)
         assertNewChatIntent(started)
