@@ -254,7 +254,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
     /** A missed-call action may clear its notification even when the body auto-cancel did not run. */
     internal fun cancelMissed(notificationId: Int) {
         val missed = notifications.activeNotifications.any {
-            it.id == notificationId && it.tag == null && it.notification.category == Notification.CATEGORY_MISSED_CALL
+            it.id == notificationId && it.tag == null && it.notification.category == NotificationCompat.CATEGORY_MISSED_CALL
         }
         if (missed) notifications.cancel(notificationId)
     }
