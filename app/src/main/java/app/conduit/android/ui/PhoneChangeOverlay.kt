@@ -120,7 +120,12 @@ object PhoneChangeWording {
     fun batchablePrompts(prompts: List<PhoneChangePrompt>): List<PhoneChangePrompt> {
         val first = prompts.firstOrNull() ?: return emptyList()
         if (!first.change.kind.addsWithoutAsking) return listOf(first)
-        return prompts.filter { it.change.kind == first.change.kind }.takeIf { it.size > 1 } ?: listOf(first)
+        return prompts.filter { p ->
+            p.change.kind == first.change.kind && (
+                !first.change.kind.isEvent ||
+                    (p.calendarTitle == first.calendarTitle && p.change.fields.calendarId == first.change.fields.calendarId)
+                )
+        }.takeIf { it.size > 1 } ?: listOf(first)
     }
 
     fun batchHeadline(kind: PhoneChange.Kind, count: Int): String = when (kind) {
@@ -304,7 +309,7 @@ fun PhoneChangeCard(
                 batch.forEach { item ->
                     val line = (item.alarmTitle ?: PhoneChangeWording.detail(item.change, item.personName))
                         .ifEmpty { PhoneChangeWording.headline(item.change) }
-                    Text("• $line", style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("• $line", style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
                 }
             }
         } else {

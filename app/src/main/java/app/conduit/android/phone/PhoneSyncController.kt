@@ -74,7 +74,7 @@ class PhoneSyncController(
 
     val remindersSource = LocalRemindersPhoneSource(
         loadRaw = { storage.get(KEY_REMINDERS) },
-        saveRaw = { storage.put(KEY_REMINDERS, it) },
+        saveRaw = { runCatching { storage.putSync(KEY_REMINDERS, it) }.getOrDefault(false) },
         now = now,
         onChanged = { scheduleCalendarChangedSync() },
     )
@@ -218,8 +218,19 @@ class PhoneSyncController(
         if (engine.preferences.value.isOn && engine.preferences.value.alarms) launchSync(PhoneSyncReason.MANUAL)
     }
 
-    fun toggleReminderCompleted(sharedId: String) { runCatching { remindersSource.toggleCompleted(sharedId) }; syncUi() }
-    fun deleteReminder(sharedId: String) { runCatching { remindersSource.delete(sharedId) }; syncUi() }
+    fun setReminderCompleted(sharedId: String, completed: Boolean): Boolean =
+        updateSavedReminder { remindersSource.setCompleted(sharedId, completed) }
+
+    fun deleteReminder(sharedId: String): Boolean =
+        updateSavedReminder { remindersSource.delete(sharedId) }
+
+    private fun updateSavedReminder(block: () -> Unit): Boolean {
+        val saved = runCatching(block).isSuccess
+        if (saved) synchronized(debounceLock) { calendarDebounceJob?.cancel(); calendarDebounceJob = null }
+        syncUi()
+        if (saved && engine.preferences.value.isOn && engine.preferences.value.reminders) launchSync(PhoneSyncReason.MANUAL)
+        return saved
+    }
 
     fun onAlarmsChanged() {
         syncUi()
@@ -409,7 +420,16 @@ class PhoneSyncController(
         if (isLocked() || !prefs.isOn || !prefs.takesChanges) return
         synchronized(debounceLock) {
             turnFinishedDebounceJob?.cancel()
-            turnFinishedDebounceJob = scope.launch { delay(TURN_FINISHED_DEBOUNCE_MS); runSync(PhoneSyncReason.TURN_FINISHED) }
+            lateinit var timer: Job
+            timer = scope.launch {
+                delay(TURN_FINISHED_DEBOUNCE_MS)
+                val shouldRun = synchronized(debounceLock) {
+                    if (turnFinishedDebounceJob !== timer) false
+                    else { turnFinishedDebounceJob = null; true }
+                }
+                if (shouldRun) scope.launch { runSync(PhoneSyncReason.TURN_FINISHED) }
+            }
+            turnFinishedDebounceJob = timer
         }
     }
     fun onPhoneChangesPush() { if (!isLocked()) { engine.sendStatusOnNextPass(); launchSync(PhoneSyncReason.PUSH) } }

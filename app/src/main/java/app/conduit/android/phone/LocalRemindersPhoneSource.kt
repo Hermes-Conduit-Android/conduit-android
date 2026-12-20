@@ -13,7 +13,7 @@ import java.time.ZoneId
  */
 class LocalRemindersPhoneSource(
     private val loadRaw: () -> String?,
-    private val saveRaw: (String) -> Unit,
+    private val saveRaw: (String) -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val onChanged: () -> Unit = {},
@@ -55,14 +55,15 @@ class LocalRemindersPhoneSource(
     override val authorized: Boolean = true
     fun all(): List<StoredReminder> = synchronized(lock) { items.sortedBy { it.completed } }
 
-    fun toggleCompleted(sharedId: String) = mutate {
-        val idx = findIndexLocked(sharedId)
-        val cur = items[idx]
-        val done = !cur.completed
-        items[idx] = cur.copy(completed = done, completedAtMillis = if (done) now() else null)
+    fun setCompleted(sharedId: String, completed: Boolean) = mutate { draft ->
+        val idx = findIndexIn(draft, sharedId)
+        val cur = draft[idx]
+        if (cur.completed == completed) return@mutate false
+        draft[idx] = cur.copy(completed = completed, completedAtMillis = if (completed) now() else null)
+        true
     }
 
-    fun delete(sharedId: String) = mutate { items.removeAt(findIndexLocked(sharedId)) }
+    fun delete(sharedId: String) = mutate { draft -> draft.removeAt(findIndexIn(draft, sharedId)); true }
 
     override fun lists(): List<JsonObject> = listOf(
         buildJsonObject {
@@ -86,7 +87,7 @@ class LocalRemindersPhoneSource(
     override suspend fun apply(change: PhoneChange): String {
         if (change.fields.locationAlarmName != null) throw PhoneCalendarSourceError.LocationAlarm()
         val f = change.fields
-        return mutate {
+        return mutate { draft ->
             when (change.kind) {
                 PhoneChange.Kind.ADD_REMINDER -> {
                     val (due, allDay) = formatDue(f, null, false)
@@ -97,11 +98,11 @@ class LocalRemindersPhoneSource(
                         priority = (f.priority ?: 0).coerceIn(0, 9),
                         completed = done, completedAtMillis = if (done) now() else null,
                         dueText = due, dueAllDay = allDay, notes = f.notes, url = f.url, createdAtMillis = now(),
-                    ).also(items::add).sharedId
+                    ).also(draft::add).sharedId
                 }
                 PhoneChange.Kind.UPDATE_REMINDER, PhoneChange.Kind.COMPLETE_REMINDER -> {
-                    val idx = findIndexLocked(change.reminderId)
-                    val cur = items[idx]
+                    val idx = findIndexIn(draft, change.reminderId)
+                    val cur = draft[idx]
                     val isComplete = change.kind == PhoneChange.Kind.COMPLETE_REMINDER
                     if (!isComplete && f.listId != null && nativeListId(f.listId) == null) throw PhoneCalendarSourceError.NoSuchCalendar()
                     val done = f.completed ?: if (isComplete) true else cur.completed
@@ -111,7 +112,7 @@ class LocalRemindersPhoneSource(
                         else -> cur.completedAtMillis
                     }
                     val (due, allDay) = if (isComplete) cur.dueText to cur.dueAllDay else formatDue(f, cur.dueText, cur.dueAllDay)
-                    items[idx] = cur.copy(
+                    draft[idx] = cur.copy(
                         title = if (isComplete) cur.title else (f.title ?: cur.title),
                         priority = if (isComplete) cur.priority else (f.priority ?: cur.priority).coerceIn(0, 9),
                         completed = done, completedAtMillis = doneAt, dueText = due, dueAllDay = allDay,
@@ -120,23 +121,36 @@ class LocalRemindersPhoneSource(
                     )
                     cur.sharedId
                 }
-                PhoneChange.Kind.DELETE_REMINDER -> items.removeAt(findIndexLocked(change.reminderId)).sharedId
+                PhoneChange.Kind.DELETE_REMINDER -> draft.removeAt(findIndexIn(draft, change.reminderId)).sharedId
                 else -> throw PhoneCalendarSourceError.NotFound()
             }
         }
     }
 
     override suspend fun removeAdded(itemId: String) {
-        mutate { items.removeAt(findIndexLocked(itemId)) }
+        mutate { draft -> draft.removeAt(findIndexIn(draft, itemId)) }
     }
 
     override fun listTitle(id: String?): String = DEFAULT_LIST_TITLE
     override fun nativeListId(forShared: String): String? =
         if (forShared == defaultListSharedId) DEFAULT_LIST_NATIVE_ID else null
 
-    private inline fun <T> mutate(block: () -> T): T = synchronized(lock) {
-        block().also { runCatching { saveRaw(phoneStoreJson.encodeToString(items.toList())) } }
-    }.also { onChanged() }
+    private inline fun <T> mutate(block: (MutableList<StoredReminder>) -> T): T {
+        var changed = false
+        val result = synchronized(lock) {
+            val draft = items.toMutableList()
+            val out = block(draft)
+            if (draft != items) {
+                check(saveRaw(phoneStoreJson.encodeToString(draft.toList()))) { "Couldn't save reminders." }
+                items.clear()
+                items.addAll(draft)
+                changed = true
+            }
+            out
+        }
+        if (changed) onChanged()
+        return result
+    }
 
     private fun formatDue(f: PhoneChangeFields, existingDue: String?, existingAllDay: Boolean): Pair<String?, Boolean> {
         val ms = f.dueMillis ?: return existingDue to existingAllDay
@@ -148,8 +162,8 @@ class LocalRemindersPhoneSource(
         }
     }
 
-    private fun findIndexLocked(sharedId: String?): Int {
-        val idx = if (sharedId.isNullOrBlank()) -1 else items.indexOfFirst { it.sharedId == sharedId }
+    private fun findIndexIn(list: List<StoredReminder>, sharedId: String?): Int {
+        val idx = if (sharedId.isNullOrBlank()) -1 else list.indexOfFirst { it.sharedId == sharedId }
         if (idx < 0) throw PhoneCalendarSourceError.NotFound()
         return idx
     }

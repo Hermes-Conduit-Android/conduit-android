@@ -308,14 +308,26 @@ class PhoneSyncEngine(
 
     suspend fun answerAll(prompts: List<PhoneChangePrompt>, approve: Boolean) {
         if (prompts.isEmpty()) return
-        val ids = prompts.map { it.id }.toSet()
+        val claimedIds = mutableSetOf<String>()
+        val claimedPrompts = mutableListOf<PhoneChangePrompt>()
         val session = synchronized(stateLock) {
-            _prompts.value = _prompts.value.filterNot { it.id in ids }
+            val selectedIds = prompts.map { it.id }.toSet()
+            _prompts.value = _prompts.value.filterNot { it.id in selectedIds }
+            for (prompt in prompts) {
+                if (prompt.id in _state.value.answered || !applying.add(prompt.id)) continue
+                claimedIds += prompt.id
+                claimedPrompts += prompt
+            }
             turnOffs
         }
-        for (prompt in prompts) {
-            if (approve) applyNow(prompt.change, auto = false, expectedSession = session)
-            else recordResult(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession = session)
+        if (claimedPrompts.isEmpty()) return
+        try {
+            for (prompt in claimedPrompts) {
+                if (approve) applyNow(prompt.change, auto = false, expectedSession = session, alreadyClaimed = true)
+                else recordResult(PhoneChangeResult(prompt.id, PhoneChangeResult.Outcome.DISMISSED), expectedSession = session)
+            }
+        } finally {
+            synchronized(stateLock) { applying.removeAll(claimedIds) }
         }
     }
 
@@ -576,7 +588,8 @@ class PhoneSyncEngine(
         synchronized(stateLock) {
             if (session == turnOffs) {
                 _prompts.value = fresh.filter { p ->
-                    approvedOnCard[p.id]?.let { it.kind != p.change.kind || it.untilMillis <= currentNow } ?: true
+                    p.id !in applying && p.id !in _state.value.answered &&
+                        (approvedOnCard[p.id]?.let { it.kind != p.change.kind || it.untilMillis <= currentNow } ?: true)
                 }
             }
         }

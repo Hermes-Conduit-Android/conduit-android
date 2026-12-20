@@ -22,7 +22,7 @@ class LocalRemindersPhoneSourceTest {
     private fun newSource(storage: MutableMap<String, String> = mutableMapOf()): LocalRemindersPhoneSource =
         LocalRemindersPhoneSource(
             loadRaw = { storage["reminders"] },
-            saveRaw = { storage["reminders"] = it },
+            saveRaw = { storage["reminders"] = it; true },
             now = { clock },
             zone = { ZoneOffset.UTC },
         )
@@ -135,15 +135,29 @@ class LocalRemindersPhoneSourceTest {
     }
 
     @Test
-    fun `toggleCompleted and delete sort open first and fire onChanged`() = runBlocking {
+    fun `setCompleted and delete persist explicitly, sort open first, and skip failed saves`() = runBlocking {
         var changes = 0
-        val source = LocalRemindersPhoneSource({ null }, {}, now = { clock }, zone = { ZoneOffset.UTC }, onChanged = { changes++ })
+        var allowSave = true
+        val source = LocalRemindersPhoneSource({ null }, { allowSave }, now = { clock }, zone = { ZoneOffset.UTC }, onChanged = { changes++ })
         val first = source.apply(change(PhoneChange.Kind.ADD_REMINDER, id = "c1", fields = mapOf("title" to "First")))
         val second = source.apply(change(PhoneChange.Kind.ADD_REMINDER, id = "c2", fields = mapOf("title" to "Second")))
-        source.toggleCompleted(first)
+        source.setCompleted(first, true)
+        source.setCompleted(first, true)
         assertEquals(listOf("Second", "First"), source.all().map { it.title })
         assertNotNull(source.all().last().completedAtMillis)
-        source.toggleCompleted(first)
+        assertEquals(3, changes)
+
+        allowSave = false
+        try {
+            source.delete(second)
+            fail("Expected save failure")
+        } catch (_: IllegalStateException) {
+            assertEquals(2, source.all().size)
+            assertEquals(3, changes)
+        }
+
+        allowSave = true
+        source.setCompleted(first, false)
         assertNull(source.all().first { it.sharedId == first }.completedAtMillis)
         source.delete(second)
         assertEquals(listOf(first), source.all().map { it.sharedId })
