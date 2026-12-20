@@ -112,7 +112,9 @@ object ConduitCallManager {
         val token = java.util.UUID.randomUUID().toString()
         synchronized(answerTokens) {
             val cutoff = android.os.SystemClock.elapsedRealtime() - CallPlan.UNANSWERED_AFTER_MILLIS
-            answerTokens.values.removeAll { it.issuedAt < cutoff || !it.isLive }
+            // Keep tokens for live Telecom connections past the alarm cutoff;
+            // unregister() removes them once the connection finishes.
+            answerTokens.values.removeAll { !it.isLive || (it.connection == null && it.issuedAt < cutoff) }
             answerTokens[token] = call
         }
         return token
@@ -152,6 +154,7 @@ object ConduitCallManager {
 
     internal fun unregister(connection: ConduitCallConnection): Boolean {
         _answeredCall.value?.takeIf { it.connection === connection }?.let(::closeVoice)
+        synchronized(answerTokens) { answerTokens.values.removeAll { it.connection === connection } }
         return synchronized(connections) { connections.remove(connection.ring.notificationId, connection) }
     }
 

@@ -79,6 +79,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -430,9 +431,12 @@ class ChatViewModel(
     /** Waits for the initial open attempt, then reports whether this chat has opened successfully. */
     internal suspend fun awaitOpen(): Boolean = openedChat.await() || hasResumed
 
-    /** Wait through a dropped socket. An explicit not_found is terminal for the call. */
-    internal suspend fun awaitCallDestination(sessionId: String): Boolean =
-        sessionId in trackedSessionIds() && resumeResult.first { it != null } == true
+    /** Wait through a dropped socket up to [timeoutMs]. An explicit not_found or timeout is terminal for the call. */
+    internal suspend fun awaitCallDestination(
+        sessionId: String,
+        timeoutMs: Long = CALL_DESTINATION_TIMEOUT_MS,
+    ): Boolean = sessionId in trackedSessionIds() &&
+        withTimeoutOrNull(timeoutMs) { resumeResult.first { it != null } } == true
 
     /** True when the chat has opened successfully, the socket is open, and a session id is ready for uploads. */
     internal fun canSendAttachmentsNow(): Boolean =
@@ -3687,6 +3691,9 @@ class ChatViewModel(
 
         /** Pause after the last change before the offline copy is written. */
         const val CACHE_WRITE_DELAY_MS = 500L
+
+        /** Bounds waiting for an answered call's chat resume so a stall cannot pin the call slot forever. */
+        const val CALL_DESTINATION_TIMEOUT_MS = 30_000L
 
         /** The agent's name in this app, as the transcript's header shows it. */
         const val AGENT_NAME = "Hermes"

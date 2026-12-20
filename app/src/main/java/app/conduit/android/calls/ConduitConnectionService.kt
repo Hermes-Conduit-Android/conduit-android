@@ -136,7 +136,7 @@ class ConduitCallConnection(
     /** Activates this connection; [launch] is false when MainActivity opened directly from the notification tap. */
     internal fun answer(launch: Boolean): Boolean {
         if (ended) return false
-        handler.removeCallbacks(launchWatchdog)
+        if (!launch) handler.removeCallbacks(launchWatchdog)
         if (answered) return true
         if (launch && !ring.isTest && (context as? ConduitApp)?.let { it.conduitConnection.savedCredentials() == null } == true) {
             finish(DisconnectCause(DisconnectCause.CANCELED))

@@ -402,7 +402,10 @@ voice handoff to the answered call, and notification Answer/body taps for real c
 `MainActivity` directly rather than through a broadcast trampoline. Android keyguard and App Lock remain in effect.
 The handoff can wait through a reconnect, and a disconnect or closing the voice screen clears it. A Telecom-initiated
 answer (car/Bluetooth, system UI, or auto-answer) ends the call if launching the chat throws or fails to open within
-5 seconds (covering silent BAL aborts such as `START_ABORTED`).
+5 seconds (covering silent BAL aborts such as `START_ABORTED`), and duplicate Telecom Answer requests keep that watchdog armed
+until handoff or disconnect. After handoff, waiting for the answered chat's resume is bounded at 30 seconds so a stalled resume
+cannot pin the active-call slot indefinitely. Live Telecom notification answer tokens are preserved past the 45-second alarm
+cutoff and dropped when their connection finishes.
 Classic voice waits up to 1.5 seconds for the same Telecom call's initial route (`requestCallEndpointChange` on API 34+,
 `setAudioRoute` with `onCallAudioStateChanged` on API 26–33). While an active Telecom call
 is registered, `PcmRecorder` prefers `VOICE_COMMUNICATION` and ignores 1-LSB noise in dead-input detection, and on-device `TextToSpeech`

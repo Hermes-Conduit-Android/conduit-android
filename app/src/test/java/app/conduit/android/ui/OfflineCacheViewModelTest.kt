@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -177,6 +178,18 @@ class OfflineCacheViewModelTest {
     fun `an explicit not-found chat cannot be the voice destination`() = runTest {
         val conn = connection().apply { resumeError = RpcError(-32000, "not_found", null) }
         assertFalse(ChatViewModel.forStored(conn, "s1", cache, dispatcher).awaitCallDestination("s1"))
+    }
+
+    @Test
+    fun `answered voice times out instead of hanging forever when resume never settles`() = runTest {
+        val conn = connection().apply { resumeError = RuntimeException("offline") }
+        val vm = ChatViewModel.forStored(conn, "s1", cache, dispatcher)
+        val destination = async(start = CoroutineStart.UNDISPATCHED) { vm.awaitCallDestination("s1") }
+        advanceTimeBy(ChatViewModel.CALL_DESTINATION_TIMEOUT_MS - 1)
+        assertFalse(destination.isCompleted)
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(destination.await())
     }
 
     @Test

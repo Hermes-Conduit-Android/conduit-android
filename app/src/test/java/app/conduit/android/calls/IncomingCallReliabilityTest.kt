@@ -242,6 +242,8 @@ class IncomingCallReliabilityTest {
         try {
             aborted.onShowIncomingCallUi()
             aborted.answerByUser()
+            // Duplicate Telecom Answer before confirmation must keep the watchdog armed.
+            aborted.answerByUser()
             mainLooper.idleFor(Duration.ofMillis(ConduitCallConnection.LAUNCH_CONFIRM_TIMEOUT_MS - 1))
             assertFalse(aborted.finished.value)
             mainLooper.idleFor(Duration.ofMillis(1))
@@ -386,6 +388,19 @@ class IncomingCallReliabilityTest {
         assertTrue(call.belongsTo("dash"))
         assertFalse(call.belongsTo("other"))
         assertFalse(AnsweredCall(ring().copy(dashboardId = null), null, null).belongsTo(null))
+
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        withConnection(ring("telecom-live")) { connection ->
+            connection.onShowIncomingCallUi()
+            val telecomAnswer = Intent(shadowOf(ringing().contentIntent).savedIntent)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(CallPlan.UNANSWERED_AFTER_MILLIS + 1))
+            calls.showRingingUi(ring("other-ring"))
+            assertEquals(connection, consume(telecomAnswer)?.connection)
+            // Unregistering a finished connection also drops its unconsumed token.
+            val stale = IncomingCalls(app).answerIntent(connection.ring, connection = connection)
+            connection.endFromVoice()
+            assertNull(consume(stale))
+        }
     }
 
     private fun audioWait() = checkNotNull(ConduitCallManager.pendingAudioWait())
