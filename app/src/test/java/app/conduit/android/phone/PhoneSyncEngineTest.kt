@@ -10,6 +10,9 @@ import app.conduit.android.ui.PhoneChangeWording
 import app.conduit.android.ui.pulseSyncFailureMessage
 import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -597,6 +600,77 @@ class PhoneSyncEngineTest {
         assertTrue(engine.prompts.value.isEmpty())
         assertNull(engine.autoAdded.value)
         assertEquals(prevSession + 1, engine.sharingSession)
+    }
+
+    @Test
+    fun `answerAll applies batch in one sync and guards batchablePrompts and wording`() = runBlocking {
+        val host = FakePhoneHost()
+        val engine = PhoneSyncEngine(
+            InMemoryKeyStore(), host.call, FakeCalendarSource(),
+            initialPreferences = PhoneSyncPreferences(destination = dest, reminders = true),
+            now = { clock }, zone = { ZoneOffset.UTC },
+        )
+        host.pendingChanges = listOf(
+            changeJson("ch_1", "add_reminder", title = "Buy milk"),
+            changeJson("ch_2", "add_reminder", title = "Call dentist"),
+            buildJsonObject { put("id", "ch_3"); put("kind", "delete_reminder"); put("target", buildJsonObject { put("reminder_id", "r_1") }) },
+        )
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        val batch = PhoneChangeWording.batchablePrompts(engine.prompts.value)
+        assertEquals(listOf("ch_1", "ch_2"), batch.map { it.id })
+        assertEquals("Add 2 reminders", PhoneChangeWording.batchHeadline(PhoneChange.Kind.ADD_REMINDER, 2))
+        assertEquals("Start all (2)", PhoneChangeWording.batchApproveTitle(PhoneChange.Kind.SET_TIMER, 2))
+        assertEquals(listOf("ch_3"), PhoneChangeWording.batchablePrompts(engine.prompts.value.reversed()).map { it.id })
+        assertTrue(PhoneChangeWording.destinationLabel(batch.first().copy(calendarTitle = "Reminders"))!!.contains("Conduit"))
+        val evtWork1 = PhoneChangePrompt(PhoneChange("e1", PhoneChange.Kind.ADD_EVENT, fields = PhoneChangeFields(calendarId = "c_work")), calendarTitle = "Work")
+        val evtWork2 = PhoneChangePrompt(PhoneChange("e2", PhoneChange.Kind.ADD_EVENT, fields = PhoneChangeFields(calendarId = "c_work")), calendarTitle = "Work")
+        val evtHome = PhoneChangePrompt(PhoneChange("e3", PhoneChange.Kind.ADD_EVENT, fields = PhoneChangeFields(calendarId = "c_home")), calendarTitle = "Home")
+        assertEquals(listOf("e1", "e2"), PhoneChangeWording.batchablePrompts(listOf(evtWork1, evtHome, evtWork2)).map { it.id })
+        assertEquals("In Work", PhoneChangeWording.destinationLabel(evtWork1))
+
+        engine.answerAll(batch, approve = true)
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertEquals(
+            mapOf("ch_1" to "applied", "ch_2" to "applied"),
+            host.reportedResults.associate { it["id"]!!.jsonPrimitive.content to it["outcome"]!!.jsonPrimitive.content },
+        )
+    }
+
+    @Test
+    fun `answerAll holds every approved member in flight against concurrent exchange`() = runBlocking {
+        val host = FakePhoneHost()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val baseCalendar = FakeCalendarSource()
+        val blockingCalendar = object : PhoneCalendarSource by baseCalendar {
+            override suspend fun apply(change: PhoneChange, window: LongRange): String {
+                if (change.id == "ch_1") { entered.complete(Unit); release.await() }
+                return baseCalendar.apply(change, window)
+            }
+        }
+        val engine = PhoneSyncEngine(
+            InMemoryKeyStore(), host.call, blockingCalendar,
+            initialPreferences = PhoneSyncPreferences(destination = dest, reminders = true),
+            now = { clock }, zone = { ZoneOffset.UTC },
+        )
+        host.pendingChanges = listOf(changeJson("ch_1", "add_reminder", title = "One"), changeJson("ch_2", "add_reminder", title = "Two"))
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        val batch = PhoneChangeWording.batchablePrompts(engine.prompts.value)
+        assertEquals(2, batch.size)
+
+        val job = launch(Dispatchers.Default) { engine.answerAll(batch, approve = true) }
+        entered.await()
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertTrue(engine.prompts.value.isEmpty())
+        engine.answerAll(listOf(batch.last()), approve = false)
+        release.complete(Unit)
+        job.join()
+
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertEquals(
+            mapOf("ch_1" to "applied", "ch_2" to "applied"),
+            host.reportedResults.associate { it["id"]!!.jsonPrimitive.content to it["outcome"]!!.jsonPrimitive.content },
+        )
     }
 
     @Test

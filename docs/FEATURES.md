@@ -409,7 +409,7 @@ renders an inline private-input card in the chat transcript matching iOS
 
 - Typed values live strictly in local card UI state, are cleared as soon as the
   card settles or expires, and are never written to the transcript cache or
-  logs.
+  logs. Masked fields include a show/hide eye toggle to inspect what you typed.
 - `vault.save_login` and `vault.code` carry Android autofill hints
   (`username`/`emailAddress`, `password`, `smsOTPCode`), while the composer,
   clarify, `sudo`, `secret`, and `vault.unlock_prompt` fields opt out;
@@ -951,17 +951,22 @@ months**; past events always reach back 7 days), which calendars to share,
 and whether notes, attendees, links, and attendee email addresses are
 included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
-syncs them under the same sealed schema (with a **Read only** option).
+syncs them under the same sealed schema (with a **Read only** option); view,
+complete, reopen, or delete them under **Saved reminders** in **Settings >
+Calendar & phone**.
 
-When Hermes proposes an event or reminder addition, edit, completion, or
-deletion, Conduit shows an app-wide confirmation card (**Add** / **Update**
-/ **Delete** / **Mark done**, or **Not now**) and reports an idempotent
-receipt back to the host so changes are never applied twice. Turning on
-**Add without asking** applies new events and reminders immediately with a
-dismissible **Undo** banner; updates and deletions always ask. On **Pulse**
-suggestion cards, tapping **Add** or **Undo** pre-approves the host's
-returned change id for 15 minutes and syncs immediately so it applies without
-showing a second confirmation card.
+When Hermes proposes a change, Conduit syncs right after a tool call or turn
+ends and shows an app-wide confirmation card (**Add** / **Update** / **Delete**
+/ **Mark done**, or **Not now**). Multiple safe additions of the same kind
+batch into one card (**Add all (N)** / **Set all (N)** / **Start all (N)**);
+updates, completions, and deletions always ask individually. Reminder prompts
+and Undo banners note that items stay inside Conduit. Every decision sends an
+idempotent receipt so changes never apply twice. Turning on **Add without
+asking** applies new events and reminders immediately with a dismissible
+**Undo** banner; updates and deletions always ask. On **Pulse** suggestion
+cards, tapping **Add** or **Undo** pre-approves the host's returned change id
+for 15 minutes and syncs immediately so it applies without showing a second
+confirmation card.
 
 ### Phone services (**Settings > Calendar & phone**)
 
