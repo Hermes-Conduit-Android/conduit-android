@@ -360,11 +360,15 @@ phone (`ConduitApp`).
   `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
   and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
   Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
-  Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` defers
-  arming and yields while `AudioManager.AudioPlaybackCallback` / `activePlaybackConfigurations` reports active `USAGE_MEDIA`
-  or `USAGE_GAME` playback (re-arming when playback stops, matching iOS's default policy without registering the callback off
-  screen or while ineligible). It holds `SpeechCueSuppressor` across the active listening loop (releasing only when wake
-  stops or runs out of makers), proactively
+  Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
+  foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`
+  on Android 10+ so wake yields when another app takes focus in split-screen/multi-window (falling back to pause/resume on
+  API 26–28). It defers arming and yields while `AudioManager.AudioPlaybackCallback` / `activePlaybackConfigurations` reports
+  active `USAGE_MEDIA` or `USAGE_GAME` playback (re-arming when playback stops, matching iOS's default policy without
+  registering the callback off screen or while ineligible). While Conduit remains the focused foreground window (e.g.
+  Bluetooth/hardware media controls or pulling down the notification shade without pausing the activity), Android provides
+  no public API to intercept another app's `requestAudioFocus` ahead of `SpeechRecognizer`. It holds `SpeechCueSuppressor`
+  across the active listening loop (releasing only when wake stops or runs out of makers), proactively
   stops each 25 s segment 600 ms before expiry (`stopListening`), and derives its stall watchdog from the profile (re-armed on
   `onBeginningOfSpeech`).
 

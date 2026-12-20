@@ -118,9 +118,14 @@ class WakeControllerTest {
         }
     }
 
+    private class MultiWindowActivity : Activity() {
+        override fun isInMultiWindowMode(): Boolean = true
+    }
+
     private class Harness(
         makerNames: List<String> = listOf("primary"),
         initialOtherAudioPlaying: Boolean = false,
+        multiWindow: Boolean = false,
     ) {
         val app: Application = RuntimeEnvironment.getApplication()
         val prefs = VoicePrefs(app)
@@ -129,7 +134,11 @@ class WakeControllerTest {
         val otherAudio = FakeOtherAudioMonitor(initialOtherAudioPlaying)
         val created = mutableListOf<FakeWakeRecognizer>()
         val controller: WakeController
-        private val activityController = Robolectric.buildActivity(Activity::class.java)
+        val activityController = if (multiWindow) {
+            Robolectric.buildActivity(MultiWindowActivity::class.java)
+        } else {
+            Robolectric.buildActivity(Activity::class.java)
+        }
 
         init {
             shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -153,7 +162,7 @@ class WakeControllerTest {
         }
 
         fun startForegroundOrNull(): FakeWakeRecognizer? {
-            activityController.create().start()
+            activityController.create().start().resume()
             shadowOf(Looper.getMainLooper()).idle()
             return created.lastOrNull()
         }
@@ -161,12 +170,12 @@ class WakeControllerTest {
         fun startForeground(): FakeWakeRecognizer = checkNotNull(startForegroundOrNull())
 
         fun stopForeground() {
-            activityController.stop()
+            activityController.pause()
             shadowOf(Looper.getMainLooper()).idle()
         }
 
         fun restartForeground() {
-            activityController.start()
+            activityController.resume()
             shadowOf(Looper.getMainLooper()).idle()
         }
 
@@ -718,5 +727,75 @@ class WakeControllerTest {
         assertTrue(h.suppressor.isSuppressed)
         h.advanceMs(1L)
         assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `started without resumed does not arm and pause yields before stop`() {
+        val h = Harness()
+        h.activityController.create().start()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.created.isEmpty())
+        assertFalse(h.suppressor.isSuppressed)
+        assertFalse(h.otherAudio.active)
+
+        h.activityController.resume()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertTrue(h.suppressor.isSuppressed)
+        assertTrue(h.otherAudio.active)
+
+        // Pausing yields immediately without waiting for onStop().
+        h.activityController.pause()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created[0].destroyCount)
+        assertFalse(h.otherAudio.active)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `multi-resume top-resumed loss yields and regain respects active media`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+        assertTrue(h.suppressor.isSuppressed)
+
+        // Another app becomes top-resumed in split-screen/multi-window while Conduit stays resumed.
+        h.controller.onTopResumedChanged(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+        assertFalse(h.otherAudio.active)
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Media starts in the other split-screen app; returning focus to Conduit keeps wake deferred.
+        h.otherAudio.playing = true
+        h.controller.onTopResumedChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertTrue(h.otherAudio.active)
+        assertFalse(h.suppressor.isSuppressed)
+
+        // Media stops while Conduit is top-resumed -> wake re-arms once.
+        h.otherAudio.emit(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertTrue(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `multi-window unfocused resume stays disarmed until top-resumed`() {
+        val h = Harness(multiWindow = true)
+        val rec = h.startForegroundOrNull()
+        assertEquals(null, rec)
+        assertTrue(h.created.isEmpty())
+        assertFalse(h.suppressor.isSuppressed)
+        assertFalse(h.otherAudio.active)
+
+        h.controller.onTopResumedChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+        assertTrue(h.suppressor.isSuppressed)
+        assertTrue(h.otherAudio.active)
     }
 }

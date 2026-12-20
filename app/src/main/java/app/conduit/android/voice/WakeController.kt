@@ -108,11 +108,15 @@ internal fun hasMediaPlayback(configs: List<AudioPlaybackConfiguration>): Boolea
  * Port notes: the recognizer is Android's [SpeechRecognizer] (on the phone when
  * it has an on-device model; iOS insists on that, Android can't always), and
  * its cycle is short, so the loop restarts it as iOS' does every 30 s. Some
- * Android recognizers play a start tone. Matching iOS's default policy, wake
- * defers while other media or game audio plays and resumes when playback stops
- * (no settings override yet). One language: the phone's; iOS' per-script
- * recognizers (`WakeSpeechLocale`) and the CarPlay switch have no counterpart
- * here yet.
+ * Android recognizers play a start tone. Eligibility tracks resumed/top-resumed
+ * activity state so wake yields in split-screen/multi-window when another app
+ * takes focus, and defers while other media or game audio plays (matching iOS's
+ * default policy, with no settings override yet). While Conduit remains the
+ * focused top-resumed window (for example pressing Play on a Bluetooth headset
+ * or hardware media controls), standard Android apps cannot intercept another
+ * app's audio focus request before playback starts. One language: the phone's;
+ * iOS' per-script recognizers (`WakeSpeechLocale`) and the CarPlay switch have
+ * no counterpart here yet.
  * **Not built or run:** see the PR.
  */
 class WakeController internal constructor(
@@ -139,7 +143,8 @@ class WakeController internal constructor(
     /** One value per detection: whether the phrase starts a new conversation. */
     val detections: SharedFlow<Boolean> = _detections.asSharedFlow()
 
-    private var started = 0
+    private var resumed = 0
+    private var topResumed = false
     private var held = 0
     private var monitoringOtherAudio = false
     private var monitorEpoch = 0L
@@ -165,13 +170,30 @@ class WakeController internal constructor(
         get() = held > 0
         set(value) { held = if (value) 1 else 0; refresh() }
 
+    /** Called by foreground activities on Android 10+ when multi-resume focus changes. */
+    fun onTopResumedChanged(isTopResumed: Boolean) {
+        if (topResumed == isTopResumed) return
+        topResumed = isTopResumed
+        refresh()
+    }
+
     init {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) { started++; refresh() }
-            override fun onActivityStopped(activity: Activity) { started = (started - 1).coerceAtLeast(0); refresh() }
+            override fun onActivityResumed(activity: Activity) {
+                resumed++
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !activity.isInMultiWindowMode) {
+                    topResumed = true
+                }
+                refresh()
+            }
+            override fun onActivityPaused(activity: Activity) {
+                resumed = (resumed - 1).coerceAtLeast(0)
+                if (resumed == 0) topResumed = false
+                refresh()
+            }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
@@ -180,7 +202,7 @@ class WakeController internal constructor(
     private fun phrases(): List<String> = prefs.wakePhrases(profile()).filter(WakePhraseMatcher::isUsable)
 
     private fun canListenIgnoringOtherAudio(): Boolean =
-        started > 0 && held == 0 && phrases().isNotEmpty() &&
+        resumed > 0 && topResumed && held == 0 && phrases().isNotEmpty() &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             recognitionAvailable()
 
