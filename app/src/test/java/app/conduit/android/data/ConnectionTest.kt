@@ -519,7 +519,7 @@ class ConnectionTest {
     // --- CHANGE A: chat identity ---
 
     @Test
-    fun `create session calls session create with source desktop and returns ChatIds`() = runBlocking {
+    fun `create session calls session create with source gui and returns ChatIds`() = runBlocking {
         val listener = FakeServer(respond = autoRespond("""{"session_id":"e7d5f071","stored_session_id":"20261201_102828_12a6b6"}"""))
         enqueueWs(listener)
         val conn = connection()
@@ -530,11 +530,11 @@ class ConnectionTest {
         assertEquals(ChatIds(live = "e7d5f071", stored = "20261201_102828_12a6b6"), ids)
         val frame = listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
         val params = frame["params"]!!.jsonObject
-        assertEquals("desktop", params["source"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("gui", params["source"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test
-    fun `create session in a folder sends source desktop on explicit and fallback calls`() = runBlocking {
+    fun `create session in a folder sends source gui on explicit and fallback calls`() = runBlocking {
         val listener = FakeServer { frame ->
             val id = frame["id"] ?: return@FakeServer null
             if (frame["params"]?.jsonObject?.get("cwd_explicit") != null) {
@@ -554,14 +554,14 @@ class ConnectionTest {
         assertEquals("true", creates[0]["cwd_explicit"]?.jsonPrimitive?.contentOrNull)
         assertNull(creates[1]["cwd_explicit"])
         creates.forEach {
-            assertEquals("desktop", it["source"]?.jsonPrimitive?.contentOrNull)
+            assertEquals("gui", it["source"]?.jsonPrimitive?.contentOrNull)
             assertEquals("/srv/app", it["cwd"]?.jsonPrimitive?.contentOrNull)
             assertEquals("work", it["profile"]?.jsonPrimitive?.contentOrNull)
         }
     }
 
     @Test
-    fun `create bot chat sends source desktop with bot chat metadata`() = runBlocking {
+    fun `create bot chat sends source gui with bot chat metadata`() = runBlocking {
         val listener = FakeServer(respond = autoRespond("""{"session_id":"bot-live","stored_session_id":"bot-stored"}"""))
         enqueueWs(listener)
         val conn = connection().also { it.signIn(tokenCreds()) }
@@ -569,7 +569,7 @@ class ConnectionTest {
         assertEquals("bot-stored", conn.createBotChat("mira"))
         val params = listener.jsonFrames
             .first { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }["params"]!!.jsonObject
-        assertEquals("desktop", params["source"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("gui", params["source"]?.jsonPrimitive?.contentOrNull)
         assertEquals("mira", params["profile"]?.jsonPrimitive?.contentOrNull)
         assertEquals(BotMode.CANONICAL_CHAT_TITLE, params["title"]?.jsonPrimitive?.contentOrNull)
         assertEquals(true, params["hidden"]?.jsonPrimitive?.booleanOrNull)
