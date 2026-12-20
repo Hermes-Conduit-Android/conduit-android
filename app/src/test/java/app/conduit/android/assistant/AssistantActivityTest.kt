@@ -3,6 +3,7 @@ package app.conduit.android.assistant
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
+import android.view.WindowManager
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
 import app.conduit.android.net.AuthMode
@@ -65,6 +66,7 @@ class AssistantActivityTest {
         withActivity("token-signed-out") { activity ->
             assertEquals(AssistantGate.SignedOut, activity.gate); assertNull(activity.session); assertNull(activity.errorMessage)
             assertEquals("Private screen text", store.forToken("token-signed-out")?.screen?.text)
+            assertFalse(hasKeepScreenOn(activity))
             activity.closeOverlay(); idle()
             assertNull(store.current()); assertTrue(activity.isFinishing)
         }
@@ -285,5 +287,35 @@ class AssistantActivityTest {
             controller.destroy()
             dictation.release()
         }
+    }
+
+    private fun hasKeepScreenOn(a: AssistantActivity) =
+        a.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+
+    @Test fun keepsScreenOnOnlyWhileReadyAndStarted() {
+        AssistantActivityTestHooks.signedIn = true; AssistantActivityTestHooks.locked = true
+        AssistantActivityTestHooks.appLockEnabled = true; AssistantActivityTestHooks.biometric = { _, _ -> true }
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("token-keep-on")).setup().also { idle() }
+        try {
+            val a = controller.get()
+            assertEquals(AssistantGate.Locked, a.gate); assertFalse(hasKeepScreenOn(a))
+            AssistantActivityTestHooks.locked = false; a.unlock(); idle()
+            assertEquals(AssistantGate.Ready, a.gate); assertTrue(hasKeepScreenOn(a))
+            controller.pause().stop(); idle(); assertFalse(hasKeepScreenOn(a))
+            controller.start().resume(); idle(); assertTrue(hasKeepScreenOn(a))
+            a.closeOverlay(); idle(); assertTrue(a.isFinishing); assertFalse(hasKeepScreenOn(a))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun readyLockScreenOverlayKeepsScreenOnAndClearsOnScreenOff() {
+        allowReady(); AssistantActivityTestHooks.keyguardLocked = true
+        val prefs = AssistantPrefs(app); val prev = prefs.allowOnLockScreen; prefs.allowOnLockScreen = true
+        try {
+            withActivity("token-lock-screen-keep-on") { a ->
+                assertTrue(a.lockScreenMode); assertEquals(AssistantGate.Ready, a.gate); assertTrue(hasKeepScreenOn(a))
+                app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); idle()
+                assertTrue(a.isFinishing); assertFalse(hasKeepScreenOn(a))
+            }
+        } finally { prefs.allowOnLockScreen = prev }
     }
 }

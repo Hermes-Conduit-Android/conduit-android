@@ -750,7 +750,10 @@ assistant conversation does not also post a "Hermes finished responding"
 notification (actionable approval/input waiting alerts that the overlay cannot
 answer are not suppressed locally). Closing the overlay or opening the chat in
 Conduit lifts that hold so progress and completion notifications work normally
-for background turns.
+for background turns. While the overlay is active and ready (voice or keyboard
+mode, including when allowed on the lock screen), it keeps the screen on so the
+display does not dim or sleep automatically; leaving the overlay, closing it,
+or pressing the power button releases that hold.
 
 - **Dictation-first voice loop or keyboard.** Start in voice dictation or with
   the keyboard up. In voice mode, the glowing `LiquidOrb` sits at the bottom
