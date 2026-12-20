@@ -1,18 +1,24 @@
 package app.conduit.android.voice
 
 import android.app.Application
+import android.os.Looper
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
@@ -28,6 +34,13 @@ class VoiceConversationTest {
     }
 
     private fun msg(id: String, role: Role, text: String) = ChatMessage(id = id, role = role, text = text)
+
+    private fun blockingAudioSource(gate: CountDownLatch) = object : ShadowAudioRecord.AudioRecordSource {
+        override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+            gate.await()
+            return 0
+        }
+    }
 
     @Test fun `push to talk during streaming reply stops old turn and next submit waits for busy to clear`() {
         val app = RuntimeEnvironment.getApplication()
@@ -121,6 +134,160 @@ class VoiceConversationTest {
         } finally {
             finishes.forEach { it.cancel() }
             controller.release()
+        }
+    }
+
+    @Test fun `push to talk release before call audio is ready cancels the wait and returns to idle`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = VoicePrefs(app)
+        prefs.pushToTalk = true
+        val chat = FakeChatPort()
+        val gate = CompletableDeferred<Unit>()
+        var awaited = 0
+        var nowMs = 1_000L
+        val controller = VoiceConversationController(
+            context = app,
+            prefs = prefs,
+            backend = { null },
+            chat = chat,
+            preferCommunication = { true },
+            isCallAudioPending = { true },
+            awaitCallAudio = {
+                awaited++
+                gate.await()
+            },
+            now = { nowMs },
+        )
+        try {
+            controller.start()
+            controller.beginPushToTalk()
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, awaited)
+            nowMs += 350L
+
+            controller.endPushToTalk(send = true)
+            assertEquals(VoiceState.Idle, controller.state)
+            assertFalse(controller.isPushToTalkHeld)
+            assertFalse(controller.isListeningReady)
+            assertEquals(0f, controller.level, 0f)
+            assertTrue(chat.sent.isEmpty())
+
+            // The canceled wait completing later must not open the microphone or change state.
+            gate.complete(Unit)
+            ShadowLooper.idleMainLooper()
+            assertEquals(VoiceState.Idle, controller.state)
+            assertTrue(chat.sent.isEmpty())
+        } finally {
+            if (!gate.isCompleted) gate.complete(Unit)
+            controller.release()
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `push to talk release after listener starts finishes and transcribes as before`() {
+        val app = RuntimeEnvironment.getApplication()
+        val feedGate = CountDownLatch(1)
+        ShadowAudioRecord.setSource(blockingAudioSource(feedGate))
+        val prefs = VoicePrefs(app)
+        prefs.pushToTalk = true
+        prefs.voiceMessageEngineChoice = DictationEngine.Hermes
+        val chat = FakeChatPort()
+        val backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = "hello"
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        var nowMs = 1_000L
+        val controller = VoiceConversationController(app, prefs, { backend }, chat, now = { nowMs })
+        try {
+            controller.start()
+            controller.beginPushToTalk()
+            ShadowLooper.idleMainLooper()
+            assertEquals(VoiceState.Listening, controller.state)
+            nowMs += 350L
+
+            controller.endPushToTalk(send = true)
+            assertEquals(VoiceState.Transcribing, controller.state)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(301L))
+
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (chat.sent.isEmpty() && System.currentTimeMillis() < deadline) {
+                ShadowLooper.idleMainLooper()
+                Thread.yield()
+            }
+            assertEquals(listOf("hello"), chat.sent)
+        } finally {
+            ShadowAudioRecord.clearSource()
+            controller.release()
+            feedGate.countDown()
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `rapid push to talk replaces a pending wait without the old gate disrupting the newer attempt`() {
+        val app = RuntimeEnvironment.getApplication()
+        val feedGate = CountDownLatch(1)
+        ShadowAudioRecord.setSource(blockingAudioSource(feedGate))
+        val prefs = VoicePrefs(app)
+        prefs.pushToTalk = true
+        prefs.voiceMessageEngineChoice = DictationEngine.Hermes
+        val chat = FakeChatPort()
+        val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+        var awaited = 0
+        var backendCalls = 0
+        val backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        val controller = VoiceConversationController(
+            context = app,
+            prefs = prefs,
+            backend = {
+                backendCalls++
+                backend
+            },
+            chat = chat,
+            preferCommunication = { true },
+            isCallAudioPending = { true },
+            awaitCallAudio = {
+                awaited++
+                gates[awaited - 1].await()
+            },
+        )
+        try {
+            controller.start()
+            controller.beginPushToTalk()
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, awaited)
+
+            // Tapping away cancels the first wait; a new press starts a fresh one.
+            controller.endPushToTalk(send = false)
+            assertEquals(VoiceState.Idle, controller.state)
+            controller.beginPushToTalk()
+            ShadowLooper.idleMainLooper()
+            assertEquals(2, awaited)
+            assertEquals(VoiceState.Listening, controller.state)
+
+            // The old gate completing must not start or replace the newer wait.
+            gates[0].complete(Unit)
+            ShadowLooper.idleMainLooper()
+            assertEquals(0, backendCalls)
+            assertEquals(VoiceState.Listening, controller.state)
+            assertTrue(controller.isPushToTalkHeld)
+
+            // The newer gate still opens the microphone once.
+            gates[1].complete(Unit)
+            ShadowLooper.idleMainLooper()
+            assertTrue(backendCalls > 0)
+            assertEquals(VoiceState.Listening, controller.state)
+            controller.endPushToTalk(send = false)
+            assertEquals(VoiceState.Idle, controller.state)
+        } finally {
+            gates.forEach { if (!it.isCompleted) it.complete(Unit) }
+            ShadowAudioRecord.clearSource()
+            controller.release()
+            feedGate.countDown()
         }
     }
 

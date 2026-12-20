@@ -7,7 +7,9 @@ import android.media.AudioManager
 import android.telecom.DisconnectCause
 import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.proto.HermesCallRequest
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,14 +102,62 @@ class IncomingCallReliabilityTest {
     }
 
     @Test
-    fun `audio readiness gate times out cleanly if Telecom never reports route`() = runBlocking {
+    fun `audio readiness gate times out cleanly and clears only the timed-out call`() = runBlocking {
         ConduitCallManager.markAudioPending(303)
         try {
             assertFalse(ConduitCallManager.awaitAudioReady(timeoutMs = 50L))
+            assertFalse(ConduitCallManager.isAudioPending())
+
+            // A repeated listen after the timeout returns immediately instead of waiting again.
+            assertTrue(ConduitCallManager.awaitAudioReady(timeoutMs = 50L))
+
+            // A late callback for the timed-out call cannot clear a newer call's gate.
+            ConduitCallManager.markAudioPending(404)
+            ConduitCallManager.markAudioReady(303)
+            assertTrue(ConduitCallManager.isAudioPending())
         } finally {
             ConduitCallManager.clearAudio(303)
+            ConduitCallManager.clearAudio(404)
         }
         assertFalse(ConduitCallManager.isAudioPending())
+    }
+
+    @Test
+    fun `audio readiness wait cancellation leaves the pending call untouched`() = runBlocking {
+        ConduitCallManager.markAudioPending(505)
+        try {
+            val waiter = async(start = CoroutineStart.UNDISPATCHED) {
+                ConduitCallManager.awaitAudioReady(timeoutMs = 5_000L)
+            }
+            waiter.cancelAndJoin()
+            assertTrue(ConduitCallManager.isAudioPending())
+
+            ConduitCallManager.markAudioReady(505)
+            assertFalse(ConduitCallManager.isAudioPending())
+        } finally {
+            ConduitCallManager.clearAudio(505)
+        }
+    }
+
+    @Test
+    fun `superseded audio readiness wait does not clear the newer call`() = runBlocking {
+        ConduitCallManager.markAudioPending(606)
+        try {
+            val waiter = async(start = CoroutineStart.UNDISPATCHED) {
+                ConduitCallManager.awaitAudioReady(timeoutMs = 5_000L)
+            }
+            ConduitCallManager.markAudioPending(707)
+            assertFalse(waiter.await())
+            assertTrue(ConduitCallManager.isAudioPending())
+
+            ConduitCallManager.markAudioReady(606)
+            assertTrue(ConduitCallManager.isAudioPending())
+            ConduitCallManager.markAudioReady(707)
+            assertFalse(ConduitCallManager.isAudioPending())
+        } finally {
+            ConduitCallManager.clearAudio(606)
+            ConduitCallManager.clearAudio(707)
+        }
     }
 
     @Test

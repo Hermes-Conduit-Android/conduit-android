@@ -50,6 +50,7 @@ class VoiceConversationController(
     private val preferCommunication: () -> Boolean = { ConduitCallManager.hasActiveTelecomCall() },
     private val isCallAudioPending: () -> Boolean = { ConduitCallManager.isAudioPending() },
     private val awaitCallAudio: suspend () -> Unit = { ConduitCallManager.awaitAudioReady() },
+    private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener = VoiceListener(context, backend)
@@ -81,6 +82,7 @@ class VoiceConversationController(
 
     private var watcherJob: Job? = null
     private var audioReadyJob: Job? = null
+    private var listenAttempt = 0
     private var turnInFlight = false
     private var silences = 0
 
@@ -115,7 +117,7 @@ class VoiceConversationController(
         // A press while Hermes works waits for the reply (the iOS steer path is not ported).
         if (state == VoiceState.Thinking || state == VoiceState.Transcribing) return
         isPushToTalkHeld = true
-        pressedAt = System.currentTimeMillis()
+        pressedAt = now()
         isMicrophonePaused = false
         watcherJob?.cancel()
         watcherJob = null
@@ -134,15 +136,14 @@ class VoiceConversationController(
         if (!isPushToTalkHeld) return
         isPushToTalkHeld = false
         isListeningReady = false
-        if (send && System.currentTimeMillis() - pressedAt >= MINIMUM_HOLD_MS) {
-            level = 0f
+        level = 0f
+        if (send && now() - pressedAt >= MINIMUM_HOLD_MS && listener.isListening) {
             state = VoiceState.Transcribing
             listener.finishManual()
         } else {
             audioReadyJob?.cancel()
             audioReadyJob = null
             listener.cancel()
-            level = 0f
             state = VoiceState.Idle
         }
     }
@@ -161,13 +162,14 @@ class VoiceConversationController(
         isListeningReady = false
         audioReadyJob?.cancel()
         audioReadyJob = null
+        val attempt = ++listenAttempt
         val engine = prefs.voiceMessageEngine()
         val callAudio = preferCommunication()
         Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine preferCommunication=$callAudio")
         if (isCallAudioPending()) {
             audioReadyJob = scope.launch {
                 awaitCallAudio()
-                if (!isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
+                if (attempt != listenAttempt || !isActive || isMicrophonePaused || state != VoiceState.Listening) return@launch
                 listener.listen(engine, words(), manual = manual, preferCommunication = preferCommunication()) { result ->
                     handle(result, manual = manual)
                 }

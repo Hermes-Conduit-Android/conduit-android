@@ -118,9 +118,7 @@ object ConduitCallManager {
     }
 
     internal fun markAudioReady(callId: Int) {
-        if (audioPendingCallId.value == callId) {
-            audioPendingCallId.value = null
-        }
+        audioPendingCallId.compareAndSet(callId, null)
     }
 
     internal fun clearAudio(callId: Int) {
@@ -157,11 +155,14 @@ object ConduitCallManager {
      * opening the microphone. Returns immediately when no call is pending.
      */
     suspend fun awaitAudioReady(timeoutMs: Long = AUDIO_READY_TIMEOUT_MS): Boolean {
-        if (audioPendingCallId.value == null) return true
+        val pendingCallId = audioPendingCallId.value ?: return true
         return withTimeoutOrNull(timeoutMs) {
-            audioPendingCallId.first { it == null }
-            true
-        } ?: false
+            audioPendingCallId.first { it != pendingCallId }
+            audioPendingCallId.value == null
+        } ?: run {
+            markAudioReady(pendingCallId)
+            false
+        }
     }
 
     private const val AUDIO_READY_TIMEOUT_MS = 1_500L
