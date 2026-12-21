@@ -94,6 +94,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -776,6 +777,20 @@ fun SessionsScreen(
                 openInfoPage == "screen-question" -> {
                     BackHandler { openInfoPage = null }
                     ScreenQuestionSettingsScreen(onBack = { openInfoPage = null })
+                }
+                openInfoPage == "agent-widgets" -> {
+                    BackHandler { openInfoPage = null }
+                    AgentWidgetsScreen(
+                        onBack = { openInfoPage = null },
+                        onOpenWidget = { id ->
+                            openInfoPage = null
+                            app.conduit.android.launch.AgentWidgetOpenBus.set(id)
+                        },
+                        onCreateInChat = {
+                            openInfoPage = null
+                            onNewChat()
+                        },
+                    )
                 }
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
@@ -3202,12 +3217,32 @@ private fun SettingsTab(
 
                 // 5. On this device
                 item(key = "sec-device") {
+                    val widgetCtx = LocalContext.current
+                    val widgetDashId = (widgetCtx.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId()
+                    val widgetRev by app.conduit.android.data.AgentWidgetStore.revision.collectAsStateWithLifecycle()
+                    val widgetCounts = remember(widgetRev, widgetDashId) {
+                        val all = app.conduit.android.data.AgentWidgetStore.all(widgetCtx)
+                            .filter { widgetDashId.isNullOrBlank() || it.dashboardId.equals(widgetDashId, ignoreCase = true) }
+                        all.count { it.appWidgetId != null } to all.size
+                    }
                     ConduitSectionHeader(
                         title = tr("On this device"),
                         horizontalPadding = 0.dp,
                     )
                     ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
+                            SettingsBadgeRow(
+                                title = tr("Agent widgets"),
+                                subtitle = when {
+                                    widgetCounts.first > 0 -> trf("%s active on home screen (%s total)", widgetCounts.first, widgetCounts.second)
+                                    widgetCounts.second > 0 -> trf("%s saved — tap to pin or edit", widgetCounts.second)
+                                    else -> tr("Manage deployed home-screen widgets & games")
+                                },
+                                icon = Icons.Rounded.Widgets,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("agent-widgets") },
+                            )
+                            ConduitHairlineDivider()
                             SettingsBadgeRow(
                                 title = tr("Location"),
                                 subtitle = tr("On-demand locate, maps & precision consent"),

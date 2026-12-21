@@ -25,6 +25,15 @@ object AgentWidgetStore {
     /** Bumps on every change, so open screens and cards can re-read. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
+    @Volatile
+    private var cachedRecords: List<AgentWidgetRecord> = emptyList()
+
+    /** Latest in-memory snapshot of widgets for [dashboardId], readable without a Context (e.g. from ChatViewModel). */
+    fun cachedForDashboard(dashboardId: String?): List<AgentWidgetRecord> {
+        val target = dashboardId?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return cachedRecords.filter { it.dashboardId.equals(target, ignoreCase = true) }
+    }
+
     private val _refreshFinished = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     /** Each requested refresh that ended, by widget id, even if it committed nothing (e.g. the dashboard switched). */
@@ -36,7 +45,7 @@ object AgentWidgetStore {
 
     @Synchronized
     fun all(context: Context): List<AgentWidgetRecord> =
-        AgentWidgetCodec.decodeList(prefs(context).getString(KEY_RECORDS, null))
+        AgentWidgetCodec.decodeList(prefs(context).getString(KEY_RECORDS, null)).also { cachedRecords = it }
 
     @Synchronized
     fun get(context: Context, id: String): AgentWidgetRecord? =
@@ -230,9 +239,13 @@ object AgentWidgetStore {
     }
 
     fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt): String =
-        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
+        confirmKey(appWidgetId, widgetId, blockId, action.prompt, action.confirm)
+
+    fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, prompt: String, confirm: String?): String =
+        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(prompt, confirm)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
+        cachedRecords = records
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
     }

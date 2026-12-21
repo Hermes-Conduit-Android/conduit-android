@@ -26,24 +26,46 @@
         android:textSize="14sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/agent_counter_minus"
+    <FrameLayout
         android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:background="@drawable/widget_button_background"
-        android:gravity="center"
-        android:text="−"
-        android:textColor="@android:color/white"
-        android:textSize="16sp" />
+        android:layout_height="34dp">
 
-    <TextView
-        android:id="@+id/agent_counter_plus"
+        <ImageView
+            android:id="@+id/agent_counter_minus_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+
+        <TextView
+            android:id="@+id/agent_counter_minus"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
+    </FrameLayout>
+
+    <FrameLayout
         android:layout_width="34dp"
         android:layout_height="34dp"
-        android:layout_marginStart="6dp"
-        android:background="@drawable/widget_button_background"
-        android:gravity="center"
-        android:text="+"
-        android:textColor="@android:color/white"
-        android:textSize="16sp" />
+        android:layout_marginStart="6dp">
+
+        <ImageView
+            android:id="@+id/agent_counter_plus_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+
+        <TextView
+            android:id="@+id/agent_counter_plus"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
+    </FrameLayout>
 </LinearLayout>

@@ -313,4 +313,135 @@ class AgentWidgetProviderTest {
             app.conduit.android.ui.refreshStatus(asked, record, true),
         )
     }
+
+    @Test
+    fun richKwgtWidgetRendersAndChecklistAndToggleTapsUpdateState() {
+        val rich = AgentWidgetParse.parse(
+            """{
+              "id": "todo-kwgt",
+              "title": "Daily",
+              "style": {"theme": "clear", "show_header": false, "show_footer": false},
+              "blocks": [
+                {"type": "row", "id": "r1", "blocks": [
+                  {"type": "clock", "id": "clk", "format": "HH:mm"},
+                  {"type": "metric", "id": "wx", "label": "Weather", "value": "71°F", "subvalue": "Sunny"}
+                ]},
+                {"type": "status", "id": "srv", "label": "Proxmox", "detail": "Healthy", "level": "ok"},
+                {"type": "progress", "id": "cpu", "label": "CPU", "value": 45, "max": 100},
+                {"type": "sparkline", "id": "load", "label": "Load", "values": [10, 20, 35, 25]},
+                {"type": "checklist", "id": "todo", "label": "To-Do",
+                 "items": [{"id": "i1", "text": "Buy coffee", "done": false}]},
+                {"type": "toggle", "id": "dnd", "label": "Focus", "checked": false}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, rich, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+
+        val view = inflate(appWidgetId)
+        assertEquals(View.GONE, view.findViewById<TextView>(R.id.widget_agent_title).visibility)
+        val texts = mutableListOf<String>()
+        fun collect(v: View) {
+            if (v is TextView) texts += v.text.toString()
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(view)
+        assertTrue(texts.contains("71°F"))
+        assertTrue(texts.contains("Proxmox"))
+        assertTrue(texts.contains("Buy coffee"))
+        assertTrue(texts.contains("OFF"))
+
+        // Tap checklist item -> toggles done immediately on-device.
+        val checkTap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "todo")
+            putExtra(AgentWidgetProvider.EXTRA_ITEM_ID, "i1")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_CHECK_TOGGLE)
+        }
+        AgentWidgetProvider().onReceive(context, checkTap)
+        assertTrue(AgentWidgetStore.get(context, record.id)!!.state.checklists["todo"]!!.first().done)
+
+        // Tap toggle -> flips to true immediately on-device.
+        val toggleTap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "dnd")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_TOGGLE)
+        }
+        AgentWidgetProvider().onReceive(context, toggleTap)
+        assertTrue(AgentWidgetStore.get(context, record.id)!!.state.toggles["dnd"] == true)
+    }
+
+    @Test
+    fun canvasTapGridAndCustomButtonsRunEventsWithoutOpeningEditor() {
+        val ttt = AgentWidgetParse.parse(
+            """{
+              "id": "ttt",
+              "title": "Tic-Tac-Toe",
+              "style": {"theme": "bw", "show_header": false, "show_footer": false},
+              "vars": {"board": ["","","","","","","","",""], "moves": 0},
+              "events": {
+                "cell": [
+                  {"op": "set_at", "var": "board", "index": "tap_index", "expr": "'X'"},
+                  {"op": "set", "var": "moves", "expr": "moves + 1"}
+                ],
+                "reset": [
+                  {"op": "set", "var": "board", "expr": "['','','','','','','','','']"},
+                  {"op": "set", "var": "moves", "expr": "0"}
+                ]
+              },
+              "blocks": [
+                {"type": "canvas", "id": "grid", "width": 180, "height": 180,
+                 "tap_grid": {"cols": 3, "rows": 3, "event": "cell"},
+                 "shapes": [
+                   {"type": "repeat", "count": "9", "var": "i", "shapes": [
+                     {"type": "text", "x": "(i % 3) * 60 + 30", "y": "floor(i / 3) * 60 + 38", "text": "{{board[i]}}", "align": "center", "size": "24", "bold": true}
+                   ]}
+                 ]},
+                {"type": "button", "id": "reset_btn", "label": "Moves: {{moves}} · Reset", "action": {"kind": "event", "event": "reset"}}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, ttt, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+
+        // Tap center cell (1, 1) -> tap_index = 4 -> sets board[4] = "X" and moves = 1.
+        val cellTap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "grid")
+            putExtra(AgentWidgetProvider.EXTRA_ITEM_ID, "1,1")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_CANVAS_CELL)
+        }
+        AgentWidgetProvider().onReceive(context, cellTap)
+        val afterTap = AgentWidgetStore.get(context, record.id)!!.state
+        val board = afterTap.vars["board"] as kotlinx.serialization.json.JsonArray
+        assertEquals("X", (board[4] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals(1, app.conduit.android.data.AgentWidgetEngine.toInt(afterTap.vars["moves"]!!))
+
+        // Inflating renders the Canvas bitmap and interpolated button label cleanly.
+        val view = inflate(appWidgetId)
+        val texts = mutableListOf<String>()
+        fun collect(v: View) {
+            if (v is TextView) texts += v.text.toString()
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(view)
+        assertTrue(texts.contains("Moves: 1 · Reset"))
+
+        // Tap custom Reset button -> clears board locally.
+        val resetTap = Intent(context, AgentWidgetProvider::class.java).apply {
+            action = AgentWidgetProvider.ACTION_TAP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+            putExtra(AgentWidgetProvider.EXTRA_BLOCK_ID, "reset_btn")
+            putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
+        }
+        AgentWidgetProvider().onReceive(context, resetTap)
+        assertEquals(0, app.conduit.android.data.AgentWidgetEngine.toInt(AgentWidgetStore.get(context, record.id)!!.state.vars["moves"]!!))
+    }
 }

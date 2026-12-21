@@ -1003,7 +1003,13 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        val outbound = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        // Automatic widget spec guidance when asking for or tweaking a home-screen widget.
+        val widgetAnnotated = app.conduit.android.data.AgentWidgetGuidance.middlewareAnnotation(
+            mentioned,
+            existingWidgets = app.conduit.android.data.AgentWidgetStore.cachedForDashboard(dashboardIdProvider()),
+            chatHasWidget = app.conduit.android.data.AgentWidgetGuidance.chatContainsWidget(_source.value.messages),
+        ) ?: mentioned
+        val outbound = reference?.outboundText(widgetAnnotated, allAttachments.isNotEmpty()) ?: widgetAnnotated
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn)
             return

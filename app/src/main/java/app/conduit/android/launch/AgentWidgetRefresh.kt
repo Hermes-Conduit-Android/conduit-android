@@ -6,6 +6,8 @@ import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetRefreshSource
+import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.tr
@@ -25,6 +27,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -34,14 +37,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+data class WidgetPromptResult(val reply: String, val sessionId: String, val reused: Boolean)
+
 /**
- * One-shot prompts for agent-built widgets: a fresh session on the signed-in
- * dashboard, the prompt sent, and the reply read back from the saved
- * transcript (the same route Send to Hermes uses). The session stays in the
- * chat list, titled by the widget, so the user can see what the widget asked.
- *
- * Callers check [AgentWidgetLogic.ownsDashboard] and reserve the call
- * ([AgentWidgetStore.reserveCall]) first; this only talks to the server.
+ * Widget prompt runner: reuses one dedicated Hermes session per widget
+ * (rotating every [AgentWidgetLogic.MAX_SESSION_TURNS] turns) so refreshes
+ * don't clutter the chat list while remaining inspectable.
  */
 object AgentWidgetPrompt {
     private const val CONNECT_TIMEOUT_MS = 15_000L
@@ -49,53 +50,33 @@ object AgentWidgetPrompt {
     private const val POLL_MS = 1_500L
     private const val MAX_REPLY_CHARS = 500
 
-    /** The reply, cut to what a widget block can show; null when the agent didn't answer in time. */
     suspend fun run(
-        app: ConduitApp,
-        prompt: String,
-        profile: String,
-        title: String,
-        dashboardId: String,
-        stillOwned: () -> Boolean,
-    ): String? =
-        runFull(app, prompt, profile, title, dashboardId, stillOwned = stillOwned)?.let { reply ->
-            reply.trim().let { if (it.length <= MAX_REPLY_CHARS) it else it.substring(0, MAX_REPLY_CHARS).trimEnd() }
-        }
+        app: ConduitApp, prompt: String, profile: String, title: String, dashboardId: String, stillOwned: () -> Boolean,
+    ): String? = runFull(app, prompt, profile, title, dashboardId, stillOwned = stillOwned)
+        ?.trim()?.let { if (it.length <= MAX_REPLY_CHARS) it else it.substring(0, MAX_REPLY_CHARS).trimEnd() }
 
-    /**
-     * The whole reply, for the widget page's "Tell the agent what to change"
-     * (it may carry a new spec). Every request is fenced to the socket
-     * generation open on the widget's dashboard, and [stillOwned] is checked
-     * before each one, so a dashboard switch during a wait stops the exchange
-     * instead of continuing on the new one.
-     */
-    suspend fun runFull(
-        app: ConduitApp,
-        prompt: String,
-        profile: String,
-        title: String,
-        dashboardId: String,
-        timeoutMs: Long = REPLY_TIMEOUT_MS,
-        stillOwned: () -> Boolean,
-    ): String? = runFull(
-        app.connection,
-        app.dashboardRegistry.entry(dashboardId)?.baseUrl,
-        prompt,
-        profile,
-        title,
-        timeoutMs,
-        stillOwned,
+    suspend fun runSession(
+        app: ConduitApp, prompt: String, profile: String, title: String, dashboardId: String,
+        reuseSessionId: String? = null, sessionTurns: Int = 0, timeoutMs: Long = REPLY_TIMEOUT_MS, stillOwned: () -> Boolean,
+    ): WidgetPromptResult? = runSessionInternal(
+        app.connection, app.dashboardRegistry.entry(dashboardId)?.baseUrl, prompt, profile, title,
+        reuseSessionId?.takeIf { sessionTurns < AgentWidgetLogic.MAX_SESSION_TURNS }, timeoutMs, stillOwned,
     )
 
+    suspend fun runFull(
+        app: ConduitApp, prompt: String, profile: String, title: String, dashboardId: String,
+        timeoutMs: Long = REPLY_TIMEOUT_MS, stillOwned: () -> Boolean,
+    ): String? = runFull(app.connection, app.dashboardRegistry.entry(dashboardId)?.baseUrl, prompt, profile, title, timeoutMs, stillOwned)
+
     internal suspend fun runFull(
-        connection: Connection,
-        baseUrl: String?,
-        prompt: String,
-        profile: String,
-        title: String,
-        timeoutMs: Long = REPLY_TIMEOUT_MS,
-        stillOwned: () -> Boolean,
-    ): String? {
+        connection: Connection, baseUrl: String?, prompt: String, profile: String, title: String,
+        timeoutMs: Long = REPLY_TIMEOUT_MS, stillOwned: () -> Boolean,
+    ): String? = runSessionInternal(connection, baseUrl, prompt, profile, title, null, timeoutMs, stillOwned)?.reply
+
+    private suspend fun runSessionInternal(
+        connection: Connection, baseUrl: String?, prompt: String, profile: String, title: String,
+        reuseSessionId: String?, timeoutMs: Long, stillOwned: () -> Boolean,
+    ): WidgetPromptResult? {
         if (baseUrl == null) return null
         val activeProfile = connection.savedCredentials()?.profile?.trim()?.ifEmpty { null } ?: "default"
         val scope = profile.trim().takeIf { it.isNotEmpty() && !it.equals(activeProfile, ignoreCase = true) }
@@ -106,48 +87,61 @@ object AgentWidgetPrompt {
         if (!stillOwned()) return null
         val gen = connection.openSocketGeneration(baseUrl) ?: return null
         fun bound() = stillOwned() && connection.openSocketGeneration(baseUrl) == gen
-        val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
-        val live = ids.live?.ifBlank { null } ?: return null
+
+        var live: String? = null
+        var stored: String? = null
+        var reused = false
+        var baseCount = 0
+        var baseLastKey: Pair<String, String>? = null
+        if (!reuseSessionId.isNullOrBlank()) {
+            val resumed = rpcOrNull { connection.resume(reuseSessionId, scope, expectedGeneration = gen) }
+            if (resumed != null && !resumed.running && !resumed.ids.live.isNullOrBlank()) {
+                live = resumed.ids.live
+                stored = resumed.ids.stored.ifBlank { live }
+                reused = true
+                val existing = assistantReplies(connection, stored, profile, baseUrl)
+                baseCount = existing.size
+                baseLastKey = existing.lastOrNull()
+            }
+        }
         if (!bound()) return null
-        rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
+        if (live == null) {
+            val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
+            live = ids.live?.ifBlank { null } ?: return null
+            stored = ids.stored.ifBlank { live }
+            if (!bound()) return null
+            rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
+        }
         if (!bound()) return null
         if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
-        val stored = ids.stored.ifBlank { live }
+        val storedId = stored ?: live
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val reply = latestAssistantReply(connection, stored, profile, baseUrl)
+            val replies = assistantReplies(connection, storedId, profile, baseUrl)
             if (!bound()) return null
-            if (reply != null) return reply
+            val latest = replies.lastOrNull()
+            if (latest != null && (!reused || replies.size > baseCount || latest != baseLastKey)) {
+                return WidgetPromptResult(latest.second, storedId, reused)
+            }
         }
         return null
     }
 
-    private suspend fun latestAssistantReply(
-        connection: Connection,
-        sessionId: String,
-        profile: String,
-        dashboardScope: String,
-    ): String? {
+    private suspend fun assistantReplies(connection: Connection, sessionId: String, profile: String, dashboardScope: String): List<Pair<String, String>> {
         val response = rpcOrNull {
             connection.sessionMessages(
-                sessionId,
-                profile,
+                sessionId, profile,
                 listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
                 dashboardScope = dashboardScope,
             )
-        } ?: return null
-        val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        val messages = Parse.transcript(rows)
-        return messages.lastOrNull { it.role == Role.Assistant && it.text.trim().isNotEmpty() }?.text?.trim()
+        } ?: return emptyList()
+        val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return emptyList()
+        return Parse.transcript(rows).filter { it.role == Role.Assistant && it.text.trim().isNotEmpty() }.map { it.id to it.text.trim() }
     }
 }
 
-/**
- * Runs one RPC, returning null on failure. A timeout from the call itself is a
- * failed call; a timeout that cancelled our caller still propagates.
- */
 internal suspend fun <T> rpcOrNull(block: suspend () -> T): T? = try {
     block()
 } catch (_: TimeoutCancellationException) {
@@ -159,53 +153,29 @@ internal suspend fun <T> rpcOrNull(block: suspend () -> T): T? = try {
     null
 }
 
-/** Resolves every binding of a widget and redraws its placements. */
+/** Resolves widget-level and per-block bindings and redraws widget placements. */
 object AgentWidgetRefresh {
-    private const val MAX_URL_BYTES = 4096L
+    private const val MAX_URL_BYTES = 65_536L
     private const val URL_TIMEOUT_S = 15L
 
-    /**
-     * URL bindings are agent-supplied, so they get their own client: no
-     * Cloudflare Access interceptor (the dashboard's service token must never
-     * ride along), no redirects (a 3xx can't bounce the request elsewhere),
-     * and a hard time limit.
-     */
+    /** Isolated client for agent-supplied URLs: no dashboard auth/Cloudflare headers, no redirects, bounded timeout. */
     private val urlClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .callTimeout(URL_TIMEOUT_S, TimeUnit.SECONDS)
-            .build()
+        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).callTimeout(URL_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
-    /**
-     * Refreshes one widget, or (a periodic sweep, [widgetId] null) every
-     * placed widget whose own interval has passed. Widgets saved on another
-     * dashboard are left alone.
-     */
     suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
         try {
             val now = System.currentTimeMillis()
-            val records = AgentWidgetStore.all(context).filter { record ->
-                if (widgetId != null) record.id == widgetId
-                else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
+            val records = AgentWidgetStore.all(context).filter {
+                if (widgetId != null) it.id == widgetId else it.appWidgetId != null && AgentWidgetLogic.isDue(it.spec, it.state, now)
             }
             for (record in records) {
                 if (!owned(app, record)) continue
                 val result = resolve(context, app, record)
-                // The dashboard may have switched, or the spec been edited, while
-                // we waited on the network: only commit to the record we resolved.
                 if (!owned(app, record)) continue
                 AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
-                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
-                    latest.copy(
-                        state = latest.state.copy(
-                            values = latest.state.values + result.values,
-                            items = latest.state.items + result.items,
-                            error = result.error,
-                            updatedAt = System.currentTimeMillis(),
-                        ),
-                    )
+                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) latest
+                    else latest.copy(state = result.mergeInto(latest.state, System.currentTimeMillis()))
                 }
                 AgentWidgetProvider.refreshRecord(context, record.id)
             }
@@ -217,97 +187,183 @@ object AgentWidgetRefresh {
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
-    private class Resolved {
-        val values = mutableMapOf<String, String>()
-        val items = mutableMapOf<String, List<String>>()
+    internal fun blockBinding(block: AgentWidgetBlock): AgentWidgetBinding? = when (block) {
+        is AgentWidgetBlock.Text -> block.binding
+        is AgentWidgetBlock.Metric -> block.binding
+        is AgentWidgetBlock.ListBlock -> block.binding
+        is AgentWidgetBlock.Checklist -> block.binding
+        is AgentWidgetBlock.Progress -> block.binding
+        is AgentWidgetBlock.Status -> block.binding
+        is AgentWidgetBlock.Sparkline -> block.binding
+        else -> null
+    }
+
+    private class Resolved(initial: AgentWidgetState) {
+        var working = initial
+        private val deltas = mutableListOf<(AgentWidgetState) -> AgentWidgetState>()
+        var sessionId: String? = initial.sessionId
+        var sessionTurns: Int = initial.sessionTurns
         var error: String? = null
 
-        fun put(block: AgentWidgetBlock, text: String) {
-            if (block is AgentWidgetBlock.ListBlock) items[block.id] = AgentWidgetLogic.asItems(text)
-            else values[block.id] = text
+        fun noteSession(r: WidgetPromptResult) {
+            sessionId = r.sessionId
+            sessionTurns = if (r.reused) sessionTurns + 1 else 1
         }
+
+        fun applyDelta(op: (AgentWidgetState) -> AgentWidgetState) {
+            working = op(working)
+            deltas += op
+        }
+
+        fun mergeInto(latest: AgentWidgetState, now: Long): AgentWidgetState =
+            deltas.fold(latest) { acc, op -> op(acc) }.copy(
+                sessionId = sessionId ?: latest.sessionId,
+                sessionTurns = sessionTurns,
+                error = error,
+                updatedAt = now,
+            )
     }
 
     private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
-        val out = Resolved()
-        for (block in record.spec.blocks) {
-            val binding = when (block) {
-                is AgentWidgetBlock.Text -> block.binding
-                is AgentWidgetBlock.ListBlock -> block.binding
-                else -> null
-            } ?: continue
-            if (!owned(app, record)) break // the dashboard switched mid-refresh: no further requests
-            try {
+        val out = Resolved(record.state)
+        val urlCache = mutableMapOf<String, String?>()
+        suspend fun cachedUrl(url: String) = if (url in urlCache) urlCache[url] else fetchUrlBody(url).also { urlCache[url] = it }
+        var sharedJson: JsonElement? = null
+
+        // 1. Optional widget-level refresh source (1 HTTP fetch or 1 agent call updates all blocks).
+        when (val src = record.spec.refresh) {
+            is AgentWidgetRefreshSource.Url -> runSafely(out) {
+                sharedJson = cachedUrl(src.url)?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
+            }
+            is AgentWidgetRefreshSource.Prompt -> if (owned(app, record)) runSafely(out) {
+                if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
+                    out.error = tr("Daily limit reached")
+                } else {
+                    val prompt = AgentWidgetLogic.renderPrompt(src.prompt, record.spec, out.working)
+                    val res = AgentWidgetPrompt.runSession(
+                        app, prompt, record.profile, tr("Widget") + ": " + record.spec.title,
+                        record.dashboardId, out.sessionId, out.sessionTurns,
+                    ) { owned(app, record) }
+                    if (res != null) {
+                        out.noteSession(res)
+                        sharedJson = AgentWidgetLogic.extractJsonObject(res.reply)
+                        out.applyDelta { st ->
+                            AgentWidgetLogic.applyStructuredReply(record.spec, st, res.reply) ?: run {
+                                val first = record.spec.leafBlocks().firstOrNull {
+                                    it is AgentWidgetBlock.Text || it is AgentWidgetBlock.Metric || it is AgentWidgetBlock.ListBlock
+                                }
+                                if (first != null) AgentWidgetLogic.applyBlockValue(first, st, JsonPrimitive(res.reply.take(500))) else st
+                            }
+                        }
+                    }
+                }
+            }
+            null -> Unit
+        }
+
+        // 2. Per-block bindings.
+        for (block in record.spec.leafBlocks()) {
+            val binding = blockBinding(block) ?: continue
+            if (!owned(app, record)) break
+            runSafely(out) {
                 when (binding) {
                     is AgentWidgetBinding.Prompt -> {
                         if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
-                            out.put(block, tr("Daily limit reached"))
-                            continue
+                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(tr("Daily limit reached"))) }
+                        } else {
+                            val prompt = AgentWidgetLogic.renderPrompt(binding.prompt, record.spec, out.working)
+                            val res = AgentWidgetPrompt.runSession(
+                                app, prompt, record.profile, tr("Widget") + ": " + record.spec.title,
+                                record.dashboardId, out.sessionId, out.sessionTurns,
+                            ) { owned(app, record) }
+                            if (res != null) {
+                                out.noteSession(res)
+                                val structured = AgentWidgetLogic.extractJsonObject(res.reply)
+                                    ?: runCatching { Json.parseToJsonElement(res.reply.trim()) as? JsonArray }.getOrNull()
+                                val el = if (structured != null && block !is AgentWidgetBlock.Text && block !is AgentWidgetBlock.ListBlock) structured
+                                else JsonPrimitive(res.reply.take(500))
+                                out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                            }
                         }
-                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title, record.dashboardId) {
-                            owned(app, record)
-                        }?.let { out.put(block, it) }
                     }
-                    is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { out.put(block, it) }
-                    AgentWidgetBinding.Pulse -> pulseValue(app)?.let { out.put(block, it) }
-                    is AgentWidgetBinding.Url -> urlValue(binding.url)?.let { out.put(block, it) }
+                    is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { v ->
+                        out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(v)) }
+                    }
+                    AgentWidgetBinding.Pulse -> pulseValue(app)?.let { v ->
+                        out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(v)) }
+                    }
+                    is AgentWidgetBinding.Url -> cachedUrl(binding.url)?.let { body ->
+                        extractUrlElement(body, binding.jsonPath, binding.format)?.let { el ->
+                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                        }
+                    }
+                    is AgentWidgetBinding.JsonPath -> sharedJson?.let { root ->
+                        AgentWidgetLogic.extractJsonPath(root, binding.path)?.let { found ->
+                            val el = binding.format?.takeIf { it.isNotBlank() }?.let { f ->
+                                AgentWidgetLogic.formatExtracted(found, f)?.let(::JsonPrimitive)
+                            } ?: found
+                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                        }
+                    }
                     AgentWidgetBinding.Local -> Unit
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                out.error = t.message?.take(120) ?: t.javaClass.simpleName
             }
         }
         return out
     }
 
+    private suspend inline fun runSafely(out: Resolved, block: suspend () -> Unit) {
+        try { block() } catch (e: CancellationException) { throw e } catch (t: Throwable) {
+            out.error = t.message?.take(120) ?: t.javaClass.simpleName
+        }
+    }
+
+    private fun extractUrlElement(body: String, jsonPath: String?, format: String?): JsonElement? {
+        val parsed = runCatching { Json.parseToJsonElement(body) }.getOrNull()
+        if (parsed != null && !jsonPath.isNullOrBlank()) {
+            val found = AgentWidgetLogic.extractJsonPath(parsed, jsonPath) ?: return null
+            return if (!format.isNullOrBlank()) AgentWidgetLogic.formatExtracted(found, format)?.let(::JsonPrimitive) else found
+        }
+        val obj = parsed as? JsonObject
+        val text = ((obj?.get("text") as? JsonPrimitive)?.contentOrNull ?: (obj?.get("value") as? JsonPrimitive)?.contentOrNull ?: body)
+            .trim().takeIf { it.isNotEmpty() } ?: return null
+        val out = if (format.isNullOrBlank()) text else if ("{value}" in format) format.replace("{value}", text) else "$text$format"
+        return JsonPrimitive(out)
+    }
+
     private suspend fun cronValue(app: ConduitApp, job: String, profile: String): String? {
         val api = app.connection.cronApi()
-        val jobs = api.jobs(profile)
-        val match = jobs.firstOrNull { it.id == job } ?: jobs.firstOrNull { it.name?.trim().equals(job.trim(), ignoreCase = true) }
-            ?: return null
+        val match = api.jobs(profile).let { jobs ->
+            jobs.firstOrNull { it.id == job } ?: jobs.firstOrNull { it.name?.trim().equals(job.trim(), ignoreCase = true) }
+        } ?: return null
         val run = api.runs(match.id, profile).firstOrNull() ?: return tr("No runs yet")
         val body = run.preview?.trim()?.takeIf { it.isNotEmpty() } ?: run.title?.trim()?.takeIf { it.isNotEmpty() }
         return listOfNotNull(run.timeLabel().takeIf { it.isNotEmpty() }, body).joinToString(" · ")
     }
 
     private suspend fun pulseValue(app: ConduitApp): String? {
-        val page = app.connection.pulseApi().feed(proposals = false, looks = false)
-        val card = page.cards.firstOrNull() ?: return tr("Nothing new")
+        val card = app.connection.pulseApi().feed(proposals = false, looks = false).cards.firstOrNull() ?: return tr("Nothing new")
         return card.title.trim().ifEmpty { card.quote.trim() }.ifEmpty { card.news.trim() }.takeIf { it.isNotEmpty() }
     }
 
-    /** Reads at most [MAX_URL_BYTES] of the body; the call is cancelled with the refresh. */
-    private suspend fun urlValue(url: String): String? {
+    private suspend fun fetchUrlBody(url: String): String? {
         val request = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return null
-        val body = suspendCancellableCoroutine<String?> { cont ->
+        return suspendCancellableCoroutine { cont ->
             val call = urlClient.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resume(null)
-                }
-
+                override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resume(null) }
                 override fun onResponse(call: Call, response: Response) {
                     val text = response.use { r ->
-                        if (!r.isSuccessful) return@use null
-                        runCatching { boundedText(r) }.getOrNull()
+                        if (!r.isSuccessful) null else runCatching {
+                            val src = r.body?.source() ?: return@runCatching ""
+                            src.request(MAX_URL_BYTES)
+                            src.buffer.readUtf8(minOf(src.buffer.size, MAX_URL_BYTES)).trim()
+                        }.getOrNull()
                     }
                     if (cont.isActive) cont.resume(text)
                 }
             })
-        } ?: return null
-        val json = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-        val picked = (json?.get("text") as? JsonPrimitive)?.contentOrNull
-            ?: (json?.get("value") as? JsonPrimitive)?.contentOrNull
-        return (picked ?: body).trim().takeIf { it.isNotEmpty() }
-    }
-
-    private fun boundedText(response: Response): String {
-        val source = response.body?.source() ?: return ""
-        source.request(MAX_URL_BYTES)
-        val buffer = source.buffer
-        return buffer.readUtf8(minOf(buffer.size, MAX_URL_BYTES)).trim()
+        }
     }
 }
