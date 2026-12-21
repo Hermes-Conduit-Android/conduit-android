@@ -3950,7 +3950,7 @@ class ConnectionTest {
                     DirectHostPushWatcher.WAITING_PATH -> {
                         // /waiting reads only profile. An unknown parameter leaves it on default.
                         val row = feeds[url.queryParameter("profile") ?: "default"].orEmpty()
-                        """{"waiting":[],"replies":[$row]}"""
+                        """{"waiting":[],"replies":[$row],"now":4}"""
                     }
                     else -> "{}"
                 }
