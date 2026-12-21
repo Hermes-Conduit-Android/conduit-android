@@ -80,7 +80,7 @@ object MiniAppPrompt {
             val resumedLive = resumed?.ids?.live?.takeIf { !resumed.running && it.isNotBlank() }
             if (resumedLive != null) {
                 val resumedStored = resumed.ids.stored.ifBlank { resumedLive }
-                val before = transcript(connection, resumedStored, scope, baseUrl)
+                val before = transcript(connection, resumedStored, scope, baseUrl, prompt, baseline = null)
                 if (before != null) {
                     live = resumedLive
                     stored = resumedStored
@@ -103,7 +103,7 @@ object MiniAppPrompt {
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val messages = transcript(connection, sessionId, scope, baseUrl) ?: continue
+            val messages = transcript(connection, sessionId, scope, baseUrl, prompt, baseline) ?: continue
             if (!bound()) return null
             replyTo(messages, prompt, baseline)?.let { return MiniAppReply(it, sessionId, reused = baseline != null) }
         }
@@ -120,34 +120,67 @@ object MiniAppPrompt {
      * answer: a timeout is better than someone else's reply.
      */
     internal fun replyTo(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): String? {
-        val asked = prompt.trim()
-        val matches = messages.withIndex().filter { (_, msg) ->
-            msg.role == Role.User && msg.text.trim() == asked && (baseline == null || msg.id !in baseline.ids)
-        }
+        val matches = ownMatches(messages, prompt, baseline)
         if (matches.size != 1) return null
-        val mine = matches.single().index
+        val mine = matches.single()
         return messages.drop(mine + 1)
             .takeWhile { it.role != Role.User }
             .firstOrNull { it.role == Role.Assistant && it.text.isNotBlank() }
             ?.text?.trim()
     }
 
-    /** The chat's latest messages, oldest first, or null if they couldn't be read. */
+    /** Indexes of this call's own user rows: new rows with the prompt's exact text. */
+    private fun ownMatches(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): List<Int> {
+        val asked = prompt.trim()
+        return messages.withIndex().filter { (_, msg) ->
+            msg.role == Role.User && msg.text.trim() == asked && (baseline == null || msg.id !in baseline.ids)
+        }.map { it.index }
+    }
+
+    /** Older page first, then what was already read; duplicate ids (a server that ignored offset) are dropped. */
+    internal fun mergePages(older: List<ChatMessage>, newer: List<ChatMessage>): List<ChatMessage> =
+        (older + newer).distinctBy { it.id }
+
+    /**
+     * The chat's latest messages, oldest first, or null if they couldn't be
+     * read. Pages back a few windows until this call's own message is in the
+     * list, so a tool-heavy turn can't push it out of the latest one.
+     */
     private suspend fun transcript(
         connection: Connection,
         sessionId: String,
         profile: String,
         dashboardScope: String,
+        prompt: String,
+        baseline: Baseline?,
     ): List<ChatMessage>? {
-        val response = rpcOrNull {
-            connection.sessionMessages(
-                sessionId,
-                profile,
-                listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
-                dashboardScope = dashboardScope,
-            )
-        } ?: return null
-        val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        return Parse.transcript(rows)
+        var read = emptyList<ChatMessage>()
+        var offset = 0
+        repeat(MAX_PAGES) { page ->
+            val response = rpcOrNull {
+                connection.sessionMessages(
+                    sessionId,
+                    profile,
+                    listOf(
+                        "limit" to "$PAGE_SIZE",
+                        "offset" to "$offset",
+                        "order" to "latest",
+                        "include_compacted" to "true",
+                        "inline_images" to "false",
+                    ),
+                    dashboardScope = dashboardScope,
+                )
+            }
+            val rows = response?.let { (it["messages"] ?: it["data"] ?: it["_array"]) as? JsonArray }
+            if (rows == null) return if (page == 0) null else read
+            val all = mergePages(Parse.transcript(rows), read)
+            if (ownMatches(all, prompt, baseline).isNotEmpty() || rows.isEmpty() || all.size == read.size) return all
+            read = all
+            offset += rows.size
+        }
+        return read
     }
+
+    private const val PAGE_SIZE = 120
+    private const val MAX_PAGES = 4
 }

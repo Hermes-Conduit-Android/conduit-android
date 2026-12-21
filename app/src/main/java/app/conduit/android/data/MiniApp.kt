@@ -234,17 +234,21 @@ object MiniAppParse {
     internal fun clusterEnd(text: String, start: Int): Int {
         var i = start + Character.charCount(text.codePointAt(start))
         val first = text.codePointAt(start)
+        var prev = first
         if (isRegionalIndicator(first) && i < text.length && isRegionalIndicator(text.codePointAt(i))) {
-            i += Character.charCount(text.codePointAt(i))
+            prev = text.codePointAt(i)
+            i += Character.charCount(prev)
         }
         while (i < text.length) {
             val cp = text.codePointAt(i)
             when {
-                isExtender(cp) -> i += Character.charCount(cp)
+                isExtender(cp) -> { i += Character.charCount(cp); prev = cp }
                 cp == ZWJ && i + 1 < text.length -> {
                     i += 1
-                    i += Character.charCount(text.codePointAt(i))
+                    prev = text.codePointAt(i)
+                    i += Character.charCount(prev)
                 }
+                joinsHangul(prev, cp) -> { i += Character.charCount(cp); prev = cp }
                 else -> break
             }
         }
@@ -254,6 +258,24 @@ object MiniAppParse {
     private const val ZWJ = 0x200D
 
     private fun isRegionalIndicator(cp: Int) = cp in 0x1F1E6..0x1F1FF
+
+    /** Hangul syllable classes for grapheme joining: L, V, T, LV, LVT (UAX #29). */
+    private fun hangulClass(cp: Int): Int = when {
+        cp in 0x1100..0x115F || cp in 0xA960..0xA97C -> 1
+        cp in 0x1160..0x11A7 || cp in 0xD7B0..0xD7C6 -> 2
+        cp in 0x11A8..0x11FF || cp in 0xD7CB..0xD7FB -> 3
+        cp in 0xAC00..0xD7A3 -> if ((cp - 0xAC00) % 28 == 0) 4 else 5
+        else -> 0
+    }
+
+    private fun joinsHangul(prev: Int, next: Int): Boolean = when (hangulClass(prev)) {
+        1 -> hangulClass(next).let { it == 1 || it == 2 || it == 4 || it == 5 }
+        2 -> hangulClass(next).let { it == 2 || it == 3 }
+        3 -> hangulClass(next) == 3
+        4 -> hangulClass(next).let { it == 2 || it == 3 }
+        5 -> hangulClass(next) == 3
+        else -> false
+    }
 
     private fun isExtender(cp: Int): Boolean =
         cp in 0xFE00..0xFE0F || cp in 0x1F3FB..0x1F3FF || cp == 0x20E3 || cp in 0xE0020..0xE007F ||

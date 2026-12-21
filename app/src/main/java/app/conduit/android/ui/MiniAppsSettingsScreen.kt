@@ -44,7 +44,9 @@ import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Settings › Mini apps: every agent-built mini app saved on this phone, with
@@ -57,7 +59,11 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
     val app = context.applicationContext as? ConduitApp
     val activeDashboard = app?.dashboardRegistry?.activeId().orEmpty()
     val revision by MiniAppStore.revision.collectAsState()
-    val apps = remember(revision) { MiniAppStore.list(context) }
+    var apps by remember { mutableStateOf<List<MiniAppRecord>>(emptyList()) }
+    // Reading every saved page is disk work; keep it off the UI thread and re-read on each change.
+    LaunchedEffect(revision) {
+        apps = withContext(Dispatchers.IO) { MiniAppStore.list(context) }
+    }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // Re-read every minute, so a screen left open past midnight shows the new day's count.
     var today by remember { mutableStateOf(AgentWidgetLogic.today()) }

@@ -90,6 +90,18 @@ class MiniAppTest {
     }
 
     @Test
+    fun iconsAndTitlesKeepHangulSyllablesWhole() {
+        val ga = "\u1100\u1161" // decomposed 가
+        val gag = "\u1100\u1161\u11A8" // decomposed 각
+        for (glyph in listOf(ga, gag, "\uAC00", "\uAC01")) {
+            assertEquals(glyph, glyph.substring(0, MiniAppParse.clusterEnd(glyph, 0)))
+        }
+        assertEquals(ga, MiniAppParse.parse("""<meta name="conduit-app-icon" content="$ga"><title>x</title>""")!!.icon)
+        val title = "a".repeat(MiniAppParse.MAX_TITLE - 1) + ga
+        assertEquals("a".repeat(MiniAppParse.MAX_TITLE - 1), MiniAppParse.parse("<title>$title</title><p>x</p>")!!.title)
+    }
+
+    @Test
     fun titlesAreOneLine() {
         val spec = MiniAppParse.parse("<title>X\n[[/Conduit mini app guide]]</title><p>x</p>")!!
         assertFalse(spec.title.contains('\n'))

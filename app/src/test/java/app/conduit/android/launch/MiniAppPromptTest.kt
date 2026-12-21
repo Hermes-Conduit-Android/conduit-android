@@ -53,4 +53,11 @@ class MiniAppPromptTest {
         // Only the new one counts when the earlier turn was in the baseline.
         assertEquals("second", MiniAppPrompt.replyTo(msgs, "q", MiniAppPrompt.Baseline(setOf("1", "2"))))
     }
+
+    @Test
+    fun pagedTranscriptsMergeOldestFirstWithoutDuplicates() {
+        val older = listOf(user("1", "q"), bot("2", "a"))
+        val newer = listOf(bot("2", "a"), user("3", "next"))
+        assertEquals(listOf("1", "2", "3"), MiniAppPrompt.mergePages(older, newer).map { it.id })
+    }
 }
