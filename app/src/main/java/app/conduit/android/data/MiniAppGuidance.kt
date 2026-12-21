@@ -15,6 +15,7 @@ import app.conduit.android.proto.Role
 object MiniAppGuidance {
     internal const val HEADER = "\n\n[[Conduit mini app guide v1, for the agent; hidden from the user]]\n"
     internal const val END = "\n[[/Conduit mini app guide]]"
+    private const val BODY_START = "Conduit (the user's Android app) can turn your reply into a mini app:"
     private const val MAX_LISTED_APPS = 8
 
     /** The apps saved for a dashboard; set by [app.conduit.android.ConduitApp] (no Context in the view model). */
@@ -55,16 +56,16 @@ object MiniAppGuidance {
             (chatHasMiniApp && EDIT_INTENT.containsMatchIn(ownWords))
 
     /**
-     * The user's words without the guide. Only a guide that ends the text
-     * exactly, and is one whole block, is removed, so text that merely
-     * mentions the markers is shown as written.
+     * The user's words without the guide. Only a generated guide that ends the
+     * text exactly, and is one whole block, is removed, so text that merely
+     * mentions the markers (or writes its own marker block) is shown as written.
      */
     fun strippingAnnotation(text: String): String {
         if (!text.endsWith(END)) return text
         val at = text.lastIndexOf(HEADER)
         if (at < 0) return text
         val body = text.substring(at + HEADER.length, text.length - END.length)
-        if (body.contains(END) || body.contains(HEADER)) return text
+        if (!body.startsWith(BODY_START) || body.contains(END) || body.contains(HEADER)) return text
         return text.substring(0, at)
     }
 

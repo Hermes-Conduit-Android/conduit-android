@@ -115,7 +115,7 @@ private fun MiniAppRow(
 ) {
     val context = LocalContext.current
     val icon = remember(record.spec) { MiniAppActivity.icon(record).asImageBitmap() }
-    var confirmRemove by remember(record.id) { mutableStateOf(false) }
+    var confirmRemove by remember(record.id, record.instance) { mutableStateOf(false) }
     // A remove tap needs a second tap within 5 s.
     LaunchedEffect(confirmRemove) {
         if (confirmRemove) {
@@ -152,7 +152,7 @@ private fun MiniAppRow(
                 ConduitAccentButton(
                     label = tr("Open"),
                     modifier = modifier,
-                    onClick = { MiniAppActivity.open(context, record.id) },
+                    onClick = { MiniAppActivity.open(context, record.id, record.instance) },
                 )
             }
             val homeButton: @Composable (Modifier) -> Unit = { modifier ->

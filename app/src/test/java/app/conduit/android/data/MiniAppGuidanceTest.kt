@@ -69,8 +69,11 @@ class MiniAppGuidanceTest {
     fun textThatOnlyLooksLikeTheGuideIsKept() {
         val mentions = "Explain this:" + MiniAppGuidance.HEADER + "Keep this paragraph."
         assertEquals(mentions, MiniAppGuidance.strippingAnnotation(mentions))
-        val twoGuides = "a" + MiniAppGuidance.HEADER + "x" + MiniAppGuidance.END + MiniAppGuidance.HEADER + "y" + MiniAppGuidance.END
-        assertEquals("a" + MiniAppGuidance.HEADER + "x" + MiniAppGuidance.END, MiniAppGuidance.strippingAnnotation(twoGuides))
+        val userBlock = "Explain this:" + MiniAppGuidance.HEADER + "Keep this paragraph." + MiniAppGuidance.END
+        assertEquals(userBlock, MiniAppGuidance.strippingAnnotation(userBlock))
+        val guide = MiniAppGuidance.guide(emptyList())
+        val twoGuides = "a" + guide + guide
+        assertEquals("a" + guide, MiniAppGuidance.strippingAnnotation(twoGuides))
         assertEquals("plain", MiniAppGuidance.strippingAnnotation("plain"))
     }
 

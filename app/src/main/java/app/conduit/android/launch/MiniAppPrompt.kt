@@ -113,17 +113,19 @@ object MiniAppPrompt {
     /**
      * The answer to [prompt] in [messages] (oldest first), or null while there
      * isn't one yet: the first assistant reply after this call's own message
-     * and before the next user message. This call's message is the newest user
-     * message with the prompt's text that isn't in [baseline] (every message
-     * counts in a new chat). Without an identifiable message of its own, there
-     * is no answer: a timeout is better than someone else's reply.
+     * and before the next user message. This call's message is the single new
+     * user message with the prompt's text (every message counts in a new
+     * chat); if more than one new message matches, it's ambiguous and there is
+     * no answer. Without an identifiable message of its own, there is no
+     * answer: a timeout is better than someone else's reply.
      */
     internal fun replyTo(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): String? {
         val asked = prompt.trim()
-        val mine = messages.indexOfLast { msg ->
+        val matches = messages.withIndex().filter { (_, msg) ->
             msg.role == Role.User && msg.text.trim() == asked && (baseline == null || msg.id !in baseline.ids)
         }
-        if (mine < 0) return null
+        if (matches.size != 1) return null
+        val mine = matches.single().index
         return messages.drop(mine + 1)
             .takeWhile { it.role != Role.User }
             .firstOrNull { it.role == Role.Assistant && it.text.isNotBlank() }

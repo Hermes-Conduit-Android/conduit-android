@@ -76,7 +76,9 @@ class MiniAppActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val record = MiniAppStore.get(this, parseLink(intent?.data).orEmpty())
+        val uri = intent?.data
+        val wanted = parseInstance(uri)
+        val record = MiniAppStore.get(this, parseLink(uri).orEmpty())?.takeIf { wanted == null || it.instance == wanted }
         if (record == null) {
             Toast.makeText(this, tr("This app was removed"), Toast.LENGTH_LONG).show()
             finishAndRemoveTask()
@@ -255,7 +257,10 @@ class MiniAppActivity : Activity() {
         private const val SHORTCUT_PREFIX = "mini-app:"
         private const val ICON_PX = 216
 
-        fun link(id: String): Uri = "conduit://$HOST/$id".toUri()
+        fun link(id: String, instance: String? = null): Uri =
+            "conduit://$HOST/$id".toUri().buildUpon()
+                .apply { if (!instance.isNullOrBlank()) appendQueryParameter("instance", instance) }
+                .build()
 
         /** The app id in a `conduit://mini-app/<id>` link; null for anything else. */
         fun parseLink(uri: Uri?): String? {
@@ -263,11 +268,17 @@ class MiniAppActivity : Activity() {
             return uri.pathSegments.singleOrNull()?.takeIf(MiniAppParse::isSafeId)
         }
 
-        fun intent(context: Context, id: String): Intent =
-            Intent(Intent.ACTION_VIEW, link(id), context, MiniAppActivity::class.java)
+        /** The instance a link names, so an icon for a replaced app doesn't open its successor. */
+        fun parseInstance(uri: Uri?): String? {
+            if (parseLink(uri) == null) return null
+            return uri?.getQueryParameter("instance")?.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
+        }
 
-        fun open(context: Context, id: String) {
-            context.startActivity(intent(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun intent(context: Context, id: String, instance: String? = null): Intent =
+            Intent(Intent.ACTION_VIEW, link(id, instance), context, MiniAppActivity::class.java)
+
+        fun open(context: Context, id: String, instance: String? = null) {
+            context.startActivity(intent(context, id, instance).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         fun shortcut(context: Context, record: MiniAppRecord): ShortcutInfoCompat =
@@ -275,7 +286,7 @@ class MiniAppActivity : Activity() {
                 .setShortLabel(record.spec.title.take(25))
                 .setLongLabel(record.spec.title)
                 .setIcon(IconCompat.createWithAdaptiveBitmap(icon(record)))
-                .setIntent(intent(context, record.id))
+                .setIntent(intent(context, record.id, record.instance))
                 .build()
 
         /**

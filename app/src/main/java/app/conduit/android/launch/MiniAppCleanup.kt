@@ -49,7 +49,7 @@ object MiniAppCleanup {
         val leftover = Leftover(id, instance)
         // Record the obligation first, so a crash after the delete still gets cleaned up.
         if (!MiniAppStore.setLeftover(context, leftover, pending = true)) return false
-        if (!MiniAppStore.delete(context, id)) {
+        if (!MiniAppStore.delete(context, id, instance)) {
             MiniAppStore.setLeftover(context, leftover, pending = false)
             return false
         }
@@ -64,8 +64,14 @@ object MiniAppCleanup {
 
     private fun clean(context: Context, leftover: Leftover, onCleaned: (Boolean) -> Unit = {}) {
         val app = context.applicationContext
+        val saved = MiniAppStore.get(app, leftover.id)
+        // The removal never got past recording: the app is still saved as this instance, so keep its data.
+        if (saved?.instance == leftover.instance) {
+            onCleaned(MiniAppStore.setLeftover(app, leftover, pending = false))
+            return
+        }
         // The icon belongs to the id. If the same id was saved again since, the new app owns it: leave it.
-        val shortcutDone = MiniAppStore.get(app, leftover.id) != null || disableShortcut(app, leftover.id)
+        val shortcutDone = saved != null || disableShortcut(app, leftover.id)
         val origin = MiniAppParse.origin(leftover.id, leftover.instance)
         runCatching { WebStorage.getInstance().deleteOrigin(origin) }
         wipeStorage(app, origin) { wiped ->
@@ -128,13 +134,15 @@ object MiniAppCleanup {
     /**
      * Clears synchronous storage at once, then waits for every IndexedDB and
      * Cache Storage deletion and sets `window.__wipe` to "ok" only if all of
-     * them succeeded ("err" if any failed or was blocked).
+     * them succeeded ("err" if any failed or was blocked). IndexedDB that
+     * can't be enumerated counts as a failure, so its data is never left
+     * behind while the cleanup is reported done.
      */
-    private val WIPE_SCRIPT = """
+    internal val WIPE_SCRIPT = """
         (function(){window.__wipe='pending';
         function del(name){return new Promise(function(res,rej){var q=indexedDB.deleteDatabase(name);q.onsuccess=function(){res();};q.onerror=function(){rej();};q.onblocked=function(){rej();};});}
         try{localStorage.clear();sessionStorage.clear();}catch(e){window.__wipe='err';return;}
-        var idb=(window.indexedDB&&indexedDB.databases)?indexedDB.databases().then(function(ds){return Promise.all(ds.map(function(d){return del(d.name);}));}):Promise.resolve();
+        var idb=!window.indexedDB?Promise.resolve():(indexedDB.databases?indexedDB.databases().then(function(ds){return Promise.all(ds.map(function(d){return del(d.name);}));}):Promise.reject());
         var cs=window.caches?caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}):Promise.resolve();
         Promise.all([idb,cs]).then(function(){window.__wipe='ok';},function(){window.__wipe='err';});})()
     """.trimIndent().replace("\n", "")

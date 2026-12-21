@@ -75,7 +75,8 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
             Toast.makeText(context, tr("Couldn't save the app. Try again."), Toast.LENGTH_LONG).show()
             return null
         }
-        if (changed) MiniAppActivity.refreshShortcut(context, record)
+        // Keep an existing home-screen icon pointing at this instance (a profile change makes a new one).
+        MiniAppActivity.refreshShortcut(context, record)
         return record
     }
 
@@ -112,7 +113,7 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
                 }
                 Spacer(Modifier.width(8.dp))
                 MiniAppButton(label = tr("Open"), primary = false, modifier = Modifier.weight(1f)) {
-                    save()?.let { MiniAppActivity.open(context, it.id) }
+                    save()?.let { MiniAppActivity.open(context, it.id, it.instance) }
                     note = null
                 }
             }

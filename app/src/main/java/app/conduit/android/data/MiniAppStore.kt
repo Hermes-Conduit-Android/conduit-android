@@ -94,12 +94,16 @@ object MiniAppStore {
             is Slot.Saved -> slot.record.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) } ?: return null
         }
         val asks = profile.ifBlank { "default" }
+        // Asking another profile is a new grant: the old instance's page loses its data owner,
+        // so it's retired for cleanup before the replacement is written.
+        val retiring = existing?.takeIf { !it.profile.equals(asks, ignoreCase = true) }?.let { Leftover(id, it.instance) }
+        if (retiring != null && !setLeftover(context, retiring, pending = true)) return null
         val record = existing?.let {
             if (it.profile.equals(asks, ignoreCase = true)) {
                 it.copy(spec = spec.copy(id = id))
             } else {
-                // Asking another profile is a new grant: a new instance cuts off any page already
-                // running (and its in-flight call), and the old profile's chat isn't continued.
+                // A new instance cuts off any page already running (and its in-flight call),
+                // and the old profile's chat isn't continued.
                 it.copy(spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(), sessionId = "", sessionTurns = 0)
             }
         }
@@ -107,7 +111,9 @@ object MiniAppStore {
                 id, spec.copy(id = id), dashboardId, asks,
                 createdAt = now, instance = MiniAppParse.newInstance(),
             )
-        return record.takeIf { write(context, it) }
+        val committed = write(context, record)
+        if (!committed && retiring != null) setLeftover(context, retiring, pending = false)
+        return record.takeIf { committed }
     }
 
     /** Every saved app, newest first. */
@@ -138,12 +144,17 @@ object MiniAppStore {
         write(context, MiniAppLogic.noteSession(record, sessionId, reused))
     }
 
-    /** Deletes the app's record. True when it's gone (or was already). */
+    /**
+     * Deletes the app's record, leaving it alone when a different [instance]
+     * has replaced it since. True when it's gone (or was already, or was replaced).
+     */
     @Synchronized
-    fun delete(context: Context, id: String): Boolean {
+    fun delete(context: Context, id: String, instance: String? = null): Boolean {
         if (!MiniAppParse.isSafeId(id)) return false
         val file = file(context, id)
         if (!file.exists()) return true
+        val replaced = instance != null && (slot(context, id) as? Slot.Saved)?.record?.instance?.let { it != instance } == true
+        if (replaced) return true
         val gone = file.delete()
         if (gone) _revision.value++
         return gone

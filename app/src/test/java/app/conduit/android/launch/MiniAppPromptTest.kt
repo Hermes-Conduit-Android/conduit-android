@@ -45,4 +45,12 @@ class MiniAppPromptTest {
     fun withoutItsOwnMessageThereIsNoAnswer() {
         assertNull(MiniAppPrompt.replyTo(listOf(bot("1", "orphan")), "q", baseline = null))
     }
+
+    @Test
+    fun twoNewSubmissionsWithTheSameTextAreAmbiguous() {
+        val msgs = listOf(user("1", "q"), bot("2", "first"), user("3", "q"), bot("4", "second"))
+        assertNull(MiniAppPrompt.replyTo(msgs, "q", MiniAppPrompt.Baseline(emptySet())))
+        // Only the new one counts when the earlier turn was in the baseline.
+        assertEquals("second", MiniAppPrompt.replyTo(msgs, "q", MiniAppPrompt.Baseline(setOf("1", "2"))))
+    }
 }
