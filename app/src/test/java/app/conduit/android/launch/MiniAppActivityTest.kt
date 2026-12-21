@@ -251,4 +251,20 @@ class MiniAppActivityTest {
         val activity = Robolectric.buildActivity(MiniAppActivity::class.java, intent).create().get()
         assertTrue(activity.isFinishing)
     }
+
+    @Test
+    fun savingForAnotherProfileIsANewGrant() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", first.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", first.instance, "s1", reused = false)
+        assertEquals(first.instance, MiniAppStore.createOrUpdate(context, spec, "dash", "ADA")!!.instance)
+        val other = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertNotEquals(first.instance, other.instance)
+        assertEquals("roman", other.profile)
+        assertEquals("", other.sessionId)
+        // The page loaded under the old grant can't spend calls or write its chat back.
+        assertEquals(GONE, MiniAppStore.reserveCall(context, "timer", first.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", first.instance, "s1", reused = true)
+        assertEquals("", MiniAppStore.get(context, "timer")!!.sessionId)
+    }
 }

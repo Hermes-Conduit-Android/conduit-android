@@ -22,7 +22,6 @@ import app.conduit.android.data.tr
 object MiniAppCleanup {
     private const val SHORTCUT_PREFIX = "mini-app:"
     private const val WIPE_TIMEOUT_MS = 10_000L
-    private const val SETTLE_MS = 750L
 
     /**
      * Clears one origin's storage from inside it, calling back with true when
@@ -78,9 +77,8 @@ object MiniAppCleanup {
     /**
      * Loads an empty page at [origin] in a throwaway WebView (same storage as
      * the app's viewer) and clears `localStorage`, `sessionStorage`,
-     * IndexedDB and Cache Storage from inside it. IndexedDB and cache
-     * deletions are asynchronous, so the WebView lingers briefly before it's
-     * destroyed.
+     * IndexedDB and Cache Storage from inside it, succeeding only once every
+     * asynchronous deletion has reported success (polled, up to a timeout).
      */
     @SuppressLint("SetJavaScriptEnabled")
     private fun wipeInWebView(context: Context, origin: String, done: (Boolean) -> Unit) {
@@ -98,16 +96,28 @@ object MiniAppCleanup {
                 main.postDelayed({
                     runCatching { view.destroy() }
                     done(ok)
-                }, if (ok) SETTLE_MS else 0L)
+                }, 0L)
             }
             view.settings.javaScriptEnabled = true
             view.settings.domStorageEnabled = true
             view.settings.allowFileAccess = false
             view.settings.allowContentAccess = false
+            fun poll() {
+                if (finished) return
+                view.evaluateJavascript(POLL_WIPE) { result ->
+                    when (result) {
+                        "\"ok\"" -> finish(true)
+                        "\"pending\"" -> main.postDelayed({ poll() }, POLL_MS)
+                        else -> finish(false)
+                    }
+                }
+            }
+            var started = false
             view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(webView: WebView, url: String?) {
-                    if (finished) return
-                    webView.evaluateJavascript(WIPE_SCRIPT) { result -> finish(result == "\"ok\"") }
+                    if (finished || started) return
+                    started = true
+                    webView.evaluateJavascript(WIPE_SCRIPT) { poll() }
                 }
             }
             view.loadDataWithBaseURL("$origin/", "<!doctype html><title></title>", "text/html", "UTF-8", null)
@@ -115,11 +125,20 @@ object MiniAppCleanup {
         }
     }
 
+    /**
+     * Clears synchronous storage at once, then waits for every IndexedDB and
+     * Cache Storage deletion and sets `window.__wipe` to "ok" only if all of
+     * them succeeded ("err" if any failed or was blocked).
+     */
     private val WIPE_SCRIPT = """
-        (function(){
-        try{localStorage.clear();sessionStorage.clear();}catch(e){return 'err';}
-        try{if(window.indexedDB&&indexedDB.databases){indexedDB.databases().then(function(ds){ds.forEach(function(d){indexedDB.deleteDatabase(d.name);});});}}catch(e){}
-        try{if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}}catch(e){}
-        return 'ok';})()
+        (function(){window.__wipe='pending';
+        function del(name){return new Promise(function(res,rej){var q=indexedDB.deleteDatabase(name);q.onsuccess=function(){res();};q.onerror=function(){rej();};q.onblocked=function(){rej();};});}
+        try{localStorage.clear();sessionStorage.clear();}catch(e){window.__wipe='err';return;}
+        var idb=(window.indexedDB&&indexedDB.databases)?indexedDB.databases().then(function(ds){return Promise.all(ds.map(function(d){return del(d.name);}));}):Promise.resolve();
+        var cs=window.caches?caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}):Promise.resolve();
+        Promise.all([idb,cs]).then(function(){window.__wipe='ok';},function(){window.__wipe='err';});})()
     """.trimIndent().replace("\n", "")
+
+    private const val POLL_WIPE = "window.__wipe"
+    private const val POLL_MS = 200L
 }

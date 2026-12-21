@@ -366,8 +366,7 @@ screen in its own task, so it shows in Recents under its own name.
 The page's own tags describe it: `<title>` (up to 40 characters),
 `conduit-app-id` (lowercase letters, digits and `-`; send the same id again
 to update the app, and the card shows **Use this version**), `conduit-app-icon`
-(an emoji or up to 4 characters drawn on the icon; the title's first letter
-otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
+(one emoji or letter drawn on the icon; the title's first letter otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
 without an id gets one from its content. Pages are capped at 200,000
 characters.
 
@@ -381,13 +380,17 @@ browser, forms can't submit (a `form-action 'none'` policy; `onsubmit`
 handlers still run), and any other top-level navigation reloads the app. `hermes.ask` reaches Conduit through a web message listener that
 Android only exposes to the app's own origin and top frame, so an iframe or
 another page can't call it. Only an agent's chat reply shows the card; the
-same fence in a file preview or the user's own message stays code. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
-run on the dashboard and profile the app was saved on, one at a time, at
+same fence in a file preview, the user's own message or another person's
+bot in a room stays code. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
+run on the dashboard the app was saved on, asking the bot whose chat wrote
+it (saving it from another bot's chat moves it to that bot, as a new
+instance, so a page already open loses its access), one at a time, at
 most 30 per app per day, counted before they are sent. Each app keeps one
 Hermes chat (named after the app) and continues it for 12 calls before
 starting a fresh one, so a busy app adds a few chats to the list rather
-than one per call; a chat is only continued when its latest reply could be
-read first, so an old reply can't come back as a new answer. The icon's
+than one per call. The answer is the reply right after the call's own
+message in that chat, so a late reply to an earlier call, or anything typed
+into the chat, never comes back as the answer. The icon's
 letter or emoji is drawn black or white, whichever reads better on
 `theme-color`. After
 a dashboard switch the app's calls fail until you switch back. The same

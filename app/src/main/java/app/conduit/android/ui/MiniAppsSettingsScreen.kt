@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import app.conduit.android.ui.work.ACCESSIBILITY_FONT_SCALE_THRESHOLD
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetLogic
@@ -146,16 +148,18 @@ private fun MiniAppRow(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+            val openButton: @Composable (Modifier) -> Unit = { modifier ->
                 ConduitAccentButton(
                     label = tr("Open"),
-                    modifier = Modifier.weight(1f),
+                    modifier = modifier,
                     onClick = { MiniAppActivity.open(context, record.id) },
                 )
+            }
+            val homeButton: @Composable (Modifier) -> Unit = { modifier ->
                 ConduitAccentButton(
                     label = tr("Add to home screen"),
                     style = AccentButtonStyle.TONAL,
-                    modifier = Modifier.weight(1f),
+                    modifier = modifier,
                     onClick = {
                         onNotice(
                             if (MiniAppActivity.pin(context, record)) {
@@ -166,6 +170,18 @@ private fun MiniAppRow(
                         )
                     },
                 )
+            }
+            // Side by side normally; stacked at large text sizes so neither label is cut off.
+            if (LocalDensity.current.fontScale >= ACCESSIBILITY_FONT_SCALE_THRESHOLD) {
+                Column(verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                    openButton(Modifier.fillMaxWidth())
+                    homeButton(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                    openButton(Modifier.weight(1f))
+                    homeButton(Modifier.weight(1f))
+                }
             }
             ConduitAccentButton(
                 label = if (confirmRemove) tr("Tap again to remove") else tr("Remove app"),

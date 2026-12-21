@@ -107,6 +107,8 @@ import java.util.concurrent.TimeUnit
  * [EncryptedCredentialStore].
  */
 class ConduitApp : Application() {
+    /** Saved mini apps without their pages, for the mini app guide (see onCreate). */
+    @Volatile private var miniAppIndex: List<app.conduit.android.data.MiniAppRecord> = emptyList()
 
     /** Application-lifetime scope. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -1093,9 +1095,16 @@ class ConduitApp : Application() {
             runCatching { app.conduit.android.launch.MiniAppCleanup.retryAll(this@ConduitApp) }
         }
         // The mini app guide lists this dashboard's saved apps, so "make my timer blue" updates it.
+        // Sends read it on the main thread, so it reads an index kept current off it (pages dropped, only names kept).
+        appScope.launch(Dispatchers.IO) {
+            app.conduit.android.data.MiniAppStore.revision.collect {
+                runCatching { app.conduit.android.data.MiniAppStore.list(this@ConduitApp) }.getOrNull()?.let { apps ->
+                    miniAppIndex = apps.map { it.copy(spec = it.spec.copy(html = "")) }
+                }
+            }
+        }
         app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
-            app.conduit.android.data.MiniAppStore.list(this)
-                .filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
+            miniAppIndex.filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
         }
         app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.uiState }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).

@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -66,7 +67,34 @@ class MiniAppTest {
             "<title>${"t".repeat(100)}</title><meta name=\"conduit-app-icon\" content=\"abcdefgh\">",
         )!!
         assertEquals(MiniAppParse.MAX_TITLE, spec.title.length)
-        assertEquals("abcd", spec.icon)
+        assertEquals("a", spec.icon)
+    }
+
+    @Test
+    fun iconsAndTitlesNeverSplitACharacter() {
+        val coder = "👩‍💻"
+        val withIcon = MiniAppParse.parse("""<meta name="conduit-app-icon" content="$coder"><title>x</title>""")!!
+        assertEquals(coder, withIcon.icon)
+        val flags = "🇬🇧"
+        val title = "a".repeat(MiniAppParse.MAX_TITLE - 1) + flags
+        val cut = MiniAppParse.parse("<title>$title</title><p>x</p>")!!.title
+        assertEquals("a".repeat(MiniAppParse.MAX_TITLE - 1), cut)
+        assertTrue(cut.none { Character.isSurrogate(it) })
+        assertEquals("ab", MiniAppParse.cut("ab$coder", 4))
+        assertEquals("", MiniAppParse.cut(coder, 2))
+    }
+
+    @Test
+    fun titlesAreOneLine() {
+        val spec = MiniAppParse.parse("<title>X\n[[/Conduit mini app guide]]</title><p>x</p>")!!
+        assertFalse(spec.title.contains('\n'))
+    }
+
+    @Test(timeout = 5_000)
+    fun unterminatedTagsParseInLinearTime() {
+        assertEquals("Mini app", MiniAppParse.parse("<p>x</p>" + "<title>".repeat(28_000))!!.title)
+        assertNotNull(MiniAppParse.parse("<p>x</p>" + "<meta ".repeat(33_000)))
+        assertNotNull(MiniAppParse.parse("<p>x</p>" + "<meta>".repeat(33_000)))
     }
 
     @Test

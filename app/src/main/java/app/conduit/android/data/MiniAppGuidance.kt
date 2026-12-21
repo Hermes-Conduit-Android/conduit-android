@@ -77,7 +77,7 @@ object MiniAppGuidance {
             """
             Conduit (the user's Android app) can turn your reply into a mini app: one self-contained HTML page in a ```conduit-app fence. Conduit shows it as a card with "Add to home screen"; pinned, it opens full screen like an installed app. Ignore this guide unless the user wants a small app on their phone.
             - Reply with one short sentence, then exactly one ```conduit-app fence holding a complete page (<!doctype html>…). Max ${MiniAppParse.MAX_HTML} characters. Don't repeat or explain the code.
-            - Tags: <title> (≤${MiniAppParse.MAX_TITLE} chars); <meta name="conduit-app-id" content="lowercase-words"> (always set it; send the whole page again with the same id to update the app, never a diff); optional <meta name="conduit-app-icon" content="🍅"> (an emoji or ≤${MiniAppParse.MAX_ICON} chars) and <meta name="theme-color" content="#rrggbb">.
+            - Tags: <title> (≤${MiniAppParse.MAX_TITLE} chars); <meta name="conduit-app-id" content="lowercase-words"> (always set it; send the whole page again with the same id to update the app, never a diff); optional <meta name="conduit-app-icon" content="🍅"> (one emoji or letter) and <meta name="theme-color" content="#rrggbb">.
             - The page may use inline or CDN scripts, fetch (normal CORS rules) and localStorage/IndexedDB (kept per app). No camera, microphone, location, notifications, popups or navigation; http(s) links open in the browser. Never put API keys or passwords in the page.
             - hermes.ask(prompt) returns a Promise of your reply, from the profile the app was saved on. Max ${MiniAppLogic.DAILY_CALL_CAP} calls per app per day, so call it on a tap, never on load or a timer. Prompts over ${AgentWidgetParse.MAX_PROMPT} chars are cut. An app's calls share a short chat with you, but include all context each call needs. For data, ask for strict JSON and parse it defensively. Guard with `if (window.hermes)`; a rejected Error's message can be shown to the user as-is.
             - Mobile first: a viewport meta tag, tap targets ≥44px, `color-scheme: light dark`.
@@ -86,9 +86,17 @@ object MiniAppGuidance {
         if (apps.isNotEmpty()) {
             append("\nThe user's saved mini apps (reuse an id to update that app):")
             for (app in apps.take(MAX_LISTED_APPS)) {
-                append("\n- id=\"").append(app.id).append("\" title=\"").append(app.spec.title.replace("\"", "'")).append('"')
+                append("\n- id=\"").append(app.id).append("\" title=\"").append(listedTitle(app.spec.title)).append('"')
             }
         }
         append(END)
     }
+
+    /**
+     * A saved title as it's listed in the guide: one line, no quotes and no
+     * square brackets, so it can never close the guide's quote or forge its
+     * `[[...]]` markers.
+     */
+    internal fun listedTitle(title: String): String =
+        title.replace(Regex("""\s+"""), " ").replace('"', '\'').replace('[', '(').replace(']', ')').trim()
 }

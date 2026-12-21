@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import java.security.MessageDigest
+import java.text.BreakIterator
 import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.json.Json
@@ -56,12 +57,13 @@ data class MiniAppRecord(
 object MiniAppParse {
     const val MAX_HTML = 200_000
     const val MAX_TITLE = 40
-    const val MAX_ICON = 4
+    /** UTF-16 units in the longest icon accepted (family and flag emoji run long). */
+    const val MAX_ICON_UNITS = 16
     const val MAX_ID = 40
 
+    private const val MAX_METAS = 64
+    private val WHITESPACE = Regex("""\s+""")
     private val TAG = Regex("""<[a-zA-Z!]""")
-    private val TITLE = Regex("""<title[^>]*>([\s\S]*?)</title>""", RegexOption.IGNORE_CASE)
-    private val META = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE)
     // The lookbehind lets only the first letter of a run start a name, so a long run costs linear time, not quadratic.
     private val ATTR = Regex("""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
     private val HEX_COLOR = Regex("""#[0-9a-fA-F]{6}""")
@@ -71,18 +73,60 @@ object MiniAppParse {
     fun parse(html: String): MiniAppSpec? {
         val page = html.trim()
         if (page.isEmpty() || page.length > MAX_HTML || !TAG.containsMatchIn(page)) return null
-        val metas = META.findAll(page).map { attributes(it.value) }.toList()
+        val metas = metaTags(page).map(::attributes)
         fun meta(name: String) = metas.firstOrNull { it["name"].equals(name, ignoreCase = true) }
             ?.get("content")?.trim()?.takeIf { it.isNotEmpty() }
-        val title = TITLE.find(page)?.groupValues?.get(1)?.let(::decodeEntities)?.trim()?.takeIf { it.isNotEmpty() }
+        val title = titleText(page)?.let(::decodeEntities)?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
         return MiniAppSpec(
             id = meta("conduit-app-id")?.lowercase(Locale.US)?.takeIf(::isSafeId) ?: contentId(page),
             title = cut(title ?: "Mini app", MAX_TITLE),
-            icon = meta("conduit-app-icon")?.let { cut(it, MAX_ICON) },
+            icon = meta("conduit-app-icon")?.let(::icon),
             color = meta("theme-color")?.takeIf { HEX_COLOR.matches(it) }
                 ?.let { (0xFF000000 or it.substring(1).toLong(16)).toInt() },
             html = page,
         )
+    }
+
+    /**
+     * The page's `<meta ...>` tags, in one forward pass: each search starts
+     * where the last tag ended, and an unterminated tag ends the scan, so a
+     * page full of `<meta` without `>` costs linear time, not quadratic.
+     */
+    private fun metaTags(page: String): List<String> {
+        val tags = ArrayList<String>()
+        var from = 0
+        while (tags.size < MAX_METAS) {
+            val start = page.indexOf("<meta", from, ignoreCase = true)
+            if (start < 0) break
+            val next = page.getOrNull(start + 5)
+            if (next != null && (next.isLetterOrDigit() || next == '-')) {
+                from = start + 5
+                continue
+            }
+            val end = page.indexOf('>', start)
+            if (end < 0) break
+            tags += page.substring(start, end + 1)
+            from = end + 1
+        }
+        return tags
+    }
+
+    /** The first `<title>`'s text, found with three forward searches (no backtracking). */
+    private fun titleText(page: String): String? {
+        var from = 0
+        while (true) {
+            val open = page.indexOf("<title", from, ignoreCase = true)
+            if (open < 0) return null
+            val next = page.getOrNull(open + 6)
+            if (next != null && (next.isLetterOrDigit() || next == '-')) {
+                from = open + 6
+                continue
+            }
+            val bodyStart = page.indexOf('>', open)
+            if (bodyStart < 0) return null
+            val close = page.indexOf("</title", bodyStart, ignoreCase = true)
+            return if (close < 0) null else page.substring(bodyStart + 1, close)
+        }
     }
 
     /** Ids name a web origin (`https://<id>.mini-app.invalid`), so they stay a plain hostname label. */
@@ -159,8 +203,29 @@ object MiniAppParse {
     private fun decodeEntities(text: String): String =
         text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
 
-    private fun cut(text: String, max: Int): String =
-        if (text.length <= max) text else text.substring(0, max).trimEnd()
+    /**
+     * At most [max] UTF-16 units of [text], cut only between whole characters
+     * as people see them (grapheme clusters), so an emoji or accented letter
+     * is never split; a first cluster longer than [max] gives an empty string.
+     */
+    internal fun cut(text: String, max: Int): String {
+        if (text.length <= max) return text
+        val clusters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+        var end = 0
+        while (true) {
+            val next = clusters.next()
+            if (next == BreakIterator.DONE || next > max) break
+            end = next
+        }
+        return text.substring(0, end).trimEnd()
+    }
+
+    /** The icon: the first character as people see it (a ZWJ emoji counts as one), if it isn't too long. */
+    private fun icon(text: String): String? {
+        val clusters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+        val end = clusters.next().takeIf { it != BreakIterator.DONE } ?: return null
+        return text.substring(0, end).takeIf { it.length <= MAX_ICON_UNITS && it.isNotBlank() }
+    }
 }
 
 object MiniAppLogic {

@@ -1377,7 +1377,9 @@ private fun RoomMessage(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 selectable = false,
                                 messageKey = "$roomKey:${row.key}",
-                                allowMiniApps = true,
+                                // Only this user's own bots may offer apps; a peer's bot is someone else's agent.
+                                allowMiniApps = member?.isPeer != true,
+                                miniAppProfile = bot?.name ?: member?.profile,
                             )
                         }
                     }

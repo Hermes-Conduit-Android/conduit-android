@@ -257,6 +257,8 @@ fun MarkdownContent(
     messageKey: String? = null,
     /** True only for an agent's chat reply: a ```conduit-app fence becomes a card that can save the app. */
     allowMiniApps: Boolean = false,
+    /** The Hermes profile that wrote the reply; a saved app asks that profile. Null: the active one. */
+    miniAppProfile: String? = null,
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
@@ -284,6 +286,7 @@ fun MarkdownContent(
                     mentionColor = mentionColor,
                     widgetKey = messageKey?.let { "$it:$index" },
                     allowMiniApps = allowMiniApps,
+                    miniAppProfile = miniAppProfile,
                 )
             }
         }
@@ -311,6 +314,7 @@ private fun RenderSegment(
     mentionColor: Color = ConduitColors.Accent,
     widgetKey: String? = null,
     allowMiniApps: Boolean = false,
+    miniAppProfile: String? = null,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -467,22 +471,10 @@ private fun RenderSegment(
             // Only an agent's chat reply may offer to save a mini app; anywhere
             // else (files, release notes, the user's own bubble) the page stays code.
             if (allowMiniApps) {
-                MiniAppCard(seg.spec)
+                MiniAppCard(seg.spec, miniAppProfile)
             } else {
-                RenderSegment(
-                    seg = TextSegment("```${MiniAppSpec.FENCE_LANGUAGE}\n${seg.spec.html}\n```"),
-                    textColor = textColor,
-                    usesAccentSurface = usesAccentSurface,
-                    readPreview = readPreview,
-                    isComplete = isComplete,
-                    imageLoader = imageLoader,
-                    resolvePicture = resolvePicture,
-                    pictureBaseUrl = pictureBaseUrl,
-                    onOpenPicture = onOpenPicture,
-                    compact = compact,
-                    mentionMembers = mentionMembers,
-                    mentionColor = mentionColor,
-                )
+                // Drawn directly, not re-fenced, so a page containing fence markers stays one block.
+                ConduitCodeBlock(seg.spec.html, MiniAppSpec.FENCE_LANGUAGE, usesAccentSurface)
             }
         }
         is PreviewSegment -> {

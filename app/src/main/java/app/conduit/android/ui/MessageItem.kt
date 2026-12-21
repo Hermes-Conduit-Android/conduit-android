@@ -1044,6 +1044,7 @@ private fun AssistantMessage(
                         downloadVideoFile = downloadVideoFile,
                         messageKey = "$widgetScope:${message.id}:prose",
                         allowMiniApps = true,
+                        miniAppProfile = agentProfileName,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1120,6 +1121,7 @@ private fun AssistantMessage(
                                 videoClient = videoClient,
                                 readVideoBytes = readVideoBytes,
                                 downloadVideoFile = downloadVideoFile,
+                                miniAppProfile = agentProfileName,
                             )
                         }
                     }
@@ -1543,6 +1545,7 @@ private fun AssistantCardBoard(
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
+    miniAppProfile: String? = null,
 ) {
     val markdown = board.markdown
     if (board.cards.isEmpty() && markdown != null) {
@@ -1560,6 +1563,7 @@ private fun AssistantCardBoard(
             downloadVideoFile = downloadVideoFile,
             messageKey = widgetKey,
             allowMiniApps = true,
+            miniAppProfile = miniAppProfile,
         )
         return
     }

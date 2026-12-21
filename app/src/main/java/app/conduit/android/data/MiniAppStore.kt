@@ -93,9 +93,18 @@ object MiniAppStore {
             Slot.Unreadable -> return null
             is Slot.Saved -> slot.record.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) } ?: return null
         }
-        val record = existing?.copy(spec = spec.copy(id = id), profile = profile.ifBlank { "default" })
+        val asks = profile.ifBlank { "default" }
+        val record = existing?.let {
+            if (it.profile.equals(asks, ignoreCase = true)) {
+                it.copy(spec = spec.copy(id = id))
+            } else {
+                // Asking another profile is a new grant: a new instance cuts off any page already
+                // running (and its in-flight call), and the old profile's chat isn't continued.
+                it.copy(spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(), sessionId = "", sessionTurns = 0)
+            }
+        }
             ?: MiniAppRecord(
-                id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" },
+                id, spec.copy(id = id), dashboardId, asks,
                 createdAt = now, instance = MiniAppParse.newInstance(),
             )
         return record.takeIf { write(context, it) }

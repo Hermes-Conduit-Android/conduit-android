@@ -7,25 +7,42 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MiniAppPromptTest {
-    private fun reply(id: String, text: String) = ChatMessage(id = id, role = Role.Assistant, text = text)
+    private fun user(id: String, text: String) = ChatMessage(id = id, role = Role.User, text = text)
+    private fun bot(id: String, text: String) = ChatMessage(id = id, role = Role.Assistant, text = text)
 
     @Test
-    fun aNewChatTakesItsFirstReply() {
-        assertNull(MiniAppPrompt.freshReply(emptyList(), baseline = null))
-        assertEquals("hi", MiniAppPrompt.freshReply(listOf(reply("a", " hi ")), baseline = null))
+    fun aNewChatTakesTheReplyToItsMessage() {
+        assertNull(MiniAppPrompt.replyTo(emptyList(), "q", baseline = null))
+        assertNull(MiniAppPrompt.replyTo(listOf(user("1", "q")), "q", baseline = null))
+        assertEquals("hi", MiniAppPrompt.replyTo(listOf(user("1", " q "), bot("2", " hi ")), "q", baseline = null))
     }
 
     @Test
-    fun aContinuedChatWaitsForAReplyNewerThanTheBaseline() {
-        val before = listOf(reply("a", "old answer"))
-        val baseline = MiniAppPrompt.Baseline(count = 1, lastId = "a")
-        assertNull(MiniAppPrompt.freshReply(before, baseline))
-        assertEquals("new answer", MiniAppPrompt.freshReply(before + reply("b", "new answer"), baseline))
+    fun aContinuedChatIgnoresEverythingFromBefore() {
+        val before = listOf(user("1", "q"), bot("2", "old answer"))
+        val baseline = MiniAppPrompt.Baseline(before.map { it.id }.toSet())
+        assertNull(MiniAppPrompt.replyTo(before, "q", baseline))
+        assertNull(MiniAppPrompt.replyTo(before + user("3", "q"), "q", baseline))
+        assertEquals("new answer", MiniAppPrompt.replyTo(before + user("3", "q") + bot("4", "new answer"), "q", baseline))
     }
 
     @Test
-    fun aContinuedChatWithNoEarlierReplyTakesAny() {
-        val baseline = MiniAppPrompt.Baseline(count = 0, lastId = null)
-        assertEquals("first", MiniAppPrompt.freshReply(listOf(reply("a", "first")), baseline))
+    fun aLateReplyToATimedOutCallIsNotTheAnswer() {
+        // "first" timed out; its reply landed before this call's message, so it never counts.
+        val msgs = listOf(user("1", "first"), bot("2", "late"), user("3", "second"))
+        assertNull(MiniAppPrompt.replyTo(msgs, "second", MiniAppPrompt.Baseline(setOf("1"))))
+        assertEquals("ok", MiniAppPrompt.replyTo(msgs + bot("4", "ok"), "second", MiniAppPrompt.Baseline(setOf("1"))))
+    }
+
+    @Test
+    fun anotherTurnTypedIntoTheChatIsNeverReturned() {
+        val baseline = MiniAppPrompt.Baseline(emptySet())
+        val msgs = listOf(user("1", "app q"), user("2", "typed in Conduit"), bot("3", "reply to typed"))
+        assertNull(MiniAppPrompt.replyTo(msgs, "app q", baseline))
+    }
+
+    @Test
+    fun withoutItsOwnMessageThereIsNoAnswer() {
+        assertNull(MiniAppPrompt.replyTo(listOf(bot("1", "orphan")), "q", baseline = null))
     }
 }

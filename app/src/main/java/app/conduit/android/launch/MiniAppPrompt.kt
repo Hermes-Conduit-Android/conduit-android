@@ -22,18 +22,22 @@ data class MiniAppReply(val text: String, val sessionId: String, val reused: Boo
  * [MiniAppLogic.MAX_SESSION_TURNS] calls, so an app used 30 times a day adds
  * a few chats to the list instead of 30.
  *
- * Continuing a chat needs to know which reply is new. The baseline (the
- * chat's latest reply before sending) must be read successfully first: if it
- * can't be, the call starts a new chat instead of risking the old reply
- * coming back as the answer.
+ * The answer is the assistant reply that directly follows this call's own
+ * message in the chat: the newest user message with the prompt's text that
+ * wasn't there before sending ([Baseline]). A reply from another turn (a late
+ * answer to a call that timed out, or something typed into the chat in
+ * Conduit) is never returned for it. The baseline must be read successfully
+ * before a chat is continued; if it can't be, the call starts a new chat.
+ * Every session call names the app's saved profile explicitly, so switching
+ * profiles mid-call can't move it to another bot.
  */
 object MiniAppPrompt {
     private const val CONNECT_TIMEOUT_MS = 15_000L
     private const val REPLY_TIMEOUT_MS = 90_000L
     private const val POLL_MS = 1_500L
 
-    /** The chat's assistant replies before the call: how many, and the newest one's id. */
-    internal data class Baseline(val count: Int, val lastId: String?)
+    /** The ids of the chat's messages before the call; anything else is new. */
+    internal data class Baseline(val ids: Set<String>)
 
     suspend fun ask(app: ConduitApp, record: MiniAppRecord, prompt: String, stillOwned: () -> Boolean): MiniAppReply? =
         run(
@@ -57,8 +61,8 @@ object MiniAppPrompt {
         stillOwned: () -> Boolean,
     ): MiniAppReply? {
         if (baseUrl == null) return null
-        val activeProfile = connection.savedCredentials()?.profile?.trim()?.ifEmpty { null } ?: "default"
-        val scope = profile.trim().takeIf { it.isNotEmpty() && !it.equals(activeProfile, ignoreCase = true) }
+        // Always explicit ("default" included), so a profile switch during the call can't redirect it.
+        val scope = profile.trim().ifEmpty { "default" }
         if (connection.state.value != SocketState.Open) {
             connection.foregrounded()
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connection.state.first { it == SocketState.Open } } ?: return null
@@ -76,11 +80,11 @@ object MiniAppPrompt {
             val resumedLive = resumed?.ids?.live?.takeIf { !resumed.running && it.isNotBlank() }
             if (resumedLive != null) {
                 val resumedStored = resumed.ids.stored.ifBlank { resumedLive }
-                val replies = assistantReplies(connection, resumedStored, profile, baseUrl)
-                if (replies != null) {
+                val before = transcript(connection, resumedStored, scope, baseUrl)
+                if (before != null) {
                     live = resumedLive
                     stored = resumedStored
-                    baseline = Baseline(replies.size, replies.lastOrNull()?.id)
+                    baseline = Baseline(before.map { it.id }.toSet())
                 }
             }
         }
@@ -99,25 +103,35 @@ object MiniAppPrompt {
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val replies = assistantReplies(connection, sessionId, profile, baseUrl) ?: continue
+            val messages = transcript(connection, sessionId, scope, baseUrl) ?: continue
             if (!bound()) return null
-            freshReply(replies, baseline)?.let { return MiniAppReply(it, sessionId, reused = baseline != null) }
+            replyTo(messages, prompt, baseline)?.let { return MiniAppReply(it, sessionId, reused = baseline != null) }
         }
         return null
     }
 
     /**
-     * The reply to this call among [replies] (oldest first), or null while
-     * there isn't one yet. In a new chat ([baseline] null) any reply is; in a
-     * continued chat only one newer than the baseline is.
+     * The answer to [prompt] in [messages] (oldest first), or null while there
+     * isn't one yet: the first assistant reply after this call's own message
+     * and before the next user message. This call's message is the newest user
+     * message with the prompt's text that isn't in [baseline] (every message
+     * counts in a new chat). Without an identifiable message of its own, there
+     * is no answer: a timeout is better than someone else's reply.
      */
-    internal fun freshReply(replies: List<ChatMessage>, baseline: Baseline?): String? {
-        val latest = replies.lastOrNull() ?: return null
-        if (baseline != null && latest.id == baseline.lastId) return null
-        return latest.text.trim()
+    internal fun replyTo(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): String? {
+        val asked = prompt.trim()
+        val mine = messages.indexOfLast { msg ->
+            msg.role == Role.User && msg.text.trim() == asked && (baseline == null || msg.id !in baseline.ids)
+        }
+        if (mine < 0) return null
+        return messages.drop(mine + 1)
+            .takeWhile { it.role != Role.User }
+            .firstOrNull { it.role == Role.Assistant && it.text.isNotBlank() }
+            ?.text?.trim()
     }
 
-    private suspend fun assistantReplies(
+    /** The chat's latest messages, oldest first, or null if they couldn't be read. */
+    private suspend fun transcript(
         connection: Connection,
         sessionId: String,
         profile: String,
@@ -132,6 +146,6 @@ object MiniAppPrompt {
             )
         } ?: return null
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        return Parse.transcript(rows).filter { it.role == Role.Assistant && it.text.trim().isNotEmpty() }
+        return Parse.transcript(rows)
     }
 }
