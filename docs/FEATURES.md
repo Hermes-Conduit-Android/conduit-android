@@ -900,7 +900,9 @@ listening uses segmented speech sessions (`SpeechRecognizerProfile.Wake`,
 25 s) and holds earcon suppression until wake listening stops, proactively
 ending each segment just before expiry so restart chimes stay muted.
 Matching iOS's default policy, wake listening waits while other media or
-game audio is playing and resumes when playback stops (with no settings
+game audio is playing and while Read Aloud is reading (pausing before
+speech starts so the stop chime finishes unmuted without changing your
+own mute state), then resumes when playback ends (with no settings
 override yet). Wake listening also yields when Conduit loses foreground
 focus (activity pause, or losing top-resumed status in Android 10+
 split-screen/multi-window). While Conduit remains the focused foreground

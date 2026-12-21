@@ -146,6 +146,8 @@ class WakeController internal constructor(
     private var resumed = 0
     private var topResumed = false
     private var held = 0
+    private var readAloudHeld = false
+    private var readAloudReady: (() -> Unit)? = null
     private var monitoringOtherAudio = false
     private var monitorEpoch = 0L
     private var lastMediaPlaying: Boolean? = null
@@ -163,6 +165,7 @@ class WakeController internal constructor(
     private val restoreAudioRunnable = Runnable {
         restorePending = false
         restoreNow()
+        fireReadAloudReady()
     }
 
     /** Set while a voice conversation (or a dictation) holds the microphone. */
@@ -202,22 +205,52 @@ class WakeController internal constructor(
     private fun phrases(): List<String> = prefs.wakePhrases(profile()).filter(WakePhraseMatcher::isUsable)
 
     private fun canListenIgnoringOtherAudio(): Boolean =
-        resumed > 0 && topResumed && held == 0 && phrases().isNotEmpty() &&
+        resumed > 0 && topResumed && held == 0 && !readAloudHeld && phrases().isNotEmpty() &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             recognitionAvailable()
 
     private fun shouldListen(): Boolean =
         canListenIgnoringOtherAudio() && !otherAudio.isPlaying()
 
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == handler.looper) block() else handler.post(block)
+    }
+
+    private fun fireReadAloudReady() {
+        val ready = readAloudReady ?: return
+        readAloudReady = null
+        ready()
+    }
+
+    private fun stopForIneligible() {
+        monitorEpoch++
+        monitoringOtherAudio = false
+        lastMediaPlaying = null
+        otherAudio.stop()
+        if (recognizer != null || restartRunnable != null || !restorePending) end()
+    }
+
+    /** Pauses wake listening for Read Aloud and invokes [onReady] after any stop-chime tail ends. */
+    fun pauseForReadAloud(onReady: () -> Unit) = onMain {
+        readAloudHeld = true
+        readAloudReady = onReady
+        stopForIneligible()
+        if (!restorePending) fireReadAloudReady()
+    }
+
+    /** Releases the Read Aloud pause so wake listening resumes if still eligible. */
+    fun resumeFromReadAloud() = onMain {
+        if (!readAloudHeld && readAloudReady == null) return@onMain
+        readAloudHeld = false
+        readAloudReady = null
+        refresh()
+    }
+
     /** Starts or stops listening to match what should be happening now. */
     fun refresh() {
         handler.post {
             if (!canListenIgnoringOtherAudio()) {
-                monitorEpoch++
-                monitoringOtherAudio = false
-                lastMediaPlaying = null
-                otherAudio.stop()
-                if (recognizer != null || restartRunnable != null || !restorePending) end()
+                stopForIneligible()
                 return@post
             }
             if (!monitoringOtherAudio) {

@@ -798,4 +798,96 @@ class WakeControllerTest {
         assertTrue(h.suppressor.isSuppressed)
         assertTrue(h.otherAudio.active)
     }
+
+    @Test
+    fun `pauseForReadAloud waits for stop chime tail before firing and preserves user mute`() {
+        val h = Harness()
+        val userMutedStream = android.media.AudioManager.STREAM_NOTIFICATION
+        h.audio.muted += userMutedStream
+        val rec = h.startForeground()
+        rec.listener!!.onReadyForSpeech(null)
+        assertTrue(h.suppressor.isSuppressed)
+        assertTrue(android.media.AudioManager.STREAM_MUSIC in h.audio.muted)
+
+        var ready = false
+        var mutedOnReady = true
+        h.controller.pauseForReadAloud {
+            ready = true
+            mutedOnReady = h.suppressor.isSuppressed
+            h.audio.events += "readAloudStart"
+        }
+
+        // Wake stopped immediately, but onReady waits for the 600 ms stop-chime tail.
+        assertEquals(1, rec.destroyCount)
+        assertFalse(h.otherAudio.active)
+        assertFalse(ready)
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 1L)
+        assertFalse(ready)
+        assertTrue(h.suppressor.isSuppressed)
+
+        h.advanceMs(1L)
+        assertTrue(ready)
+        assertFalse(mutedOnReady)
+        assertTrue(userMutedStream in h.audio.muted)
+        assertFalse(android.media.AudioManager.STREAM_MUSIC in h.audio.muted)
+        assertTrue(h.audio.events.indexOf("unmute") < h.audio.events.indexOf("readAloudStart"))
+
+        // Wake stays paused even on refresh until Read Aloud releases it.
+        h.controller.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, h.created.size)
+
+        h.controller.resumeFromReadAloud()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+        assertTrue(h.suppressor.isSuppressed)
+        assertTrue(h.otherAudio.active)
+    }
+
+    @Test
+    fun `pauseForReadAloud fires immediately when wake is idle and reuses remaining tail`() {
+        val h = Harness()
+        var immediateReady = false
+        h.controller.pauseForReadAloud { immediateReady = true }
+        assertTrue(immediateReady)
+        h.controller.resumeFromReadAloud()
+
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+        h.otherAudio.emit(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.destroyCount)
+
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS - 200L)
+        var tailReady = false
+        h.controller.pauseForReadAloud { tailReady = true }
+        assertFalse(tailReady)
+        h.advanceMs(199L)
+        assertFalse(tailReady)
+        h.advanceMs(1L)
+        assertTrue(tailReady)
+        assertFalse(h.suppressor.isSuppressed)
+    }
+
+    @Test
+    fun `resumeFromReadAloud during stop chime tail cancels callback and resumes wake`() {
+        val h = Harness()
+        val first = h.startForeground()
+        first.listener!!.onReadyForSpeech(null)
+
+        var ready = false
+        h.controller.pauseForReadAloud { ready = true }
+        assertEquals(1, first.destroyCount)
+
+        h.advanceMs(100L)
+        h.controller.resumeFromReadAloud()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, h.created.size)
+
+        h.advanceMs(WakeController.CHIME_TAIL_MILLIS)
+        assertFalse(ready)
+        assertTrue(h.suppressor.isSuppressed)
+    }
 }

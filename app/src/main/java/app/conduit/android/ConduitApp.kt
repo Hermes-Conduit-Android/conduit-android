@@ -512,8 +512,10 @@ class ConduitApp : Application() {
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
-        readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
+        readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
+        readAloud.pauseWake = wake::pauseForReadAloud
+        readAloud.resumeWake = wake::resumeFromReadAloud
         appUpdater = app.conduit.android.update.AppUpdateController(
             context = this,
             scope = appScope,
