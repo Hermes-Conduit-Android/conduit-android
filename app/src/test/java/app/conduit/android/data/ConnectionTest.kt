@@ -12,6 +12,10 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.DashboardRequest
+import app.conduit.android.push.DirectHostPushWatcher
+import app.conduit.android.push.DirectPollMemory
+import app.conduit.android.push.InMemoryPushStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -3934,6 +3938,51 @@ class ConnectionTest {
     }
 
     @Test
+    fun `Direct polls the waiting feed for each bot on a cold wake`() = runBlocking {
+        store.save(tokenCreds())
+        val conn = connection()
+        val feeds = mutableMapOf<String, String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val body = when (url.encodedPath) {
+                    "/api/plugins/conduit_push/capabilities" -> """{"ok":true,"capabilities":["dashboard-profiles"]}"""
+                    DirectHostPushWatcher.WAITING_PATH -> {
+                        // /waiting reads only profile. An unknown parameter leaves it on default.
+                        val row = feeds[url.queryParameter("profile") ?: "default"].orEmpty()
+                        """{"waiting":[],"replies":[$row],"now":4}"""
+                    }
+                    else -> "{}"
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+        val alerts = mutableListOf<Pair<String?, String?>>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { method, path, profile, query, body ->
+                conn.dashboardPluginRequest(method, path, profile, query, body)
+            },
+            activeProfile = { "default" },
+            ringProfiles = { listOf("default", "b") },
+            isSignedIn = { true },
+            ensureCapabilities = { conn.refreshPluginCapabilities() },
+            memory = DirectPollMemory(InMemoryPushStore()),
+            readReplyCursor = { 1.0 },
+            onAlert = { alerts += it.profile to it.sessionId },
+        )
+
+        feeds["default"] = """{"id":"a","session_id":"chat-a","at":2}"""
+        watcher.pollOnce()
+        assertTrue(conn.usesConduitProfileParam)
+        assertEquals(listOf("default" to "chat-a"), alerts)
+
+        feeds["b"] = """{"id":"b","session_id":"chat-b","at":3}"""
+        watcher.pollOnce()
+        watcher.pollOnce()
+        assertEquals(listOf("default" to "chat-a", "b" to "chat-b"), alerts)
+    }
+
+    @Test
     fun `refreshPluginCapabilities updates on locked cold wake and dashboardPluginRequest honors dashboard-profiles`() = runBlocking {
         // Saved credentials on disk without resumeSaved (e.g. cold background wake while biometric-locked).
         store.save(tokenCreds())
@@ -3942,6 +3991,7 @@ class ConnectionTest {
         server.enqueue(MockResponse().setBody("""{"waiting":[]}"""))
         server.enqueue(MockResponse().setBody("""{"waiting":[]}"""))
         server.enqueue(MockResponse().setBody("""{"sessions":[]}"""))
+        server.enqueue(MockResponse().setBody("{}"))
 
         val caps = conn.refreshPluginCapabilities()
         assertTrue(caps.usesConduitProfileParam)
@@ -3950,11 +4000,13 @@ class ConnectionTest {
         conn.dashboardPluginRequest("GET", "/api/plugins/conduit_push/waiting", "chloe-fitness")
         conn.dashboardPluginRequest("GET", "/api/plugins/conduit_push/waiting", "default")
         conn.dashboardPluginRequest("GET", "/api/profiles/sessions", "chloe-fitness")
+        conn.dashboardPluginRequest("GET", DirectHostPushWatcher.WORKSTREAMS_PATH, "b")
 
         assertEquals("/api/plugins/conduit_push/capabilities", server.takeRequest().path)
-        assertEquals("/api/plugins/conduit_push/waiting?conduit_profile=chloe-fitness", server.takeRequest().path)
+        assertEquals("/api/plugins/conduit_push/waiting?profile=chloe-fitness", server.takeRequest().path)
         assertEquals("/api/plugins/conduit_push/waiting", server.takeRequest().path)
         assertEquals("/api/profiles/sessions?profile=chloe-fitness", server.takeRequest().path)
+        assertEquals("/api/plugins/conduit_push/workstreams?conduit_profile=b", server.takeRequest().path)
 
         // After signOut, refreshPluginCapabilities is a no-op and clears capabilities.
         conn.signOut()
