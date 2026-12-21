@@ -17,9 +17,10 @@ class ReadAloudControllerTest {
     private class RecordingStream(
         private val appended: MutableList<String>,
         private val finishes: MutableList<Boolean>,
+        private val onFinish: suspend () -> Boolean = { true },
     ) : VoiceSpeechStream {
         override suspend fun append(text: String) { appended += text }
-        override suspend fun finish(): Boolean { finishes += true; return true }
+        override suspend fun finish(): Boolean { finishes += true; return onFinish() }
         override fun cancel() {}
     }
 
@@ -27,6 +28,8 @@ class ReadAloudControllerTest {
         app: Application,
         appended: MutableList<String>,
         finishes: MutableList<Boolean>,
+        onFinish: suspend () -> Boolean = { true },
+        onResetFallback: () -> Unit = {},
     ): ReadAloudController {
         val prefs = VoicePrefs(app)
         prefs.readRepliesAloud = true
@@ -35,6 +38,7 @@ class ReadAloudControllerTest {
             object : VoiceBackend {
                 override suspend fun transcribe(dataUrl: String) = ""
                 override suspend fun speak(text: String) = byteArrayOf()
+                override fun resetSpeechFallback() = onResetFallback()
                 override suspend fun openSpeechStream(
                     output: VoiceSpeechOutput,
                     fallsBackToOnDevice: Boolean,
@@ -44,7 +48,7 @@ class ReadAloudControllerTest {
                     openOnDevice: () -> VoiceSpeechStream,
                     hasStartedPlayback: (() -> Boolean)?,
                     onDiscardPendingAudio: () -> Boolean,
-                ) = RecordingStream(appended, finishes)
+                ) = RecordingStream(appended, finishes, onFinish)
             }
         }
     }
@@ -203,6 +207,40 @@ class ReadAloudControllerTest {
             assertEquals("Hello. \nDone.", spoken)
             assertEquals(1, finishes.size)
         } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `only deliberate toggles reset the speech fallback latch`() {
+        val app = RuntimeEnvironment.getApplication()
+        var resets = 0
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val appended = mutableListOf<String>()
+        val controller = controller(app, appended, mutableListOf(), onFinish = { gate.await() }) { resets++ }
+        try {
+            controller.toggle("m1", "First reply.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, resets)
+            assertEquals(true, controller.isActive("m1"))
+
+            controller.toggle("m1", "First reply.") // stop active reading
+            assertFalse(controller.isActive("m1"))
+            controller.toggle("m2", "MEDIA:/tmp/photo.png") // blank after filtering
+            controller.microphoneIsHeld = { true }
+            controller.toggle("m3", "Blocked reply.") // mic held
+            controller.microphoneIsHeld = { false }
+            gate.complete(true)
+            controller.readFinishedReply("m4", "Auto reply.") // automatic
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, resets)
+            assertEquals(listOf("First reply.", "Auto reply."), appended)
+
+            controller.toggle("m5", "Retry reply.")
+            ShadowLooper.idleMainLooper()
+            assertEquals(2, resets)
+            assertEquals(listOf("First reply.", "Auto reply.", "Retry reply."), appended)
+        } finally {
+            gate.complete(true)
             controller.release()
         }
     }

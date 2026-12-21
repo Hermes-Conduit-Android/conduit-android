@@ -69,7 +69,7 @@ interface VoiceBackend {
         if (output == VoiceSpeechOutput.OnDevice) openOnDevice()
         else OneShotSpeechStream({ speak(it) }, onEncodedAudio)
 
-    /** Forgets the per-profile Hermes speech failure latch (a voice setting changed). */
+    /** Forgets the per-profile Hermes speech failure latch (a voice setting changed or manual Read Aloud retry). */
     fun resetSpeechFallback() {}
 
     /** Invalidates pending speech and latches when the signed-in dashboard or profile changes. */

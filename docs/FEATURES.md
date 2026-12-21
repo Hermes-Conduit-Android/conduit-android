@@ -758,7 +758,8 @@ chat uses the same choice):
   your speech server over `/api/plugins/conduit_push/local-live/socket?mode=speak`,
   or Android's own text-to-speech. Hermes speech that fails before any
   audio falls back to one-shot `/api/audio/speak` and then the phone's
-  voice; the speech server falls back directly to the phone's voice (and
+  voice (a deliberate Read Aloud tap tries Hermes again); the speech
+  server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
   replaying anything already heard. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio

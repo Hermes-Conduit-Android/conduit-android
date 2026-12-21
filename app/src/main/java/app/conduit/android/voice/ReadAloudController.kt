@@ -26,7 +26,7 @@ import app.conduit.android.data.tr
 class ReadAloudController(
     context: Context,
     private val prefs: VoicePrefs,
-    backend: () -> VoiceBackend?,
+    private val backend: () -> VoiceBackend?,
 ) {
     sealed class State {
         data object Idle : State()
@@ -72,7 +72,9 @@ class ReadAloudController(
      * only `MEDIA:` tags) does nothing, so tapping it never kills a reading
      * in progress.
      */
-    fun toggle(messageId: String, content: String) {
+    fun toggle(messageId: String, content: String) = toggle(messageId, content, retryHermes = true)
+
+    private fun toggle(messageId: String, content: String, retryHermes: Boolean) {
         if (isActive(messageId)) {
             stop()
             return
@@ -87,13 +89,14 @@ class ReadAloudController(
             autoStoppedId = autoId
             autoId = null; autoForwarded = ""; autoDone = false
         }
+        if (retryHermes) backend()?.resetSpeechFallback()
         start(messageId, readable)
     }
 
     /** A reply that finished in the open chat, read when Read replies aloud is on. */
     fun readFinishedReply(messageId: String, content: String) {
         if (!prefs.readRepliesAloud || isActive(messageId) || state is State.Preparing || state is State.Playing) return
-        toggle(messageId, content)
+        toggle(messageId, content, retryHermes = false)
     }
 
     /**
