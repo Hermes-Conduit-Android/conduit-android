@@ -85,6 +85,16 @@ class MiniAppActivityTest {
     }
 
     @Test
+    fun listShowsEverySavedAppNewestFirst() {
+        MiniAppStore.createOrUpdate(context, spec, "dash", "ada", now = 1L)
+        val other = MiniAppParse.parse("""<meta name="conduit-app-id" content="water"><title>Water</title><p>w</p>""")!!
+        MiniAppStore.createOrUpdate(context, other, "dash", "ada", now = 2L)
+        assertEquals(listOf("water", "timer"), MiniAppStore.list(context).map { it.id })
+        MiniAppActivity.remove(context, "water")
+        assertEquals(listOf("timer"), MiniAppStore.list(context).map { it.id })
+    }
+
+    @Test
     fun removeDeletesTheApp() {
         MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
         MiniAppActivity.remove(context, "timer")

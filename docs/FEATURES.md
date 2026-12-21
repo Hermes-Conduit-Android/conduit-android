@@ -377,6 +377,9 @@ a dashboard switch the app's calls fail until you switch back. The same
 page sent on another dashboard is saved as that dashboard's own copy. With App Lock
 on, the icon opens Conduit's lock screen instead of the app. **Remove app**
 on the card deletes the page, clears its storage and greys out its icon.
+**Settings > On this device > Mini apps** lists every saved app with
+**Open**, **Add to home screen**, today's agent calls and **Remove app**
+(a second tap within 5 s confirms).
 
 ### QR pairing scanner
 

@@ -58,6 +58,14 @@ object MiniAppStore {
         return record
     }
 
+    /** Every saved app, newest first. */
+    @Synchronized
+    fun list(context: Context): List<MiniAppRecord> {
+        val dir = File(context.applicationContext.filesDir, DIR)
+        val ids = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty().map { it.name.removeSuffix(".json") }
+        return ids.mapNotNull { get(context, it) }.sortedByDescending { it.createdAt }
+    }
+
     /** Counts one agent call against today's cap before it is sent. False at the cap. */
     @Synchronized
     fun reserveCall(context: Context, id: String, today: String = AgentWidgetLogic.today()): Boolean {
