@@ -52,7 +52,7 @@ object MiniAppServer {
             insideOnly = { MiniAppAsk.guardedByAppLock(app, it) || MiniAppAsk.locked(app, it) },
             ask = { record, prompt ->
                 runBlocking {
-                    withTimeoutOrNull(ASK_TIMEOUT_MS) { MiniAppAsk.answer(app, record, prompt) }
+                    withTimeoutOrNull(ASK_TIMEOUT_MS) { MiniAppAsk.answer(app, record, prompt, browser = true) }
                         ?: (false to tr("The agent didn't answer in time"))
                 }
             },
@@ -75,12 +75,13 @@ object MiniAppServer {
 
     /**
      * Opens the app in Chrome (or the default browser), where Chrome's menu
-     * offers **Install app**. False if the server couldn't start or no browser
-     * could open it.
+     * offers **Install app**. False if the server couldn't start, the served
+     * marker couldn't be saved (so a later removal couldn't reach the copy),
+     * or no browser could open it.
      */
     fun openInBrowser(context: Context, record: MiniAppRecord): Boolean {
         if (!ensureRunning(context)) return false
-        MiniAppStore.markServed(context)
+        if (!MiniAppStore.markServed(context)) return false
         val view = Intent(Intent.ACTION_VIEW, url(context, record).toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

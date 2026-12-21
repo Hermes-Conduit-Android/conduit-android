@@ -69,12 +69,15 @@ object MiniAppWeb {
     /**
      * `hermes.ask` over HTTP: a same-origin POST, which the server only
      * accepts with this app's own Origin. One call at a time per app, like
-     * in Conduit's own viewer.
+     * in Conduit's own viewer. A 410 or 423 answer (removed, or App Lock
+     * turned on) also clears this copy's caches, unregisters the worker and
+     * reloads to the server's notice, so it can't reopen from cache.
      */
     private val SHIM = """
         (function(){var q=Promise.resolve();
+        function forget(){return caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return navigator.serviceWorker?navigator.serviceWorker.getRegistration():null;}).then(function(reg){return reg?reg.unregister():null;}).catch(function(){});}
         function call(p){return fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(p)})})
-        .then(function(r){return r.json().catch(function(){throw new Error('Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
+        .then(function(r){if(r.status===410||r.status===423){forget().then(function(){location.reload();});}return r.json().catch(function(){throw new Error('Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
         .then(function(j){if(!j.ok)throw new Error(j.text);return j.text;});}
         window.hermes=Object.freeze({ask:function(p){var r=q.then(function(){return call(p);});q=r.catch(function(){});return r;}});
         if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}

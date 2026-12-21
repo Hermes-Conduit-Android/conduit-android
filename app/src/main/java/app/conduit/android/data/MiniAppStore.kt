@@ -191,9 +191,10 @@ object MiniAppStore {
     /** True once any app has been opened in the browser on this phone (installed copies may exist). */
     fun servedBefore(context: Context): Boolean = servedMarker(context).exists()
 
-    fun markServed(context: Context) {
-        runCatching { servedMarker(context).apply { parentFile?.mkdirs() }.createNewFile() }
-    }
+    /** Records that an app was opened in the browser; false if the marker couldn't be saved. */
+    fun markServed(context: Context): Boolean =
+        runCatching { servedMarker(context).apply { parentFile?.mkdirs() }.let { it.isFile || it.createNewFile() } }
+            .getOrDefault(false)
 
     /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
     private fun write(context: Context, record: MiniAppRecord): Boolean {

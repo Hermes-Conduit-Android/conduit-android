@@ -382,4 +382,13 @@ class MiniAppActivityTest {
         assertEquals(successor!!.instance, MiniAppStore.get(context, "timer")?.instance)
         assertTrue(MiniAppStore.leftovers(context).isEmpty())
     }
+
+    @Test
+    fun markServedReportsWhenTheMarkerCantBeSaved() {
+        assertTrue(MiniAppStore.markServed(context))
+        assertTrue(MiniAppStore.servedBefore(context))
+        dir.deleteRecursively()
+        File(dir, "served-in-browser").mkdirs()
+        assertFalse(MiniAppStore.markServed(context))
+    }
 }

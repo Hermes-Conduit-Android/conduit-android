@@ -99,4 +99,12 @@ class MiniAppWebTest {
         assertTrue(MiniAppWeb.retiredPage().contains("App Lock"))
         assertTrue(MiniAppWeb.retiredPage().contains("localStorage.clear()"))
     }
+
+    @Test
+    fun theShimRetiresTheCopyWhenAnAskIsRefused() {
+        val page = MiniAppWeb.page(record(), 0)
+        assertTrue(page.contains("r.status===410||r.status===423"))
+        assertTrue(page.contains("location.reload()"))
+        assertTrue(page.contains("reg.unregister()"))
+    }
 }

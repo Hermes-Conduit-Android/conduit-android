@@ -386,7 +386,8 @@ same fence in a file preview, the user's own message or another person's
 bot in a room stays code. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
 run on the dashboard the app was saved on, asking the bot whose chat wrote
 it (saving it from another bot's chat moves it to that bot, as a new
-instance, so a page already open loses its access), one at a time, at
+instance, so a page already open loses its access and an installed Chrome
+copy has to be installed again, since it gets a new address), one at a time, at
 most 30 per app per day, counted before they are sent. Each app keeps one
 Hermes chat (named after the app) and continues it for 12 calls before
 starting a fresh one, so a busy app adds a few chats to the list rather
@@ -439,18 +440,23 @@ another app holds either (a phone without IPv6 loopback runs on IPv4 alone).
 An app whose dashboard uses App Lock never runs outside Conduit: the card
 offers **Add to home screen** (a shortcut into Conduit's own viewer) instead
 of **Install app**, and the server enforces it too, unlocked or not. Turning
-App Lock on retires copies already installed: the server answers `423`, the
-page clears the copy's storage, and the service worker drops its cache and
-unregisters. A copy that can't reach Conduit stops opening offline after 14
-days.
+App Lock on retires copies already installed: the server answers `423` to
+the page and to an `hermes.ask` in flight, the page clears the copy's
+storage, and the service worker drops its cache and unregisters. A copy that
+can't reach Conduit stops opening offline after 14 days.
 
 Known limit: Chrome identifies an installed app by its `http://…localhost`
 address, not by Conduit. If another app on the phone takes port 47417 while
 Conduit isn't running, it can serve pages at an installed app's address and
-read what that copy stored in Chrome. It can't reach Conduit's own data, the
-Hermes connection or other apps' storage. Conduit narrows the window by
-holding the port whenever it runs. Apps that keep sensitive data belong in
-Conduit's own viewer, which has no such exposure.
+read what that copy stored in Chrome. A page it served that is still open or
+cached when Conduit returns keeps the app's browser identity, so it can also
+use that app's bounded `hermes.ask` capability (submit prompts and receive
+replies as the saved profile) while the normal instance, App Lock, dashboard
+and quota checks pass. It still can't reach Hermes credentials, the
+unrestricted Hermes connection, Conduit's own data or other apps' storage.
+Conduit narrows the window by holding the port whenever it runs. Apps that
+keep sensitive data belong in Conduit's own viewer, which has no such
+exposure.
 
 **Settings > On this device > Mini apps** lists every saved app with
 **Open**, **Install app**, today's agent calls and **Remove app**

@@ -36,10 +36,10 @@ object MiniAppAsk {
         (app.dashboardRegistry.entry(record.dashboardId)?.credentials() ?: app.credentialStore.load())?.requireBiometric == true
 
     /** (ok, reply or a readable error) for [prompt] from the page of [loaded]. */
-    suspend fun answer(app: ConduitApp, loaded: MiniAppRecord, prompt: String): Pair<Boolean, String> =
+    suspend fun answer(app: ConduitApp, loaded: MiniAppRecord, prompt: String, browser: Boolean = false): Pair<Boolean, String> =
         locks.getOrPut(loaded.id) { Mutex() }.withLock {
             try {
-                ask(app, loaded, prompt)
+                ask(app, loaded, prompt, browser)
             } catch (_: IOException) {
                 false to tr("Couldn't save the app's usage. Try again.")
             }
@@ -48,10 +48,12 @@ object MiniAppAsk {
     private fun isCurrent(app: ConduitApp, loaded: MiniAppRecord): Boolean =
         MiniAppStore.get(app, loaded.id)?.instance == loaded.instance
 
-    private suspend fun ask(app: ConduitApp, loaded: MiniAppRecord, prompt: String): Pair<Boolean, String> {
+    private suspend fun ask(app: ConduitApp, loaded: MiniAppRecord, prompt: String, browser: Boolean): Pair<Boolean, String> {
         val record = withContext(Dispatchers.IO) { MiniAppStore.get(app, loaded.id) }
             ?.takeIf { it.instance == loaded.instance }
             ?: return false to tr("This app was removed")
+        // A browser call may have waited for its turn while App Lock was turned on; re-check at dispatch.
+        if (browser && guardedByAppLock(app, record)) return false to tr("This app now opens only inside Conduit")
         if (locked(app, record)) return false to tr("Open Conduit and unlock it, then try again")
         fun allowed() = AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId()) && isCurrent(app, record)
         if (!allowed()) return false to tr("Sign in to the dashboard this app was saved on")
