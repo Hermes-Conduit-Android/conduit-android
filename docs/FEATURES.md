@@ -761,7 +761,8 @@ chat uses the same choice):
   voice; the speech server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
   replaying anything already heard. Quiet sockets use 10-second WebSocket
-  pings, and a 20-second post-finish idle window detects a stalled reply.
+  pings and a 20-second post-finish idle window (60 seconds after audio
+  starts on Hermes).
 - **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
   that hand work to Hermes. All three run over one Gemini-shaped live
   session with a per-provider adapter, using short-lived tokens your

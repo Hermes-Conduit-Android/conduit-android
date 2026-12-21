@@ -30,6 +30,7 @@ class HermesSpeechStreamTest {
         started: MutableList<Int> = mutableListOf(),
         pcm: MutableList<ByteArray> = mutableListOf(),
         idleMs: Long = 20_000L,
+        afterAudioIdleMs: Long = 60_000L,
     ) = HermesSpeechStream(
         socket = socket,
         fallback = { text -> fallbackText += text; byteArrayOf(7, 8) },
@@ -37,6 +38,7 @@ class HermesSpeechStreamTest {
         onPcm16 = { data, _ -> pcm += data },
         onEncodedAudio = { encoded += it },
         finishIdleTimeoutMs = idleMs,
+        afterAudioIdleTimeoutMs = afterAudioIdleMs,
     )
 
     @Test fun happyPathStreamsPcmAndEnds() = runBlocking {
@@ -205,7 +207,7 @@ class HermesSpeechStreamTest {
     }
 
     @Test fun postFinishIdleTimeoutAfterPcmFails() = runBlocking {
-        val s = stream(FakeSocket(), idleMs = 80L)
+        val s = stream(FakeSocket(), idleMs = 80L, afterAudioIdleMs = 160L)
         s.append("Hello")
         s.onBinary(byteArrayOf(1, 0))
         try {
@@ -216,9 +218,22 @@ class HermesSpeechStreamTest {
         }
     }
 
+    @Test fun pauseAfterAudioLongerThanFirstWindowStillCompletes() = runBlocking {
+        val pcm = mutableListOf<ByteArray>()
+        val s = stream(FakeSocket(), pcm = pcm, idleMs = 80L, afterAudioIdleMs = 5_000L)
+        s.append("First. Second.")
+        val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { s.finish() }
+        s.onBinary(byteArrayOf(1, 0))
+        delay(200)
+        s.onBinary(byteArrayOf(2, 0))
+        s.onText("""{"type":"end"}""")
+        assertTrue(finishing.await())
+        assertEquals(2, pcm.size)
+    }
+
     @Test fun idleTimeoutResetsOnEveryPcmFrame() = runBlocking {
         val socket = FakeSocket()
-        val s = stream(socket, idleMs = 200L)
+        val s = stream(socket, idleMs = 200L, afterAudioIdleMs = 200L)
         s.append("A long reply")
         val finishing = async(SupervisorJob(), start = CoroutineStart.UNDISPATCHED) { s.finish() }
         repeat(6) {
