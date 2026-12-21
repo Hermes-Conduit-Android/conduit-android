@@ -38,6 +38,7 @@ class HermesSpeechStream(
     private val onPcm16: (ByteArray, Int) -> Unit,
     private val onEncodedAudio: suspend (ByteArray) -> Unit,
     private val finishIdleTimeoutMs: Long = FINISH_IDLE_TIMEOUT_MS,
+    private val afterAudioIdleTimeoutMs: Long = AFTER_AUDIO_IDLE_TIMEOUT_MS,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val hasStartedPlayback: (() -> Boolean)? = null,
     private val onDiscardPendingAudio: () -> Boolean = { false },
@@ -341,12 +342,10 @@ class HermesSpeechStream(
             while (true) {
                 val wait = synchronized(lock) {
                     if (terminal || cancelledByClient) return@launch
-                    lastActivityMs + finishIdleTimeoutMs - nowMs()
+                    (if (receivedPCM) afterAudioIdleTimeoutMs else finishIdleTimeoutMs) - (nowMs() - lastActivityMs)
                 }
                 if (wait <= 0L) break
                 delay(wait)
-                if (synchronized(lock) { terminal || cancelledByClient }) return@launch
-                if (synchronized(lock) { nowMs() - lastActivityMs >= finishIdleTimeoutMs }) break
             }
             if (synchronized(lock) { terminal || cancelledByClient || fallbackAttempted }) return@launch
             when (tryEnterFallback()) {
@@ -424,5 +423,6 @@ class HermesSpeechStream(
         const val PATH = "/api/audio/speak-stream"
         const val SAMPLE_RATE = 24_000
         const val FINISH_IDLE_TIMEOUT_MS = 20_000L
+        const val AFTER_AUDIO_IDLE_TIMEOUT_MS = 60_000L
     }
 }

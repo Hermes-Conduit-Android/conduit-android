@@ -369,7 +369,7 @@ phone (`ConduitApp`).
   `Speech server`). Streaming speech sockets require `wss://` (or loopback) via `DashboardHttp.openSocket(..., requireSecure = true)`
   while existing display and live-relay sockets preserve private-network HTTP; speech-server sentences are buffered within a bounded
   PCM verification budget before playback. Audio sockets use OkHttp 10 s pings (`DashboardHttp.openSocket(..., pingIntervalMs)`) and a
-  20 s post-finish idle timer. **Not ported:** **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
+  20 s idle timer (60 s after audio on Hermes). **Not ported:** **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
   [`docs/superpowers/TODO.md`](superpowers/TODO.md)).
 - **Gemini Live** (`voice/live/GeminiLiveProtocol.kt`), **Qwen Live** (`voice/live/QwenLiveProtocol.kt`), **Grok Live**
   (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in
