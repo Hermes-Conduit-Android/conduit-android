@@ -339,7 +339,13 @@ when the action was **Last used**.
 ### Agent-built mini apps
 
 Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
-with one self-contained HTML page in a ```conduit-app fence. Conduit shows
+with one self-contained HTML page in a ```conduit-app fence. No setup on
+the Hermes side: when a message asks for an app (an app word such as
+*app*, *timer* or *tracker* plus a verb such as *make* or *build*), or
+tweaks one in a chat that already has an app, Conduit appends a short guide
+to the format to that turn, listing the dashboard's saved apps so an edit
+reuses the right id. The guide stays in the transcript but is hidden from
+the user's bubble, and from copy, quote and edit. Conduit shows
 it as a card with the app's icon, what it may do, **Open** and **Add to
 home screen** (Android's pin-shortcut flow). Either button saves the page on
 the phone (`files/mini-apps/<id>.json`). The pinned icon opens the app full
@@ -370,9 +376,15 @@ scripts, the usual browser rules and CORS), and keeps its own
 `localStorage` (each app has its own origin,
 `https://<id>.mini-app.invalid`, so apps can't read each other's data). It
 can't open windows or navigate away; a tapped http/https link opens in the
-browser. `hermes.ask(prompt)` returns a promise of the agent's reply. Each call is a one-shot session on the
-dashboard and profile the app was saved on (the same route widget prompts
-use), at most 30 calls per app per day, counted before they are sent. After
+browser. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
+run on the dashboard and profile the app was saved on, one at a time, at
+most 30 per app per day, counted before they are sent. Each app keeps one
+Hermes chat (named after the app) and continues it for 12 calls before
+starting a fresh one, so a busy app adds a few chats to the list rather
+than one per call; a chat is only continued when its latest reply could be
+read first, so an old reply can't come back as a new answer. The icon's
+letter or emoji is drawn black or white, whichever reads better on
+`theme-color`. After
 a dashboard switch the app's calls fail until you switch back. The same
 page sent on another dashboard is saved as that dashboard's own copy. With App Lock
 on, the icon opens Conduit's lock screen instead of the app. **Remove app**

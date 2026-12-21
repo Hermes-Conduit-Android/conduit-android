@@ -29,6 +29,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -40,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -57,6 +60,9 @@ class MiniAppActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
     private var appId: String = ""
+
+    /** Calls share one Hermes chat, so they run one at a time and each reply matches its call. */
+    private val askLock = Mutex()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,7 +149,7 @@ class MiniAppActivity : Activity() {
         @JavascriptInterface
         fun ask(callId: String, prompt: String) {
             scope.launch {
-                val (ok, text) = answer(prompt)
+                val (ok, text) = askLock.withLock { answer(prompt) }
                 val js = "window.__conduitDone(${JSONObject.quote(callId)},$ok,${JSONObject.quote(text)})"
                 webView?.evaluateJavascript(js, null)
             }
@@ -161,8 +167,10 @@ class MiniAppActivity : Activity() {
         if (!withContext(Dispatchers.IO) { MiniAppStore.reserveCall(this@MiniAppActivity, record.id) }) {
             return false to tr("Daily limit reached")
         }
-        val reply = AgentWidgetPrompt.runFull(app, text, record.profile, record.spec.title, record.dashboardId) { owned() }
-        return if (reply != null) true to reply else false to tr("The agent didn't answer in time")
+        val reply = MiniAppPrompt.ask(app, record, text) { owned() }
+            ?: return false to tr("The agent didn't answer in time")
+        withContext(Dispatchers.IO) { MiniAppStore.noteSession(this@MiniAppActivity, record.id, reply.sessionId, reply.reused) }
+        return true to reply.text
     }
 
     companion object {
@@ -226,7 +234,7 @@ class MiniAppActivity : Activity() {
             canvas.drawColor(iconColor(record))
             val glyph = record.spec.icon ?: record.spec.title.trim().take(1).uppercase()
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = MiniAppLogic.glyphColor(iconColor(record))
                 textAlign = Paint.Align.CENTER
                 textSize = ICON_PX * 0.32f
             }

@@ -40,6 +40,9 @@ data class MiniAppRecord(
     val createdAt: Long,
     val callsDate: String = "",
     val callsToday: Int = 0,
+    /** The Hermes chat `hermes.ask` reuses, so calls don't each open a new chat. */
+    val sessionId: String = "",
+    val sessionTurns: Int = 0,
 )
 
 object MiniAppParse {
@@ -53,7 +56,6 @@ object MiniAppParse {
     private val META = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val ATTR = Regex("""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
     private val HEX_COLOR = Regex("""#[0-9a-fA-F]{6}""")
-    private val HEAD = Regex("""<head\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val DOCTYPE = Regex("""^\s*<!doctype[^>]*>""", RegexOption.IGNORE_CASE)
 
     /** The page in a ```conduit-app fence; null when it isn't usable HTML. */
@@ -92,12 +94,14 @@ object MiniAppParse {
     fun origin(id: String): String = "https://$id.mini-app.invalid"
 
     /**
-     * The page with the `window.hermes` shim as the first script in `<head>`
-     * (after the doctype, so the page keeps standards mode).
+     * The page with the `window.hermes` shim as its very first script: right
+     * after a leading doctype (so the page keeps standards mode), else at the
+     * start. It never searches the page for a tag, so text like `'<head>'`
+     * inside the page's own scripts can't move it; a script before `<html>`
+     * still runs first, in the document's head.
      */
     fun withBridge(html: String, bridgeName: String): String {
         val script = "<script>${bridgeScript(bridgeName)}</script>"
-        HEAD.find(html)?.let { return html.substring(0, it.range.last + 1) + script + html.substring(it.range.last + 1) }
         DOCTYPE.find(html)?.let { return html.substring(0, it.range.last + 1) + script + html.substring(it.range.last + 1) }
         return script + html
     }
@@ -127,6 +131,33 @@ object MiniAppLogic {
     /** Each mini app may call the agent at most this many times a day, as a widget may. */
     const val DAILY_CALL_CAP = AgentWidgetLogic.DAILY_CALL_CAP
 
+    /** `hermes.ask` starts a fresh Hermes chat after this many calls, so one chat never grows long. */
+    const val MAX_SESSION_TURNS = 12
+
+    /** The chat the next call should continue, or null to start a new one. */
+    fun reusableSession(record: MiniAppRecord): String? =
+        record.sessionId.takeIf { it.isNotBlank() && record.sessionTurns < MAX_SESSION_TURNS }
+
+    /** After a call answered in [sessionId]: one more turn there, or turn 1 of a new chat. */
+    fun noteSession(record: MiniAppRecord, sessionId: String, reused: Boolean): MiniAppRecord =
+        if (reused && sessionId == record.sessionId) record.copy(sessionTurns = record.sessionTurns + 1)
+        else record.copy(sessionId = sessionId, sessionTurns = 1)
+
+    /**
+     * Black or white for the icon's glyph on [background], whichever has the
+     * higher WCAG contrast, so a light `theme-color` still gets a readable icon.
+     */
+    fun glyphColor(background: Int): Int {
+        fun channel(shift: Int): Double {
+            val c = ((background shr shift) and 0xFF) / 255.0
+            return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        val luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        val withWhite = 1.05 / (luminance + 0.05)
+        val withBlack = (luminance + 0.05) / 0.05
+        return if (withBlack > withWhite) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     fun callsToday(record: MiniAppRecord, today: String): Int =
         if (record.callsDate == today) record.callsToday else 0
 
@@ -145,6 +176,8 @@ object MiniAppCodec {
         put("createdAt", record.createdAt)
         put("callsDate", record.callsDate)
         put("callsToday", record.callsToday)
+        put("sessionId", record.sessionId)
+        put("sessionTurns", record.sessionTurns)
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -161,6 +194,8 @@ object MiniAppCodec {
             createdAt = string("createdAt")?.toLongOrNull() ?: 0L,
             callsDate = string("callsDate").orEmpty(),
             callsToday = string("callsToday")?.toIntOrNull() ?: 0,
+            sessionId = string("sessionId").orEmpty(),
+            sessionTurns = string("sessionTurns")?.toIntOrNull() ?: 0,
         )
     }
 }

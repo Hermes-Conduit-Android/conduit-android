@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
+import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BotWorkCall
@@ -630,8 +631,10 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    val reply = remember(message.text) { ReplyQuoteEnvelope.parse(message.text) }
-    val displayText = reply?.message ?: message.text
+    // A mini app request carries a guide for the agent; the bubble (and copy, quote, edit) shows only the user's words.
+    val ownText = remember(message.text) { MiniAppGuidance.strippingAnnotation(message.text) }
+    val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
+    val displayText = reply?.message?.let(MiniAppGuidance::strippingAnnotation) ?: ownText
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 

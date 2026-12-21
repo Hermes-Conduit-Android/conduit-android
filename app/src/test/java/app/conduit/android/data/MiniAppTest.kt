@@ -82,21 +82,59 @@ class MiniAppTest {
     }
 
     @Test
-    fun bridgeGoesFirstInHeadAndKeepsTheDoctypeFirst() {
+    fun bridgeGoesFirstAndKeepsTheDoctypeFirst() {
         val withHead = MiniAppParse.withBridge("<!doctype html><html><head><title>x</title></head></html>", "B")
-        assertTrue(withHead.startsWith("<!doctype html><html><head><script>"))
+        assertTrue(withHead.startsWith("<!doctype html><script>"))
         assertTrue(withHead.contains("window.B"))
-        val doctypeOnly = MiniAppParse.withBridge("<!DOCTYPE html><p>x</p>", "B")
-        assertTrue(doctypeOnly.startsWith("<!DOCTYPE html><script>"))
+        assertTrue(withHead.endsWith("<html><head><title>x</title></head></html>"))
         assertTrue(MiniAppParse.withBridge("<p>x</p>", "B").startsWith("<script>"))
-        // <header> is not <head>.
-        assertTrue(MiniAppParse.withBridge("<header>x</header>", "B").startsWith("<script>"))
+    }
+
+    @Test
+    fun bridgeIgnoresTagLikeTextInThePagesOwnScripts() {
+        val page = "<script>const label = '<head>';</script><head><title>x</title></head>"
+        val bridged = MiniAppParse.withBridge(page, "B")
+        assertTrue(bridged.startsWith("<script>(function"))
+        assertTrue(bridged.endsWith(page))
+        // A doctype that isn't at the start (inside a string) is left alone too.
+        val quoted = "<script>const d = '<!doctype html>';</script>"
+        assertTrue(MiniAppParse.withBridge(quoted, "B").endsWith(quoted))
+    }
+
+    @Test
+    fun iconGlyphIsReadableOnLightAndDarkColors() {
+        val black = 0xFF000000.toInt()
+        val white = 0xFFFFFFFF.toInt()
+        assertEquals(black, MiniAppLogic.glyphColor(0xFFF1C40F.toInt())) // yellow
+        assertEquals(black, MiniAppLogic.glyphColor(white))
+        assertEquals(white, MiniAppLogic.glyphColor(0xFF1E3A5F.toInt())) // navy
+        assertEquals(white, MiniAppLogic.glyphColor(0xFFC0392B.toInt())) // tomato red
+    }
+
+    @Test
+    fun sessionIsReusedThenRotated() {
+        val spec = MiniAppParse.parse(page)!!
+        var record = MiniAppRecord(spec.id, spec, "dash", "ada", 0L)
+        assertNull(MiniAppLogic.reusableSession(record))
+        record = MiniAppLogic.noteSession(record, "s1", reused = false)
+        assertEquals("s1", MiniAppLogic.reusableSession(record))
+        repeat(MiniAppLogic.MAX_SESSION_TURNS - 1) { record = MiniAppLogic.noteSession(record, "s1", reused = true) }
+        assertEquals(MiniAppLogic.MAX_SESSION_TURNS, record.sessionTurns)
+        assertNull(MiniAppLogic.reusableSession(record))
+        record = MiniAppLogic.noteSession(record, "s2", reused = false)
+        assertEquals("s2", record.sessionId)
+        assertEquals(1, record.sessionTurns)
+        // A "reused" answer from some other chat starts the count over.
+        assertEquals(1, MiniAppLogic.noteSession(record, "s3", reused = true).sessionTurns)
     }
 
     @Test
     fun codecRoundTripsAndReparsesThePage() {
         val spec = MiniAppParse.parse(page)!!
-        val record = MiniAppRecord(spec.id, spec, "dash", "ada", 42L, callsDate = "2026-12-21", callsToday = 3)
+        val record = MiniAppRecord(
+            spec.id, spec, "dash", "ada", 42L,
+            callsDate = "2026-12-21", callsToday = 3, sessionId = "s1", sessionTurns = 4,
+        )
         assertEquals(record, MiniAppCodec.decode(MiniAppCodec.encode(record)))
         assertNull(MiniAppCodec.decode("""{"id":"x","html":"no tags"}"""))
         assertNull(MiniAppCodec.decode("not json"))

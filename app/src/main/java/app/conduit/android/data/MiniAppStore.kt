@@ -75,6 +75,13 @@ object MiniAppStore {
         return true
     }
 
+    /** Records which Hermes chat answered the app's last call. */
+    @Synchronized
+    fun noteSession(context: Context, id: String, sessionId: String, reused: Boolean) {
+        val record = get(context, id) ?: return
+        write(context, MiniAppLogic.noteSession(record, sessionId, reused))
+    }
+
     @Synchronized
     fun delete(context: Context, id: String) {
         if (MiniAppParse.isSafeId(id) && file(context, id).delete()) _revision.value++

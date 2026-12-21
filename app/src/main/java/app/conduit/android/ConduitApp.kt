@@ -1088,6 +1088,11 @@ class ConduitApp : Application() {
             phoneSyncController.onMessageSent()
         }
         app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls = { phoneSyncController.shouldHoldIncomingCalls() }
+        // The mini app guide lists this dashboard's saved apps, so "make my timer blue" updates it.
+        app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
+            app.conduit.android.data.MiniAppStore.list(this)
+                .filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
+        }
         app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.uiState }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->
