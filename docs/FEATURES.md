@@ -247,14 +247,15 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
 ### Agent-built widgets
 
-Ask your agent in any chat for a home-screen widget — weather, emails,
-homelab health, a shared to-do list, or any custom design — and Conduit
-automatically attaches hidden spec guidance to your prompt (stripped from
-your chat bubble) so the agent replies with a declarative ```conduit-widget
-spec populated with real data. Conduit draws a WYSIWYG preview card with
-**Add to home screen** (Android's pin-widget flow); the pinned widget stays
-connected to the agent, refreshes every 15–60 minutes (JobScheduler), and
-runs its interactive controls right on your home screen.
+Ask your agent in any chat to make a home-screen widget (for example,
+*"Make a home-screen widget for weather…"* or *"Could I have a home-screen
+widget?"*) — weather, emails, homelab health, a shared to-do list, or any
+custom design — and Conduit automatically attaches hidden spec guidance to
+your prompt (stripped from your chat bubble) so the agent replies with a
+declarative ```conduit-widget spec populated with real data. Conduit draws a
+WYSIWYG preview card with **Add to home screen** (Android's pin-widget flow);
+the pinned widget stays connected to the agent, refreshes every 15–60 minutes
+(JobScheduler), and runs its interactive controls right on your home screen.
 
 ```conduit-widget
 {
@@ -271,7 +272,7 @@ runs its interactive controls right on your home screen.
       {"type": "metric", "id": "temp", "label": "Outside", "value": "72°F", "subvalue": "Clear", "align": "end"}
     ]},
     {"type": "status", "id": "plex", "label": "Plex", "detail": "Online · 14 ms", "level": "ok"},
-    {"type": "progress", "id": "ram", "label": "Server RAM", "value": 64, "max": 100, "display_value": "64%"},
+    {"type": "progress", "id": "ram", "label": "Server RAM", "value": 64, "max": 100, "display_value": "{value}%"},
     {"type": "checklist", "id": "todo", "label": "Shared To-Do", "editable": true,
      "items": [{"id": "t1", "text": "Update backups", "done": false}],
      "sync_prompt": "The user updated our shared to-do list ({{change}}). Full list: {{state}}. Save it to my todo file and reply with updated JSON."}
@@ -314,14 +315,17 @@ network calls).
 `{"kind": "url", "url": "…"}` paired with per-block `{"kind": "json",
 "path": "current.temperature_2m", "format": "{value}°F"}` fetches public
 JSON APIs (like weather) with **zero agent calls**; `{"kind": "prompt",
-"prompt": "…"}` updates all blocks in **one** agent call. Per-block bindings
+"prompt": "…"}` updates all blocks in **one** agent call (any block that also
+defines its own `{"kind": "prompt"}` binding runs after it and counts as an
+additional call toward the daily cap). Per-block bindings
 also support `prompt`, `url` (with optional `json_path` and `format`, fetched
 without dashboard credentials or redirects, first 64 KB only, deduplicated
 per refresh), `json`, `cron`, `pulse`, and `local`. Templates `{{state}}`
 (live JSON of on-device checklists, counters, toggles, and `vars`),
 `{{input}}`, `{{change}}`, `{{date}}`, and `{{time}}` are interpolated
-automatically, and widget prompts reuse one dedicated Hermes session
-(rotating every 12 turns) to avoid cluttering your chat list.
+automatically. Widget refresh and action prompts reuse one dedicated Hermes
+session (rotating every 12 turns) to avoid cluttering your chat list, while
+**Tell the agent what to change** runs in a separate session.
 
 **Management & guardrails:** Track and edit every active (deployed) and
 saved widget under **Settings > On this device > Agent widgets** (shown with
@@ -334,8 +338,10 @@ permissions before you tap **Apply changes**), Pin, Refresh, Permissions,
 and Delete. Guardrails: at most 30 agent calls per widget per day (reserved
 before sending; local scripts, `canvas`, `html`, `url`/`json`/`cron`/`pulse`/
 `clock` use 0 calls); sandboxed HTML overlays block all network/file/form
-access via CSP; buttons and toggles with `confirm` require a second tap
-within 15 s; widgets only talk to the dashboard they were saved on; App Lock
+access via CSP; buttons (`prompt` and `input_prompt`) and toggles with
+`confirm` require a second confirmation tap within 15 s (both on the home
+screen and in the detail preview / quick-input sheet); widgets only talk to
+the dashboard they were saved on; App Lock
 stops active tickers and hides everything the agent wrote, title included,
 until unlocked. Only placed widgets refresh in the background, each on its
 own `refresh_minutes`. The generic **Agent widget** entry in the launcher's

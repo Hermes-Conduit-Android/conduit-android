@@ -178,10 +178,16 @@ object AgentWidgetTheme {
     fun withAlpha(argb: Int, alpha: Float): Int =
         (((alpha.coerceIn(0f, 1f) * 255f).roundToInt() and 0xFF) shl 24) or (argb and 0x00FFFFFF)
 
-    /** Readable foreground (black or white) on top of [bgArgb]. */
+    /** Readable foreground (black or white) on top of [bgArgb], using WCAG relative luminance contrast. */
     fun contrastOn(bgArgb: Int): Int {
-        val lum = 0.2126 * ((bgArgb shr 16) and 0xFF) + 0.7152 * ((bgArgb shr 8) and 0xFF) + 0.0722 * (bgArgb and 0xFF)
-        return if (lum > 142.8) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        fun linear(c: Int): Double {
+            val s = (c and 0xFF) / 255.0
+            return if (s <= 0.04045) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        val lum = 0.2126 * linear(bgArgb shr 16) + 0.7152 * linear(bgArgb shr 8) + 0.0722 * linear(bgArgb)
+        val onBlack = (lum + 0.05) / 0.05
+        val onWhite = 1.05 / (lum + 0.05)
+        return if (onBlack >= onWhite) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
     }
 
     fun statusColor(level: String?, theme: ResolvedWidgetTheme): Int = when (level?.trim()?.lowercase(Locale.US)) {
@@ -190,6 +196,14 @@ object AgentWidgetTheme {
         "error", "down", "offline", "critical", "fail", "red" -> 0xFFFF453A.toInt()
         "info", "active", "blue" -> 0xFF5494FA.toInt()
         else -> parseColor(level) ?: theme.mutedColor
+    }
+
+    fun statusLabel(level: String?): String = when (level?.trim()?.lowercase(Locale.US)) {
+        "ok", "healthy", "up", "online", "success", "green" -> tr("OK")
+        "warn", "warning", "degraded", "amber", "yellow" -> tr("Warning")
+        "error", "down", "offline", "critical", "fail", "red" -> tr("Error")
+        "info", "active", "blue" -> tr("Info")
+        else -> tr("Status")
     }
 
     fun textSizeSp(size: String?, defaultSp: Float): Float {

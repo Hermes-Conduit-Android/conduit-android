@@ -42,43 +42,63 @@ import app.conduit.android.MainActivity
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.ui.ConduitTheme
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import kotlinx.coroutines.delay
 
 /** Floating home-screen quick-input overlay for checklist `+` add, `input` blocks, and `input_prompt` buttons. */
 class AgentWidgetInputActivity : ComponentActivity() {
+    private data class Target(
+        val record: AgentWidgetRecord,
+        val blockId: String,
+        val block: AgentWidgetBlock,
+        val mode: String,
+        val isAdd: Boolean,
+        val placeholder: String,
+        val confirm: String?,
+        val seq: Int,
+    )
+
+    private var target by mutableStateOf<Target?>(null)
+    private var launchSeq = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (AgentWidgetProvider.isLocked(this)) {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish(); return
-        }
-        val widgetId = intent.getStringExtra(AgentWidgetProvider.EXTRA_WIDGET_ID).orEmpty()
-        val blockId = intent.getStringExtra(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
-        val mode = intent.getStringExtra(EXTRA_INPUT_MODE).orEmpty()
-        val record = AgentWidgetStore.get(this, widgetId)
-        val block = record?.spec?.findBlock(blockId) ?: run { finish(); return }
-        val isAdd = mode == MODE_CHECKLIST_ADD || (block is AgentWidgetBlock.Input && block.targetBlock != null)
-        val placeholder = when {
-            mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> tr("Add an item…")
-            block is AgentWidgetBlock.Input -> block.placeholder
-            block is AgentWidgetBlock.Button && block.action is AgentWidgetAction.InputPrompt -> block.action.placeholder
-            else -> tr("Type a message…")
-        }
-
+        if (!applyIntent(intent)) return
         setContent {
             ConduitTheme {
-                var draft by remember { mutableStateOf("") }
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
+                val cur = target ?: return@ConduitTheme
+                var draft by remember(cur.seq) { mutableStateOf("") }
+                var error by remember(cur.seq) { mutableStateOf<String?>(null) }
+                var confirmArmed by remember(cur.seq) { mutableStateOf(false) }
+                val focus = remember(cur.seq) { FocusRequester() }
+                LaunchedEffect(cur.seq) { focus.requestFocus() }
+                LaunchedEffect(cur.seq, confirmArmed) {
+                    if (confirmArmed) {
+                        delay(AgentWidgetLogic.CONFIRM_WINDOW_MS)
+                        confirmArmed = false
+                    }
+                }
                 fun submit() {
                     val text = draft.trim().ifEmpty { return }
-                    handleSubmit(record.id, blockId, mode, text)
-                    finish()
+                    if (cur.confirm != null && !confirmArmed) {
+                        confirmArmed = true
+                        return
+                    }
+                    val failure = handleSubmit(cur.record.id, cur.blockId, cur.mode, text)
+                    if (failure != null) {
+                        error = failure
+                        confirmArmed = false
+                    } else {
+                        finish()
+                    }
                 }
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.52f))
@@ -92,18 +112,34 @@ class AgentWidgetInputActivity : ComponentActivity() {
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(record.spec.title, color = ConduitColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(cur.record.spec.title, color = ConduitColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
-                            value = draft, onValueChange = { if (it.length <= 500) draft = it },
+                            value = draft,
+                            onValueChange = {
+                                if (it.length <= 500) {
+                                    draft = it
+                                    error = null
+                                    confirmArmed = false
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                            placeholder = { Text(placeholder) }, singleLine = isAdd, maxLines = 4,
+                            placeholder = { Text(cur.placeholder) }, singleLine = cur.isAdd, maxLines = 4,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { submit() }),
                         )
+                        if (confirmArmed && cur.confirm != null) {
+                            Text(cur.confirm, color = ConduitColors.Attention, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        error?.let { Text(it, color = ConduitColors.Destructive, fontSize = 13.sp) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             ConduitAccentButton(tr("Cancel"), onClick = { finish() }, style = AccentButtonStyle.TONAL)
                             Spacer(Modifier.width(8.dp))
-                            ConduitAccentButton(if (isAdd) tr("Add") else tr("Send"), enabled = draft.isNotBlank(), onClick = ::submit)
+                            val actionLabel = when {
+                                confirmArmed && cur.confirm != null -> tr("Confirm")
+                                cur.isAdd -> tr("Add")
+                                else -> tr("Send")
+                            }
+                            ConduitAccentButton(actionLabel, enabled = draft.isNotBlank(), onClick = ::submit)
                         }
                     }
                 }
@@ -111,16 +147,55 @@ class AgentWidgetInputActivity : ComponentActivity() {
         }
     }
 
-    private fun handleSubmit(widgetId: String, blockId: String, mode: String, text: String) {
-        val record = AgentWidgetStore.get(this, widgetId) ?: return
-        val block = record.spec.findBlock(blockId) ?: return
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntent(intent)
+    }
+
+    private fun applyIntent(intent: Intent): Boolean {
+        if (AgentWidgetProvider.isLocked(this)) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return false
+        }
+        val widgetId = intent.getStringExtra(AgentWidgetProvider.EXTRA_WIDGET_ID).orEmpty()
+        val blockId = intent.getStringExtra(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
+        val mode = intent.getStringExtra(EXTRA_INPUT_MODE).orEmpty()
+        val record = AgentWidgetStore.get(this, widgetId)
+        val block = record?.spec?.findBlock(blockId) ?: run { finish(); return false }
+        val isAdd = mode == MODE_CHECKLIST_ADD || (block is AgentWidgetBlock.Input && block.targetBlock != null)
+        val placeholder = when {
+            mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> tr("Add an item…")
+            block is AgentWidgetBlock.Input -> block.placeholder
+            block is AgentWidgetBlock.Button && block.action is AgentWidgetAction.InputPrompt -> block.action.placeholder
+            else -> tr("Type a message…")
+        }
+        val confirm = ((block as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.InputPrompt)?.confirm
+        target = Target(record, blockId, block, mode, isAdd, placeholder, confirm, ++launchSeq)
+        return true
+    }
+
+    private fun handleSubmit(widgetId: String, blockId: String, mode: String, text: String): String? {
+        val record = AgentWidgetStore.get(this, widgetId) ?: return null
+        val block = record.spec.findBlock(blockId) ?: return null
         val targetChecklist = when {
             mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> block
             block is AgentWidgetBlock.Input && block.targetBlock != null -> record.spec.findBlock(block.targetBlock) as? AgentWidgetBlock.Checklist
             else -> null
         }
         if (targetChecklist != null) {
-            val updated = AgentWidgetStore.updateState(this, widgetId, record.nonce) { AgentWidgetLogic.addChecklistItem(targetChecklist, it, text) }
+            var added = false
+            val updated = AgentWidgetStore.updateState(this, widgetId, record.nonce) { st ->
+                if (!AgentWidgetLogic.canAddChecklistItem(targetChecklist, st)) st
+                else {
+                    added = true
+                    AgentWidgetLogic.addChecklistItem(targetChecklist, st, text)
+                }
+            }
+            if (!added) {
+                return trf("Checklist is full (%s items max). Clear completed items first.", AgentWidgetParse.MAX_CHECKLIST_ITEMS)
+            }
             AgentWidgetProvider.refreshRecord(this, widgetId)
             if (updated != null && !targetChecklist.syncPrompt.isNullOrBlank()) {
                 AgentWidgetJobService.runStateSync(this, updated, targetChecklist.id, "Added item: $text")
@@ -130,6 +205,7 @@ class AgentWidgetInputActivity : ComponentActivity() {
         ) {
             AgentWidgetJobService.runInputPrompt(this, record, blockId, text)
         }
+        return null
     }
 
     companion object {

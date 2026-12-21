@@ -99,25 +99,31 @@ class AgentWidgetJobService : JobService() {
         if (!AgentWidgetStore.reserveCall(this, record.id, nonce)) return updateBlockStatus(record.id, nonce, blockId, tr("Daily limit reached"))
         updateBlockStatus(record.id, nonce, blockId, "…", inFlight = true)
         try {
+            val expectedRevs = record.state.localRevs
             val res = AgentWidgetPrompt.runSession(
                 app, rendered, record.profile, tr("Widget") + ": " + record.spec.title,
                 record.dashboardId, record.state.sessionId, record.state.sessionTurns,
             ) { AgentWidgetRefresh.owned(app, record) }
             if (res == null) {
                 updateBlockStatus(record.id, nonce, blockId, tr("No reply yet — check the chat"))
-            } else {
-                AgentWidgetStore.updateState(this, record.id, nonce) { latest ->
-                    val structured = AgentWidgetLogic.applyStructuredReply(record.spec, latest, res.reply)
+            } else if (AgentWidgetRefresh.owned(app, record)) {
+                AgentWidgetStore.update(this, record.id, nonce) { latest ->
+                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                    val st = latest.state
+                    val structured = AgentWidgetLogic.applyStructuredReply(latest.spec, st, res.reply, expectedRevs)
                     val base = if (structured != null) {
                         if (structured.values[blockId] == "…") structured.copy(values = structured.values - blockId) else structured
                     } else {
-                        latest.copy(values = latest.values + (blockId to res.reply.take(500)))
+                        st.copy(values = st.values + (blockId to res.reply.take(500)))
                     }
-                    base.copy(
-                        running = base.running - blockId,
-                        sessionId = res.sessionId,
-                        sessionTurns = if (res.reused) latest.sessionTurns + 1 else 1,
-                        updatedAt = System.currentTimeMillis(),
+                    val nextTurns = if (res.reused && st.sessionId == res.sessionId) st.sessionTurns + 1 else if (res.reused) st.sessionTurns else 1
+                    latest.copy(
+                        state = base.copy(
+                            running = base.running - blockId,
+                            sessionId = if (res.reused) (st.sessionId ?: res.sessionId) else res.sessionId,
+                            sessionTurns = nextTurns,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
                     )
                 }
                 AgentWidgetProvider.refreshRecord(this, record.id)
@@ -135,20 +141,45 @@ class AgentWidgetJobService : JobService() {
             is AgentWidgetBlock.Counter -> b.onChangePrompt
             else -> null
         } ?: return
-        if (!AgentWidgetRefresh.owned(app, record) || !AgentWidgetStore.reserveCall(this, widgetId, nonce)) return
-        val res = AgentWidgetPrompt.runSession(
-            app, AgentWidgetLogic.renderPrompt(syncPrompt, record.spec, record.state, change = changeDesc),
-            record.profile, tr("Widget") + ": " + record.spec.title,
-            record.dashboardId, record.state.sessionId, record.state.sessionTurns,
-        ) { AgentWidgetRefresh.owned(app, record) } ?: return
-        if (!AgentWidgetRefresh.owned(app, record)) return
-        AgentWidgetStore.updateState(this, widgetId, nonce) { latest ->
-            (AgentWidgetLogic.applyStructuredReply(record.spec, latest, res.reply) ?: latest).copy(
-                sessionId = res.sessionId,
-                sessionTurns = if (res.reused) latest.sessionTurns + 1 else 1,
-                updatedAt = System.currentTimeMillis(),
-            )
+        if (!AgentWidgetRefresh.owned(app, record)) {
+            return setSyncError(widgetId, nonce, tr("Switch to this widget's dashboard"))
         }
+        if (!AgentWidgetStore.reserveCall(this, widgetId, nonce)) {
+            return setSyncError(widgetId, nonce, tr("Daily limit reached"))
+        }
+        val expectedRevs = record.state.localRevs
+        try {
+            val res = AgentWidgetPrompt.runSession(
+                app, AgentWidgetLogic.renderPrompt(syncPrompt, record.spec, record.state, change = changeDesc),
+                record.profile, tr("Widget") + ": " + record.spec.title,
+                record.dashboardId, record.state.sessionId, record.state.sessionTurns,
+            ) { AgentWidgetRefresh.owned(app, record) }
+            if (res == null) {
+                return setSyncError(widgetId, nonce, tr("Sync didn't finish — tap to refresh"))
+            }
+            if (!AgentWidgetRefresh.owned(app, record)) return
+            AgentWidgetStore.update(this, widgetId, nonce) { latest ->
+                if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                val st = latest.state
+                val nextTurns = if (res.reused && st.sessionId == res.sessionId) st.sessionTurns + 1 else if (res.reused) st.sessionTurns else 1
+                latest.copy(
+                    state = (AgentWidgetLogic.applyStructuredReply(latest.spec, st, res.reply, expectedRevs) ?: st).copy(
+                        sessionId = if (res.reused) (st.sessionId ?: res.sessionId) else res.sessionId,
+                        sessionTurns = nextTurns,
+                        error = null,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            AgentWidgetProvider.refreshRecord(this, widgetId)
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { setSyncError(widgetId, nonce, tr("Sync interrupted — tap to refresh")) }
+            throw e
+        }
+    }
+
+    private fun setSyncError(widgetId: String, nonce: String, message: String) {
+        AgentWidgetStore.updateState(this, widgetId, nonce) { it.copy(error = message) }
         AgentWidgetProvider.refreshRecord(this, widgetId)
     }
 

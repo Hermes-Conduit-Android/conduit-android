@@ -67,6 +67,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     val current = remember(widgetId, revision) { AgentWidgetStore.get(context, widgetId) }
     var changeText by remember { mutableStateOf("") }
     var newTodoDraft by remember { mutableStateOf("") }
+    var checklistError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var refreshAsked by remember { mutableStateOf(0L) }
@@ -140,7 +141,8 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             InfoSection(primaryChecklist.label ?: tr("Checklist")) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = newTodoDraft, onValueChange = { if (it.length <= 120) newTodoDraft = it },
+                        value = newTodoDraft,
+                        onValueChange = { if (it.length <= 120) { newTodoDraft = it; checklistError = null } },
                         modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text(tr("Add an item…")) },
                     )
                     ConduitAccentButton(
@@ -148,10 +150,20 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                         enabled = newTodoDraft.isNotBlank(),
                         onClick = {
                             val text = newTodoDraft.trim()
+                            var added = false
                             val updated = AgentWidgetStore.updateState(context, current.id, current.nonce) {
-                                AgentWidgetLogic.addChecklistItem(primaryChecklist, it, text)
+                                if (!AgentWidgetLogic.canAddChecklistItem(primaryChecklist, it)) it
+                                else {
+                                    added = true
+                                    AgentWidgetLogic.addChecklistItem(primaryChecklist, it, text)
+                                }
+                            }
+                            if (!added) {
+                                checklistError = trf("Checklist is full (%s items max). Clear completed items first.", AgentWidgetParse.MAX_CHECKLIST_ITEMS)
+                                return@ConduitAccentButton
                             }
                             newTodoDraft = ""
+                            checklistError = null
                             AgentWidgetProvider.refreshRecord(context, current.id)
                             if (updated != null && !primaryChecklist.syncPrompt.isNullOrBlank()) {
                                 AgentWidgetJobService.runStateSync(context, updated, primaryChecklist.id, "Added item: $text")
@@ -159,6 +171,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                         },
                     )
                 }
+                checklistError?.let { Text(it, color = ConduitColors.Destructive, fontSize = 12.sp) }
                 if (AgentWidgetLogic.checklistItems(primaryChecklist, current.state).any { it.done }) {
                     ConduitAccentButton(
                         label = tr("Clear completed"),
@@ -167,6 +180,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             val updated = AgentWidgetStore.updateState(context, current.id, current.nonce) {
                                 AgentWidgetLogic.clearCompletedChecklist(primaryChecklist, it)
                             }
+                            checklistError = null
                             AgentWidgetProvider.refreshRecord(context, current.id)
                             if (updated != null && !primaryChecklist.syncPrompt.isNullOrBlank()) {
                                 AgentWidgetJobService.runStateSync(context, updated, primaryChecklist.id, "Cleared completed items")

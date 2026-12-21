@@ -156,7 +156,8 @@ object AgentWidgetScriptCodec {
         when (s) {
             is AgentWidgetShape.Rect -> {
                 put("type", "rect"); put("x", s.x); put("y", s.y); put("w", s.w); put("h", s.h)
-                if (s.radius != "0") put("radius", s.radius); putOpt("color", s.color); putOpt("stroke", s.stroke)
+                if (s.radius != "0") put("radius", s.radius)
+                putOpt("color", s.color); putOpt("stroke", s.stroke)
                 if (s.strokeWidth != "1") put("stroke_width", s.strokeWidth)
             }
             is AgentWidgetShape.Circle -> {
@@ -175,8 +176,10 @@ object AgentWidgetScriptCodec {
             }
             is AgentWidgetShape.Text -> {
                 put("type", "text"); put("x", s.x); put("y", s.y); put("text", s.text); put("size", s.size)
-                putOpt("color", s.color); if (s.align != "start") put("align", s.align)
-                if (s.bold) put("bold", true); putOpt("font", s.font)
+                putOpt("color", s.color)
+                if (s.align != "start") put("align", s.align)
+                if (s.bold) put("bold", true)
+                putOpt("font", s.font)
             }
             is AgentWidgetShape.Repeat -> { put("type", "repeat"); put("count", s.countExpr); put("var", s.loopVar); put("shapes", encodeShapes(s.shapes)) }
         }

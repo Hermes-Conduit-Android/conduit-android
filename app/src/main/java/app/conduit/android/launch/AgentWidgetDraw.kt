@@ -210,7 +210,11 @@ object AgentWidgetDraw {
                         is AgentWidgetShape.Repeat -> {
                             val count = num(s.countExpr, loc).toInt().coerceIn(0, AgentWidgetEngine.MAX_REPEAT)
                             val sub = loc.toMutableMap()
-                            for (i in 0 until count) { if (drawn >= 160) break; sub[s.loopVar] = JsonPrimitive(i); drawAll(s.shapes, sub) }
+                            for (i in 0 until count) {
+                                if (drawn >= 160) break
+                                sub[s.loopVar] = JsonPrimitive(i)
+                                drawAll(s.shapes, sub)
+                            }
                         }
                     }
                 }

@@ -444,4 +444,82 @@ class AgentWidgetProviderTest {
         AgentWidgetProvider().onReceive(context, resetTap)
         assertEquals(0, app.conduit.android.data.AgentWidgetEngine.toInt(AgentWidgetStore.get(context, record.id)!!.state.vars["moves"]!!))
     }
+
+    @Test
+    fun previewToggleWithConfirmRequiresSecondTap() {
+        val confirmSpec = AgentWidgetParse.parse(
+            """{
+              "id": "svc",
+              "title": "Service",
+              "blocks": [
+                {"type": "toggle", "id": "restart", "label": "Service", "checked": false, "on_prompt": "Start service", "confirm": "Really start?"}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, confirmSpec, "dash", "ada")
+        // First tap from detail preview (INVALID_APPWIDGET_ID) arms confirmation without flipping state.
+        AgentWidgetProvider.flipToggle(context, record, "restart")
+        assertFalse(AgentWidgetStore.get(context, record.id)!!.state.toggles["restart"] == true)
+        val key = AgentWidgetStore.confirmKey(AppWidgetManager.INVALID_APPWIDGET_ID, record.id, "restart", "Start service", "Really start?")
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, key))
+
+        // Second tap within window flips the toggle and consumes confirmation.
+        AgentWidgetProvider.flipToggle(context, AgentWidgetStore.get(context, record.id)!!, "restart")
+        assertTrue(AgentWidgetStore.get(context, record.id)!!.state.toggles["restart"] == true)
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, key))
+    }
+
+    @Test
+    fun statusSparklineChecklistAndCanvasExposeAccessibleDescriptions() {
+        val a11ySpec = AgentWidgetParse.parse(
+            """{
+              "id": "a11y",
+              "title": "Monitor",
+              "blocks": [
+                {"type": "status", "id": "srv", "label": "Server", "level": "error"},
+                {"type": "sparkline", "id": "load", "label": "Load", "values": [10, 20, 35, 25]},
+                {"type": "checklist", "id": "todo", "items": [{"id": "1", "text": "Done task", "done": true}, {"id": "2", "text": "Open task", "done": false}]},
+                {"type": "canvas", "id": "grid", "width": 120, "height": 120, "tap_grid": {"cols": 2, "rows": 2, "event": "cell"}, "shapes": []}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, a11ySpec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val view = inflate(appWidgetId)
+
+        val dot = view.findViewById<View>(R.id.agent_status_dot)
+        assertEquals("Error", dot.contentDescription?.toString())
+        val detail = view.findViewById<TextView>(R.id.agent_status_detail)
+        assertEquals("Error", detail.text.toString())
+
+        val chart = view.findViewById<View>(R.id.agent_sparkline_chart)
+        val chartDesc = chart.contentDescription?.toString().orEmpty()
+        assertTrue(chartDesc.contains("Load") && chartDesc.contains("10") && chartDesc.contains("35") && chartDesc.contains("25"))
+
+        val descriptions = mutableListOf<String>()
+        fun collectDesc(v: View) {
+            v.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(descriptions::add)
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collectDesc(v.getChildAt(i))
+        }
+        collectDesc(view)
+        assertTrue(descriptions.any { it.contains("Done task") && it.contains("Completed") })
+        assertTrue(descriptions.any { it.contains("Open task") && it.contains("Not completed") })
+        assertTrue(descriptions.contains("Row 1, column 1"))
+        assertTrue(descriptions.contains("Row 2, column 2"))
+    }
+
+    @Test
+    fun storeV2MigratesLegacyRecordsWithoutOverwritingLegacyKey() {
+        val legacyRecord = AgentWidgetRecord(id = "legacy", spec = spec, dashboardId = "dash", profile = "ada", nonce = "n1")
+        val prefs = context.getSharedPreferences("conduit_agent_widgets", Context.MODE_PRIVATE)
+        val legacyRaw = app.conduit.android.data.AgentWidgetCodec.encodeList(listOf(legacyRecord))
+        prefs.edit().putString("records", legacyRaw).commit()
+
+        assertEquals(listOf("legacy"), AgentWidgetStore.all(context).map { it.id })
+        AgentWidgetStore.createOrUpdate(context, spec.copy(id = "new-one", title = "New"), "dash", "ada")
+        assertEquals(setOf("legacy", "new-one"), AgentWidgetStore.all(context).map { it.id }.toSet())
+        // Legacy key stays untouched so an older build rollback cannot erase v2 data.
+        assertEquals(legacyRaw, prefs.getString("records", null))
+        assertNotNull(prefs.getString("records_v2", null))
+    }
 }

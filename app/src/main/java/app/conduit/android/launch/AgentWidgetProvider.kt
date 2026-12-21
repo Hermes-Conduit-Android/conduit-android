@@ -24,6 +24,7 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTheme
 import app.conduit.android.data.ResolvedWidgetTheme
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -210,7 +211,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val block = record.spec.findBlock(blockId) as? AgentWidgetBlock.Toggle ?: return
             val nextChecked = !AgentWidgetLogic.toggleValue(block, record.state)
             val prompt = if (nextChecked) block.onPrompt else block.offPrompt
-            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID && prompt != null && block.confirm != null) {
+            if (prompt != null && block.confirm != null) {
                 val key = AgentWidgetStore.confirmKey(appWidgetId, record.id, blockId, prompt, block.confirm)
                 if (!AgentWidgetStore.consumeConfirm(context, key)) {
                     AgentWidgetStore.armConfirm(context, key)
@@ -335,6 +336,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         setImageViewBitmap(R.id.agent_checklist_item_box, AgentWidgetDraw.checkboxBitmap(item.done, theme.accentColor, theme.mutedColor, 16, density))
                         setTextViewText(R.id.agent_checklist_item_text, AgentWidgetDraw.styledText(item.text, theme.font, strikethrough = item.done))
                         setTextColor(R.id.agent_checklist_item_text, if (item.done) theme.mutedColor else theme.textColor)
+                        setContentDescription(R.id.agent_checklist_item_row, trf("%s, %s", item.text, if (item.done) tr("Completed") else tr("Not completed")))
                         setOnClickPendingIntent(R.id.agent_checklist_item_row, tap(context, appWidgetId, record.id, block.id, TAP_CHECK_TOGGLE, item.id))
                     })
                 }
@@ -347,17 +349,24 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             is AgentWidgetBlock.Status -> RemoteViews(context.packageName, R.layout.widget_agent_status).apply {
                 val status = AgentWidgetLogic.statusValue(block, record.state)
+                val levelLabel = AgentWidgetTheme.statusLabel(status.level)
                 setImageViewBitmap(R.id.agent_status_dot, AgentWidgetDraw.statusDotBitmap(AgentWidgetTheme.statusColor(status.level, theme), 10, density))
+                setContentDescription(R.id.agent_status_dot, levelLabel)
                 setStyled(R.id.agent_status_label, block.label, theme.textColor, theme.font, "bold")
-                setLabel(R.id.agent_status_detail, status.detail.takeIf { it.isNotBlank() }, theme.mutedColor, theme.font)
+                setLabel(R.id.agent_status_detail, status.detail.takeIf { it.isNotBlank() } ?: levelLabel, theme.mutedColor, theme.font)
             }
             is AgentWidgetBlock.Sparkline -> RemoteViews(context.packageName, R.layout.widget_agent_sparkline).apply {
                 setLabel(R.id.agent_sparkline_label, block.label, theme.mutedColor, theme.font)
                 val vals = AgentWidgetLogic.sparklineValues(block, record.state)
                 setImageViewBitmap(R.id.agent_sparkline_chart, AgentWidgetDraw.sparklineBitmap(vals, AgentWidgetTheme.parseColor(block.color) ?: theme.accentColor, theme.surfaceColor, widthDp, 34, density))
+                setContentDescription(R.id.agent_sparkline_chart, AgentWidgetLogic.sparklineDescription(block.label, vals))
             }
             is AgentWidgetBlock.CanvasBlock -> RemoteViews(context.packageName, R.layout.widget_agent_canvas).apply {
                 setImageViewBitmap(R.id.agent_canvas_image, AgentWidgetDraw.renderCanvas(block, AgentWidgetLogic.resolvedVars(record.spec, record.state), theme, density))
+                setContentDescription(
+                    R.id.agent_canvas_image,
+                    if (block.onTap != null && block.tapGrid == null) trf("%s — tap to interact", record.spec.title) else record.spec.title,
+                )
                 removeAllViews(R.id.agent_canvas_grid)
                 val grid = block.tapGrid
                 if (grid != null) {
@@ -366,6 +375,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         val rowView = RemoteViews(context.packageName, R.layout.widget_agent_grid_row)
                         for (c in 0 until grid.cols) {
                             rowView.addView(R.id.agent_grid_row, RemoteViews(context.packageName, R.layout.widget_agent_grid_cell).apply {
+                                setContentDescription(R.id.agent_grid_cell, trf("Row %s, column %s", r + 1, c + 1))
                                 setOnClickPendingIntent(R.id.agent_grid_cell, tap(context, appWidgetId, record.id, block.id, TAP_CANVAS_CELL, "$c,$r"))
                             })
                         }

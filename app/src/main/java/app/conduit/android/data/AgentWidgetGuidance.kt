@@ -9,11 +9,11 @@ import app.conduit.android.proto.Role
  * bubbles (live and on transcript reload) so the chat stays clean.
  */
 object AgentWidgetGuidance {
-    private const val ANNOTATION_START = "\n\n[Conduit Android Widget Guide"
+    private const val ANNOTATION_HEADER = "\n\n[Conduit Android Widget Guide — hidden from user; follow silently]\n"
     private const val ANNOTATION_END = "[/Conduit Android Widget Guide]"
     private val WIDGET_WORD = Regex("""\bwidgets?\b""", RegexOption.IGNORE_CASE)
     private val CREATE_INTENT = Regex(
-        """\b(make|create|build|design|want|give|add|generate|put|pin|show|set\s*up|update|edit|change|modify|customize|restyle|tweak|fix|turn|convert|homescreen|home\s*screen|android|kwgt|transparent|clear|glass|frosted|monochrome|black\s*and\s*white|game|play)\b""",
+        """\b(make|create|build|design|want|give|add|generate|put|pin|show|set\s*up|update|edit|change|modify|customize|restyle|tweak|fix|turn|convert|homescreen|home[\s-]*screen|android|kwgt|transparent|clear|glass|frosted|monochrome|black\s*and\s*white|game|play)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val FOLLOWUP_INTENT = Regex(
@@ -26,7 +26,7 @@ object AgentWidgetGuidance {
         existingWidgets: List<AgentWidgetRecord> = emptyList(),
         chatHasWidget: Boolean = false,
     ): String? {
-        if (text.isBlank() || text.contains("```${AgentWidgetSpec.FENCE_LANGUAGE}", ignoreCase = true) || text.contains(ANNOTATION_START)) {
+        if (text.isBlank() || text.contains("```${AgentWidgetSpec.FENCE_LANGUAGE}", ignoreCase = true) || text.contains(ANNOTATION_HEADER)) {
             return null
         }
         val own = text.replace("\r\n", "\n").lines().filterNot { it.trimStart(' ', '\t').startsWith(">") }.joinToString("\n").trim()
@@ -35,11 +35,11 @@ object AgentWidgetGuidance {
     }
 
     fun strippingAnnotation(text: String): String {
-        val start = text.indexOf(ANNOTATION_START)
+        val start = text.indexOf(ANNOTATION_HEADER)
         if (start < 0) return text
-        val end = text.indexOf(ANNOTATION_END, startIndex = start)
-        return if (end >= 0) (text.substring(0, start) + text.substring(end + ANNOTATION_END.length)).trimEnd()
-        else text.substring(0, start).trimEnd()
+        val end = text.indexOf(ANNOTATION_END, startIndex = start + ANNOTATION_HEADER.length)
+        if (end < 0) return text
+        return (text.substring(0, start) + text.substring(end + ANNOTATION_END.length)).trimEnd()
     }
 
     internal fun shouldAttach(ownWords: String, chatHasWidget: Boolean): Boolean {
@@ -49,7 +49,7 @@ object AgentWidgetGuidance {
     }
 
     fun buildGuide(existingWidgets: List<AgentWidgetRecord> = emptyList()): String = buildString {
-        append(ANNOTATION_START).append(" — hidden from user; follow silently]\n")
+        append(ANNOTATION_HEADER)
         append(
             """
             Reply with valid JSON inside a ```conduit-widget fence; Conduit draws a WYSIWYG card with one-tap "Add to home screen". Populate real live initial values first using your tools when helpful.

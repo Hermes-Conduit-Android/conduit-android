@@ -48,9 +48,51 @@ object AgentWidgetEngine {
     const val MAX_REPEAT = 36
     const val MAX_EMIT_DEPTH = 4
     const val MAX_VARS = 48
+    const val MAX_STRING_CHARS = 2_048
+    const val MAX_ARRAY_ELEMENTS = 128
+    const val MAX_VALUE_CHARS = 4_096
+    const val MAX_TOTAL_VARS_CHARS = 16_384
+    const val MAX_NESTING_DEPTH = 6
     private val TEMPLATE_EXPR = Regex("""\{\{([^{}]+)\}\}""")
     private val RESERVED_TEMPLATES = setOf("state", "input", "change", "date", "time")
     private val TWO_CHAR_OPS = setOf("&&", "||", "==", "!=", "<=", ">=")
+    private class BudgetExceeded : RuntimeException()
+
+    /** Estimates serialized size without allocating; returns > [limit] as soon as [limit] or nesting cap is exceeded. */
+    internal fun estimateSize(el: JsonElement, limit: Int = MAX_VALUE_CHARS, depth: Int = 0): Int {
+        if (depth > MAX_NESTING_DEPTH) return limit + 1
+        return when (el) {
+            JsonNull -> 4
+            is JsonPrimitive -> el.content.length + if (el.isString) 2 else 0
+            is JsonArray -> {
+                if (el.size > MAX_ARRAY_ELEMENTS) return limit + 1
+                var total = 2
+                for (item in el) {
+                    total += estimateSize(item, limit - total, depth + 1) + 1
+                    if (total > limit) return limit + 1
+                }
+                total
+            }
+            is JsonObject -> {
+                if (el.size > MAX_VARS) return limit + 1
+                var total = 2
+                for ((k, v) in el) {
+                    total += k.length + 4 + estimateSize(v, limit - total, depth + 1)
+                    if (total > limit) return limit + 1
+                }
+                total
+            }
+        }
+    }
+
+    internal fun totalVarsSize(vars: Map<String, JsonElement>, limit: Int = MAX_TOTAL_VARS_CHARS): Int {
+        var total = 0
+        for ((k, v) in vars) {
+            total += k.length + 4 + estimateSize(v, limit - total)
+            if (total > limit) return limit + 1
+        }
+        return total
+    }
 
     fun runOps(
         ops: List<AgentWidgetOp>,
@@ -65,25 +107,37 @@ object AgentWidgetEngine {
         var startTick = false
         var stopTick = false
 
+        fun assignVar(name: String, value: JsonElement) {
+            if (name !in vars && vars.size >= MAX_VARS) return
+            val valSize = estimateSize(value, MAX_VALUE_CHARS)
+            if (valSize > MAX_VALUE_CHARS) return
+            val prev = vars[name]
+            vars[name] = value
+            if (totalVarsSize(vars, MAX_TOTAL_VARS_CHARS) > MAX_TOTAL_VARS_CHARS) {
+                if (prev != null) vars[name] = prev else vars.remove(name)
+            }
+        }
+
         fun exec(list: List<AgentWidgetOp>, depth: Int) {
             for (op in list) {
                 if (steps++ >= MAX_OPS_PER_RUN) return
                 when (op) {
                     is AgentWidgetOp.Set -> if (op.variable in vars || vars.size < MAX_VARS) {
-                        vars[op.variable] = eval(op.expr, vars, env, random)
+                        assignVar(op.variable, eval(op.expr, vars, env, random))
                     }
                     is AgentWidgetOp.SetAt -> if (op.variable in vars || vars.size < MAX_VARS) {
                         val idx = toInt(eval(op.indexExpr, vars, env, random))
-                        if (idx in 0 until 128) {
+                        if (idx in 0 until MAX_ARRAY_ELEMENTS) {
                             val arr = (vars[op.variable] as? JsonArray)?.toMutableList() ?: mutableListOf()
                             while (arr.size <= idx) arr.add(JsonNull)
                             arr[idx] = eval(op.valueExpr, vars, env, random)
-                            vars[op.variable] = JsonArray(arr)
+                            assignVar(op.variable, JsonArray(arr))
                         }
                     }
                     is AgentWidgetOp.Push -> if (op.variable in vars || vars.size < MAX_VARS) {
+                        val cap = op.maxLen.coerceIn(1, MAX_ARRAY_ELEMENTS)
                         val arr = ((vars[op.variable] as? JsonArray).orEmpty() + eval(op.expr, vars, env, random))
-                        vars[op.variable] = JsonArray(if (arr.size > op.maxLen) arr.takeLast(op.maxLen) else arr)
+                        assignVar(op.variable, JsonArray(if (arr.size > cap) arr.takeLast(cap) else arr))
                     }
                     is AgentWidgetOp.Shift -> (vars[op.variable] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { vars[op.variable] = JsonArray(it.drop(1)) }
                     is AgentWidgetOp.Pop -> (vars[op.variable] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { vars[op.variable] = JsonArray(it.dropLast(1)) }
@@ -149,14 +203,47 @@ object AgentWidgetEngine {
     fun toDouble(el: JsonElement): Double = toDoubleOrNull(el) ?: 0.0
     fun toInt(el: JsonElement): Int = toDouble(el).toInt()
 
-    fun toDisplayString(el: JsonElement): String = when (el) {
-        JsonNull -> ""
-        is JsonPrimitive -> if (el.isString) el.content else {
-            val d = el.doubleOrNull
-            if (d != null && d == d.toLong().toDouble()) d.toLong().toString() else el.content
+    fun toDisplayString(el: JsonElement): String {
+        val sb = StringBuilder()
+        appendDisplay(sb, el, MAX_STRING_CHARS, 0, truncate = true)
+        return sb.toString()
+    }
+
+    private fun toBoundedDisplay(el: JsonElement, maxChars: Int = MAX_STRING_CHARS): String {
+        val sb = StringBuilder()
+        if (!appendDisplay(sb, el, maxChars, 0, truncate = false)) throw BudgetExceeded()
+        return sb.toString()
+    }
+
+    private fun appendDisplay(sb: StringBuilder, el: JsonElement, maxChars: Int, depth: Int, truncate: Boolean): Boolean {
+        if (depth > MAX_NESTING_DEPTH) return truncate
+        fun appendStr(s: String): Boolean {
+            val rem = maxChars - sb.length
+            if (s.length <= rem) { sb.append(s); return true }
+            if (truncate && rem > 0) sb.append(s, 0, rem)
+            return false
         }
-        is JsonArray -> el.joinToString(", ") { toDisplayString(it) }
-        is JsonObject -> el.toString()
+        return when (el) {
+            JsonNull -> true
+            is JsonPrimitive -> {
+                val s = if (el.isString) el.content else {
+                    val d = el.doubleOrNull
+                    if (d != null && d == d.toLong().toDouble()) d.toLong().toString() else el.content
+                }
+                appendStr(s)
+            }
+            is JsonArray -> {
+                for (i in el.indices) {
+                    if (i > 0 && !appendStr(", ")) return false
+                    if (!appendDisplay(sb, el[i], maxChars, depth + 1, truncate)) return false
+                }
+                true
+            }
+            is JsonObject -> {
+                if (estimateSize(el, maxChars - sb.length, depth) > maxChars - sb.length) return false
+                appendStr(el.toString())
+            }
+        }
     }
 
     fun numberElement(v: Double): JsonPrimitive =
@@ -272,7 +359,10 @@ object AgentWidgetEngine {
             ">" -> JsonPrimitive(toDouble(l) > toDouble(r))
             ">=" -> JsonPrimitive(toDouble(l) >= toDouble(r))
             "+" -> if ((l is JsonPrimitive && l.isString) || (r is JsonPrimitive && r.isString)) {
-                JsonPrimitive(toDisplayString(l) + toDisplayString(r))
+                val sb = StringBuilder()
+                if (!appendDisplay(sb, l, MAX_STRING_CHARS, 0, truncate = false)) throw BudgetExceeded()
+                if (!appendDisplay(sb, r, MAX_STRING_CHARS, 0, truncate = false)) throw BudgetExceeded()
+                JsonPrimitive(sb.toString())
             } else numberElement(toDouble(l) + toDouble(r))
             "-" -> numberElement(toDouble(l) - toDouble(r))
             "*" -> numberElement(toDouble(l) * toDouble(r))
@@ -315,8 +405,16 @@ object AgentWidgetEngine {
                     "[" -> {
                         next()
                         val list = mutableListOf<JsonElement>()
-                        if (!match("]")) { do { list.add(parseExpr()) } while (match(",")); match("]") }
-                        JsonArray(list)
+                        if (!match("]")) {
+                            do {
+                                if (list.size >= MAX_ARRAY_ELEMENTS) throw BudgetExceeded()
+                                list.add(parseExpr())
+                            } while (match(","))
+                            match("]")
+                        }
+                        val arr = JsonArray(list)
+                        if (estimateSize(arr, MAX_VALUE_CHARS) > MAX_VALUE_CHARS) throw BudgetExceeded()
+                        arr
                     }
                     else -> { next(); JsonNull }
                 }
@@ -361,11 +459,27 @@ object AgentWidgetEngine {
                 "len" -> JsonPrimitive(when (val x = a.firstOrNull()) {
                     is JsonArray -> x.size; is JsonPrimitive -> x.content.length; is JsonObject -> x.size; else -> 0
                 })
-                "str" -> JsonPrimitive(a.firstOrNull()?.let(::toDisplayString).orEmpty())
+                "str" -> JsonPrimitive(a.firstOrNull()?.let { toBoundedDisplay(it) }.orEmpty())
                 "num" -> numberElement(d(0))
                 "int" -> JsonPrimitive(d(0).toInt())
-                "pad" -> JsonPrimitive(a.firstOrNull()?.let(::toDisplayString).orEmpty().padStart(d(1, 2.0).toInt().coerceIn(1, 8), '0'))
-                "join" -> JsonPrimitive((a.firstOrNull() as? JsonArray).orEmpty().joinToString(a.getOrNull(1)?.let(::toDisplayString) ?: ", ") { toDisplayString(it) })
+                "pad" -> {
+                    val base = a.firstOrNull()?.let { toBoundedDisplay(it) }.orEmpty()
+                    val width = d(1, 2.0).toInt().coerceIn(1, 8)
+                    JsonPrimitive(base.padStart(width, '0'))
+                }
+                "join" -> {
+                    val arr = (a.firstOrNull() as? JsonArray).orEmpty()
+                    val sep = a.getOrNull(1)?.let { toBoundedDisplay(it) } ?: ", "
+                    val sb = StringBuilder()
+                    for (i in arr.indices) {
+                        if (i > 0) {
+                            if (sb.length + sep.length > MAX_STRING_CHARS) throw BudgetExceeded()
+                            sb.append(sep)
+                        }
+                        if (!appendDisplay(sb, arr[i], MAX_STRING_CHARS, 0, truncate = false)) throw BudgetExceeded()
+                    }
+                    JsonPrimitive(sb.toString())
+                }
                 else -> JsonNull
             }
         }

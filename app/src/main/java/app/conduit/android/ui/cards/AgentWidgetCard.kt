@@ -1,5 +1,6 @@
 package app.conduit.android.ui.cards
 
+import android.appwidget.AppWidgetManager
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,27 +19,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -61,17 +73,19 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTheme
 import app.conduit.android.data.ResolvedWidgetTheme
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.launch.AgentWidgetDraw
 import app.conduit.android.launch.AgentWidgetJobService
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
+import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -95,8 +109,19 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     CardFrame(title = spec.title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val previewRecord = record?.let { it.copy(state = AgentWidgetLogic.carryState(it.spec, spec, it.state)) }
-            if (spec.style != null) AgentWidgetPreviewSurface(spec, previewRecord, showHeaderInCard = false)
-            else AgentWidgetBlocks(spec, previewRecord)
+            if (spec.style != null) {
+                AgentWidgetPreviewSurface(spec, previewRecord, showHeaderInCard = false)
+            } else {
+                val cardTheme = ResolvedWidgetTheme(
+                    backgroundColor = 0,
+                    textColor = ConduitColors.TextPrimary.toArgb(),
+                    mutedColor = ConduitColors.TextSecondary.toArgb(),
+                    accentColor = ConduitColors.Accent.toArgb(),
+                    surfaceColor = ConduitColors.CardFill.toArgb(),
+                    borderColor = ConduitColors.CardStroke.toArgb(),
+                )
+                AgentWidgetBlocks(spec, previewRecord, theme = cardTheme)
+            }
 
             Text(tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in permissions(spec)) Text("• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
@@ -157,16 +182,17 @@ internal fun AgentWidgetPreviewSurface(
     val inner: @Composable () -> Unit = {
         val bgMod = when {
             theme.gradientColors.size >= 2 -> {
+                val colors = theme.gradientColors.map(::Color)
                 val rad = Math.toRadians(theme.gradientAngle.toDouble())
-                val dx = cos(rad).toFloat(); val dy = sin(rad).toFloat()
-                Modifier.background(
-                    Brush.linearGradient(
-                        theme.gradientColors.map(::Color),
-                        start = Offset(if (dx >= 0) 0f else Float.POSITIVE_INFINITY, if (dy >= 0) 0f else Float.POSITIVE_INFINITY),
-                        end = Offset(if (dx >= 0) Float.POSITIVE_INFINITY else 0f, if (dy >= 0) Float.POSITIVE_INFINITY else 0f),
-                    ),
-                    shape,
-                )
+                val cosA = cos(rad).toFloat()
+                val sinA = sin(rad).toFloat()
+                Modifier.drawBehind {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dx = cosA * cx
+                    val dy = sinA * cy
+                    drawRect(Brush.linearGradient(colors, start = Offset(cx - dx, cy - dy), end = Offset(cx + dx, cy + dy)))
+                }
             }
             !theme.isTransparentBackground -> Modifier.background(Color(theme.backgroundColor), shape)
             else -> Modifier
@@ -216,7 +242,7 @@ internal fun AgentWidgetBlocks(
     val state = record?.state ?: AgentWidgetState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in spec.blocks) {
-            if (AgentWidgetLogic.isVisible(block, spec, state)) WidgetBlockPreview(spec, block, state, theme, callbacks)
+            if (AgentWidgetLogic.isVisible(block, spec, state)) WidgetBlockPreview(spec, block, state, record?.id, theme, callbacks)
         }
     }
 }
@@ -226,6 +252,7 @@ private fun WidgetBlockPreview(
     spec: AgentWidgetSpec,
     block: AgentWidgetBlock,
     state: AgentWidgetState,
+    recordId: String?,
     theme: ResolvedWidgetTheme,
     cb: WidgetPreviewCallbacks,
 ) {
@@ -238,7 +265,7 @@ private fun WidgetBlockPreview(
     when (block) {
         is AgentWidgetBlock.Row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             for (child in block.children) {
-                if (AgentWidgetLogic.isVisible(child, spec, state)) Box(Modifier.weight(1f)) { WidgetBlockPreview(spec, child, state, theme, cb) }
+                if (AgentWidgetLogic.isVisible(child, spec, state)) Box(Modifier.weight(1f)) { WidgetBlockPreview(spec, child, state, recordId, theme, cb) }
             }
         }
         is AgentWidgetBlock.Text -> {
@@ -268,9 +295,21 @@ private fun WidgetBlockPreview(
             }
         }
         is AgentWidgetBlock.Clock -> {
-            val zone = block.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-            val formatted = runCatching { DateTimeFormatter.ofPattern(block.format, Locale.getDefault()).format(ZonedDateTime.now(zone)) }
-                .getOrElse { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).format(ZonedDateTime.now(zone)) }
+            val zone = remember(block.timezone) { block.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault() }
+            val formatter = remember(block.format) {
+                runCatching { DateTimeFormatter.ofPattern(block.format, Locale.getDefault()) }
+                    .getOrElse { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
+            }
+            val perSecond = remember(block.format) { block.format.contains('s') || block.format.contains('S') }
+            val nowMillis by produceState(System.currentTimeMillis(), block.format, block.timezone) {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    value = now
+                    val waitMs = if (perSecond) 1_000L - (now % 1_000L) else 60_000L - (now % 60_000L)
+                    delay(waitMs.coerceAtLeast(100L))
+                }
+            }
+            val formatted = formatter.format(Instant.ofEpochMilli(nowMillis).atZone(zone))
             Text(
                 formatted,
                 style = widgetTextStyle(theme, AgentWidgetTheme.textSizeSp(block.size, 28f), fontWeightOf(block.weight), block.color?.let(AgentWidgetTheme::parseColor)?.let(::Color) ?: textColor, block.font),
@@ -295,8 +334,14 @@ private fun WidgetBlockPreview(
                 }
                 if (items.isEmpty()) Text(tr("No items yet"), style = widgetTextStyle(theme, 12f, FontWeight.Normal, mutedColor))
                 else for (item in items) {
+                    val stateDesc = if (item.done) tr("Completed") else tr("Not completed")
+                    val rowMod = if (cb.onToggleChecklist != null) {
+                        Modifier.fillMaxWidth().toggleable(value = item.done, role = Role.Checkbox) { cb.onToggleChecklist.invoke(block.id, item.id) }
+                    } else {
+                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = stateDesc }
+                    }
                     Row(
-                        Modifier.fillMaxWidth().then(if (cb.onToggleChecklist != null) Modifier.clickable { cb.onToggleChecklist.invoke(block.id, item.id) } else Modifier).padding(vertical = 2.dp),
+                        rowMod.padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val boxBmp = remember(item.done, theme.accentColor, theme.mutedColor, density) {
@@ -327,10 +372,16 @@ private fun WidgetBlockPreview(
         }
         is AgentWidgetBlock.Status -> {
             val status = state.statuses[block.id] ?: AgentWidgetStatusValue(block.level, block.detail.orEmpty())
+            val levelLabel = AgentWidgetTheme.statusLabel(status.level)
+            val detailText = status.detail.takeIf { it.isNotBlank() } ?: levelLabel
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(Color(AgentWidgetTheme.statusColor(status.level, theme))))
+                Box(
+                    Modifier.size(9.dp).clip(CircleShape)
+                        .background(Color(AgentWidgetTheme.statusColor(status.level, theme)))
+                        .semantics { contentDescription = levelLabel },
+                )
                 Text(block.label, style = widgetTextStyle(theme, 13f, FontWeight.SemiBold, textColor), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (status.detail.isNotBlank()) Text(status.detail, style = widgetTextStyle(theme, 12f, FontWeight.Normal, mutedColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detailText, style = widgetTextStyle(theme, 12f, FontWeight.Normal, mutedColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         is AgentWidgetBlock.Sparkline -> {
@@ -339,36 +390,63 @@ private fun WidgetBlockPreview(
             val bmp = remember(vals, barCol, theme.surfaceColor, density) { AgentWidgetDraw.sparklineBitmap(vals, barCol, theme.surfaceColor, 220, 34, density) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 block.label?.let { Text(it, style = widgetTextStyle(theme, 10f, FontWeight.Normal, mutedColor)) }
-                Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(32.dp))
+                Image(bmp.asImageBitmap(), contentDescription = AgentWidgetLogic.sparklineDescription(block.label, vals), contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(32.dp))
             }
         }
         is AgentWidgetBlock.CanvasBlock -> {
             val vars = AgentWidgetLogic.resolvedVars(spec, state)
             val bmp = remember(block, vars, theme, density) { AgentWidgetDraw.renderCanvas(block, vars, theme, density) }
             val shape = RoundedCornerShape(block.cornerRadius.dp)
+            val canvasDesc = if (block.onTap != null && block.tapGrid == null) trf("%s — tap to interact", spec.title) else spec.title
             Box(
                 Modifier.fillMaxWidth().aspectRatio((block.width.toFloat() / block.height.toFloat()).coerceIn(0.6f, 4f)).clip(shape)
-                    .then(if (block.tapGrid == null && block.onTap != null && cb.onRunEvent != null) Modifier.clickable { cb.onRunEvent.invoke(block.onTap, emptyList(), emptyMap()) } else Modifier),
+                    .then(
+                        if (block.tapGrid == null && block.onTap != null && cb.onRunEvent != null) {
+                            Modifier.clickable(onClickLabel = tr("Interact")) { cb.onRunEvent.invoke(block.onTap, emptyList(), emptyMap()) }
+                        } else Modifier,
+                    ),
             ) {
-                Image(bmp.asImageBitmap(), contentDescription = spec.title, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                Image(bmp.asImageBitmap(), contentDescription = canvasDesc, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                 val grid = block.tapGrid
                 if (grid != null && cb.onRunEvent != null) {
                     Column(Modifier.fillMaxSize()) {
                         for (r in 0 until grid.rows) Row(Modifier.fillMaxWidth().weight(1f)) {
-                            for (c in 0 until grid.cols) Box(
-                                Modifier.fillMaxHeight().weight(1f).clickable {
-                                    cb.onRunEvent.invoke(grid.event, emptyList(), mapOf("tap_x" to JsonPrimitive(c), "tap_y" to JsonPrimitive(r), "tap_index" to JsonPrimitive(r * grid.cols + c)))
-                                },
-                            )
+                            for (c in 0 until grid.cols) {
+                                val cellLabel = trf("Row %s, column %s", r + 1, c + 1)
+                                Box(
+                                    Modifier.fillMaxHeight().weight(1f)
+                                        .semantics { contentDescription = cellLabel; role = Role.Button }
+                                        .clickable(onClickLabel = cellLabel) {
+                                            cb.onRunEvent.invoke(grid.event, emptyList(), mapOf("tap_x" to JsonPrimitive(c), "tap_y" to JsonPrimitive(r), "tap_index" to JsonPrimitive(r * grid.cols + c)))
+                                        },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
         is AgentWidgetBlock.Toggle -> {
+            val context = LocalContext.current
             val checked = AgentWidgetLogic.toggleValue(block, state)
+            val nextPrompt = if (!checked) block.onPrompt else block.offPrompt
+            val confirmKey = if (cb.onFlipToggle != null && recordId != null && nextPrompt != null && block.confirm != null) {
+                AgentWidgetStore.confirmKey(AppWidgetManager.INVALID_APPWIDGET_ID, recordId, block.id, nextPrompt, block.confirm)
+            } else null
+            var confirmTick by remember(confirmKey) { mutableIntStateOf(0) }
+            val armed = confirmKey != null && AgentWidgetStore.isConfirmArmed(context, confirmKey) && confirmTick >= 0
+            LaunchedEffect(confirmKey, armed) {
+                if (armed) {
+                    delay(AgentWidgetLogic.CONFIRM_WINDOW_MS)
+                    confirmTick++
+                }
+            }
             Row(Modifier.fillMaxWidth().then(if (cb.onFlipToggle != null) Modifier.clickable { cb.onFlipToggle.invoke(block.id) } else Modifier), verticalAlignment = Alignment.CenterVertically) {
-                Text(block.label, style = widgetTextStyle(theme, 14f, FontWeight.Normal, textColor), modifier = Modifier.weight(1f))
+                Text(
+                    if (armed && block.confirm != null) block.confirm else block.label,
+                    style = widgetTextStyle(theme, 14f, if (armed) FontWeight.Medium else FontWeight.Normal, textColor),
+                    modifier = Modifier.weight(1f),
+                )
                 Box(Modifier.clip(RoundedCornerShape(14.dp)).background(if (checked) accentColor else surfaceColor).padding(horizontal = 12.dp, vertical = 4.dp)) {
                     Text(if (checked) tr("ON") else tr("OFF"), style = widgetTextStyle(theme, 11f, FontWeight.Bold, if (checked) Color(AgentWidgetTheme.contrastOn(theme.accentColor)) else mutedColor))
                 }

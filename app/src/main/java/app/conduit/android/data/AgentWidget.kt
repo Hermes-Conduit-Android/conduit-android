@@ -180,6 +180,7 @@ data class AgentWidgetState(
     val sessionId: String? = null,
     val sessionTurns: Int = 0,
     val vars: Map<String, JsonElement> = emptyMap(),
+    val localRevs: Map<String, Long> = emptyMap(),
 )
 
 data class AgentWidgetRecord(
@@ -376,17 +377,31 @@ object AgentWidgetParse {
         }
     }
 
-    private fun parseChecklistItems(array: JsonArray?): List<AgentWidgetChecklistItem> {
-        val seen = HashSet<String>()
-        return array.orEmpty().take(MAX_CHECKLIST_ITEMS).mapIndexedNotNull { i, el ->
-            val item = when (el) {
+    private fun parseChecklistItems(array: JsonArray?): List<AgentWidgetChecklistItem> = uniqueChecklistIds(
+        array.orEmpty().take(MAX_CHECKLIST_ITEMS).mapIndexedNotNull { i, el ->
+            when (el) {
                 is JsonPrimitive -> if (el.isString) parseChecklistLine(el.content, "i$i") else null
                 is JsonObject -> (el.text("text", 120) ?: el.text("label", 120))?.let { txt ->
                     AgentWidgetChecklistItem(el.text("id", MAX_ID)?.takeIf(::isSafeId) ?: "i$i", txt, el.bool("done") ?: el.bool("checked") ?: false)
                 }
                 else -> null
-            } ?: return@mapIndexedNotNull null
-            item.copy(id = if (seen.add(item.id)) item.id else "${item.id}_$i")
+            }
+        },
+    )
+
+    internal fun uniqueChecklistIds(items: List<AgentWidgetChecklistItem>): List<AgentWidgetChecklistItem> {
+        val seen = HashSet<String>(items.size)
+        return items.mapIndexed { i, item ->
+            var id = item.id.take(MAX_ID)
+            if (!seen.add(id)) {
+                var n = i
+                do {
+                    val suffix = "_$n"
+                    id = item.id.take((MAX_ID - suffix.length).coerceAtLeast(1)) + suffix
+                    n++
+                } while (!seen.add(id))
+            }
+            if (id == item.id) item else item.copy(id = id)
         }
     }
 
@@ -422,7 +437,16 @@ object AgentWidgetParse {
         }
         "set" -> o.text("var", MAX_ID)?.takeIf(::isSafeId)?.let { v ->
             val expr = o.string("expr")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 240 }
-                ?: (o["value"] as? JsonPrimitive)?.let { if (it.isString) "'${it.content.replace("'", "\\'")}'" else it.content }
+                ?: (o["value"] as? JsonPrimitive)?.let { p ->
+                    if (p.isString) {
+                        val escaped = p.content
+                            .replace("\\", "\\\\")
+                            .replace("'", "\\'")
+                            .replace("\n", "\\n")
+                            .replace("\t", "\\t")
+                        "'$escaped'"
+                    } else p.content
+                }?.takeIf { it.isNotEmpty() && it.length <= 240 }
                 ?: return null
             AgentWidgetAction.Event(ops = listOf(AgentWidgetOp.Set(v, expr)))
         }
@@ -585,6 +609,12 @@ object AgentWidgetLogic {
     private val NUM_RE = Regex("""-?\d+(?:\.\d+)?""")
     private val FENCED_JSON = Regex("""```(?:json)?\s*\n([\s\S]*?)\n```""")
     private val STATUS_PREFIX = Regex("""^(?:ok|up|warn|warning|error|down|info)\s*:\s*""", RegexOption.IGNORE_CASE)
+    private val ERROR_WORD = Regex("""\b(unhealthy|offline|failed|critical|down)\b""")
+    private val WARN_WORD = Regex("""\b(degraded|warning)\b""")
+    private val OK_WORD = Regex("""\b(online|healthy)\b""")
+
+    private fun bumpRev(state: AgentWidgetState, blockId: String): Map<String, Long> =
+        state.localRevs + (blockId to ((state.localRevs[blockId] ?: 0L) + 1L))
 
     fun today(now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
@@ -595,27 +625,50 @@ object AgentWidgetLogic {
 
     fun counterValue(block: AgentWidgetBlock.Counter, state: AgentWidgetState): Int = state.counters[block.id] ?: block.value
     fun applyCounter(block: AgentWidgetBlock.Counter, state: AgentWidgetState, delta: Int): AgentWidgetState =
-        state.copy(counters = state.counters + (block.id to (counterValue(block, state) + delta * block.step).coerceIn(0, 9999)))
+        state.copy(
+            counters = state.counters + (block.id to (counterValue(block, state) + delta * block.step).coerceIn(0, 9999)),
+            localRevs = bumpRev(state, block.id),
+        )
 
     fun toggleValue(block: AgentWidgetBlock.Toggle, state: AgentWidgetState): Boolean = state.toggles[block.id] ?: block.checked
     fun applyToggle(block: AgentWidgetBlock.Toggle, state: AgentWidgetState): AgentWidgetState =
-        state.copy(toggles = state.toggles + (block.id to !toggleValue(block, state)))
+        state.copy(
+            toggles = state.toggles + (block.id to !toggleValue(block, state)),
+            localRevs = bumpRev(state, block.id),
+        )
 
     fun checklistItems(block: AgentWidgetBlock.Checklist, state: AgentWidgetState): List<AgentWidgetChecklistItem> =
         state.checklists[block.id] ?: block.items
 
+    fun canAddChecklistItem(block: AgentWidgetBlock.Checklist, state: AgentWidgetState): Boolean =
+        checklistItems(block, state).size < AgentWidgetParse.MAX_CHECKLIST_ITEMS
+
     fun toggleChecklistItem(block: AgentWidgetBlock.Checklist, state: AgentWidgetState, itemId: String): AgentWidgetState =
-        state.copy(checklists = state.checklists + (block.id to checklistItems(block, state).map { if (it.id == itemId) it.copy(done = !it.done) else it }))
+        state.copy(
+            checklists = state.checklists + (block.id to checklistItems(block, state).map { if (it.id == itemId) it.copy(done = !it.done) else it }),
+            localRevs = bumpRev(state, block.id),
+        )
 
     fun addChecklistItem(block: AgentWidgetBlock.Checklist, state: AgentWidgetState, text: String): AgentWidgetState {
         val clean = text.trim().take(120).ifEmpty { return state }
         val cur = checklistItems(block, state)
-        val next = (cur + AgentWidgetChecklistItem("u${System.currentTimeMillis()}_${cur.size}", clean, false)).takeLast(AgentWidgetParse.MAX_CHECKLIST_ITEMS)
-        return state.copy(checklists = state.checklists + (block.id to next))
+        if (cur.size >= AgentWidgetParse.MAX_CHECKLIST_ITEMS) return state
+        val used = cur.mapTo(HashSet()) { it.id }
+        val base = "u${System.currentTimeMillis()}"
+        var id = "${base}_${cur.size}"
+        var n = cur.size + 1
+        while (id in used) { id = "${base}_${n++}" }
+        return state.copy(
+            checklists = state.checklists + (block.id to (cur + AgentWidgetChecklistItem(id, clean, false))),
+            localRevs = bumpRev(state, block.id),
+        )
     }
 
     fun clearCompletedChecklist(block: AgentWidgetBlock.Checklist, state: AgentWidgetState): AgentWidgetState =
-        state.copy(checklists = state.checklists + (block.id to checklistItems(block, state).filterNot { it.done }))
+        state.copy(
+            checklists = state.checklists + (block.id to checklistItems(block, state).filterNot { it.done }),
+            localRevs = bumpRev(state, block.id),
+        )
 
     fun resolvedVars(spec: AgentWidgetSpec, state: AgentWidgetState): Map<String, JsonElement> =
         if (spec.vars.isEmpty() && state.vars.isEmpty()) emptyMap() else spec.vars + state.vars
@@ -648,10 +701,17 @@ object AgentWidgetLogic {
     fun metricValue(block: AgentWidgetBlock.Metric, spec: AgentWidgetSpec, state: AgentWidgetState): String = interpolate(metricValue(block, state), spec, state)
     fun metricSubvalue(block: AgentWidgetBlock.Metric, state: AgentWidgetState): String? = state.subvalues[block.id]?.takeIf { it.isNotBlank() } ?: block.subvalue
     fun metricSubvalue(block: AgentWidgetBlock.Metric, spec: AgentWidgetSpec, state: AgentWidgetState): String? = metricSubvalue(block, state)?.let { interpolate(it, spec, state) }
-    fun listItems(block: AgentWidgetBlock.ListBlock, state: AgentWidgetState): List<String> = state.items[block.id]?.takeIf { it.isNotEmpty() } ?: block.items
+    fun listItems(block: AgentWidgetBlock.ListBlock, state: AgentWidgetState): List<String> = state.items[block.id] ?: block.items
     fun progressValue(block: AgentWidgetBlock.Progress, state: AgentWidgetState): Float = (state.progress[block.id] ?: block.value).coerceIn(0f, block.max)
     fun statusValue(block: AgentWidgetBlock.Status, state: AgentWidgetState): AgentWidgetStatusValue = state.statuses[block.id] ?: AgentWidgetStatusValue(block.level, block.detail.orEmpty())
-    fun sparklineValues(block: AgentWidgetBlock.Sparkline, state: AgentWidgetState): List<Float> = state.sparklines[block.id]?.takeIf { it.isNotEmpty() } ?: block.values
+    fun sparklineValues(block: AgentWidgetBlock.Sparkline, state: AgentWidgetState): List<Float> = state.sparklines[block.id] ?: block.values
+
+    fun sparklineDescription(label: String?, values: List<Float>): String {
+        if (values.isEmpty()) return label?.takeIf { it.isNotBlank() }?.let { trf("%s: no data", it) } ?: tr("No data")
+        fun fmt(v: Float) = if (v == v.toInt().toFloat()) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
+        val summary = trf("%s points, min %s, max %s, latest %s", values.size, fmt(values.min()), fmt(values.max()), fmt(values.last()))
+        return label?.takeIf { it.isNotBlank() }?.let { "$it: $summary" } ?: summary
+    }
 
     fun progressDisplay(block: AgentWidgetBlock.Progress, state: AgentWidgetState): String {
         state.values[block.id]?.takeIf { it.isNotBlank() }?.let { return it }
@@ -713,6 +773,7 @@ object AgentWidgetLogic {
         if (input != null) out = out.replace("{{input}}", input)
         if (change != null) out = out.replace("{{change}}", change)
         if (stateJson != "{}" && "{{state}}" !in template) out += "\n\nCurrent on-device widget state: $stateJson"
+        if (input != null && "{{input}}" !in template) out += "\nUser input: $input"
         if (change != null && "{{change}}" !in template) out += "\nUser change: $change"
         return out
     }
@@ -761,27 +822,39 @@ object AgentWidgetLogic {
                 subvalues = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { state.subvalues + (block.id to it.take(120)) } ?: state.subvalues,
             )
         }
-        is AgentWidgetBlock.ListBlock -> {
-            val list = if (el is JsonArray) el.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)?.take(120) }.take(AgentWidgetParse.MAX_ITEMS)
-            else formatExtracted(el)?.let(::asItems).orEmpty()
-            if (list.isEmpty()) state else state.copy(items = state.items + (block.id to list))
-        }
-        is AgentWidgetBlock.Checklist -> {
-            val items = when (el) {
-                is JsonArray -> el.take(AgentWidgetParse.MAX_CHECKLIST_ITEMS).mapIndexedNotNull { i, itemEl ->
-                    when (itemEl) {
-                        is JsonPrimitive -> itemEl.contentOrNull?.let { AgentWidgetParse.parseChecklistLine(it, "a$i") }
-                        is JsonObject -> ((itemEl["text"] ?: itemEl["label"]) as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { txt ->
-                            val id = (itemEl["id"] as? JsonPrimitive)?.contentOrNull?.takeIf(AgentWidgetParse::isSafeId) ?: "a$i"
-                            val done = ((itemEl["done"] ?: itemEl["checked"]) as? JsonPrimitive)?.booleanOrNull ?: false
-                            AgentWidgetChecklistItem(id, txt.take(120), done)
-                        }
-                        else -> null
-                    }
-                }
-                else -> formatExtracted(el)?.lines()?.mapIndexedNotNull { i, l -> AgentWidgetParse.parseChecklistLine(l, "a$i") }?.take(AgentWidgetParse.MAX_CHECKLIST_ITEMS).orEmpty()
+        is AgentWidgetBlock.ListBlock -> when (el) {
+            is JsonArray -> {
+                val list = el.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)?.take(120) }.take(AgentWidgetParse.MAX_ITEMS)
+                if (el.isEmpty() || list.isNotEmpty()) state.copy(items = state.items + (block.id to list)) else state
             }
-            if (items.isEmpty()) state else state.copy(checklists = state.checklists + (block.id to items))
+            else -> {
+                val list = formatExtracted(el)?.let(::asItems).orEmpty()
+                if (list.isEmpty()) state else state.copy(items = state.items + (block.id to list))
+            }
+        }
+        is AgentWidgetBlock.Checklist -> when (el) {
+            is JsonArray -> {
+                val items = AgentWidgetParse.uniqueChecklistIds(
+                    el.take(AgentWidgetParse.MAX_CHECKLIST_ITEMS).mapIndexedNotNull { i, itemEl ->
+                        when (itemEl) {
+                            is JsonPrimitive -> itemEl.contentOrNull?.let { AgentWidgetParse.parseChecklistLine(it, "a$i") }
+                            is JsonObject -> ((itemEl["text"] ?: itemEl["label"]) as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { txt ->
+                                val id = (itemEl["id"] as? JsonPrimitive)?.contentOrNull?.takeIf(AgentWidgetParse::isSafeId) ?: "a$i"
+                                val done = ((itemEl["done"] ?: itemEl["checked"]) as? JsonPrimitive)?.booleanOrNull ?: false
+                                AgentWidgetChecklistItem(id, txt.take(120), done)
+                            }
+                            else -> null
+                        }
+                    },
+                )
+                if (el.isEmpty() || items.isNotEmpty()) state.copy(checklists = state.checklists + (block.id to items)) else state
+            }
+            else -> {
+                val items = AgentWidgetParse.uniqueChecklistIds(
+                    formatExtracted(el)?.lines()?.mapIndexedNotNull { i, l -> AgentWidgetParse.parseChecklistLine(l, "a$i") }?.take(AgentWidgetParse.MAX_CHECKLIST_ITEMS).orEmpty(),
+                )
+                if (items.isEmpty()) state else state.copy(checklists = state.checklists + (block.id to items))
+            }
         }
         is AgentWidgetBlock.Progress -> {
             val num = when (el) {
@@ -803,23 +876,40 @@ object AgentWidgetLogic {
             val txt = formatExtracted(el)?.take(120) ?: return state
             state.copy(statuses = state.statuses + (block.id to parseStatusText(txt, block.level)))
         }
-        is AgentWidgetBlock.Sparkline -> {
-            val nums = if (el is JsonArray) el.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull?.takeIf { d -> d.isFinite() }?.toFloat() }
-            else NUM_RE.findAll(formatExtracted(el).orEmpty()).mapNotNull { it.value.toFloatOrNull() }.toList()
-            if (nums.isEmpty()) state else state.copy(sparklines = state.sparklines + (block.id to nums.takeLast(AgentWidgetParse.MAX_SPARKLINE_POINTS)))
+        is AgentWidgetBlock.Sparkline -> when (el) {
+            is JsonArray -> {
+                val nums = el.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull?.takeIf { d -> d.isFinite() }?.toFloat() }
+                if (el.isEmpty() || nums.isNotEmpty()) state.copy(sparklines = state.sparklines + (block.id to nums.takeLast(AgentWidgetParse.MAX_SPARKLINE_POINTS))) else state
+            }
+            else -> {
+                val nums = NUM_RE.findAll(formatExtracted(el).orEmpty()).mapNotNull { it.value.toFloatOrNull() }.toList()
+                if (nums.isEmpty()) state else state.copy(sparklines = state.sparklines + (block.id to nums.takeLast(AgentWidgetParse.MAX_SPARKLINE_POINTS)))
+            }
         }
         is AgentWidgetBlock.Counter -> (el as? JsonPrimitive)?.doubleOrNull?.toInt()?.coerceIn(0, 9999)?.let { state.copy(counters = state.counters + (block.id to it)) } ?: state
         is AgentWidgetBlock.Toggle -> (el as? JsonPrimitive)?.booleanOrNull?.let { state.copy(toggles = state.toggles + (block.id to it)) } ?: state
         else -> state
     }
 
-    fun applyStructuredReply(spec: AgentWidgetSpec, state: AgentWidgetState, reply: String): AgentWidgetState? {
+    fun isLocallyEditable(block: AgentWidgetBlock): Boolean =
+        block is AgentWidgetBlock.Checklist || block is AgentWidgetBlock.Counter || block is AgentWidgetBlock.Toggle
+
+    fun applyStructuredReply(
+        spec: AgentWidgetSpec,
+        state: AgentWidgetState,
+        reply: String,
+        expectedLocalRevs: Map<String, Long>? = null,
+    ): AgentWidgetState? {
         val obj = extractJsonObject(reply) ?: return null
         val map = (obj["blocks"] as? JsonObject) ?: obj
         var next = state
         var applied = 0
         for (b in spec.leafBlocks()) {
             val el = map[b.id] ?: continue
+            if (expectedLocalRevs != null && isLocallyEditable(b) && (next.localRevs[b.id] ?: 0L) != (expectedLocalRevs[b.id] ?: 0L)) {
+                applied++
+                continue
+            }
             next = applyBlockValue(b, next, el)
             applied++
         }
@@ -839,10 +929,13 @@ object AgentWidgetLogic {
     private fun parseStatusText(text: String, fallback: String): AgentWidgetStatusValue {
         val l = text.lowercase(Locale.US)
         val level = when {
-            l.startsWith("ok:") || l.startsWith("up:") || l.startsWith("online") || "healthy" in l -> "ok"
-            l.startsWith("warn:") || l.startsWith("warning:") || "degraded" in l -> "warn"
-            l.startsWith("error:") || l.startsWith("down:") || "offline" in l || "failed" in l -> "error"
+            l.startsWith("error:") || l.startsWith("down:") -> "error"
+            l.startsWith("warn:") || l.startsWith("warning:") -> "warn"
+            l.startsWith("ok:") || l.startsWith("up:") -> "ok"
             l.startsWith("info:") -> "info"
+            ERROR_WORD.containsMatchIn(l) -> "error"
+            WARN_WORD.containsMatchIn(l) -> "warn"
+            OK_WORD.containsMatchIn(l) -> "ok"
             else -> fallback
         }
         return AgentWidgetStatusValue(level, text.replace(STATUS_PREFIX, "").trim())
@@ -858,6 +951,7 @@ object AgentWidgetLogic {
             toggles = state.toggles.filterKeys { it in same }, progress = state.progress.filterKeys { it in same },
             statuses = state.statuses.filterKeys { it in same }, sparklines = state.sparklines.filterKeys { it in same },
             subvalues = state.subvalues.filterKeys { it in same }, running = state.running.filterKeys { it in same },
+            localRevs = state.localRevs.filterKeys { it in same },
             vars = if (keepVars) state.vars else emptyMap(),
             error = null,
         )
@@ -931,6 +1025,7 @@ object AgentWidgetCodec {
         s.sessionId?.let { put("sessionId", it) }
         if (s.sessionTurns > 0) put("sessionTurns", s.sessionTurns)
         if (s.vars.isNotEmpty()) put("vars", AgentWidgetScriptCodec.encodeVars(s.vars))
+        putMap("localRevs", s.localRevs, omitEmpty = true) { JsonPrimitive(it) }
     }
 
     fun decodeState(el: JsonElement?): AgentWidgetState {
@@ -962,6 +1057,7 @@ object AgentWidgetCodec {
             sessionId = (o["sessionId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
             sessionTurns = (o["sessionTurns"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
             vars = AgentWidgetScriptCodec.parseVars(o["vars"] as? JsonObject),
+            localRevs = o.readMap("localRevs") { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull() },
         )
     }
 

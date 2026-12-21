@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,43 +58,72 @@ import kotlinx.serialization.json.JsonPrimitive
  * synced to the widget's persisted local `vars`.
  */
 class AgentWidgetWebActivity : ComponentActivity() {
+    private data class Target(val widgetId: String, val nonce: String, val title: String, val wrappedHtml: String, val seq: Int)
+
+    private var target by mutableStateOf<Target?>(null)
+    private var launchSeq = 0
     private var webView: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (AgentWidgetProvider.isLocked(this)) {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish(); return
-        }
-        val widgetId = intent.getStringExtra(AgentWidgetProvider.EXTRA_WIDGET_ID).orEmpty()
-        val blockId = intent.getStringExtra(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
-        val record = AgentWidgetStore.get(this, widgetId)
-        val action = (record?.spec?.findBlock(blockId) as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.Html
-        if (record == null || action == null) { finish(); return }
-        val wrappedHtml = wrapSandboxedHtml(action.html)
+        if (!applyIntent(intent)) return
 
         setContent {
             ConduitTheme {
+                val cur = target ?: return@ConduitTheme
                 Column(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).systemBarsPadding().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(action.title ?: record.spec.title, color = ConduitColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(cur.title, color = ConduitColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         ConduitAccentButton(tr("Done"), onClick = { finish() }, style = AccentButtonStyle.TONAL)
                     }
-                    AndroidView(
-                        modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)),
-                        factory = { ctx -> createSandboxedWebView(ctx, record.id, record.nonce, wrappedHtml).also { webView = it } },
-                    )
+                    key(cur.seq) {
+                        DisposableEffect(cur.seq) {
+                            onDispose { destroyCurrentWebView() }
+                        }
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)),
+                            factory = { ctx -> createSandboxedWebView(ctx, cur.widgetId, cur.nonce, cur.wrappedHtml).also { webView = it } },
+                        )
+                    }
                 }
             }
         }
     }
 
-    override fun onDestroy() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntent(intent)
+    }
+
+    private fun applyIntent(intent: Intent): Boolean {
+        if (AgentWidgetProvider.isLocked(this)) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return false
+        }
+        val widgetId = intent.getStringExtra(AgentWidgetProvider.EXTRA_WIDGET_ID).orEmpty()
+        val blockId = intent.getStringExtra(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
+        val record = AgentWidgetStore.get(this, widgetId)
+        val action = (record?.spec?.findBlock(blockId) as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.Html
+        if (record == null || action == null) {
+            finish()
+            return false
+        }
+        target = Target(record.id, record.nonce, action.title ?: record.spec.title, wrapSandboxedHtml(action.html), ++launchSeq)
+        return true
+    }
+
+    private fun destroyCurrentWebView() {
         webView?.apply { stopLoading(); removeJavascriptInterface("ConduitWidget"); destroy() }
         webView = null
+    }
+
+    override fun onDestroy() {
+        destroyCurrentWebView()
         super.onDestroy()
     }
 
@@ -137,17 +171,44 @@ class AgentWidgetWebActivity : ComponentActivity() {
         private const val CSP =
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; object-src 'none';"
 
-        private val HEAD_OPEN = Regex("""<head\b[^>]*>""", RegexOption.IGNORE_CASE)
-        private val HTML_OPEN = Regex("""<html\b[^>]*>""", RegexOption.IGNORE_CASE)
+        private fun skipPreamble(s: String, start: Int): Int {
+            var i = start
+            while (i < s.length) {
+                while (i < s.length && s[i].isWhitespace()) i++
+                if (s.startsWith("<!--", i)) {
+                    val end = s.indexOf("-->", i + 4)
+                    if (end < 0) return s.length
+                    i = end + 3
+                } else break
+            }
+            return i
+        }
+
+        private fun isTagBoundary(s: String, idx: Int): Boolean =
+            idx < s.length && (s[idx] == '>' || s[idx] == '/' || s[idx].isWhitespace())
 
         internal fun wrapSandboxedHtml(raw: String): String {
             val meta = """<meta http-equiv="Content-Security-Policy" content="$CSP"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">"""
             val t = raw.trim()
-            HEAD_OPEN.find(t)?.let { m ->
-                return t.substring(0, m.range.last + 1) + meta + t.substring(m.range.last + 1)
+            var i = skipPreamble(t, 0)
+            if (t.regionMatches(i, "<!doctype", 0, 9, ignoreCase = true) && isTagBoundary(t, i + 9)) {
+                val gt = t.indexOf('>', i)
+                if (gt >= 0) i = skipPreamble(t, gt + 1)
             }
-            HTML_OPEN.find(t)?.let { m ->
-                return t.substring(0, m.range.last + 1) + "<head>$meta</head>" + t.substring(m.range.last + 1)
+            var htmlEnd = -1
+            if (t.regionMatches(i, "<html", 0, 5, ignoreCase = true) && isTagBoundary(t, i + 5)) {
+                val gt = t.indexOf('>', i)
+                if (gt >= 0) {
+                    htmlEnd = gt + 1
+                    i = skipPreamble(t, htmlEnd)
+                }
+            }
+            if (t.regionMatches(i, "<head", 0, 5, ignoreCase = true) && isTagBoundary(t, i + 5)) {
+                val gt = t.indexOf('>', i)
+                if (gt >= 0) return t.substring(0, gt + 1) + meta + t.substring(gt + 1)
+            }
+            if (htmlEnd >= 0) {
+                return t.substring(0, htmlEnd) + "<head>$meta</head>" + t.substring(htmlEnd)
             }
             return """<!doctype html><html><head>$meta<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0b0d12;color:#f5f5f7;font-family:sans-serif;touch-action:none;}</style></head><body>$t</body></html>"""
         }

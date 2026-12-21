@@ -95,13 +95,17 @@ object AgentWidgetPrompt {
         var baseLastKey: Pair<String, String>? = null
         if (!reuseSessionId.isNullOrBlank()) {
             val resumed = rpcOrNull { connection.resume(reuseSessionId, scope, expectedGeneration = gen) }
-            if (resumed != null && !resumed.running && !resumed.ids.live.isNullOrBlank()) {
-                live = resumed.ids.live
-                stored = resumed.ids.stored.ifBlank { live }
-                reused = true
-                val existing = assistantReplies(connection, stored, profile, baseUrl)
-                baseCount = existing.size
-                baseLastKey = existing.lastOrNull()
+            val resumedLive = resumed?.ids?.live?.takeIf { !resumed.running && it.isNotBlank() }
+            if (resumedLive != null) {
+                val resumedStored = resumed.ids.stored.ifBlank { resumedLive }
+                val existing = assistantReplies(connection, resumedStored, profile, baseUrl)
+                if (existing != null) {
+                    live = resumedLive
+                    stored = resumedStored
+                    reused = true
+                    baseCount = existing.size
+                    baseLastKey = existing.lastOrNull()
+                }
             }
         }
         if (!bound()) return null
@@ -119,7 +123,7 @@ object AgentWidgetPrompt {
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val replies = assistantReplies(connection, storedId, profile, baseUrl)
+            val replies = assistantReplies(connection, storedId, profile, baseUrl) ?: continue
             if (!bound()) return null
             val latest = replies.lastOrNull()
             if (latest != null && (!reused || replies.size > baseCount || latest != baseLastKey)) {
@@ -129,15 +133,15 @@ object AgentWidgetPrompt {
         return null
     }
 
-    private suspend fun assistantReplies(connection: Connection, sessionId: String, profile: String, dashboardScope: String): List<Pair<String, String>> {
+    private suspend fun assistantReplies(connection: Connection, sessionId: String, profile: String, dashboardScope: String): List<Pair<String, String>>? {
         val response = rpcOrNull {
             connection.sessionMessages(
                 sessionId, profile,
                 listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
                 dashboardScope = dashboardScope,
             )
-        } ?: return emptyList()
-        val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return emptyList()
+        } ?: return null
+        val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
         return Parse.transcript(rows).filter { it.role == Role.Assistant && it.text.trim().isNotEmpty() }.map { it.id to it.text.trim() }
     }
 }
@@ -199,15 +203,27 @@ object AgentWidgetRefresh {
     }
 
     private class Resolved(initial: AgentWidgetState) {
+        val snapshotRevs: Map<String, Long> = initial.localRevs
         var working = initial
         private val deltas = mutableListOf<(AgentWidgetState) -> AgentWidgetState>()
         var sessionId: String? = initial.sessionId
         var sessionTurns: Int = initial.sessionTurns
+        private var newSessionId: String? = null
+        private var reusedTurnsAdded: Int = 0
+        private var rotatedTurns: Int = 0
         var error: String? = null
 
         fun noteSession(r: WidgetPromptResult) {
             sessionId = r.sessionId
-            sessionTurns = if (r.reused) sessionTurns + 1 else 1
+            if (r.reused) {
+                sessionTurns += 1
+                if (newSessionId != null) rotatedTurns += 1 else reusedTurnsAdded += 1
+            } else {
+                sessionTurns = 1
+                newSessionId = r.sessionId
+                rotatedTurns = 1
+                reusedTurnsAdded = 0
+            }
         }
 
         fun applyDelta(op: (AgentWidgetState) -> AgentWidgetState) {
@@ -215,13 +231,32 @@ object AgentWidgetRefresh {
             deltas += op
         }
 
-        fun mergeInto(latest: AgentWidgetState, now: Long): AgentWidgetState =
-            deltas.fold(latest) { acc, op -> op(acc) }.copy(
-                sessionId = sessionId ?: latest.sessionId,
-                sessionTurns = sessionTurns,
+        fun applyBlockDelta(block: AgentWidgetBlock, el: JsonElement) {
+            applyDelta { st ->
+                if (AgentWidgetLogic.isLocallyEditable(block) &&
+                    (st.localRevs[block.id] ?: 0L) != (snapshotRevs[block.id] ?: 0L)
+                ) {
+                    st
+                } else {
+                    AgentWidgetLogic.applyBlockValue(block, st, el)
+                }
+            }
+        }
+
+        fun mergeInto(latest: AgentWidgetState, now: Long): AgentWidgetState {
+            val mergedSessionId = newSessionId ?: latest.sessionId
+            val mergedTurns = when {
+                newSessionId != null -> rotatedTurns
+                reusedTurnsAdded > 0 && latest.sessionId == sessionId -> latest.sessionTurns + reusedTurnsAdded
+                else -> latest.sessionTurns
+            }
+            return deltas.fold(latest) { acc, op -> op(acc) }.copy(
+                sessionId = mergedSessionId,
+                sessionTurns = mergedTurns,
                 error = error,
                 updatedAt = now,
             )
+        }
     }
 
     private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
@@ -248,7 +283,7 @@ object AgentWidgetRefresh {
                         out.noteSession(res)
                         sharedJson = AgentWidgetLogic.extractJsonObject(res.reply)
                         out.applyDelta { st ->
-                            AgentWidgetLogic.applyStructuredReply(record.spec, st, res.reply) ?: run {
+                            AgentWidgetLogic.applyStructuredReply(record.spec, st, res.reply, out.snapshotRevs) ?: run {
                                 val first = record.spec.leafBlocks().firstOrNull {
                                     it is AgentWidgetBlock.Text || it is AgentWidgetBlock.Metric || it is AgentWidgetBlock.ListBlock
                                 }
@@ -282,19 +317,19 @@ object AgentWidgetRefresh {
                                     ?: runCatching { Json.parseToJsonElement(res.reply.trim()) as? JsonArray }.getOrNull()
                                 val el = if (structured != null && block !is AgentWidgetBlock.Text && block !is AgentWidgetBlock.ListBlock) structured
                                 else JsonPrimitive(res.reply.take(500))
-                                out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                                out.applyBlockDelta(block, el)
                             }
                         }
                     }
                     is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { v ->
-                        out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(v)) }
+                        out.applyBlockDelta(block, JsonPrimitive(v))
                     }
                     AgentWidgetBinding.Pulse -> pulseValue(app)?.let { v ->
-                        out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(v)) }
+                        out.applyBlockDelta(block, JsonPrimitive(v))
                     }
                     is AgentWidgetBinding.Url -> cachedUrl(binding.url)?.let { body ->
                         extractUrlElement(body, binding.jsonPath, binding.format)?.let { el ->
-                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                            out.applyBlockDelta(block, el)
                         }
                     }
                     is AgentWidgetBinding.JsonPath -> sharedJson?.let { root ->
@@ -302,7 +337,7 @@ object AgentWidgetRefresh {
                             val el = binding.format?.takeIf { it.isNotBlank() }?.let { f ->
                                 AgentWidgetLogic.formatExtracted(found, f)?.let(::JsonPrimitive)
                             } ?: found
-                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, el) }
+                            out.applyBlockDelta(block, el)
                         }
                     }
                     AgentWidgetBinding.Local -> Unit

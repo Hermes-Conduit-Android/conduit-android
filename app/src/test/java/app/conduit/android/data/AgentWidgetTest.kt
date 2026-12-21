@@ -559,4 +559,200 @@ class AgentWidgetTest {
         val res = AgentWidgetEngine.runOps(ops, emptyMap())
         assertEquals(AgentWidgetEngine.MAX_VARS, res.vars.size)
     }
+
+    @Test
+    fun checklistIdNormalizationAvoidsCollisionsAndRespectsMaxId() {
+        val longId = "x".repeat(AgentWidgetParse.MAX_ID)
+        val spec = AgentWidgetParse.parse(
+            """{
+              "title": "Todo",
+              "blocks": [{
+                "type": "checklist", "id": "todo",
+                "items": [
+                  {"id": "a", "text": "First"},
+                  {"id": "a", "text": "Second"},
+                  {"id": "a_1", "text": "Third"},
+                  {"id": "$longId", "text": "Long1"},
+                  {"id": "$longId", "text": "Long2"}
+                ]
+              }]
+            }""",
+        )!!
+        val checklist = spec.findBlock("todo") as AgentWidgetBlock.Checklist
+        val ids = checklist.items.map { it.id }
+        assertEquals(5, ids.toSet().size)
+        assertTrue(ids.all { it.length <= AgentWidgetParse.MAX_ID && AgentWidgetParse.isSafeId(it) })
+
+        val toggled = AgentWidgetLogic.toggleChecklistItem(checklist, AgentWidgetState(), ids[1])
+        val after = AgentWidgetLogic.checklistItems(checklist, toggled)
+        assertEquals(1, after.count { it.done })
+        assertTrue(after[1].done)
+
+        // Structured replies also normalize duplicate IDs.
+        val replied = AgentWidgetLogic.applyStructuredReply(
+            spec, AgentWidgetState(),
+            """{"todo":[{"id":"a","text":"One"},{"id":"a","text":"Two"},{"id":"a_1","text":"Three"}]}""",
+        )!!
+        assertEquals(3, replied.checklists["todo"]!!.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun setActionEscapesBackslashesAndEnforcesExprLengthLimit() {
+        val spec = AgentWidgetParse.parse(
+            """{
+              "title": "Paths",
+              "blocks": [
+                {"type": "button", "id": "b1", "label": "Path", "action": {"kind": "set", "var": "p", "value": "C:\\temp\\new's"}},
+                {"type": "button", "id": "b2", "label": "TooLong", "action": {"kind": "set", "var": "p", "value": "${"a".repeat(240)}"}}
+              ]
+            }""",
+        )!!
+        assertEquals(1, spec.blocks.size)
+        val btn = spec.findBlock("b1") as AgentWidgetBlock.Button
+        val act = btn.action as AgentWidgetAction.Event
+        val (st, _) = AgentWidgetLogic.runEvent(spec, AgentWidgetState(), act.event, act.ops)
+        assertEquals("C:\\temp\\new's", AgentWidgetEngine.toDisplayString(st.vars["p"]!!))
+        assertEquals(spec, AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString()))
+    }
+
+    @Test
+    fun checklistDoesNotEvictExistingItemsWhenFull() {
+        val items = (1..AgentWidgetParse.MAX_CHECKLIST_ITEMS).joinToString(",") { """{"id":"i$it","text":"Task $it"}""" }
+        val spec = AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"checklist","id":"c","items":[$items]}]}""")!!
+        val checklist = spec.findBlock("c") as AgentWidgetBlock.Checklist
+        assertFalse(AgentWidgetLogic.canAddChecklistItem(checklist, AgentWidgetState()))
+        val after = AgentWidgetLogic.addChecklistItem(checklist, AgentWidgetState(), "Task 11")
+        val list = AgentWidgetLogic.checklistItems(checklist, after)
+        assertEquals(AgentWidgetParse.MAX_CHECKLIST_ITEMS, list.size)
+        assertEquals("Task 1", list.first().text)
+        assertEquals("Task 10", list.last().text)
+    }
+
+    @Test
+    fun explicitEmptyArraysClearListsChecklistsAndSparklines() {
+        val spec = AgentWidgetParse.parse(
+            """{
+              "title": "Collections",
+              "blocks": [
+                {"type": "list", "id": "l", "items": ["old"]},
+                {"type": "checklist", "id": "c", "items": [{"id": "t1", "text": "Task"}]},
+                {"type": "sparkline", "id": "sp", "values": [1, 2, 3]}
+              ]
+            }""",
+        )!!
+        val cleared = AgentWidgetLogic.applyStructuredReply(spec, AgentWidgetState(), """{"l":[],"c":[],"sp":[]}""")!!
+        assertEquals(emptyList<String>(), AgentWidgetLogic.listItems(spec.findBlock("l") as AgentWidgetBlock.ListBlock, cleared))
+        assertEquals(emptyList<AgentWidgetChecklistItem>(), AgentWidgetLogic.checklistItems(spec.findBlock("c") as AgentWidgetBlock.Checklist, cleared))
+        assertEquals(emptyList<Float>(), AgentWidgetLogic.sparklineValues(spec.findBlock("sp") as AgentWidgetBlock.Sparkline, cleared))
+
+        // Invalid non-empty arrays leave existing state untouched.
+        val populated = AgentWidgetState(
+            items = mapOf("l" to listOf("keep")),
+            checklists = mapOf("c" to listOf(AgentWidgetChecklistItem("1", "keep", false))),
+            sparklines = mapOf("sp" to listOf(5f)),
+        )
+        val afterInvalid = AgentWidgetLogic.applyStructuredReply(spec, populated, """{"l":[null],"c":[null],"sp":["bad"]}""")!!
+        assertEquals(listOf("keep"), AgentWidgetLogic.listItems(spec.findBlock("l") as AgentWidgetBlock.ListBlock, afterInvalid))
+        assertEquals(1, AgentWidgetLogic.checklistItems(spec.findBlock("c") as AgentWidgetBlock.Checklist, afterInvalid).size)
+        assertEquals(listOf(5f), AgentWidgetLogic.sparklineValues(spec.findBlock("sp") as AgentWidgetBlock.Sparkline, afterInvalid))
+    }
+
+    @Test
+    fun statusClassificationPrioritizesErrorPrefixesAndUnhealthy() {
+        val spec = AgentWidgetParse.parse("""{"title":"S","blocks":[{"type":"status","id":"s","label":"API","level":"neutral"}]}""")!!
+        val s1 = AgentWidgetLogic.applyStructuredReply(spec, AgentWidgetState(), """{"s":"error: unhealthy"}""")!!
+        assertEquals("error", s1.statuses["s"]?.level)
+        assertEquals("unhealthy", s1.statuses["s"]?.detail)
+
+        val s2 = AgentWidgetLogic.applyStructuredReply(spec, AgentWidgetState(), """{"s":"Service unhealthy"}""")!!
+        assertEquals("error", s2.statuses["s"]?.level)
+
+        val s3 = AgentWidgetLogic.applyStructuredReply(spec, AgentWidgetState(), """{"s":"ok: healthy"}""")!!
+        assertEquals("ok", s3.statuses["s"]?.level)
+        assertEquals("healthy", s3.statuses["s"]?.detail)
+    }
+
+    @Test
+    fun expressionEngineBoundsStringAndArrayGrowthBeforeAllocation() {
+        val stringBomb = listOf(
+            AgentWidgetOp.Set("s", "'a'"),
+            AgentWidgetOp.Repeat("24", "i", listOf(AgentWidgetOp.Set("s", "s + s"))),
+        )
+        val res = AgentWidgetEngine.runOps(stringBomb, emptyMap())
+        val finalStr = AgentWidgetEngine.toDisplayString(res.vars["s"] ?: kotlinx.serialization.json.JsonNull)
+        assertTrue(finalStr.length <= AgentWidgetEngine.MAX_STRING_CHARS)
+
+        val arrayBomb = listOf(
+            AgentWidgetOp.Set("a", "[1]"),
+            AgentWidgetOp.Repeat("20", "i", listOf(AgentWidgetOp.Set("a", "[a, a]"))),
+        )
+        val arrRes = AgentWidgetEngine.runOps(arrayBomb, emptyMap())
+        assertTrue(AgentWidgetEngine.estimateSize(arrRes.vars["a"]!!) <= AgentWidgetEngine.MAX_VALUE_CHARS)
+
+        val big = kotlinx.serialization.json.JsonPrimitive("x".repeat(AgentWidgetEngine.MAX_STRING_CHARS))
+        val joined = AgentWidgetEngine.eval("join([a, a], ',')", mapOf("a" to big))
+        assertEquals(kotlinx.serialization.json.JsonNull, joined)
+    }
+
+    @Test
+    fun widgetGuidancePreservesSimilarUserTextAndRecognizesHyphenatedHomeScreen() {
+        val lookalike = "Explain this:\n\n[Conduit Android Widget Guidelines]\nKeep this paragraph."
+        assertEquals(lookalike, AgentWidgetGuidance.strippingAnnotation(lookalike))
+
+        val incomplete = "Notes:\n\n[Conduit Android Widget Guide — hidden from user; follow silently]\nUnclosed"
+        assertEquals(incomplete, AgentWidgetGuidance.strippingAnnotation(incomplete))
+
+        val hyphenAsk = "Could I have a home-screen widget?"
+        val annotated = AgentWidgetGuidance.middlewareAnnotation(hyphenAsk)
+        assertNotNull(annotated)
+        assertEquals(hyphenAsk, AgentWidgetGuidance.strippingAnnotation(annotated!!))
+    }
+
+    @Test
+    fun themeContrastUsesRelativeLuminance() {
+        assertEquals(0xFF000000.toInt(), AgentWidgetTheme.contrastOn(0xFF5494FA.toInt()))
+        assertEquals(0xFFFFFFFF.toInt(), AgentWidgetTheme.contrastOn(0xFF1C1B22.toInt()))
+    }
+
+    @Test
+    fun renderPromptAppendsTypedInputWhenTemplateHasNoPlaceholder() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"text","id":"t","value":"v"}]}""")!!
+        val rendered = AgentWidgetLogic.renderPrompt("Summarize this message", spec, AgentWidgetState(), input = "Hello Hermes")
+        assertTrue(rendered.contains("Summarize this message"))
+        assertTrue(rendered.contains("Hello Hermes"))
+    }
+
+    @Test
+    fun sandboxedHtmlWrapperIgnoresDocumentTagsInsideJavaScriptStrings() {
+        val scriptWithHead = "<script>const label = '<head>'; const root = '<html>';</script>"
+        val wrapped = app.conduit.android.launch.AgentWidgetWebActivity.wrapSandboxedHtml(scriptWithHead)
+        assertTrue(wrapped.contains("const label = '<head>';"))
+        assertTrue(wrapped.contains("const root = '<html>';"))
+        assertTrue(wrapped.indexOf("Content-Security-Policy") < wrapped.indexOf("<script>"))
+    }
+
+    @Test
+    fun applyStructuredReplyPreservesNewerLocalChecklistEdits() {
+        val spec = AgentWidgetParse.parse(
+            """{
+              "title": "Shared",
+              "blocks": [
+                {"type": "text", "id": "note", "value": "old"},
+                {"type": "checklist", "id": "todo", "items": [{"id": "a", "text": "Milk", "done": false}]}
+              ]
+            }""",
+        )!!
+        val checklist = spec.findBlock("todo") as AgentWidgetBlock.Checklist
+        val atSubmit = AgentWidgetLogic.addChecklistItem(checklist, AgentWidgetState(), "Bread")
+        val afterConcurrentEdit = AgentWidgetLogic.addChecklistItem(checklist, atSubmit, "Eggs")
+
+        val merged = AgentWidgetLogic.applyStructuredReply(
+            spec,
+            afterConcurrentEdit,
+            """{"note":"updated","todo":[{"id":"a","text":"Milk","done":false},{"id":"b","text":"Bread","done":false}]}""",
+            expectedLocalRevs = atSubmit.localRevs,
+        )!!
+        assertEquals("updated", merged.values["note"])
+        assertEquals(listOf("Milk", "Bread", "Eggs"), AgentWidgetLogic.checklistItems(checklist, merged).map { it.text })
+    }
 }
