@@ -1,7 +1,6 @@
 package app.conduit.android.data
 
 import java.security.MessageDigest
-import java.text.BreakIterator
 import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.json.Json
@@ -210,11 +209,10 @@ object MiniAppParse {
      */
     internal fun cut(text: String, max: Int): String {
         if (text.length <= max) return text
-        val clusters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
         var end = 0
-        while (true) {
-            val next = clusters.next()
-            if (next == BreakIterator.DONE || next > max) break
+        while (end < text.length) {
+            val next = clusterEnd(text, end)
+            if (next > max) break
             end = next
         }
         return text.substring(0, end).trimEnd()
@@ -222,10 +220,47 @@ object MiniAppParse {
 
     /** The icon: the first character as people see it (a ZWJ emoji counts as one), if it isn't too long. */
     private fun icon(text: String): String? {
-        val clusters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
-        val end = clusters.next().takeIf { it != BreakIterator.DONE } ?: return null
-        return text.substring(0, end).takeIf { it.length <= MAX_ICON_UNITS && it.isNotBlank() }
+        if (text.isEmpty()) return null
+        return text.substring(0, clusterEnd(text, 0)).takeIf { it.length <= MAX_ICON_UNITS && it.isNotBlank() }
     }
+
+    /**
+     * Where the grapheme cluster starting at [start] ends. Deliberately simple
+     * and the same on every JVM (JDK 17's BreakIterator splits ZWJ emoji): a
+     * code point plus any combining marks, variation selectors, skin tones,
+     * keycaps and tag characters, joined across zero-width joiners, with
+     * regional-indicator flags taken in pairs.
+     */
+    internal fun clusterEnd(text: String, start: Int): Int {
+        var i = start + Character.charCount(text.codePointAt(start))
+        val first = text.codePointAt(start)
+        if (isRegionalIndicator(first) && i < text.length && isRegionalIndicator(text.codePointAt(i))) {
+            i += Character.charCount(text.codePointAt(i))
+        }
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            when {
+                isExtender(cp) -> i += Character.charCount(cp)
+                cp == ZWJ && i + 1 < text.length -> {
+                    i += 1
+                    i += Character.charCount(text.codePointAt(i))
+                }
+                else -> break
+            }
+        }
+        return i
+    }
+
+    private const val ZWJ = 0x200D
+
+    private fun isRegionalIndicator(cp: Int) = cp in 0x1F1E6..0x1F1FF
+
+    private fun isExtender(cp: Int): Boolean =
+        cp in 0xFE00..0xFE0F || cp in 0x1F3FB..0x1F3FF || cp == 0x20E3 || cp in 0xE0020..0xE007F ||
+            Character.getType(cp).let {
+                it == Character.NON_SPACING_MARK.toInt() || it == Character.ENCLOSING_MARK.toInt() ||
+                    it == Character.COMBINING_SPACING_MARK.toInt()
+            }
 }
 
 object MiniAppLogic {

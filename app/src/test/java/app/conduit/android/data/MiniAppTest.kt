@@ -82,6 +82,11 @@ class MiniAppTest {
         assertTrue(cut.none { Character.isSurrogate(it) })
         assertEquals("ab", MiniAppParse.cut("ab$coder", 4))
         assertEquals("", MiniAppParse.cut(coder, 2))
+        // Skin tones, keycaps, flags, accents and tag sequences stay whole.
+        for (glyph in listOf("👍🏽", "1️⃣", "🇯🇵", "e\u0301", "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F", "👨‍👩‍👧")) {
+            assertEquals(glyph, glyph.substring(0, MiniAppParse.clusterEnd(glyph, 0)))
+        }
+        assertEquals(1, MiniAppParse.clusterEnd("ab", 0))
     }
 
     @Test
