@@ -413,6 +413,122 @@ class ConnectionTest {
     // --- session / profile calls ---
 
     @Test
+    fun `a late visibility request cannot restore a signed out grant`() = runBlocking {
+        store.save(tokenCreds(AuthMode.Bearer("old", "refresh", 1L, "self-hosted", "user")))
+        val conn = connection()
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/auth/native/refresh") {
+                    started.complete(Unit)
+                    release.await(3, TimeUnit.SECONDS)
+                    return MockResponse().setBody(
+                        """{"access_token":"new","refresh_token":"next","expires_at":4100000000,"provider":"self-hosted"}""",
+                    )
+                }
+                return MockResponse().setBody("""{"ok":true,"sessions":{}}""")
+            }
+        }
+        val request = async { conn.dashboardPluginRequest("POST", "/api/plugins/conduit_push/sessions/last-visible", "default") }
+        withTimeout(3_000) { started.await() }
+        conn.signOut()
+        release.countDown()
+        request.await()
+        assertEquals(null, store.load())
+    }
+
+    @Test
+    fun `hidden activity after a read leaves the chat read until a visible reply arrives`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        var activity = 10
+        var visible = 10
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    path == "/api/plugins/conduit_push/sessions/last-visible" ->
+                        MockResponse().setBody("""{"ok":true,"sessions":{"chat":$visible}}""")
+                    path != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                    request.requestUrl?.queryParameter("source") == "cron" -> MockResponse().setBody("""{"sessions":[]}""")
+                    else -> MockResponse().setBody(
+                        """{"sessions":[{"id":"chat","profile":"default","message_count":3,"last_active":$activity,"last_read_at":20,"unread":${activity > 20}}]}""",
+                    )
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val observed = listOf(10 to 10, 30 to 10, 40 to 10, 50 to 50, 60 to 50).map { (last, shown) ->
+            activity = last
+            visible = shown
+            val rows = SessionManagement.filter(SessionManagement.visible(conn.sessions()), emptyList(), emptySet(), SessionsFilter.All)
+            val unread = rows.filter { it.unread == true }
+            app.conduit.android.ui.BotsWorkstreamsLogic.totalNeedsYouCount(emptyList(), emptyMap(), unread.size)
+        }
+        assertEquals(listOf(0, 0, 0, 1, 1), observed)
+    }
+
+    @Test
+    fun `hidden row answers apply only to their own profile and listing`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val requests = CopyOnWriteArrayList<RecordedRequest>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    path.endsWith("/capabilities") ->
+                        MockResponse().setBody("""{"ok":true,"capabilities":["dashboard-profiles"]}""")
+                    path.endsWith("/last-visible") -> {
+                        requests += request
+                        when (calls.incrementAndGet()) {
+                            1 -> {
+                                started.complete(Unit)
+                                release.await(2, TimeUnit.SECONDS)
+                                MockResponse().setBody("""{"ok":true,"sessions":{"chat":10,"marked":10}}""")
+                            }
+                            2 -> MockResponse().setBody("""{"ok":true,"sessions":{"chat":40}}""")
+                            3 -> MockResponse().setBody("""{"ok":true,"sessions":{}}""")
+                            else -> MockResponse().setResponseCode(404)
+                        }
+                    }
+                    path != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                    request.requestUrl?.queryParameter("source") == "cron" -> MockResponse().setBody("""{"sessions":[]}""")
+                    else -> MockResponse().setBody(
+                        """{"sessions":[
+                            {"id":"chat","profile":"work","message_count":3,"last_active":${if (started.isCompleted) 40 else 30},"last_read_at":20,"unread":true},
+                            {"id":"marked","profile":"work","message_count":2,"last_active":30,"last_read_at":0,"unread":true},
+                            {"id":"other","profile":"home","message_count":2,"last_active":30,"last_read_at":20,"unread":true}
+                        ]}""",
+                    )
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds().copy(profile = "work"))
+        val first = async { conn.sessions() }
+        withTimeout(3_000) { started.await() }
+        val newer = try { conn.sessions() } finally { release.countDown() }
+        val older = first.await()
+        assertEquals(listOf(false, true), older.map { it.unread })
+        assertTrue(older.first().hasUnreadActivity)
+        assertEquals(listOf(true, true), newer.map { it.unread })
+        conn.refreshPluginCapabilities()
+        repeat(2) { assertEquals(listOf(true, true), conn.sessions().map { it.unread }) }
+        assertEquals(4, requests.size)
+        requests.forEachIndexed { index, it ->
+            val key = if (index < 2) "profile" else "conduit_profile"
+            assertEquals("work", it.requestUrl?.queryParameter(key))
+            assertEquals("""{"ids":["chat"]}""", it.body.readUtf8())
+        }
+    }
+
+    @Test
     fun `sessions reads the profile listing for the chats and the cron runs`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         server.dispatcher = object : Dispatcher() {

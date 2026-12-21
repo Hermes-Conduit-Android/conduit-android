@@ -17,7 +17,7 @@ data class SessionSummary(
     /** Hermes' `source` for the row; `cron` marks a scheduled run (iOS `SessionSource`, `Models.swift:33-73`). */
     val source: String? = null,
     /**
-     * Hermes' shared read flag (`unread` on dashboard rows, docs/protocol/plan2.md
+     * Chat list read flag (`unread` on dashboard rows, docs/protocol/plan2.md
      * §12; iOS `SessionSummary.isUnread`, Models.swift:1306-1309). Nil when the
      * listing didn't carry it.
      */
@@ -29,6 +29,10 @@ data class SessionSummary(
      * in the phone's saved copy (issue #150).
      */
     val lastMessagePreview: String? = null,
+    /** Positive read time for a single stored chat. Zero is an explicit unread mark. */
+    val lastReadAt: Double? = null,
+    /** Running and approval hints still use Hermes' activity even when only tools ran. */
+    val hasUnreadActivity: Boolean = unread == true,
 )
 
 /** The identity a session PATCH/DELETE carries (`GET …/mutation-snapshot`). */

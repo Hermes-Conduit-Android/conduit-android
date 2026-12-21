@@ -133,6 +133,8 @@ class SessionsViewModel(
     /** In-flight switch and reload jobs, cancelled when superseded so rapid taps never flood the gateway. */
     private var profileSwitchJob: Job? = null
     private var reloadJob: Job? = null
+    // Mutation reloads run outside reloadJob. Only the latest listing may publish or save.
+    private var listingGeneration = 0L
 
     /** Short-lived in-memory snapshots per profile so bouncing between profiles is instant and avoids redundant reads. */
     private val profileSnapshots = mutableMapOf<String, ProfileSnapshot>()
@@ -224,6 +226,9 @@ class SessionsViewModel(
         includeProfiles: Boolean = true,
         includePulse: Boolean = !pulseHomeLoaded,
     ) {
+        // During switch debounce the connection still lists the outgoing profile.
+        if (profileSwitchJob?.isActive == true && committedProfile != _state.value.currentProfile) return
+        val generation = ++listingGeneration
         _state.update { it.copy(loading = true, reading = true, error = if (clearError) null else it.error) }
         try {
             val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
@@ -252,6 +257,7 @@ class SessionsViewModel(
                 hostMutes = mutesDef?.await()
                 pulseResult = pulseDef?.await()
             }
+            if (generation != listingGeneration) return
             val orderedProfiles = orderProfiles(fetchedProfiles ?: prevProfiles, prevProfiles.ifEmpty { listOf(current) })
             val now = nowMs()
             val dashboardId = activeDashboardId()
@@ -291,6 +297,7 @@ class SessionsViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            if (generation != listingGeneration) return
             if (t is RpcSocketClosedException && connection.state.value != SocketState.Open) {
                 // The saved sign-in is still opening its socket: keep saying
                 // the list is loading (no error, no "No Sessions"); the
@@ -302,7 +309,7 @@ class SessionsViewModel(
         } finally {
             // Only the read itself counts, not the loading state an offline
             // list keeps until its reconnect (iOS `isReadingStaleChatList`).
-            _state.update { it.copy(reading = false) }
+            if (generation == listingGeneration) _state.update { it.copy(reading = false) }
         }
     }
 
@@ -621,6 +628,7 @@ class SessionsViewModel(
         if (target.isEmpty()) return
         if (target == _state.value.currentProfile && profileSwitchJob?.isActive != true) return
 
+        listingGeneration++
         profileSwitchJob?.cancel()
         reloadJob?.cancel()
 
@@ -691,6 +699,7 @@ class SessionsViewModel(
     }
 
     private fun resetLocalSessionState() {
+        listingGeneration++
         profileSwitchJob?.cancel()
         reloadJob?.cancel()
         profileSnapshots.clear()

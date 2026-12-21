@@ -82,6 +82,30 @@ class SessionsViewModelTest {
         }
 
     // --- listing ---
+    @Test
+    fun `a late hidden activity check cannot hide a newer reply`() = runTest {
+        val chat = fixtureSessions().first { !SessionManagement.isCron(it) }
+        val pending = CompletableDeferred<Unit>()
+        val conn = object : ConduitConnection by connection() {
+            var calls = 0
+            override suspend fun sessions(): List<SessionSummary> {
+                val request = ++calls
+                if (request == 2) pending.await()
+                return listOf(chat.copy(unread = request == 3))
+            }
+        }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        vm.togglePin(chat) // Starts a separate reload after the write.
+        advanceUntilIdle()
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(true, vm.state.value.sessions.single().unread)
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, vm.state.value.sessions.single().unread)
+    }
+
 
     @Test
     fun `loads the recorded list with no pins and reads the done marks`() = runTest {
@@ -670,6 +694,7 @@ class SessionsViewModelTest {
         // Switching back to "default" within PROFILE_CACHE_FRESH_MS skips redundant session reads.
         clock += 500L
         vm.switchProfile("default")
+        vm.reload() // A change event during debounce still belongs to the outgoing profile.
         advanceUntilIdle()
         assertEquals(2, base.sessionsCalls)
         assertEquals("default", vm.state.value.currentProfile)

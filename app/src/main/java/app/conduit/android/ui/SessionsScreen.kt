@@ -1764,8 +1764,8 @@ private fun V2ChatsTab(
                                     pinned = true,
                                     done = session.id in state.doneIds,
                                     muted = isMuted(session),
-                                    isRunning = activeProfileRunning && session.unread == true,
-                                    needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
+                                    isRunning = activeProfileRunning && session.hasUnreadActivity,
+                                    needsApproval = (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds,
                                     subtitle = SessionSubtitle.derive(
                                         session,
                                         cachedSnippet = state.chatPreviews[session.id],
@@ -1786,8 +1786,8 @@ private fun V2ChatsTab(
                                 pinned = session.id in state.pinnedIds || session.pinned,
                                 done = session.id in state.doneIds,
                                 muted = isMuted(session),
-                                isRunning = activeProfileRunning && session.unread == true,
-                                needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
+                                isRunning = activeProfileRunning && session.hasUnreadActivity,
+                                needsApproval = (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds,
                                 subtitle = SessionSubtitle.derive(
                                     session,
                                     cachedSnippet = state.chatPreviews[session.id],
@@ -1817,8 +1817,8 @@ private fun V2ChatsTab(
                                         pinned = false,
                                         done = session.id in state.doneIds,
                                         muted = isMuted(session),
-                                        isRunning = activeProfileRunning && session.unread == true,
-                                        needsApproval = (activeProfileNeedsApproval && session.unread == true) || session.id in waitingSessionIds,
+                                        isRunning = activeProfileRunning && session.hasUnreadActivity,
+                                        needsApproval = (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds,
                                         subtitle = SessionSubtitle.derive(
                                             session,
                                             cachedSnippet = state.chatPreviews[session.id],
