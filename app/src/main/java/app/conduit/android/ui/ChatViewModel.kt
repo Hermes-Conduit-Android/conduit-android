@@ -1003,13 +1003,21 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        val outbound = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        // Automatic widget spec guidance when asking for or tweaking a home-screen widget.
+        val widgetAnnotated = withWidgetGuidance(mentioned)
+        val outbound = reference?.outboundText(widgetAnnotated, allAttachments.isNotEmpty()) ?: widgetAnnotated
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn)
             return
         }
         sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn)
     }
+
+    private fun withWidgetGuidance(text: String): String =
+        app.conduit.android.data.AgentWidgetGuidance.middlewareAnnotation(
+            text,
+            chatHasWidget = app.conduit.android.data.AgentWidgetGuidance.chatContainsWidget(_source.value.messages),
+        ) ?: text
 
     private fun loadMentionRoster() {
         viewModelScope.launch {
@@ -1502,7 +1510,8 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
-        val outbound = reference?.outboundText(text, allAttachments.isNotEmpty()) ?: text
+        val guided = withWidgetGuidance(text)
+        val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry)
             return
@@ -1521,14 +1530,15 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
+        val guided = withWidgetGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
-            val outbound = reference?.outboundText(text, true) ?: text
+            val outbound = reference?.outboundText(guided, true) ?: guided
             sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
-        val outbound = reference?.outboundText(text) ?: text
+        val outbound = reference?.outboundText(guided) ?: guided
         if (mustHold) {
             hold(outbound, HeldSendMode.Steer, draftText = text, reference = reference)
             return
@@ -1626,14 +1636,15 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
+        val guided = withWidgetGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
-            val outbound = reference?.outboundText(text, true) ?: text
+            val outbound = reference?.outboundText(guided, true) ?: guided
             sendWithAttachments(text, outbound, HeldSendMode.Interrupt, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
-        val outbound = reference?.outboundText(text) ?: text
+        val outbound = reference?.outboundText(guided) ?: guided
         if (mustHold) {
             hold(outbound, HeldSendMode.Interrupt, draftText = text, reference = reference)
             return
@@ -2076,7 +2087,7 @@ class ChatViewModel(
     private fun baselineMatchingUserCount(text: String, existingId: String?): Int? {
         val transcriptKnown = hasResumed || source == null || source is ChatSource.New || hasInitialTranscript
         if (!transcriptKnown) return null
-        val trimmed = text.trim()
+        val trimmed = HeldSends.canonicalComparisonText(text)
         val existingHeld = HeldSends.all(heldKey)
         val heldIds = existingHeld.mapTo(HashSet()) { it.id }
         val settledCount = _source.value.messages.count { msg ->
@@ -2085,9 +2096,9 @@ class ChatViewModel(
                 msg.sendFailedError == null &&
                 msg.id != existingId &&
                 msg.id !in heldIds &&
-                msg.text.trim() == trimmed
+                HeldSends.canonicalComparisonText(msg.text) == trimmed
         }
-        val earlierQueued = existingHeld.count { it.id != existingId && it.text.trim() == trimmed }
+        val earlierQueued = existingHeld.count { it.id != existingId && HeldSends.canonicalComparisonText(it.text) == trimmed }
         return settledCount + earlierQueued
     }
 
@@ -4282,10 +4293,13 @@ object HeldSends {
         return commitLocked(prev, sessionKey)
     }
 
-    private fun adjustPriorCountsAfterRemoval(list: MutableList<Held>, removedIndex: Int, removedTrimmedText: String) {
+    internal fun canonicalComparisonText(text: String): String =
+        app.conduit.android.data.AgentWidgetGuidance.strippingAnnotation(text).trim()
+
+    private fun adjustPriorCountsAfterRemoval(list: MutableList<Held>, removedIndex: Int, removedCanonicalText: String) {
         for (i in removedIndex until list.size) {
             val entry = list[i]
-            if (entry.text.trim() == removedTrimmedText && entry.priorMatchingUserCount != null) {
+            if (canonicalComparisonText(entry.text) == removedCanonicalText && entry.priorMatchingUserCount != null) {
                 list[i] = entry.copy(priorMatchingUserCount = (entry.priorMatchingUserCount - 1).coerceAtLeast(0))
             }
         }
@@ -4348,7 +4362,7 @@ object HeldSends {
         if (index < 0) return true
         val prev = snapshotLocked()
         val removed = list.removeAt(index)
-        if (!wasDelivered) adjustPriorCountsAfterRemoval(list, index, removed.text.trim())
+        if (!wasDelivered) adjustPriorCountsAfterRemoval(list, index, canonicalComparisonText(removed.text))
         if (list.isEmpty()) bySession.remove(sessionKey)
         if (!commitLocked(prev, sessionKey)) return false
         pendingSettlements.remove(sessionKey to id)
@@ -4490,7 +4504,7 @@ object HeldSends {
         while (iter.hasNext()) {
             val entry = iter.next()
             if (!entry.possiblySent || entry.status != OutboxStatus.Pending || !matchesScope(entry)) continue
-            val text = entry.text.trim()
+            val text = canonicalComparisonText(entry.text)
             val entrySubId = entry.submissionId.trim()
             if (entrySubId.isNotEmpty() && entrySubId in resumedSubmissionIds) {
                 iter.remove()
@@ -4501,7 +4515,7 @@ object HeldSends {
             }
             // Count resumed user rows matching this text, excluding rows whose non-null submissionId proves a different send.
             val candidateCount = resumedUsers.count { msg ->
-                msg.text.trim() == text &&
+                canonicalComparisonText(msg.text) == text &&
                     (msg.submissionId.isNullOrBlank() || entrySubId.isEmpty() || msg.submissionId.trim() == entrySubId)
             }
             val baseline = entry.priorMatchingUserCount

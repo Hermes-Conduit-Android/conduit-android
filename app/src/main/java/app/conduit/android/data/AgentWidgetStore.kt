@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 object AgentWidgetStore {
     private const val PREFS_NAME = "conduit_agent_widgets"
     private const val KEY_RECORDS = "records"
+    private const val KEY_RECORDS_V2 = "records_v2"
     private const val KEY_PENDING_PIN = "pending_pin"
     private const val KEY_CONFIRM_PREFIX = "confirm:"
     private const val KEY_CARD_PREFIX = "card:"
@@ -35,8 +36,11 @@ object AgentWidgetStore {
     }
 
     @Synchronized
-    fun all(context: Context): List<AgentWidgetRecord> =
-        AgentWidgetCodec.decodeList(prefs(context).getString(KEY_RECORDS, null))
+    fun all(context: Context): List<AgentWidgetRecord> {
+        val p = prefs(context)
+        val raw = if (p.contains(KEY_RECORDS_V2)) p.getString(KEY_RECORDS_V2, null) else p.getString(KEY_RECORDS, null)
+        return AgentWidgetCodec.decodeList(raw)
+    }
 
     @Synchronized
     fun get(context: Context, id: String): AgentWidgetRecord? =
@@ -230,10 +234,13 @@ object AgentWidgetStore {
     }
 
     fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt): String =
-        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
+        confirmKey(appWidgetId, widgetId, blockId, action.prompt, action.confirm)
+
+    fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, prompt: String, confirm: String?): String =
+        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(prompt, confirm)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
-        prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
+        prefs(context).edit().putString(KEY_RECORDS_V2, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
     }
 

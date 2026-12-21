@@ -247,49 +247,110 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
 ### Agent-built widgets
 
-Ask your agent in chat for a home-screen widget and it replies with a small
-declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
-card with **Add to home screen** (Android's pin-widget flow); the pinned
-widget stays connected to the agent, refreshes its bindings every 15–60
-minutes (JobScheduler), and runs its buttons without opening the app.
+Ask your agent in any chat to make a home-screen widget (for example,
+*"Make a home-screen widget for weather…"* or *"Could I have a home-screen
+widget?"*) — weather, emails, homelab health, a shared to-do list, or any
+custom design — and Conduit automatically attaches hidden spec guidance to
+your prompt (stripped from your chat bubble) so the agent replies with a
+declarative ```conduit-widget spec populated with real data. Conduit draws a
+WYSIWYG preview card with **Add to home screen** (Android's pin-widget flow);
+the pinned widget stays connected to the agent, refreshes every 15–60 minutes
+(JobScheduler), and runs its interactive controls right on your home screen.
 
 ```conduit-widget
 {
-  "title": "Server status",
+  "title": "Homelab & To-Do",
   "refresh_minutes": 30,
+  "style": {"theme": "glass", "corner_radius": 24, "show_footer": true},
+  "refresh": {
+    "kind": "prompt",
+    "prompt": "Check homelab health and sync my shared to-do list. Current state: {{state}}. Reply with JSON mapping block ids to values."
+  },
   "blocks": [
-    {"type": "text", "id": "status", "label": "Status", "value": "Checking…",
-     "binding": {"kind": "prompt", "prompt": "Is the web app up? Reply with one line."}},
-    {"type": "list", "id": "digest", "label": "Overnight",
-     "binding": {"kind": "cron", "job": "Morning digest"}},
-    {"type": "counter", "id": "water", "label": "Water", "unit": "glasses", "step": 1, "value": 0},
-    {"type": "button", "id": "restart", "label": "Restart web app",
-     "action": {"kind": "prompt", "prompt": "Restart the web app", "confirm": "Restart the web app?"}}
+    {"type": "row", "id": "top", "blocks": [
+      {"type": "clock", "id": "clk", "format": "HH:mm", "size": "xl"},
+      {"type": "metric", "id": "temp", "label": "Outside", "value": "72°F", "subvalue": "Clear", "align": "end"}
+    ]},
+    {"type": "status", "id": "plex", "label": "Plex", "detail": "Online · 14 ms", "level": "ok"},
+    {"type": "progress", "id": "ram", "label": "Server RAM", "value": 64, "max": 100, "display_value": "{value}%"},
+    {"type": "checklist", "id": "todo", "label": "Shared To-Do", "editable": true,
+     "items": [{"id": "t1", "text": "Update backups", "done": false}],
+     "sync_prompt": "The user updated our shared to-do list ({{change}}). Full list: {{state}}. Save it to my todo file and reply with updated JSON."}
   ]
 }
 ```
 
-Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
-page to type to the agent). Bindings: `prompt` (one-shot session to the
-agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
-`url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 4 KB only), `local`.
-Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
-`open`.
+**Design & theming (KWGT-style):** Set `style.theme` to `dark`, `clear`
+(transparent), `clear_dark`, `glass` (semi-transparent frosted), `glass_light`,
+`bw` (black-and-white monochrome), `bw_light` (paper), `light`, `terminal`,
+or `minimal`, or override `background`, `background_opacity` (`0..1`),
+`gradient`, `gradient_angle`, `text_color`, `muted_color`, `accent_color`,
+`surface_color`, `border_color`, `border_width`, `corner_radius`, `padding`,
+`font` (`sans`/`serif`/`mono`), `text_shadow`, `show_header`, and
+`show_footer`.
 
-Each widget has a page (tap its title on the widget, or **Open** on the chat
-card) with a preview, **Tell the agent what to change** (the agent replies
-with an updated spec, keeping the widget's `id`; the page shows the proposed
-widget and what it would do, and nothing changes until you tap **Apply
-changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day
-(refreshes, button prompts and edits all count, and each is counted before
-it is sent); a button with a `confirm` field needs a second tap within 15 s,
-and editing its prompt resets that; a widget only talks to the dashboard it
-was saved on (after a switch it waits, and its page says so); App Lock hides
-everything the agent wrote, title included, until unlocked; counters and
-lists stay on the phone. Only widgets on the home screen refresh in the
-background, each on its own `refresh_minutes`. The generic **Agent widget**
-entry in the launcher's widget picker binds to the newest unplaced widget.
+**Blocks:** `canvas` (programmable vector drawing with `rect`, `circle`,
+`line`, `arc`, `text`, and `repeat` shapes over live `vars`, plus `on_tap`
+or a clickable `tap_grid` overlay for in-place games like Flappy Bird,
+Snake, or Tic-Tac-Toe), `text` (with custom size/weight/align/font/color),
+`metric` (KPI value + subtitle/delta), `clock` (native zero-cost Android
+`TextClock`), `list`, `checklist` (bidirectional interactive to-do list: tap
+items on the home screen to toggle, tap `+` to add via a floating
+quick-input overlay, and sync changes with your agent via `sync_prompt`),
+`progress` (bar/gauge), `status` (colored dot + label + detail), `sparkline`
+(mini bar chart), `toggle` (interactive ON/OFF pill with optional
+`on_prompt`/`off_prompt`), `counter` (with optional `on_change_prompt`),
+`button` (`filled`/`tinted`/`outline`/`ghost`, supporting local `event`/
+`set` scripts, sandboxed 60fps `html` overlays synced with widget `vars` via
+`window.ConduitWidget`, `prompt`, `input_prompt`, `refresh`, and `open`),
+`input` (floating home-screen quick-input overlay that sends `{{input}}` to
+a prompt or adds directly to a checklist), `divider`, `spacer`, and `row`
+(2–4 blocks side by side). Every block supports optional `visible_if`
+expressions for multi-tab widgets, and top-level `vars`, `events`,
+`tick_ms` (120–5000 ms), and `on_tick` drive bounded real-time game/timer
+loops right on the home screen (auto-pausing when idle or locked, with zero
+network calls).
+
+**Data & bindings:** A top-level `refresh` updates every block in one pass:
+`{"kind": "url", "url": "…"}` paired with per-block `{"kind": "json",
+"path": "current.temperature_2m", "format": "{value}°F"}` fetches public
+JSON APIs (like weather) with **zero agent calls**; `{"kind": "prompt",
+"prompt": "…"}` updates all blocks in **one** agent call (any block that also
+defines its own `{"kind": "prompt"}` binding runs after it and counts as an
+additional call toward the daily cap). Per-block bindings
+also support `prompt`, `url` (with optional `json_path` and `format`, fetched
+without dashboard credentials or redirects, first 64 KB only, deduplicated
+per refresh), `json`, `cron`, `pulse`, and `local`. Templates `{{state}}`
+(live JSON of on-device checklists, counters, toggles, and `vars`, sent only
+when a prompt opts in with `{{state}}`),
+`{{input}}`, `{{change}}`, `{{date}}`, and `{{time}}` are interpolated
+automatically. Widget refresh and action prompts reuse one dedicated Hermes
+session when idle (rotating every 12 turns, or opening a fresh session when
+another widget call is already running) to avoid cluttering your chat list, while
+**Tell the agent what to change** runs in a separate session.
+
+**Management & guardrails:** Track and edit every active (deployed) and
+saved widget under **Settings > On this device > Agent widgets** (shown with
+a live active count), or tap a widget's header title when `show_header` is
+enabled (when `show_header` is `false`, tapping the widget plays its game or
+runs its custom buttons without hijacking taps into the editor). Each widget
+page offers an interactive preview, one-tap theme presets, checklist
+controls, **Tell the agent what to change** (proposed specs preview their
+permissions before you tap **Apply changes**), Pin, Refresh, Permissions,
+and Delete. Guardrails: at most 30 agent calls per widget per day (reserved
+before sending; local scripts, `canvas`, `html`, `url`/`json`/`cron`/`pulse`/
+`clock` use 0 calls); sandboxed HTML overlays block all network/file/form
+access via CSP; `prompt` buttons with `confirm` require a second
+confirmation tap within 15 s on the home screen, `input_prompt` buttons
+with `confirm` require confirmation in the quick-input sheet, and toggles
+with `confirm` require a second confirmation tap within 15 s for
+prompt-backed directions (`on_prompt`/`off_prompt`) on both the
+home screen and the detail preview; widgets only talk to
+the dashboard they were saved on; App Lock
+stops active tickers, closes open quick-input/HTML overlays, and hides everything the agent wrote, title included,
+until unlocked. Only placed widgets refresh in the background, each on its
+own `refresh_minutes`. The generic **Agent widget** entry in the launcher's
+widget picker binds to the pending or newest unplaced widget.
 
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.

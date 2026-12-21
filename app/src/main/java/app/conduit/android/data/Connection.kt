@@ -1588,8 +1588,12 @@ class Connection(
         text: String,
         profile: String? = null,
         expectedGeneration: Int? = null,
+        submissionId: String? = null,
     ): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
+        promptSubmit(
+            id, text, queued = false, profile = profile,
+            expectedGeneration = expectedGeneration, submissionId = submissionId,
+        ) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
