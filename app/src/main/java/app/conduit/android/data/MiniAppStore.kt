@@ -180,6 +180,14 @@ object MiniAppStore {
         return writeAtomically(leftoverFile(context), now.joinToString("\n") { "${it.id} ${it.instance}" })
     }
 
+    /** Drops [leftover] only while the app is still saved as that instance; false leaves it pending. */
+    @Synchronized
+    fun clearLeftoverIfSaved(context: Context, leftover: Leftover): Boolean {
+        val saved = (slot(context, leftover.id) as? Slot.Saved)?.record ?: return false
+        if (saved.instance != leftover.instance) return false
+        return setLeftover(context, leftover, pending = false)
+    }
+
     /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
     private fun write(context: Context, record: MiniAppRecord): Boolean {
         val committed = writeAtomically(file(context, record.id), MiniAppCodec.encode(record))

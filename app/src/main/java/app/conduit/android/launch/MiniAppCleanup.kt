@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.content.pm.ShortcutManagerCompat
 import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Leftover
 import app.conduit.android.data.tr
@@ -39,6 +40,12 @@ object MiniAppCleanup {
         }.isSuccess
     }
 
+    /** Replaceable in tests: re-enables the icon of a successor saved while the old one was being disabled. */
+    @Volatile
+    var restoreShortcut: (Context, MiniAppRecord) -> Unit = { context, record ->
+        runCatching { ShortcutManagerCompat.enableShortcuts(context, listOf(MiniAppActivity.shortcut(context, record))) }
+    }
+
     /**
      * Removes the app. False when nothing changed (the removal couldn't be
      * recorded or the record couldn't be deleted), so Remove can be tried
@@ -64,18 +71,43 @@ object MiniAppCleanup {
 
     private fun clean(context: Context, leftover: Leftover, onCleaned: (Boolean) -> Unit = {}) {
         val app = context.applicationContext
-        val saved = MiniAppStore.get(app, leftover.id)
+        val slot = MiniAppStore.slot(app, leftover.id)
+        // An unreadable record may still be saved: don't wipe its data or drop the obligation.
+        if (slot == MiniAppStore.Slot.Unreadable) {
+            onCleaned(false)
+            return
+        }
+        var saved = (slot as? MiniAppStore.Slot.Saved)?.record
         // The removal never got past recording: the app is still saved as this instance, so keep its data.
         if (saved?.instance == leftover.instance) {
-            onCleaned(MiniAppStore.setLeftover(app, leftover, pending = false))
-            return
+            if (MiniAppStore.clearLeftoverIfSaved(app, leftover)) {
+                onCleaned(true)
+                return
+            }
+            // A replacement was committed while we looked: clean the old origin now.
+            val now = MiniAppStore.slot(app, leftover.id)
+            if (now == MiniAppStore.Slot.Unreadable) {
+                onCleaned(false)
+                return
+            }
+            saved = (now as? MiniAppStore.Slot.Saved)?.record
+            if (saved?.instance == leftover.instance) {
+                onCleaned(false)
+                return
+            }
         }
         // The icon belongs to the id. If the same id was saved again since, the new app owns it: leave it.
         val shortcutDone = saved != null || disableShortcut(app, leftover.id)
+        if (saved == null) {
+            // A successor saved and pinned while the icon was being disabled keeps its icon.
+            MiniAppStore.get(app, leftover.id)?.let { restoreShortcut(app, it) }
+        }
         val origin = MiniAppParse.origin(leftover.id, leftover.instance)
         runCatching { WebStorage.getInstance().deleteOrigin(origin) }
         wipeStorage(app, origin) { wiped ->
             val done = shortcutDone && wiped && MiniAppStore.setLeftover(app, leftover, pending = false)
+            // A failed cleanup keeps its retry obligation even if something else cleared the marker meanwhile.
+            if (!done) MiniAppStore.setLeftover(app, leftover, pending = true)
             onCleaned(done)
         }
     }

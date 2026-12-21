@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.pm.ShortcutManagerCompat
 import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Reservation.DAILY_LIMIT
 import app.conduit.android.data.MiniAppStore.Reservation.GONE
@@ -42,6 +43,7 @@ class MiniAppActivityTest {
         dir.deleteRecursively()
         MiniAppCleanup.wipeStorage = { _, origin, done -> wiped += origin; done(wipeWorks) }
         MiniAppCleanup.disableShortcut = { _, id -> disabled += id; shortcutWorks }
+        MiniAppCleanup.restoreShortcut = { _, _ -> }
     }
 
     @Test
@@ -336,5 +338,48 @@ class MiniAppActivityTest {
     fun cleanupFailsWhenIndexedDbCantBeEnumerated() {
         assertTrue(MiniAppCleanup.WIPE_SCRIPT.contains("indexedDB.databases?indexedDB.databases()"))
         assertTrue(MiniAppCleanup.WIPE_SCRIPT.contains("Promise.reject()"))
+    }
+
+    @Test
+    fun anUnreadableRecordKeepsItsDataAndCleanupObligation() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", record.instance), pending = true))
+        File(dir, "timer.json").writeText("{not json")
+        MiniAppCleanup.retryAll(context)
+        assertTrue(disabled.isEmpty())
+        assertTrue(wiped.isEmpty())
+        assertEquals(listOf(MiniAppStore.Leftover("timer", record.instance)), MiniAppStore.leftovers(context))
+    }
+
+    @Test
+    fun clearLeftoverIfSavedLeavesItWhenTheRecordIsGoneOrReplaced() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val leftover = MiniAppStore.Leftover("timer", record.instance)
+        assertTrue(MiniAppStore.setLeftover(context, leftover, pending = true))
+        assertTrue(MiniAppStore.clearLeftoverIfSaved(context, leftover))
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+        assertTrue(MiniAppStore.setLeftover(context, leftover, pending = true))
+        assertTrue(MiniAppStore.delete(context, "timer", record.instance))
+        assertFalse(MiniAppStore.clearLeftoverIfSaved(context, leftover))
+        assertEquals(listOf(leftover), MiniAppStore.leftovers(context))
+    }
+
+    @Test
+    fun aSuccessorSavedWhileTheIconIsDisabledKeepsItsIcon() {
+        val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", old.instance), pending = true))
+        assertTrue(MiniAppStore.delete(context, "timer", old.instance))
+        var successor: MiniAppRecord? = null
+        val restored = mutableListOf<String>()
+        MiniAppCleanup.disableShortcut = { _, id ->
+            disabled += id
+            successor = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
+            true
+        }
+        MiniAppCleanup.restoreShortcut = { _, record -> restored += record.instance }
+        MiniAppCleanup.retryAll(context)
+        assertEquals(listOf(successor!!.instance), restored)
+        assertEquals(successor!!.instance, MiniAppStore.get(context, "timer")?.instance)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
     }
 }

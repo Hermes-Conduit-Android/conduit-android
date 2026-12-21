@@ -2,6 +2,10 @@ package app.conduit.android.launch
 
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -55,9 +59,15 @@ class MiniAppPromptTest {
     }
 
     @Test
-    fun pagedTranscriptsMergeOldestFirstWithoutDuplicates() {
-        val older = listOf(user("1", "q"), bot("2", "a"))
-        val newer = listOf(bot("2", "a"), user("3", "next"))
-        assertEquals(listOf("1", "2", "3"), MiniAppPrompt.mergePages(older, newer).map { it.id })
+    fun pagedRawRowsMergeOldestFirstWithoutDuplicateIds() {
+        fun row(id: String) = buildJsonObject {
+            put("row_id", id)
+            put("role", "user")
+            put("content", "q")
+        }
+        val older = listOf(row("1"), row("2"))
+        val newer = listOf(row("2"), row("3"))
+        val ids = MiniAppPrompt.mergeRows(older, newer).map { (it as JsonObject)["row_id"]!!.jsonPrimitive.content }
+        assertEquals(listOf("1", "2", "3"), ids)
     }
 }

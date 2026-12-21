@@ -12,6 +12,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** One answered `hermes.ask`: the reply and the Hermes chat it came from. */
 data class MiniAppReply(val text: String, val sessionId: String, val reused: Boolean)
@@ -137,14 +141,31 @@ object MiniAppPrompt {
         }.map { it.index }
     }
 
-    /** Older page first, then what was already read; duplicate ids (a server that ignored offset) are dropped. */
-    internal fun mergePages(older: List<ChatMessage>, newer: List<ChatMessage>): List<ChatMessage> =
-        (older + newer).distinctBy { it.id }
+    /** Older raw rows first, then what was already read; rows with the same server id are kept once. */
+    internal fun mergeRows(older: List<JsonElement>, newer: List<JsonElement>): List<JsonElement> {
+        val seen = HashSet<String>()
+        val out = ArrayList<JsonElement>(older.size + newer.size)
+        for (row in older + newer) {
+            val key = rowKey(row)
+            if (key == null || seen.add(key)) out += row
+        }
+        return out
+    }
+
+    private fun rowKey(row: JsonElement): String? {
+        val obj = row as? JsonObject ?: return null
+        for (key in listOf("row_id", "id", "message_id")) {
+            val value = (obj[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (value != null) return "$key:$value"
+        }
+        return null
+    }
 
     /**
      * The chat's latest messages, oldest first, or null if they couldn't be
-     * read. Pages back a few windows until this call's own message is in the
-     * list, so a tool-heavy turn can't push it out of the latest one.
+     * read. Pages back a few windows of raw rows until this call's own message
+     * is in the list, so a tool-heavy turn can't push it out of the latest
+     * one; the combined rows are parsed once so ids and turns stay whole.
      */
     private suspend fun transcript(
         connection: Connection,
@@ -154,7 +175,7 @@ object MiniAppPrompt {
         prompt: String,
         baseline: Baseline?,
     ): List<ChatMessage>? {
-        var read = emptyList<ChatMessage>()
+        var read = emptyList<JsonElement>()
         var offset = 0
         repeat(MAX_PAGES) { page ->
             val response = rpcOrNull {
@@ -172,13 +193,14 @@ object MiniAppPrompt {
                 )
             }
             val rows = response?.let { (it["messages"] ?: it["data"] ?: it["_array"]) as? JsonArray }
-            if (rows == null) return if (page == 0) null else read
-            val all = mergePages(Parse.transcript(rows), read)
-            if (ownMatches(all, prompt, baseline).isNotEmpty() || rows.isEmpty() || all.size == read.size) return all
-            read = all
+            if (rows == null) return if (page == 0) null else Parse.transcript(JsonArray(read))
+            val combined = mergeRows(rows.toList(), read)
+            val messages = Parse.transcript(JsonArray(combined))
+            if (ownMatches(messages, prompt, baseline).isNotEmpty() || rows.isEmpty() || combined.size == read.size) return messages
+            read = combined
             offset += rows.size
         }
-        return read
+        return Parse.transcript(JsonArray(read))
     }
 
     private const val PAGE_SIZE = 120
