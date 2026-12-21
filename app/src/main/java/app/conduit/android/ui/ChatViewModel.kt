@@ -1016,7 +1016,6 @@ class ChatViewModel(
     private fun withWidgetGuidance(text: String): String =
         app.conduit.android.data.AgentWidgetGuidance.middlewareAnnotation(
             text,
-            existingWidgets = app.conduit.android.data.AgentWidgetStore.cachedForDashboard(dashboardIdProvider()),
             chatHasWidget = app.conduit.android.data.AgentWidgetGuidance.chatContainsWidget(_source.value.messages),
         ) ?: text
 

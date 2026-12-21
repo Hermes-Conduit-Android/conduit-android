@@ -23,6 +23,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Background work for agent-built widgets: periodic binding refresh
@@ -50,7 +55,7 @@ class AgentWidgetJobService : JobService() {
                             app, widgetId, nonce, blockId, actionKey,
                             ex.getString(EXTRA_CHANGE_DESC).orEmpty(),
                             ex.getString(EXTRA_STATE_JSON),
-                            ex.getLong(EXTRA_EXPECTED_REV, -1L).takeIf { it >= 0L },
+                            decodeRevs(ex.getString(EXTRA_EXPECTED_REVS)),
                         )
                     }
                     mode == MODE_INPUT -> if (widgetId != null && blockId != null && nonce != null && actionKey != null) {
@@ -153,19 +158,21 @@ class AgentWidgetJobService : JobService() {
 
     private suspend fun runSyncAction(
         app: ConduitApp, widgetId: String, nonce: String, blockId: String, actionKey: String,
-        changeDesc: String, stateSnapshot: String?, expectedRev: Long?,
+        changeDesc: String, stateSnapshot: String?, capturedRevs: Map<String, Long>?,
     ) {
         val record = AgentWidgetStore.get(this, widgetId)?.takeIf { it.nonce == nonce } ?: return
         val syncPrompt = syncPromptFor(record.spec.findBlock(blockId)) ?: return
         if (AgentWidgetLogic.actionKey(syncPrompt, null) != actionKey) return
-        if (stateSnapshot == null && "{{state}}" in syncPrompt && expectedRev != null && (record.state.localRevs[blockId] ?: 0L) != expectedRev) return
+        if (stateSnapshot == null && "{{state}}" in syncPrompt) {
+            return setSyncError(widgetId, nonce, tr("Widget state too large to sync"))
+        }
         if (!AgentWidgetRefresh.owned(app, record)) {
             return setSyncError(widgetId, nonce, tr("Switch to this widget's dashboard"))
         }
         if (!AgentWidgetStore.reserveCall(this, widgetId, nonce)) {
             return setSyncError(widgetId, nonce, tr("Daily limit reached"))
         }
-        val expectedRevs = if (expectedRev != null) record.state.localRevs + (blockId to expectedRev) else record.state.localRevs
+        val expectedRevs = resolveSyncExpectedRevs(record.state.localRevs, capturedRevs, stateSnapshot != null)
         try {
             val res = AgentWidgetPrompt.runSession(
                 app, AgentWidgetLogic.renderPrompt(syncPrompt, record.spec, record.state, change = changeDesc, stateOverride = stateSnapshot),
@@ -229,6 +236,8 @@ class AgentWidgetJobService : JobService() {
     companion object {
         const val JOB_ID_REFRESH = 42110
         const val JOB_ID_REFRESH_NOW = 42111
+        private const val JOB_ID_REFRESH_FIRST = 42112
+        private const val JOB_ID_REFRESH_SLOTS = 80
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         private const val MAX_SYNC_STATE_CHARS = 16_384
@@ -237,11 +246,12 @@ class AgentWidgetJobService : JobService() {
         private const val EXTRA_USER_INPUT = "app.conduit.android.extra.AGENT_WIDGET_USER_INPUT"
         private const val EXTRA_CHANGE_DESC = "app.conduit.android.extra.AGENT_WIDGET_CHANGE_DESC"
         private const val EXTRA_STATE_JSON = "app.conduit.android.extra.AGENT_WIDGET_STATE_JSON"
-        private const val EXTRA_EXPECTED_REV = "app.conduit.android.extra.AGENT_WIDGET_EXPECTED_REV"
+        private const val EXTRA_EXPECTED_REVS = "app.conduit.android.extra.AGENT_WIDGET_EXPECTED_REVS"
         private const val MODE_INPUT = "input"
         private const val MODE_SYNC = "sync"
         private const val PREFS = "conduit_agent_widget_jobs"
         private const val KEY_NEXT_ACTION = "next_action"
+        private const val KEY_NEXT_REFRESH = "next_refresh"
 
         private fun scheduler(context: Context) = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
 
@@ -261,10 +271,31 @@ class AgentWidgetJobService : JobService() {
         }
 
         fun refreshNow(context: Context, widgetId: String?, nonce: String? = null) {
-            scheduleOneShot(context, JOB_ID_REFRESH_NOW, 1_000L) {
+            val jobId = nextRefreshJobId(context, widgetId, nonce)
+            val scheduled = scheduleOneShot(context, jobId, 1_000L) {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
                 nonce?.let { putString(AgentWidgetProvider.EXTRA_NONCE, it) }
             }
+            if (!scheduled && widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)
+        }
+
+        internal fun encodeRevs(revs: Map<String, Long>): String =
+            buildJsonObject { revs.forEach { (k, v) -> put(k, JsonPrimitive(v)) } }.toString()
+
+        internal fun decodeRevs(raw: String?): Map<String, Long>? {
+            if (raw.isNullOrBlank()) return null
+            val obj = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
+            return obj.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.longOrNull?.let { k to it } }.toMap()
+        }
+
+        internal fun resolveSyncExpectedRevs(
+            currentRevs: Map<String, Long>,
+            capturedRevs: Map<String, Long>?,
+            hasStateSnapshot: Boolean,
+        ): Map<String, Long> = when {
+            capturedRevs != null -> capturedRevs
+            hasStateSnapshot -> emptyMap()
+            else -> currentRevs
         }
 
         fun runPrompt(context: Context, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction.Prompt) =
@@ -335,9 +366,17 @@ class AgentWidgetJobService : JobService() {
             val syncPrompt = syncPromptFor(record.spec.findBlock(blockId)) ?: return
             val actionKey = AgentWidgetLogic.actionKey(syncPrompt, null)
             val stateJson = if ("{{state}}" in syncPrompt) {
-                AgentWidgetLogic.stateSummaryJson(record.spec, record.state).takeIf { it.length <= MAX_SYNC_STATE_CHARS }
+                val raw = AgentWidgetLogic.stateSummaryJson(record.spec, record.state)
+                if (raw.length > MAX_SYNC_STATE_CHARS) {
+                    AgentWidgetStore.updateState(context, record.id, record.nonce) {
+                        it.copy(error = tr("Widget state too large to sync"))
+                    }
+                    AgentWidgetProvider.refreshRecord(context, record.id)
+                    return
+                }
+                raw
             } else null
-            val expectedRev = record.state.localRevs[blockId] ?: 0L
+            val expectedRevsJson = encodeRevs(record.state.localRevs)
             val scheduled = scheduleOneShot(context, nextActionJobId(context), 2_000L) {
                 putString(EXTRA_MODE, MODE_SYNC)
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
@@ -345,7 +384,7 @@ class AgentWidgetJobService : JobService() {
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, blockId)
                 putString(EXTRA_ACTION_KEY, actionKey)
                 putString(EXTRA_CHANGE_DESC, changeDesc.take(300))
-                putLong(EXTRA_EXPECTED_REV, expectedRev)
+                putString(EXTRA_EXPECTED_REVS, expectedRevsJson)
                 stateJson?.let { putString(EXTRA_STATE_JSON, it) }
             }
             if (!scheduled) {
@@ -366,6 +405,27 @@ class AgentWidgetJobService : JobService() {
                     .setOverrideDeadline(deadlineMs)
                     .build(),
             ) == JobScheduler.RESULT_SUCCESS
+        }
+
+        @Synchronized
+        private fun nextRefreshJobId(context: Context, widgetId: String?, nonce: String?): Int {
+            if (widgetId == null) return JOB_ID_REFRESH_NOW
+            val pending = scheduler(context)?.allPendingJobs.orEmpty()
+            pending.firstOrNull { job ->
+                job.id in JOB_ID_REFRESH_FIRST until (JOB_ID_REFRESH_FIRST + JOB_ID_REFRESH_SLOTS) &&
+                    job.extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) == widgetId &&
+                    job.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == nonce
+            }?.let { return it.id }
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val busy = pending.map { it.id }.toSet()
+            var slot = prefs.getInt(KEY_NEXT_REFRESH, 0)
+            repeat(JOB_ID_REFRESH_SLOTS) {
+                val id = JOB_ID_REFRESH_FIRST + slot
+                slot = (slot + 1) % JOB_ID_REFRESH_SLOTS
+                if (id !in busy) { prefs.edit().putInt(KEY_NEXT_REFRESH, slot).apply(); return id }
+            }
+            prefs.edit().putInt(KEY_NEXT_REFRESH, slot).apply()
+            return JOB_ID_REFRESH_FIRST + slot
         }
 
         @Synchronized

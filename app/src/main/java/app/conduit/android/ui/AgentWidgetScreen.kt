@@ -210,10 +210,8 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                         if (!AgentWidgetStore.reserveCall(context, current.id, current.nonce)) {
                             status = tr("Daily limit reached"); busy = false; return@launch
                         }
-                        val stateJson = AgentWidgetLogic.stateSummaryJson(current.spec, current.state)
                         val prompt = buildString {
                             append("Here is my Conduit Android home-screen widget spec:\n\n```json\n${AgentWidgetParse.toJson(current.spec)}\n```\n")
-                            if (stateJson != "{}") append("\nCurrent interactive state: $stateJson\n")
                             append("\nChange it: $request\n\nReply with the full updated spec in a ```${AgentWidgetSpec.FENCE_LANGUAGE} code block, keeping the id \"${current.id}\".")
                             append(AgentWidgetGuidance.buildGuide())
                         }

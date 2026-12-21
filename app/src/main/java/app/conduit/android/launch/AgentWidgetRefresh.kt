@@ -16,6 +16,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -54,7 +55,12 @@ object AgentWidgetPrompt {
     private const val MAX_REPLY_CHARS = 500
     private val busySessions = ConcurrentHashMap.newKeySet<String>()
 
-    internal data class AssistantTurn(val id: String, val text: String, val promptText: String?)
+    internal data class AssistantTurn(
+        val id: String,
+        val text: String,
+        val promptText: String?,
+        val submissionId: String? = null,
+    )
 
     internal fun isAcceptedSubmission(result: JsonObject?, speaksSessionAuthority: Boolean): Boolean {
         if (result == null) return true
@@ -71,16 +77,59 @@ object AgentWidgetPrompt {
         baseCount: Int,
         baseLastKey: Pair<String, String>?,
         sentPrompt: String,
+        submissionId: String? = null,
     ): String? {
         val latest = replies.lastOrNull() ?: return null
         val isNew = !reused || replies.size > baseCount || (latest.id to latest.text) != baseLastKey
         if (!isNew) return null
-        if (reused && latest.promptText != null) {
-            val expected = sentPrompt.replace("\r\n", "\n").trim()
-            val actual = latest.promptText.replace("\r\n", "\n").trim()
-            if (actual != expected) return null
+        if (reused) {
+            if (submissionId != null && latest.submissionId != null) {
+                if (latest.submissionId != submissionId) return null
+            } else if (latest.promptText != null) {
+                val expected = sentPrompt.replace("\r\n", "\n").trim()
+                val actual = latest.promptText.replace("\r\n", "\n").trim()
+                if (actual != expected) return null
+            }
         }
         return latest.text
+    }
+
+    private fun rawUserContent(el: JsonElement?): String? = when (el) {
+        is JsonPrimitive -> el.contentOrNull
+        is JsonArray -> el.mapNotNull { part ->
+            val obj = part as? JsonObject ?: return@mapNotNull null
+            ((obj["text"] ?: obj["content"]) as? JsonPrimitive)?.contentOrNull
+        }.joinToString("\n").takeIf { it.isNotEmpty() }
+        else -> null
+    }
+
+    internal fun extractAssistantTurns(rows: JsonArray): List<AssistantTurn> {
+        val rawUserById = HashMap<String, String>()
+        rows.forEachIndexed { index, raw ->
+            val obj = raw as? JsonObject ?: return@forEachIndexed
+            val role = ((obj["role"] ?: obj["type"]) as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+            if (role != "user") return@forEachIndexed
+            val id = listOf("row_id", "id", "message_id")
+                .firstNotNullOfOrNull { k -> (obj[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } }
+                ?: index.toString()
+            rawUserContent(obj["content"] ?: obj["text"])?.trim()?.takeIf { it.isNotEmpty() }?.let { rawUserById[id] = it }
+        }
+        val out = mutableListOf<AssistantTurn>()
+        var lastUser: String? = null
+        var lastSubmissionId: String? = null
+        for (m in Parse.transcript(rows)) {
+            when (m.role) {
+                Role.User -> if (m.displayKind != "steer" && m.displayKind != "content_refused") {
+                    lastUser = (rawUserById[m.id] ?: m.text).trim().takeIf { it.isNotEmpty() }
+                    lastSubmissionId = m.submissionId
+                }
+                Role.Assistant -> m.text.trim().takeIf { it.isNotEmpty() }?.let { txt ->
+                    out += AssistantTurn(m.id, txt, lastUser, lastSubmissionId)
+                }
+                else -> Unit
+            }
+        }
+        return out
     }
 
     suspend fun run(
@@ -152,8 +201,9 @@ object AgentWidgetPrompt {
                 rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
             }
             if (!bound()) return null
+            val submitId = UUID.randomUUID().toString()
             val accepted = rpcOrNull {
-                val submitRes = connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen)
+                val submitRes = connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen, submissionId = submitId)
                 isAcceptedSubmission(submitRes, connection.speaksSessionAuthority)
             } ?: false
             if (!accepted) return null
@@ -164,7 +214,7 @@ object AgentWidgetPrompt {
                 if (!bound()) return null
                 val replies = assistantReplies(connection, storedId, profile, baseUrl) ?: continue
                 if (!bound()) return null
-                val reply = matchingReply(replies, reused, baseCount, baseLastKey, prompt)
+                val reply = matchingReply(replies, reused, baseCount, baseLastKey, prompt, submitId)
                 if (reply != null) return WidgetPromptResult(reply, storedId, reused)
             }
             return null
@@ -182,20 +232,7 @@ object AgentWidgetPrompt {
             )
         } ?: return null
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        val out = mutableListOf<AssistantTurn>()
-        var lastUser: String? = null
-        for (m in Parse.transcript(rows)) {
-            when (m.role) {
-                Role.User -> if (m.displayKind != "steer" && m.displayKind != "content_refused") {
-                    lastUser = m.text.trim().takeIf { it.isNotEmpty() }
-                }
-                Role.Assistant -> m.text.trim().takeIf { it.isNotEmpty() }?.let { txt ->
-                    out += AssistantTurn(m.id, txt, lastUser)
-                }
-                else -> Unit
-            }
-        }
-        return out
+        return extractAssistantTurns(rows)
     }
 }
 
@@ -329,11 +366,22 @@ object AgentWidgetRefresh {
         context: Context,
         app: ConduitApp?,
         record: AgentWidgetRecord,
+        runPrompt: (suspend (prompt: String, sessionId: String?, turns: Int) -> WidgetPromptResult?)? = null,
         fetchUrl: suspend (String) -> UrlFetchResult = ::fetchUrlBody,
     ): Resolved {
         val out = Resolved(record.state)
         val urlCache = mutableMapOf<String, UrlFetchResult>()
         suspend fun cachedUrl(url: String) = urlCache.getOrPut(url) { fetchUrl(url) }
+        val promptRunner: (suspend (String, String?, Int) -> WidgetPromptResult?)? = runPrompt ?: app?.let { a ->
+            { p, sid, turns ->
+                if (owned(a, record)) {
+                    AgentWidgetPrompt.runSession(
+                        a, p, record.profile, tr("Widget") + ": " + record.spec.title,
+                        record.dashboardId, sid, turns,
+                    ) { owned(a, record) }
+                } else null
+            }
+        }
         var sharedJson: JsonElement? = null
 
         // 1. Optional widget-level refresh source (1 HTTP fetch or 1 agent call updates all blocks).
@@ -348,16 +396,15 @@ object AgentWidgetRefresh {
                     }
                 }
             }
-            is AgentWidgetRefreshSource.Prompt -> if (app != null && owned(app, record)) runSafely(out) {
+            is AgentWidgetRefreshSource.Prompt -> if (promptRunner != null) runSafely(out) {
                 if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
                     out.error = tr("Daily limit reached")
                 } else {
                     val prompt = AgentWidgetLogic.renderPrompt(src.prompt, record.spec, out.working)
-                    val res = AgentWidgetPrompt.runSession(
-                        app, prompt, record.profile, tr("Widget") + ": " + record.spec.title,
-                        record.dashboardId, out.sessionId, out.sessionTurns,
-                    ) { owned(app, record) }
-                    if (res != null) {
+                    val res = promptRunner(prompt, out.sessionId, out.sessionTurns)
+                    if (res == null) {
+                        out.error = tr("No reply yet — check the chat")
+                    } else {
                         out.noteSession(res)
                         sharedJson = AgentWidgetLogic.extractJsonObject(res.reply)
                         out.applyDelta { st ->
@@ -383,13 +430,12 @@ object AgentWidgetRefresh {
                     is AgentWidgetBinding.Prompt -> {
                         if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
                             out.error = tr("Daily limit reached")
-                        } else if (app != null) {
+                        } else if (promptRunner != null) {
                             val prompt = AgentWidgetLogic.renderPrompt(binding.prompt, record.spec, out.working)
-                            val res = AgentWidgetPrompt.runSession(
-                                app, prompt, record.profile, tr("Widget") + ": " + record.spec.title,
-                                record.dashboardId, out.sessionId, out.sessionTurns,
-                            ) { owned(app, record) }
-                            if (res != null) {
+                            val res = promptRunner(prompt, out.sessionId, out.sessionTurns)
+                            if (res == null) {
+                                if (out.error == null) out.error = tr("No reply yet — check the chat")
+                            } else {
                                 out.noteSession(res)
                                 val structured = AgentWidgetLogic.extractJsonObject(res.reply)
                                     ?: runCatching { Json.parseToJsonElement(res.reply.trim()) as? JsonArray }.getOrNull()

@@ -724,4 +724,111 @@ class AgentWidgetProviderTest {
         )
         assertEquals("My reply", AgentWidgetPrompt.matchingReply(ownTurns, reused = true, baseCount = 1, baseLastKey = "m1" to "Old reply", sentPrompt = "My prompt"))
     }
+
+    @Test
+    fun stateSyncCapturedRevisionsProtectSiblingBlockEditedBeforeJobStarts() {
+        val multiSpec = AgentWidgetParse.parse(
+            """{
+              "id": "two-lists",
+              "title": "Lists",
+              "blocks": [
+                {"type": "checklist", "id": "a", "items": [{"id": "a1", "text": "Task A", "done": false}], "sync_prompt": "Sync {{change}} {{state}}"},
+                {"type": "checklist", "id": "b", "items": [{"id": "b1", "text": "Task B", "done": false}]}
+              ]
+            }""",
+        )!!
+        val listA = multiSpec.findBlock("a") as app.conduit.android.data.AgentWidgetBlock.Checklist
+        val listB = multiSpec.findBlock("b") as app.conduit.android.data.AgentWidgetBlock.Checklist
+
+        // 1. User toggles A -> snapshot + full revision map captured at queue time.
+        val afterA = AgentWidgetLogic.toggleChecklistItem(listA, app.conduit.android.data.AgentWidgetState(), "a1")
+        val encodedRevs = AgentWidgetJobService.encodeRevs(afterA.localRevs)
+        val capturedRevs = AgentWidgetJobService.decodeRevs(encodedRevs)
+
+        // 2. Before A's sync job starts, user adds an item to sibling checklist B.
+        val afterB = AgentWidgetLogic.addChecklistItem(listB, afterA, "New B item")
+
+        // 3. A's job resolves expectedRevs from the captured map (not job-start state).
+        val expectedRevs = AgentWidgetJobService.resolveSyncExpectedRevs(afterB.localRevs, capturedRevs, hasStateSnapshot = true)
+
+        // 4. Agent returns old snapshot for B alongside updated A: B keeps its newer item.
+        val reply = """{"a":[{"id":"a1","text":"Task A","done":true}],"b":[{"id":"b1","text":"Task B","done":false}]}"""
+        val merged = AgentWidgetLogic.applyStructuredReply(multiSpec, afterB, reply, expectedRevs)!!
+        assertEquals(listOf("Task B", "New B item"), AgentWidgetLogic.checklistItems(listB, merged).map { it.text })
+    }
+
+    @Test
+    fun extractAssistantTurnsAndMatchingReplyPreserveFileRefAndSubmissionIdentity() {
+        val rows = kotlinx.serialization.json.Json.parseToJsonElement(
+            """[
+              {"id":"u1","role":"user","content":"@file:/tmp/a.txt\nSummarize"},
+              {"id":"a1","role":"assistant","content":"Old summary"},
+              {"id":"u2","role":"user","content":"@file:/tmp/b.txt\nSummarize","submission_id":"sub-b"},
+              {"id":"a2","role":"assistant","content":"Summary B"}
+            ]""",
+        ) as kotlinx.serialization.json.JsonArray
+        val turns = AgentWidgetPrompt.extractAssistantTurns(rows)
+        assertEquals(2, turns.size)
+        assertEquals("@file:/tmp/a.txt\nSummarize", turns[0].promptText)
+        assertEquals("@file:/tmp/b.txt\nSummarize", turns[1].promptText)
+        assertEquals("sub-b", turns[1].submissionId)
+
+        // Matching via submissionId succeeds and rejects a different submissionId.
+        assertEquals(
+            "Summary B",
+            AgentWidgetPrompt.matchingReply(turns, reused = true, baseCount = 1, baseLastKey = "a1" to "Old summary", sentPrompt = "@file:/tmp/b.txt\nSummarize", submissionId = "sub-b"),
+        )
+        assertNull(
+            AgentWidgetPrompt.matchingReply(turns, reused = true, baseCount = 1, baseLastKey = "a1" to "Old summary", sentPrompt = "@file:/tmp/b.txt\nSummarize", submissionId = "sub-other"),
+        )
+
+        // Without submissionId, raw @file: text still matches itself and rejects a different file with the same display text.
+        val noSubTurns = turns.map { it.copy(submissionId = null) }
+        assertEquals(
+            "Summary B",
+            AgentWidgetPrompt.matchingReply(noSubTurns, reused = true, baseCount = 1, baseLastKey = "a1" to "Old summary", sentPrompt = "@file:/tmp/b.txt\nSummarize"),
+        )
+        assertNull(
+            AgentWidgetPrompt.matchingReply(noSubTurns, reused = true, baseCount = 1, baseLastKey = "a1" to "Old summary", sentPrompt = "@file:/tmp/a.txt\nSummarize"),
+        )
+    }
+
+    @Test
+    fun refreshNowSchedulesDistinctJobsForDifferentWidgets() {
+        val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler
+        scheduler.cancelAll()
+        val w1 = AgentWidgetStore.createOrUpdate(context, spec.copy(id = "w1", title = "One"), "dash", "ada")
+        val w2 = AgentWidgetStore.createOrUpdate(context, spec.copy(id = "w2", title = "Two"), "dash", "ada")
+
+        AgentWidgetJobService.refreshNow(context, w1.id, w1.nonce)
+        AgentWidgetJobService.refreshNow(context, w2.id, w2.nonce)
+        val pending = scheduler.allPendingJobs
+        val widgetIds = pending.mapNotNull { it.extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) }.toSet()
+        assertEquals(setOf("w1", "w2"), widgetIds)
+        assertEquals(2, pending.map { it.id }.toSet().size)
+
+        // Repeating refresh on the same widget coalesces onto its existing job id.
+        AgentWidgetJobService.refreshNow(context, w1.id, w1.nonce)
+        assertEquals(2, scheduler.allPendingJobs.size)
+    }
+
+    @Test
+    fun topLevelPromptRefreshNullReplySetsErrorAndPreservesTimestamp() = kotlinx.coroutines.runBlocking {
+        val promptSpec = AgentWidgetParse.parse(
+            """{
+              "id": "prompt-refresh",
+              "title": "Brief",
+              "refresh": {"kind": "prompt", "prompt": "Return JSON"},
+              "blocks": [{"type": "text", "id": "note", "value": "Previous"}]
+            }""",
+        )!!
+        val initialTime = 5_000L
+        val record = AgentWidgetStore.createOrUpdate(context, promptSpec, "dash", "ada")
+            .let { AgentWidgetStore.updateState(context, it.id) { st -> st.copy(updatedAt = initialTime) }!! }
+
+        val resolved = AgentWidgetRefresh.resolve(context, null, record, runPrompt = { _, _, _ -> null })
+        val merged = resolved.mergeInto(record.state, now = 9_000L)
+        assertEquals("No reply yet — check the chat", merged.error)
+        assertEquals(initialTime, merged.updatedAt)
+    }
 }

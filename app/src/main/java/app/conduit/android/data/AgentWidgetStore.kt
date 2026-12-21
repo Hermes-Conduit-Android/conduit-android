@@ -26,15 +26,6 @@ object AgentWidgetStore {
     /** Bumps on every change, so open screens and cards can re-read. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
-    @Volatile
-    private var cachedRecords: List<AgentWidgetRecord> = emptyList()
-
-    /** Latest in-memory snapshot of widgets for [dashboardId], readable without a Context (e.g. from ChatViewModel). */
-    fun cachedForDashboard(dashboardId: String?): List<AgentWidgetRecord> {
-        val target = dashboardId?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        return cachedRecords.filter { it.dashboardId.equals(target, ignoreCase = true) }
-    }
-
     private val _refreshFinished = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     /** Each requested refresh that ended, by widget id, even if it committed nothing (e.g. the dashboard switched). */
@@ -48,7 +39,7 @@ object AgentWidgetStore {
     fun all(context: Context): List<AgentWidgetRecord> {
         val p = prefs(context)
         val raw = if (p.contains(KEY_RECORDS_V2)) p.getString(KEY_RECORDS_V2, null) else p.getString(KEY_RECORDS, null)
-        return AgentWidgetCodec.decodeList(raw).also { cachedRecords = it }
+        return AgentWidgetCodec.decodeList(raw)
     }
 
     @Synchronized
@@ -249,7 +240,6 @@ object AgentWidgetStore {
         listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(prompt, confirm)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
-        cachedRecords = records
         prefs(context).edit().putString(KEY_RECORDS_V2, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
     }

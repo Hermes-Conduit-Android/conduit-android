@@ -23,7 +23,6 @@ object AgentWidgetGuidance {
 
     fun middlewareAnnotation(
         text: String,
-        existingWidgets: List<AgentWidgetRecord> = emptyList(),
         chatHasWidget: Boolean = false,
     ): String? {
         if (text.isBlank() || text.contains("```${AgentWidgetSpec.FENCE_LANGUAGE}", ignoreCase = true) || text.contains(ANNOTATION_HEADER)) {
@@ -31,7 +30,7 @@ object AgentWidgetGuidance {
         }
         val own = text.replace("\r\n", "\n").lines().filterNot { it.trimStart(' ', '\t').startsWith(">") }.joinToString("\n").trim()
         if (own.isEmpty() || !shouldAttach(own, chatHasWidget)) return null
-        return text + buildGuide(existingWidgets)
+        return text + buildGuide()
     }
 
     fun strippingAnnotation(text: String): String {
@@ -48,7 +47,7 @@ object AgentWidgetGuidance {
             (chatHasWidget && (mentionsWidget || FOLLOWUP_INTENT.containsMatchIn(ownWords)))
     }
 
-    fun buildGuide(existingWidgets: List<AgentWidgetRecord> = emptyList()): String = buildString {
+    fun buildGuide(): String = buildString {
         append(ANNOTATION_HEADER)
         append(
             """
@@ -76,15 +75,6 @@ object AgentWidgetGuidance {
             - Bindings: prompt, url(url,json_path?,format?), json(path,format?), cron(job), pulse, local. Templates {{input}}, {{change}}, {{date}}, {{time}} interpolate automatically; include {{state}} whenever a prompt needs on-device checklists/counters/toggles/vars.
             """.trimIndent(),
         )
-        if (existingWidgets.isNotEmpty()) {
-            append("\nExisting widgets (reuse \"id\" to edit in place):\n")
-            existingWidgets.take(8).forEach { r ->
-                val st = AgentWidgetLogic.stateSummaryJson(r.spec, r.state)
-                append("- id=\"${r.id}\" title=\"${r.spec.title}\" (${if (r.appWidgetId != null) "pinned" else "saved"})")
-                if (st != "{}") append(" state=$st")
-                append('\n')
-            }
-        }
         append('\n').append(ANNOTATION_END)
     }
 
