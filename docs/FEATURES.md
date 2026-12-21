@@ -336,6 +336,46 @@ voice session — into a fresh chat; live voice models are instructed to
 delegate screen questions via `ask_thread`. The Settings setup page also shows
 when the action was **Last used**.
 
+### Agent-built mini apps
+
+Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
+with one self-contained HTML page in a ```conduit-app fence. Conduit shows
+it as a card with the app's icon, what it may do, **Open** and **Add to
+home screen** (Android's pin-shortcut flow). Either button saves the page on
+the phone (`files/mini-apps/<id>.json`). The pinned icon opens the app full
+screen in its own task, so it shows in Recents under its own name.
+
+```conduit-app
+<!doctype html>
+<html><head>
+<meta name="conduit-app-id" content="pomodoro">
+<meta name="conduit-app-icon" content="🍅">
+<meta name="theme-color" content="#c0392b">
+<title>Pomodoro</title>
+</head><body>
+<button onclick="hermes.ask('Log one pomodoro for today').then(alert)">Done</button>
+</body></html>
+```
+
+The page's own tags describe it: `<title>` (up to 40 characters),
+`conduit-app-id` (lowercase letters, digits and `-`; send the same id again
+to update the app, and the card shows **Update app**), `conduit-app-icon`
+(an emoji or up to 4 characters drawn on the icon; the title's first letter
+otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
+without an id gets one from its content. Pages are capped at 200,000
+characters.
+
+The page runs its own scripts and keeps its own `localStorage` (each app has
+its own origin, `https://<id>.mini-app.invalid`), but it can't load anything
+from the network, open windows or navigate; a tapped http/https link opens
+in the browser. Its one way out is `hermes.ask(prompt)`, which returns a
+promise of the agent's reply. Each call is a one-shot session on the
+dashboard and profile the app was saved on (the same route widget prompts
+use), at most 30 calls per app per day, counted before they are sent. After
+a dashboard switch the app's calls fail until you switch back. With App Lock
+on, the icon opens Conduit's lock screen instead of the app. **Remove app**
+on the card deletes the page, clears its storage and greys out its icon.
+
 ### QR pairing scanner
 
 The sign-in screen's scan button opens the camera sheet (**Scan Code**).

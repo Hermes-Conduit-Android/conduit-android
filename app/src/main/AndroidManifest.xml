@@ -277,6 +277,16 @@
             </intent-filter>
         </activity>
 
+        <!-- An agent-built mini app (conduit://mini-app/<id>), full screen. Each app gets its own
+             task in Recents; home-screen icons are pinned shortcuts, which the launcher starts
+             as Conduit, so the activity needn't be exported. -->
+        <activity
+            android:name=".launch.MiniAppActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:theme="@style/Theme.Conduit"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

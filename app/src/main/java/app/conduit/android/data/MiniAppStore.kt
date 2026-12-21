@@ -1,0 +1,80 @@
+package app.conduit.android.data
+
+import android.content.Context
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * On-device storage for mini apps: one JSON file per app under
+ * `files/mini-apps/`, since a page can be far bigger than a preference.
+ */
+object MiniAppStore {
+    private const val DIR = "mini-apps"
+
+    private val _revision = MutableStateFlow(0L)
+
+    /** Bumps on every change, so chat cards can re-read. */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    @Synchronized
+    fun get(context: Context, id: String): MiniAppRecord? {
+        if (!MiniAppParse.isSafeId(id)) return null
+        val file = file(context, id).takeIf { it.isFile } ?: return null
+        return runCatching { file.readText() }.getOrNull()?.let(MiniAppCodec::decode)?.takeIf { it.id == id }
+    }
+
+    /**
+     * Saves [spec] as a new app, or as an update to the app its id names when
+     * that app was saved on the same dashboard. A spec naming another
+     * dashboard's app becomes a new app instead of taking it over.
+     */
+    @Synchronized
+    fun createOrUpdate(
+        context: Context,
+        spec: MiniAppSpec,
+        dashboardId: String,
+        profile: String,
+        now: Long = System.currentTimeMillis(),
+    ): MiniAppRecord {
+        val existing = get(context, spec.id)
+        val record = if (existing != null && existing.dashboardId.equals(dashboardId, ignoreCase = true)) {
+            existing.copy(spec = spec, profile = profile.ifBlank { "default" })
+        } else {
+            val id = if (existing == null) spec.id else MiniAppParse.newId()
+            MiniAppRecord(id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" }, createdAt = now)
+        }
+        write(context, record)
+        return record
+    }
+
+    /** Counts one agent call against today's cap before it is sent. False at the cap. */
+    @Synchronized
+    fun reserveCall(context: Context, id: String, today: String = AgentWidgetLogic.today()): Boolean {
+        val record = get(context, id) ?: return false
+        if (!MiniAppLogic.canCall(record, today)) return false
+        write(context, MiniAppLogic.recordCall(record, today))
+        return true
+    }
+
+    @Synchronized
+    fun delete(context: Context, id: String) {
+        if (MiniAppParse.isSafeId(id) && file(context, id).delete()) _revision.value++
+    }
+
+    private fun write(context: Context, record: MiniAppRecord) {
+        val target = file(context, record.id)
+        target.parentFile?.mkdirs()
+        // Write beside the file, then swap, so a crash mid-write can't leave half a page.
+        val temp = File(target.parentFile, "${record.id}.tmp")
+        temp.writeText(MiniAppCodec.encode(record))
+        if (!temp.renameTo(target)) {
+            target.delete()
+            temp.renameTo(target)
+        }
+        _revision.value++
+    }
+
+    private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
+}

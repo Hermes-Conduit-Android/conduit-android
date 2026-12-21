@@ -92,6 +92,8 @@ import app.conduit.android.ui.render.MathSegment
 import app.conduit.android.ui.render.MermaidSegment
 import app.conduit.android.ui.render.PreviewSegment
 import app.conduit.android.ui.render.WidgetSegment
+import app.conduit.android.ui.render.MiniAppSegment
+import app.conduit.android.ui.cards.MiniAppCard
 import app.conduit.android.ui.cards.AgentWidgetCard
 import app.conduit.android.ui.render.TableAlignment
 import app.conduit.android.ui.render.TextSegment
@@ -455,6 +457,9 @@ private fun RenderSegment(
         }
         is WidgetSegment -> {
             AgentWidgetCard(seg.spec, cardKey = widgetKey)
+        }
+        is MiniAppSegment -> {
+            MiniAppCard(seg.spec)
         }
         is PreviewSegment -> {
             val written = seg.html
