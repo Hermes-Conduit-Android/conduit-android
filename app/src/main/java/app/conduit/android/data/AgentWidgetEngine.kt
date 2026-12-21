@@ -123,21 +123,27 @@ object AgentWidgetEngine {
                 if (steps++ >= MAX_OPS_PER_RUN) return
                 when (op) {
                     is AgentWidgetOp.Set -> if (op.variable in vars || vars.size < MAX_VARS) {
-                        assignVar(op.variable, eval(op.expr, vars, env, random))
+                        evalOrNull(op.expr, vars, env, random)?.let { assignVar(op.variable, it) }
                     }
                     is AgentWidgetOp.SetAt -> if (op.variable in vars || vars.size < MAX_VARS) {
-                        val idx = toInt(eval(op.indexExpr, vars, env, random))
+                        val idx = evalOrNull(op.indexExpr, vars, env, random)?.let(::toInt) ?: -1
                         if (idx in 0 until MAX_ARRAY_ELEMENTS) {
-                            val arr = (vars[op.variable] as? JsonArray)?.toMutableList() ?: mutableListOf()
-                            while (arr.size <= idx) arr.add(JsonNull)
-                            arr[idx] = eval(op.valueExpr, vars, env, random)
-                            assignVar(op.variable, JsonArray(arr))
+                            val value = evalOrNull(op.valueExpr, vars, env, random)
+                            if (value != null) {
+                                val arr = (vars[op.variable] as? JsonArray)?.toMutableList() ?: mutableListOf()
+                                while (arr.size <= idx) arr.add(JsonNull)
+                                arr[idx] = value
+                                assignVar(op.variable, JsonArray(arr))
+                            }
                         }
                     }
                     is AgentWidgetOp.Push -> if (op.variable in vars || vars.size < MAX_VARS) {
-                        val cap = op.maxLen.coerceIn(1, MAX_ARRAY_ELEMENTS)
-                        val arr = ((vars[op.variable] as? JsonArray).orEmpty() + eval(op.expr, vars, env, random))
-                        assignVar(op.variable, JsonArray(if (arr.size > cap) arr.takeLast(cap) else arr))
+                        val value = evalOrNull(op.expr, vars, env, random)
+                        if (value != null) {
+                            val cap = op.maxLen.coerceIn(1, MAX_ARRAY_ELEMENTS)
+                            val arr = ((vars[op.variable] as? JsonArray).orEmpty() + value)
+                            assignVar(op.variable, JsonArray(if (arr.size > cap) arr.takeLast(cap) else arr))
+                        }
                     }
                     is AgentWidgetOp.Shift -> (vars[op.variable] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { vars[op.variable] = JsonArray(it.drop(1)) }
                     is AgentWidgetOp.Pop -> (vars[op.variable] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { vars[op.variable] = JsonArray(it.dropLast(1)) }
@@ -162,15 +168,22 @@ object AgentWidgetEngine {
         return ScriptRunResult(vars = vars, startTick = startTick, stopTick = stopTick)
     }
 
+    private fun evalOrNull(
+        expr: String,
+        vars: Map<String, JsonElement>,
+        locals: Map<String, JsonElement> = emptyMap(),
+        random: Random = Random.Default,
+    ): JsonElement? = runCatching {
+        val tokens = tokenize(expr)
+        if (tokens.isEmpty()) JsonNull else Parser(tokens, vars, locals, random).parseExpr()
+    }.getOrNull()
+
     fun eval(
         expr: String,
         vars: Map<String, JsonElement>,
         locals: Map<String, JsonElement> = emptyMap(),
         random: Random = Random.Default,
-    ): JsonElement = runCatching {
-        val tokens = tokenize(expr)
-        if (tokens.isEmpty()) JsonNull else Parser(tokens, vars, locals, random).parseExpr()
-    }.getOrDefault(JsonNull)
+    ): JsonElement = evalOrNull(expr, vars, locals, random) ?: JsonNull
 
     fun evalDouble(expr: String, vars: Map<String, JsonElement>, locals: Map<String, JsonElement> = emptyMap(), default: Double = 0.0): Double =
         toDoubleOrNull(eval(expr, vars, locals)) ?: default
@@ -484,10 +497,21 @@ object AgentWidgetEngine {
             }
         }
 
-        private fun equalsVal(a: JsonElement, b: JsonElement): Boolean {
+        private fun equalsVal(a: JsonElement, b: JsonElement, depth: Int = 0): Boolean {
             if (a == b) return true
+            if (depth > MAX_NESTING_DEPTH) return false
             val da = toDoubleOrNull(a); val db = toDoubleOrNull(b)
-            return if (da != null && db != null) da == db else toDisplayString(a) == toDisplayString(b)
+            if (da != null && db != null) return da == db
+            return when {
+                a is JsonArray && b is JsonArray ->
+                    a.size == b.size && a.indices.all { equalsVal(a[it], b[it], depth + 1) }
+                a is JsonObject && b is JsonObject ->
+                    a.size == b.size && a.all { (k, v) -> b[k]?.let { equalsVal(v, it, depth + 1) } == true }
+                a is JsonNull && b is JsonPrimitive && b.isString -> b.content.isEmpty()
+                b is JsonNull && a is JsonPrimitive && a.isString -> a.content.isEmpty()
+                a is JsonPrimitive && b is JsonPrimitive -> a.content == b.content
+                else -> false
+            }
         }
     }
 }

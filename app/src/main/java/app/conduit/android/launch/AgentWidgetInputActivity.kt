@@ -63,6 +63,7 @@ class AgentWidgetInputActivity : ComponentActivity() {
         val isAdd: Boolean,
         val placeholder: String,
         val confirm: String?,
+        val actionKey: String?,
         val seq: Int,
     )
 
@@ -92,7 +93,7 @@ class AgentWidgetInputActivity : ComponentActivity() {
                         confirmArmed = true
                         return
                     }
-                    val failure = handleSubmit(cur.record.id, cur.blockId, cur.mode, text)
+                    val failure = handleSubmit(cur, text)
                     if (failure != null) {
                         error = failure
                         confirmArmed = false
@@ -171,22 +172,25 @@ class AgentWidgetInputActivity : ComponentActivity() {
             block is AgentWidgetBlock.Button && block.action is AgentWidgetAction.InputPrompt -> block.action.placeholder
             else -> tr("Type a message…")
         }
-        val confirm = ((block as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.InputPrompt)?.confirm
-        target = Target(record, blockId, block, mode, isAdd, placeholder, confirm, ++launchSeq)
+        val promptPair = if (isAdd) null else AgentWidgetJobService.inputPromptPair(block)
+        val confirm = promptPair?.second
+        val actionKey = promptPair?.let { AgentWidgetLogic.actionKey(it.first, it.second) }
+        target = Target(record, blockId, block, mode, isAdd, placeholder, confirm, actionKey, ++launchSeq)
         return true
     }
 
-    private fun handleSubmit(widgetId: String, blockId: String, mode: String, text: String): String? {
-        val record = AgentWidgetStore.get(this, widgetId) ?: return null
-        val block = record.spec.findBlock(blockId) ?: return null
-        val targetChecklist = when {
-            mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> block
-            block is AgentWidgetBlock.Input && block.targetBlock != null -> record.spec.findBlock(block.targetBlock) as? AgentWidgetBlock.Checklist
-            else -> null
-        }
-        if (targetChecklist != null) {
+    private fun handleSubmit(cur: Target, text: String): String? {
+        val record = AgentWidgetStore.get(this, cur.record.id)?.takeIf { it.nonce == cur.record.nonce }
+            ?: return tr("Changed — tap again")
+        val block = record.spec.findBlock(cur.blockId) ?: return tr("Changed — tap again")
+        if (cur.isAdd) {
+            val targetChecklist = when {
+                cur.mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> block
+                block is AgentWidgetBlock.Input && block.targetBlock != null -> record.spec.findBlock(block.targetBlock) as? AgentWidgetBlock.Checklist
+                else -> null
+            } ?: return tr("Changed — tap again")
             var added = false
-            val updated = AgentWidgetStore.updateState(this, widgetId, record.nonce) { st ->
+            val updated = AgentWidgetStore.updateState(this, cur.record.id, cur.record.nonce) { st ->
                 if (!AgentWidgetLogic.canAddChecklistItem(targetChecklist, st)) st
                 else {
                     added = true
@@ -196,15 +200,17 @@ class AgentWidgetInputActivity : ComponentActivity() {
             if (!added) {
                 return trf("Checklist is full (%s items max). Clear completed items first.", AgentWidgetParse.MAX_CHECKLIST_ITEMS)
             }
-            AgentWidgetProvider.refreshRecord(this, widgetId)
+            AgentWidgetProvider.refreshRecord(this, cur.record.id)
             if (updated != null && !targetChecklist.syncPrompt.isNullOrBlank()) {
                 AgentWidgetJobService.runStateSync(this, updated, targetChecklist.id, "Added item: $text")
             }
-        } else if ((block is AgentWidgetBlock.Input && !block.prompt.isNullOrBlank()) ||
-            (block is AgentWidgetBlock.Button && block.action is AgentWidgetAction.InputPrompt)
-        ) {
-            AgentWidgetJobService.runInputPrompt(this, record, blockId, text)
+            return null
         }
+        val currentKey = AgentWidgetJobService.inputPromptPair(block)?.let { AgentWidgetLogic.actionKey(it.first, it.second) }
+        if (cur.actionKey == null || currentKey != cur.actionKey) {
+            return tr("Changed — tap again")
+        }
+        AgentWidgetJobService.runInputPrompt(this, record, cur.blockId, cur.actionKey, text)
         return null
     }
 

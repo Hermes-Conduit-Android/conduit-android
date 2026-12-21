@@ -11,6 +11,7 @@ import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
@@ -202,7 +203,12 @@ object AgentWidgetRefresh {
         else -> null
     }
 
-    private class Resolved(initial: AgentWidgetState) {
+    internal sealed interface UrlFetchResult {
+        data class Ok(val body: String) : UrlFetchResult
+        data class Failed(val message: String) : UrlFetchResult
+    }
+
+    internal class Resolved(initial: AgentWidgetState) {
         val snapshotRevs: Map<String, Long> = initial.localRevs
         var working = initial
         private val deltas = mutableListOf<(AgentWidgetState) -> AgentWidgetState>()
@@ -254,23 +260,35 @@ object AgentWidgetRefresh {
                 sessionId = mergedSessionId,
                 sessionTurns = mergedTurns,
                 error = error,
-                updatedAt = now,
+                updatedAt = if (error == null) now else latest.updatedAt,
             )
         }
     }
 
-    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
+    internal suspend fun resolve(
+        context: Context,
+        app: ConduitApp?,
+        record: AgentWidgetRecord,
+        fetchUrl: suspend (String) -> UrlFetchResult = ::fetchUrlBody,
+    ): Resolved {
         val out = Resolved(record.state)
-        val urlCache = mutableMapOf<String, String?>()
-        suspend fun cachedUrl(url: String) = if (url in urlCache) urlCache[url] else fetchUrlBody(url).also { urlCache[url] = it }
+        val urlCache = mutableMapOf<String, UrlFetchResult>()
+        suspend fun cachedUrl(url: String) = urlCache.getOrPut(url) { fetchUrl(url) }
         var sharedJson: JsonElement? = null
 
         // 1. Optional widget-level refresh source (1 HTTP fetch or 1 agent call updates all blocks).
         when (val src = record.spec.refresh) {
             is AgentWidgetRefreshSource.Url -> runSafely(out) {
-                sharedJson = cachedUrl(src.url)?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
+                when (val fetched = cachedUrl(src.url)) {
+                    is UrlFetchResult.Failed -> out.error = fetched.message
+                    is UrlFetchResult.Ok -> {
+                        val parsed = runCatching { Json.parseToJsonElement(fetched.body) }.getOrNull()
+                            ?.takeIf { it is JsonObject || it is JsonArray }
+                        if (parsed == null) out.error = tr("Invalid JSON response") else sharedJson = parsed
+                    }
+                }
             }
-            is AgentWidgetRefreshSource.Prompt -> if (owned(app, record)) runSafely(out) {
+            is AgentWidgetRefreshSource.Prompt -> if (app != null && owned(app, record)) runSafely(out) {
                 if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
                     out.error = tr("Daily limit reached")
                 } else {
@@ -299,13 +317,13 @@ object AgentWidgetRefresh {
         // 2. Per-block bindings.
         for (block in record.spec.leafBlocks()) {
             val binding = blockBinding(block) ?: continue
-            if (!owned(app, record)) break
+            if (app != null && !owned(app, record)) break
             runSafely(out) {
                 when (binding) {
                     is AgentWidgetBinding.Prompt -> {
                         if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
-                            out.applyDelta { AgentWidgetLogic.applyBlockValue(block, it, JsonPrimitive(tr("Daily limit reached"))) }
-                        } else {
+                            out.error = tr("Daily limit reached")
+                        } else if (app != null) {
                             val prompt = AgentWidgetLogic.renderPrompt(binding.prompt, record.spec, out.working)
                             val res = AgentWidgetPrompt.runSession(
                                 app, prompt, record.profile, tr("Widget") + ": " + record.spec.title,
@@ -321,14 +339,15 @@ object AgentWidgetRefresh {
                             }
                         }
                     }
-                    is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { v ->
+                    is AgentWidgetBinding.Cron -> app?.let { cronValue(it, binding.job, record.profile) }?.let { v ->
                         out.applyBlockDelta(block, JsonPrimitive(v))
                     }
-                    AgentWidgetBinding.Pulse -> pulseValue(app)?.let { v ->
+                    AgentWidgetBinding.Pulse -> app?.let { pulseValue(it) }?.let { v ->
                         out.applyBlockDelta(block, JsonPrimitive(v))
                     }
-                    is AgentWidgetBinding.Url -> cachedUrl(binding.url)?.let { body ->
-                        extractUrlElement(body, binding.jsonPath, binding.format)?.let { el ->
+                    is AgentWidgetBinding.Url -> when (val fetched = cachedUrl(binding.url)) {
+                        is UrlFetchResult.Failed -> if (out.error == null) out.error = fetched.message
+                        is UrlFetchResult.Ok -> extractUrlElement(fetched.body, binding.jsonPath, binding.format)?.let { el ->
                             out.applyBlockDelta(block, el)
                         }
                     }
@@ -381,22 +400,28 @@ object AgentWidgetRefresh {
         return card.title.trim().ifEmpty { card.quote.trim() }.ifEmpty { card.news.trim() }.takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun fetchUrlBody(url: String): String? {
-        val request = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return null
+    private suspend fun fetchUrlBody(url: String): UrlFetchResult {
+        val request = runCatching { Request.Builder().url(url).build() }.getOrNull()
+            ?: return UrlFetchResult.Failed(tr("Invalid URL"))
         return suspendCancellableCoroutine { cont ->
             val call = urlClient.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resume(null) }
-                override fun onResponse(call: Call, response: Response) {
-                    val text = response.use { r ->
-                        if (!r.isSuccessful) null else runCatching {
-                            val src = r.body?.source() ?: return@runCatching ""
-                            src.request(MAX_URL_BYTES)
-                            src.buffer.readUtf8(minOf(src.buffer.size, MAX_URL_BYTES)).trim()
-                        }.getOrNull()
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) {
+                        cont.resume(UrlFetchResult.Failed(e.message?.take(120)?.ifBlank { null } ?: tr("Couldn't reach URL")))
                     }
-                    if (cont.isActive) cont.resume(text)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val res = response.use { r ->
+                        if (!r.isSuccessful) UrlFetchResult.Failed(trf("HTTP %s", r.code))
+                        else runCatching {
+                            val src = r.body?.source() ?: return@runCatching UrlFetchResult.Ok("")
+                            src.request(MAX_URL_BYTES)
+                            UrlFetchResult.Ok(src.buffer.readUtf8(minOf(src.buffer.size, MAX_URL_BYTES)).trim())
+                        }.getOrElse { UrlFetchResult.Failed(tr("Couldn't read response")) }
+                    }
+                    if (cont.isActive) cont.resume(res)
                 }
             })
         }

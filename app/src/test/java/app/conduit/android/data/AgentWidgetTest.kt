@@ -680,7 +680,7 @@ class AgentWidgetTest {
         )
         val res = AgentWidgetEngine.runOps(stringBomb, emptyMap())
         val finalStr = AgentWidgetEngine.toDisplayString(res.vars["s"] ?: kotlinx.serialization.json.JsonNull)
-        assertTrue(finalStr.length <= AgentWidgetEngine.MAX_STRING_CHARS)
+        assertEquals(AgentWidgetEngine.MAX_STRING_CHARS, finalStr.length)
 
         val arrayBomb = listOf(
             AgentWidgetOp.Set("a", "[1]"),
@@ -692,6 +692,46 @@ class AgentWidgetTest {
         val big = kotlinx.serialization.json.JsonPrimitive("x".repeat(AgentWidgetEngine.MAX_STRING_CHARS))
         val joined = AgentWidgetEngine.eval("join([a, a], ',')", mapOf("a" to big))
         assertEquals(kotlinx.serialization.json.JsonNull, joined)
+
+        // Set, SetAt, and Push preserve existing values when an expression exceeds its budget,
+        // while still accepting explicit null expressions.
+        val initialArr = kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("keep")))
+        val preserved = AgentWidgetEngine.runOps(
+            listOf(
+                AgentWidgetOp.Set("s", "s + s"),
+                AgentWidgetOp.SetAt("arr", "0", "s + s"),
+                AgentWidgetOp.Push("arr", "s + s"),
+                AgentWidgetOp.Set("explicit", "null"),
+            ),
+            mapOf("s" to big, "arr" to initialArr, "explicit" to kotlinx.serialization.json.JsonPrimitive("old")),
+        )
+        assertEquals(big, preserved.vars["s"])
+        assertEquals(initialArr, preserved.vars["arr"])
+        assertEquals(kotlinx.serialization.json.JsonNull, preserved.vars["explicit"])
+    }
+
+    @Test
+    fun expressionEngineEqualityDoesNotUseTruncatedDisplayStrings() {
+        val half = kotlinx.serialization.json.JsonPrimitive("x".repeat(1024))
+        val a = kotlinx.serialization.json.JsonArray(listOf(half, half, kotlinx.serialization.json.JsonPrimitive(1)))
+        val b = kotlinx.serialization.json.JsonArray(listOf(half, half, kotlinx.serialization.json.JsonPrimitive(2)))
+        val c = kotlinx.serialization.json.JsonArray(listOf(half, half, kotlinx.serialization.json.JsonPrimitive(1.0)))
+        val vars = mapOf("a" to a, "b" to b, "c" to c)
+        assertFalse(AgentWidgetEngine.evalBool("a == b", vars))
+        assertTrue(AgentWidgetEngine.evalBool("a != b", vars))
+        assertTrue(AgentWidgetEngine.evalBool("a == c", vars))
+    }
+
+    @Test
+    fun clockPreviewFormatterFallsBackWhenFormattingThrows() {
+        val zone = java.time.ZoneOffset.UTC
+        val fallback = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US)
+        val pH = java.time.format.DateTimeFormatter.ofPattern("pH", java.util.Locale.US)
+        val nineAm = java.time.ZonedDateTime.of(2026, 12, 21, 9, 5, 0, 0, zone).toInstant().toEpochMilli()
+        val tenAm = java.time.ZonedDateTime.of(2026, 12, 21, 10, 5, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("9", app.conduit.android.ui.cards.formatClockInstant(pH, fallback, nineAm, zone))
+        assertEquals("10:05", app.conduit.android.ui.cards.formatClockInstant(pH, fallback, tenAm, zone))
+        assertEquals("10:05", app.conduit.android.ui.cards.formatClockInstant(null, fallback, tenAm, zone))
     }
 
     @Test

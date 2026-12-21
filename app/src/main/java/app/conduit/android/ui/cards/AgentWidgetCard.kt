@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -295,11 +296,12 @@ private fun WidgetBlockPreview(
             }
         }
         is AgentWidgetBlock.Clock -> {
+            val locale = LocalLocale.current.platformLocale
             val zone = remember(block.timezone) { block.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault() }
-            val formatter = remember(block.format) {
-                runCatching { DateTimeFormatter.ofPattern(block.format, Locale.getDefault()) }
-                    .getOrElse { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
+            val formatter = remember(block.format, locale) {
+                runCatching { DateTimeFormatter.ofPattern(block.format, locale) }.getOrNull()
             }
+            val fallback = remember(locale) { DateTimeFormatter.ofPattern("HH:mm", locale) }
             val perSecond = remember(block.format) { block.format.contains('s') || block.format.contains('S') }
             val nowMillis by produceState(System.currentTimeMillis(), block.format, block.timezone) {
                 while (true) {
@@ -309,7 +311,7 @@ private fun WidgetBlockPreview(
                     delay(waitMs.coerceAtLeast(100L))
                 }
             }
-            val formatted = formatter.format(Instant.ofEpochMilli(nowMillis).atZone(zone))
+            val formatted = formatClockInstant(formatter, fallback, nowMillis, zone)
             Text(
                 formatted,
                 style = widgetTextStyle(theme, AgentWidgetTheme.textSizeSp(block.size, 28f), fontWeightOf(block.weight), block.color?.let(AgentWidgetTheme::parseColor)?.let(::Color) ?: textColor, block.font),
@@ -494,6 +496,16 @@ private fun WidgetBlockPreview(
         )
         is AgentWidgetBlock.Spacer -> Spacer(Modifier.height(block.heightDp.dp))
     }
+}
+
+internal fun formatClockInstant(
+    formatter: DateTimeFormatter?,
+    fallback: DateTimeFormatter,
+    nowMillis: Long,
+    zone: ZoneId,
+): String {
+    val zoned = Instant.ofEpochMilli(nowMillis).atZone(zone)
+    return formatter?.let { runCatching { it.format(zoned) }.getOrNull() } ?: fallback.format(zoned)
 }
 
 private fun widgetTextStyle(theme: ResolvedWidgetTheme, sizeSp: Float, weight: FontWeight, color: Color, fontOverride: String? = null) = TextStyle(

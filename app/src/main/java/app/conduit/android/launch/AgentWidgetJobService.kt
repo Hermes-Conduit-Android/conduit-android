@@ -13,6 +13,7 @@ import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
+import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import java.util.concurrent.ConcurrentHashMap
@@ -44,10 +45,12 @@ class AgentWidgetJobService : JobService() {
         val job = app.appScope.launch(start = CoroutineStart.LAZY) {
             try {
                 when {
-                    mode == MODE_SYNC && widgetId != null && blockId != null && nonce != null ->
+                    mode == MODE_SYNC -> if (widgetId != null && blockId != null && nonce != null) {
                         runSyncAction(app, widgetId, nonce, blockId, ex.getString(EXTRA_CHANGE_DESC).orEmpty())
-                    mode == MODE_INPUT && widgetId != null && blockId != null && nonce != null ->
-                        runInputAction(app, widgetId, nonce, blockId, ex.getString(EXTRA_USER_INPUT).orEmpty())
+                    }
+                    mode == MODE_INPUT -> if (widgetId != null && blockId != null && nonce != null && actionKey != null) {
+                        runInputAction(app, widgetId, nonce, blockId, actionKey, ex.getString(EXTRA_USER_INPUT).orEmpty())
+                    }
                     actionKey != null && widgetId != null && blockId != null && nonce != null ->
                         runPromptAction(app, widgetId, nonce, blockId, actionKey)
                     else -> AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId)
@@ -84,20 +87,19 @@ class AgentWidgetJobService : JobService() {
         executePrompt(app, record, nonce, blockId, AgentWidgetLogic.renderPrompt(promptPair.first, record.spec, record.state))
     }
 
-    private suspend fun runInputAction(app: ConduitApp, widgetId: String, nonce: String, blockId: String, userInput: String) {
+    private suspend fun runInputAction(app: ConduitApp, widgetId: String, nonce: String, blockId: String, actionKey: String, userInput: String) {
         val record = AgentWidgetStore.get(this, widgetId)?.takeIf { it.nonce == nonce } ?: return
-        val template = when (val b = record.spec.findBlock(blockId)) {
-            is AgentWidgetBlock.Input -> b.prompt
-            is AgentWidgetBlock.Button -> (b.action as? AgentWidgetAction.InputPrompt)?.prompt
-            else -> null
-        } ?: return
-        executePrompt(app, record, nonce, blockId, AgentWidgetLogic.renderPrompt(template, record.spec, record.state, input = userInput))
+        val promptPair = inputPromptPair(record.spec.findBlock(blockId))
+        if (promptPair == null || AgentWidgetLogic.actionKey(promptPair.first, promptPair.second) != actionKey) {
+            return updateBlockStatus(widgetId, nonce, blockId, tr("Changed — tap again"))
+        }
+        executePrompt(app, record, nonce, blockId, AgentWidgetLogic.renderPrompt(promptPair.first, record.spec, record.state, input = userInput))
     }
 
     private suspend fun executePrompt(app: ConduitApp, record: AgentWidgetRecord, nonce: String, blockId: String, rendered: String) {
         if (!AgentWidgetRefresh.owned(app, record)) return updateBlockStatus(record.id, nonce, blockId, tr("Switch to this widget's dashboard"))
         if (!AgentWidgetStore.reserveCall(this, record.id, nonce)) return updateBlockStatus(record.id, nonce, blockId, tr("Daily limit reached"))
-        updateBlockStatus(record.id, nonce, blockId, "…", inFlight = true)
+        val startedAt = markInFlight(record.id, nonce, blockId)
         try {
             val expectedRevs = record.state.localRevs
             val res = AgentWidgetPrompt.runSession(
@@ -105,21 +107,29 @@ class AgentWidgetJobService : JobService() {
                 record.dashboardId, record.state.sessionId, record.state.sessionTurns,
             ) { AgentWidgetRefresh.owned(app, record) }
             if (res == null) {
-                updateBlockStatus(record.id, nonce, blockId, tr("No reply yet — check the chat"))
-            } else if (AgentWidgetRefresh.owned(app, record)) {
+                finishInFlightWithStatus(record, nonce, blockId, startedAt, tr("No reply yet — check the chat"))
+            } else if (!AgentWidgetRefresh.owned(app, record)) {
+                AgentWidgetStore.updateState(this, record.id, nonce) { clearOwnedInFlight(it, blockId, startedAt) }
+                AgentWidgetProvider.refreshRecord(this, record.id)
+            } else {
                 AgentWidgetStore.update(this, record.id, nonce) { latest ->
-                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                    if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) {
+                        return@update latest.copy(state = clearOwnedInFlight(latest.state, blockId, startedAt))
+                    }
                     val st = latest.state
+                    val ownedFlight = st.running[blockId] == startedAt
                     val structured = AgentWidgetLogic.applyStructuredReply(latest.spec, st, res.reply, expectedRevs)
                     val base = if (structured != null) {
-                        if (structured.values[blockId] == "…") structured.copy(values = structured.values - blockId) else structured
-                    } else {
+                        if (ownedFlight && structured.values[blockId] == "…") structured.copy(values = structured.values - blockId) else structured
+                    } else if (ownedFlight) {
                         st.copy(values = st.values + (blockId to res.reply.take(500)))
+                    } else {
+                        st
                     }
                     val nextTurns = if (res.reused && st.sessionId == res.sessionId) st.sessionTurns + 1 else if (res.reused) st.sessionTurns else 1
                     latest.copy(
                         state = base.copy(
-                            running = base.running - blockId,
+                            running = if (ownedFlight) base.running - blockId else base.running,
                             sessionId = if (res.reused) (st.sessionId ?: res.sessionId) else res.sessionId,
                             sessionTurns = nextTurns,
                             updatedAt = System.currentTimeMillis(),
@@ -129,7 +139,9 @@ class AgentWidgetJobService : JobService() {
                 AgentWidgetProvider.refreshRecord(this, record.id)
             }
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { updateBlockStatus(record.id, nonce, blockId, tr("Interrupted — check the chat")) }
+            withContext(NonCancellable) {
+                finishInFlightWithStatus(record, nonce, blockId, startedAt, tr("Interrupted — check the chat"))
+            }
             throw e
         }
     }
@@ -183,12 +195,31 @@ class AgentWidgetJobService : JobService() {
         AgentWidgetProvider.refreshRecord(this, widgetId)
     }
 
-    private fun updateBlockStatus(widgetId: String, nonce: String, blockId: String, text: String, inFlight: Boolean = false) {
+    private fun markInFlight(widgetId: String, nonce: String, blockId: String): Long {
+        var startedAt = 0L
+        AgentWidgetStore.updateState(this, widgetId, nonce) { st ->
+            startedAt = maxOf(System.currentTimeMillis(), (st.running[blockId] ?: 0L) + 1L)
+            st.copy(values = st.values + (blockId to "…"), running = st.running + (blockId to startedAt))
+        }
+        AgentWidgetProvider.refreshRecord(this, widgetId)
+        return startedAt
+    }
+
+    private fun finishInFlightWithStatus(record: AgentWidgetRecord, nonce: String, blockId: String, startedAt: Long, text: String) {
+        AgentWidgetStore.update(this, record.id, nonce) { latest ->
+            if (latest.state.running[blockId] != startedAt) return@update latest
+            if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) {
+                latest.copy(state = clearOwnedInFlight(latest.state, blockId, startedAt))
+            } else {
+                latest.copy(state = latest.state.copy(values = latest.state.values + (blockId to text), running = latest.state.running - blockId))
+            }
+        }
+        AgentWidgetProvider.refreshRecord(this, record.id)
+    }
+
+    private fun updateBlockStatus(widgetId: String, nonce: String, blockId: String, text: String) {
         AgentWidgetStore.updateState(this, widgetId, nonce) {
-            it.copy(
-                values = it.values + (blockId to text),
-                running = if (inFlight) it.running + (blockId to System.currentTimeMillis()) else it.running - blockId,
-            )
+            it.copy(values = it.values + (blockId to text), running = it.running - blockId)
         }
         AgentWidgetProvider.refreshRecord(this, widgetId)
     }
@@ -242,12 +273,27 @@ class AgentWidgetJobService : JobService() {
             }
         }
 
-        fun runInputPrompt(context: Context, record: AgentWidgetRecord, blockId: String, userInput: String) {
+        internal fun inputPromptPair(block: AgentWidgetBlock?): Pair<String, String?>? = when (block) {
+            is AgentWidgetBlock.Input -> block.prompt?.takeIf { it.isNotBlank() }?.let { it to null }
+            is AgentWidgetBlock.Button -> (block.action as? AgentWidgetAction.InputPrompt)?.let { it.prompt to it.confirm }
+            else -> null
+        }
+
+        internal fun clearOwnedInFlight(state: AgentWidgetState, blockId: String, startedAt: Long): AgentWidgetState {
+            if (state.running[blockId] != startedAt) return state
+            return state.copy(
+                values = if (state.values[blockId] == "…") state.values - blockId else state.values,
+                running = state.running - blockId,
+            )
+        }
+
+        fun runInputPrompt(context: Context, record: AgentWidgetRecord, blockId: String, actionKey: String, userInput: String) {
             scheduleOneShot(context, nextActionJobId(context), 1_000L) {
                 putString(EXTRA_MODE, MODE_INPUT)
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, blockId)
+                putString(EXTRA_ACTION_KEY, actionKey)
                 putString(EXTRA_USER_INPUT, userInput.take(500))
             }
         }

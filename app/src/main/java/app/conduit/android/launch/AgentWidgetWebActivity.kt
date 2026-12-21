@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -80,12 +79,10 @@ class AgentWidgetWebActivity : ComponentActivity() {
                         ConduitAccentButton(tr("Done"), onClick = { finish() }, style = AccentButtonStyle.TONAL)
                     }
                     key(cur.seq) {
-                        DisposableEffect(cur.seq) {
-                            onDispose { destroyCurrentWebView() }
-                        }
                         AndroidView(
                             modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)),
                             factory = { ctx -> createSandboxedWebView(ctx, cur.widgetId, cur.nonce, cur.wrappedHtml).also { webView = it } },
+                            onRelease = { view -> destroyWebView(view) },
                         )
                     }
                 }
@@ -117,13 +114,13 @@ class AgentWidgetWebActivity : ComponentActivity() {
         return true
     }
 
-    private fun destroyCurrentWebView() {
-        webView?.apply { stopLoading(); removeJavascriptInterface("ConduitWidget"); destroy() }
-        webView = null
+    private fun destroyWebView(view: WebView?) {
+        view?.apply { stopLoading(); removeJavascriptInterface("ConduitWidget"); destroy() }
+        if (webView === view) webView = null
     }
 
     override fun onDestroy() {
-        destroyCurrentWebView()
+        destroyWebView(webView)
         super.onDestroy()
     }
 

@@ -338,9 +338,11 @@ permissions before you tap **Apply changes**), Pin, Refresh, Permissions,
 and Delete. Guardrails: at most 30 agent calls per widget per day (reserved
 before sending; local scripts, `canvas`, `html`, `url`/`json`/`cron`/`pulse`/
 `clock` use 0 calls); sandboxed HTML overlays block all network/file/form
-access via CSP; buttons (`prompt` and `input_prompt`) and toggles with
-`confirm` require a second confirmation tap within 15 s (both on the home
-screen and in the detail preview / quick-input sheet); widgets only talk to
+access via CSP; `prompt` buttons with `confirm` require a second
+confirmation tap within 15 s on the home screen, `input_prompt` buttons
+with `confirm` require confirmation in the quick-input sheet, and toggles
+with `confirm` require a second confirmation tap within 15 s on both the
+home screen and the detail preview; widgets only talk to
 the dashboard they were saved on; App Lock
 stops active tickers and hides everything the agent wrote, title included,
 until unlocked. Only placed widgets refresh in the background, each on its

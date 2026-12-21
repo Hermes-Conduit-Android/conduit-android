@@ -522,4 +522,101 @@ class AgentWidgetProviderTest {
         assertEquals(legacyRaw, prefs.getString("records", null))
         assertNotNull(prefs.getString("records_v2", null))
     }
+
+    @Test
+    fun widgetLevelUrlRefreshReportsFailuresPreservesTimestampAndUpdatesOnUnchangedSuccess() = kotlinx.coroutines.runBlocking {
+        val urlSpec = AgentWidgetParse.parse(
+            """{
+              "id": "wx-url",
+              "title": "Weather",
+              "refresh": {"kind": "url", "url": "https://example.com/wx.json"},
+              "blocks": [
+                {"type": "metric", "id": "temp", "label": "Temp", "value": "72°F",
+                 "binding": {"kind": "json", "path": "temp", "format": "{value}°F"}}
+              ]
+            }""",
+        )!!
+        val initialTime = 5_000L
+        val record = AgentWidgetStore.createOrUpdate(context, urlSpec, "dash", "ada")
+            .let { AgentWidgetStore.updateState(context, it.id) { st -> st.copy(values = mapOf("temp" to "72°F"), updatedAt = initialTime) }!! }
+
+        // HTTP 500 records an error and preserves the last successful freshness timestamp.
+        val http500 = AgentWidgetRefresh.resolve(context, null, record) { AgentWidgetRefresh.UrlFetchResult.Failed("HTTP 500") }
+        val after500 = http500.mergeInto(record.state, now = 9_000L)
+        assertEquals("HTTP 500", after500.error)
+        assertEquals(initialTime, after500.updatedAt)
+        assertEquals("HTTP 500", app.conduit.android.ui.refreshStatus(8_000L, record.copy(state = after500), true))
+
+        // Invalid JSON also records an error and preserves updatedAt.
+        val badJson = AgentWidgetRefresh.resolve(context, null, record) { AgentWidgetRefresh.UrlFetchResult.Ok("<html>oops</html>") }
+        val afterBadJson = badJson.mergeInto(record.state, now = 9_500L)
+        assertEquals("Invalid JSON response", afterBadJson.error)
+        assertEquals(initialTime, afterBadJson.updatedAt)
+
+        // Successful JSON with unchanged values clears error and advances updatedAt.
+        val unchanged = AgentWidgetRefresh.resolve(context, null, record.copy(state = after500)) {
+            AgentWidgetRefresh.UrlFetchResult.Ok("""{"temp": 72}""")
+        }
+        val afterSuccess = unchanged.mergeInto(after500, now = 10_000L)
+        assertNull(afterSuccess.error)
+        assertEquals(10_000L, afterSuccess.updatedAt)
+        assertEquals("72°F", afterSuccess.values["temp"])
+        assertEquals("Updated.", app.conduit.android.ui.refreshStatus(9_900L, record.copy(state = afterSuccess), true))
+    }
+
+    @Test
+    fun checklistPromptQuotaErrorPreservesExistingChecklistItems() = kotlinx.coroutines.runBlocking {
+        val checklistSpec = AgentWidgetParse.parse(
+            """{
+              "id": "todo-quota",
+              "title": "Todos",
+              "blocks": [
+                {"type": "checklist", "id": "todo", "label": "Tasks",
+                 "items": [{"id": "t1", "text": "Buy milk", "done": false}, {"id": "t2", "text": "Ship fix", "done": true}],
+                 "binding": {"kind": "prompt", "prompt": "Return tasks as JSON"}}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, checklistSpec, "dash", "ada")
+        repeat(AgentWidgetLogic.DAILY_CALL_CAP) { assertTrue(AgentWidgetStore.reserveCall(context, record.id)) }
+        val exhausted = AgentWidgetStore.get(context, record.id)!!
+
+        val resolved = AgentWidgetRefresh.resolve(context, null, exhausted)
+        val merged = resolved.mergeInto(exhausted.state, now = 20_000L)
+        assertEquals("Daily limit reached", merged.error)
+        val checklist = checklistSpec.findBlock("todo") as app.conduit.android.data.AgentWidgetBlock.Checklist
+        assertEquals(listOf("Buy milk", "Ship fix"), AgentWidgetLogic.checklistItems(checklist, merged).map { it.text })
+    }
+
+    @Test
+    fun inputPromptActionKeyDetectsConfirmAndPromptChanges() {
+        val noConfirm = AgentWidgetParse.parse(
+            """{"title":"T","blocks":[{"type":"button","id":"b","label":"Ask","action":{"kind":"input_prompt","prompt":"Run {{input}}"}}]}""",
+        )!!
+        val withConfirm = AgentWidgetParse.parse(
+            """{"title":"T","blocks":[{"type":"button","id":"b","label":"Ask","action":{"kind":"input_prompt","prompt":"Run {{input}}","confirm":"Are you sure?"}}]}""",
+        )!!
+        val p1 = AgentWidgetJobService.inputPromptPair(noConfirm.findBlock("b"))!!
+        val p2 = AgentWidgetJobService.inputPromptPair(withConfirm.findBlock("b"))!!
+        assertTrue(AgentWidgetLogic.actionKey(p1.first, p1.second) != AgentWidgetLogic.actionKey(p2.first, p2.second))
+    }
+
+    @Test
+    fun clearOwnedInFlightClearsStaleJobStatusWithoutDisturbingNewerJob() {
+        val job1State = app.conduit.android.data.AgentWidgetState(
+            values = mapOf("restart" to "…"),
+            running = mapOf("restart" to 1_000L),
+        )
+        val cleared = AgentWidgetJobService.clearOwnedInFlight(job1State, "restart", 1_000L)
+        assertNull(cleared.values["restart"])
+        assertNull(cleared.running["restart"])
+
+        val job2State = app.conduit.android.data.AgentWidgetState(
+            values = mapOf("restart" to "…"),
+            running = mapOf("restart" to 2_000L),
+        )
+        val untouched = AgentWidgetJobService.clearOwnedInFlight(job2State, "restart", 1_000L)
+        assertEquals("…", untouched.values["restart"])
+        assertEquals(2_000L, untouched.running["restart"])
+    }
 }
