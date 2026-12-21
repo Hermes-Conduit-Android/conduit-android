@@ -24,7 +24,7 @@ class MiniAppHttpTest {
         "dash", "ada", 0L, instance = inst,
     )
     private var saved: MiniAppRecord? = record
-    private var locked = false
+    private var insideOnly = false
     private val asked = mutableListOf<String>()
     private lateinit var server: MiniAppHttp
     private var port = 0
@@ -38,7 +38,7 @@ class MiniAppHttpTest {
             lookup = { id -> saved?.takeIf { it.id == id } },
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, size, maskable -> "png:$size:$maskable".toByteArray() },
-            locked = { locked },
+            insideOnly = { insideOnly },
             ask = { _, prompt -> asked += prompt; true to "reply to $prompt" },
         )
         server = MiniAppHttp(port, routes::handle)
@@ -138,14 +138,73 @@ class MiniAppHttpTest {
     }
 
     @Test
-    fun appLockHidesThePageAndBlocksAsk() {
-        locked = true
+    fun appLockRetiresInstalledCopies() {
+        insideOnly = true
         val page = get("/")
         assertEquals(423, page.status)
         assertFalse(page.body.contains("Pomodoro"))
+        assertTrue(page.body.contains("localStorage.clear()"))
+        assertEquals(423, get("/manifest.webmanifest").status)
+        assertEquals(423, get("/icon-192.png").status)
+        // The worker script is still served, so an installed copy can update and retire itself.
+        assertEquals(200, get("/sw.js").status)
         val api = ask("hi")
+        assertEquals(423, api.status)
         assertEquals("false", Json.parseToJsonElement(api.body).jsonObject["ok"]!!.jsonPrimitive.content)
         assertTrue(asked.isEmpty())
+    }
+
+    @Test(timeout = 25_000)
+    fun aTricklingClientIsCutOffAtTheRequestDeadline() {
+        Socket("127.0.0.1", port).use { s ->
+            s.soTimeout = 20_000
+            val out = s.getOutputStream()
+            // One byte a second: every read is well inside the 5 s per-read timeout.
+            val sender = Thread {
+                runCatching {
+                    for (c in "GET / HTTP/1.1\r\nHost: $host\r\nX-Slow: " + "a".repeat(60)) {
+                        out.write(c.code)
+                        out.flush()
+                        Thread.sleep(1_000)
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            val started = System.currentTimeMillis()
+            val end = runCatching { s.getInputStream().read() }.getOrDefault(-1)
+            val elapsed = System.currentTimeMillis() - started
+            sender.interrupt()
+            assertEquals(-1, end)
+            assertTrue("closed after ${elapsed}ms", elapsed in (MiniAppHttp.REQUEST_DEADLINE_MS - 1_000)..(MiniAppHttp.REQUEST_DEADLINE_MS + 3_000))
+        }
+        // The server still answers normal requests.
+        assertEquals(200, get("/").status)
+    }
+
+    @Test
+    fun startFailsWhenAnotherAppOwnsTheIpv6Port() {
+        val squatter = runCatching {
+            java.net.ServerSocket().apply { bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::1"), 0)) }
+        }.getOrNull() ?: return // No IPv6 loopback in this environment: nothing to test.
+        squatter.use {
+            val p = it.localPort
+            val server = MiniAppHttp(p) { MiniAppHttp.Response.text(200, "x") }
+            server.ipv6Loopback = { true }
+            assertFalse(server.start())
+            // And the IPv4 side was released, so a later start can retry cleanly.
+            java.net.ServerSocket().use { v4 -> v4.bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), p)) }
+        }
+    }
+
+    @Test
+    fun aPhoneWithoutIpv6LoopbackStartsOnIpv4() {
+        java.net.ServerSocket(0).use { probe ->
+            val p = probe.localPort
+            probe.close()
+            val server = MiniAppHttp(p) { MiniAppHttp.Response.text(200, "x") }
+            server.ipv6Loopback = { false }
+            assertTrue(server.start())
+            server.stop()
+        }
     }
 
     @Test
@@ -172,13 +231,14 @@ class MiniAppHttpTest {
         val seconds = System.getenv("MINIAPP_SERVE_SECONDS")?.toLongOrNull() ?: return
         val fixed = System.getenv("MINIAPP_PORT")?.toIntOrNull() ?: MiniAppWeb.PORT
         val removedFlag = File(System.getenv("MINIAPP_REMOVED_FLAG") ?: "/tmp/miniapp-removed")
+        val lockedFlag = File(System.getenv("MINIAPP_LOCKED_FLAG") ?: "/tmp/miniapp-locked")
         val png = System.getenv("MINIAPP_PNG")?.let(::File)?.takeIf { it.isFile }?.readBytes()
         val routes = MiniAppRoutes(
             port = fixed,
             lookup = { id -> record.takeIf { it.id == id && !removedFlag.exists() } },
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, _, _ -> png ?: ByteArray(0) },
-            locked = { false },
+            insideOnly = { lockedFlag.exists() },
             ask = { _, prompt -> true to "Hermes says hi to: $prompt" },
         )
         val live = MiniAppHttp(fixed, routes::handle)

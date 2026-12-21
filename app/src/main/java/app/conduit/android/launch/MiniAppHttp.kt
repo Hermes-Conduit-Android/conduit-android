@@ -6,12 +6,15 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +56,9 @@ class MiniAppHttp(
     private val sockets = mutableListOf<ServerSocket>()
     private var workers: ExecutorService? = null
 
+    /** Closes a connection whose request hasn't fully arrived by [REQUEST_DEADLINE_MS]. */
+    private var deadlines: ScheduledExecutorService? = null
+
     @Volatile var running: Boolean = false
         private set
 
@@ -77,12 +83,24 @@ class MiniAppHttp(
         }
         boundPort = v4.localPort
         sockets += v4
-        runCatching {
+        // Chrome may try ::1 first for *.localhost. If the phone has IPv6 loopback, Conduit must own
+        // that port too, or another app could answer there; only a phone without ::1 runs IPv4-only.
+        val v6 = try {
             ServerSocket().apply {
                 reuseAddress = true
                 bind(InetSocketAddress(InetAddress.getByName("::1"), boundPort), BACKLOG)
             }
-        }.getOrNull()?.let { sockets += it }
+        } catch (e: IOException) {
+            if (ipv6Loopback()) {
+                runCatching { v4.close() }
+                sockets.clear()
+                return false
+            }
+            null
+        }
+        v6?.let { sockets += it }
+        deadlines = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "mini-app-http-deadline").apply { isDaemon = true } }
+            .apply { removeOnCancelPolicy = true }
         workers = ThreadPoolExecutor(0, MAX_WORKERS, 30, TimeUnit.SECONDS, java.util.concurrent.SynchronousQueue()) { r ->
             Thread(r, "mini-app-http").apply { isDaemon = true }
         }
@@ -93,6 +111,11 @@ class MiniAppHttp(
         return true
     }
 
+    /** Whether the phone has an IPv6 loopback address (replaceable in tests). */
+    internal var ipv6Loopback: () -> Boolean = {
+        runCatching { NetworkInterface.getByInetAddress(InetAddress.getByName("::1")) != null }.getOrDefault(false)
+    }
+
     @Synchronized
     fun stop() {
         running = false
@@ -100,6 +123,8 @@ class MiniAppHttp(
         sockets.clear()
         workers?.shutdownNow()
         workers = null
+        deadlines?.shutdownNow()
+        deadlines = null
     }
 
     private fun acceptLoop(server: ServerSocket) {
@@ -129,8 +154,17 @@ class MiniAppHttp(
     private fun serve(socket: Socket) {
         socket.use {
             it.soTimeout = READ_TIMEOUT_MS
+            // soTimeout bounds each read; this bounds the whole request, so a client trickling
+            // one byte at a time can't hold a worker.
+            val deadline = runCatching {
+                deadlines?.schedule({ runCatching { socket.close() } }, REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS)
+            }.getOrNull()
             val response = try {
-                val request = read(BufferedInputStream(it.getInputStream()))
+                val request = try {
+                    read(BufferedInputStream(it.getInputStream()))
+                } finally {
+                    deadline?.cancel(false)
+                }
                 if (request == null) Response.text(400, "Bad request") else handler(request)
             } catch (e: TooLarge) {
                 Response.text(e.status, "Too large")
@@ -230,7 +264,8 @@ class MiniAppHttp(
     companion object {
         private const val BACKLOG = 16
         private const val MAX_WORKERS = 6
-        private const val READ_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 5_000
+        const val REQUEST_DEADLINE_MS = 10_000L
         const val MAX_HEAD = 16 * 1024
         const val MAX_BODY = 16 * 1024
     }

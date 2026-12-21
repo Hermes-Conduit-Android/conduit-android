@@ -49,7 +49,7 @@ object MiniAppServer {
             lookup = { MiniAppStore.get(app, it) },
             fallbackColor = { ConduitColors.Accent.toArgb() },
             icon = { record, size, _ -> png(MiniAppActivity.icon(record, size)) },
-            locked = { MiniAppAsk.locked(app, it) },
+            insideOnly = { MiniAppAsk.guardedByAppLock(app, it) || MiniAppAsk.locked(app, it) },
             ask = { record, prompt ->
                 runBlocking {
                     withTimeoutOrNull(ASK_TIMEOUT_MS) { MiniAppAsk.answer(app, record, prompt) }
@@ -63,9 +63,14 @@ object MiniAppServer {
         return true
     }
 
-    /** At launch: serve installed apps if any are saved (off the main thread). */
+    /**
+     * At launch (off the main thread): serve if any app is saved or was ever
+     * opened in the browser. The latter keeps serving after the last app is
+     * removed, so an installed copy still gets its 410 and forgets itself,
+     * and it holds the port whenever Conduit runs, so no other app can.
+     */
     fun startIfNeeded(context: Context) {
-        if (MiniAppStore.list(context).isNotEmpty()) ensureRunning(context)
+        if (MiniAppStore.servedBefore(context) || MiniAppStore.list(context).isNotEmpty()) ensureRunning(context)
     }
 
     /**
@@ -75,6 +80,7 @@ object MiniAppServer {
      */
     fun openInBrowser(context: Context, record: MiniAppRecord): Boolean {
         if (!ensureRunning(context)) return false
+        MiniAppStore.markServed(context)
         val view = Intent(Intent.ACTION_VIEW, url(context, record).toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

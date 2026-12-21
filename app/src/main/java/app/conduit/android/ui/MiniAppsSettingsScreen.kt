@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Settings › Mini apps: every agent-built mini app saved on this phone, with
- * Open, Add to home screen and Remove, so an app can be found again without
+ * Open, Install app (or Add to home screen on an App Lock dashboard) and Remove, so an app can be found again without
  * scrolling back to the chat that made it.
  */
 @Composable
@@ -91,7 +91,7 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
             item(key = "empty") {
                 ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = tr("No mini apps yet. Ask your agent in chat for a small app, like a timer or a tracker, then tap Add to home screen on its card."),
+                        text = tr("No mini apps yet. Ask your agent in chat for a small app, like a timer or a tracker, then tap Install app on its card."),
                         style = MaterialTheme.typography.bodySmall,
                         color = ConduitColors.TextSecondary,
                         modifier = Modifier.padding(ConduitSpacing.ScreenHorizontal),

@@ -86,7 +86,8 @@ class MiniAppWebTest {
         assertEquals(MiniAppWeb.version(a, 0), MiniAppWeb.version(a.copy(sessionTurns = 3), 0))
         val sw = MiniAppWeb.serviceWorker(a, 0)
         assertTrue(sw.contains("const CACHE = \"app-${MiniAppWeb.version(a, 0)}\";"))
-        assertTrue(sw.contains("res.status === 410"))
+        assertTrue(sw.contains("res.status === 410 || res.status === 423"))
+        assertTrue(sw.contains("const OFFLINE_DAYS = ${MiniAppWeb.OFFLINE_DAYS};"))
         assertTrue(sw.contains("registration.unregister()"))
         assertFalse(sw.contains("\${"))
     }
@@ -95,7 +96,7 @@ class MiniAppWebTest {
     fun noticesEscapeTheirText() {
         assertTrue(MiniAppWeb.removedPage().contains("This app was removed"))
         assertTrue(MiniAppWeb.removedPage().contains("localStorage.clear()"))
-        assertFalse(MiniAppWeb.lockedPage().contains("localStorage"))
-        assertTrue(MiniAppWeb.lockedPage().contains("Conduit is locked"))
+        assertTrue(MiniAppWeb.retiredPage().contains("App Lock"))
+        assertTrue(MiniAppWeb.retiredPage().contains("localStorage.clear()"))
     }
 }

@@ -346,8 +346,10 @@ tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from
 the user's bubble, and from copy, quote and edit. Conduit shows
-it as a card with the app's icon, what it may do, **Open** and **Add to
-home screen** (Android's pin-shortcut flow). Either button saves the page on
+it as a card with the app's icon, what it may do, **Install app** (through
+Chrome, below) and **Open** (Conduit's own viewer); **Add a shortcut
+instead** pins a launcher shortcut to the viewer, and is the main button,
+**Add to home screen**, on a dashboard that uses App Lock. Every action saves the page on
 the phone (`files/mini-apps/<id>.json`). The pinned icon opens the app full
 screen in its own task, so it shows in Recents under its own name.
 
@@ -415,11 +417,14 @@ camera, microphone and location with Chrome's permission prompts. The
 service worker keeps the page (and any CDN scripts, styles, fonts and
 images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
-`hermes.ask` works. Removing the app makes the server answer `410 Gone` the
-next time the installed copy opens with Conduit running: that page clears
-the copy's `localStorage`, `sessionStorage` and IndexedDB, and the worker
-deletes its caches and unregisters (the installed icon itself has to be
-uninstalled by hand).
+`hermes.ask` works. Offline, the cached copy opens for 14 days after Conduit
+last served it, then asks for Conduit. Removing the app makes the server
+answer `410 Gone` the next time the installed copy opens with Conduit
+running: that page clears the copy's `localStorage`, `sessionStorage` and
+IndexedDB, and the worker deletes its caches and unregisters (the installed
+icon itself has to be uninstalled by hand). Once an app has been opened in
+the browser, Conduit starts the server whenever it starts, even with no apps
+left, so removals still reach installed copies.
 
 The server answers only a Host it knows: the address's 64-bit instance is
 unguessable, so it keeps out DNS rebinding, websites, and other apps on the
@@ -427,12 +432,25 @@ phone that don't already know the app's address. `hermes.ask`
 (`POST /api/ask`) additionally needs the app's own `Origin` and
 `Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
 Requests are limited to 16 KB of headers and 16 KB of body, one per
-connection, with a 15 s read timeout. While the app's dashboard is behind
-App Lock the server returns a "Conduit is locked" page instead of the app
-and refuses `hermes.ask`; dashboards that use App Lock at all get **Add to
-home screen** (a shortcut into Conduit's own viewer) instead of **Install
-app**, since an installed copy runs outside Conduit. **Add a shortcut
-instead** on the card pins that same shortcut for any app.
+connection, with a 5 s per-read timeout and a 10 s deadline for the whole
+request. The server binds both `127.0.0.1` and `::1` and refuses to start if
+another app holds either (a phone without IPv6 loopback runs on IPv4 alone).
+
+An app whose dashboard uses App Lock never runs outside Conduit: the card
+offers **Add to home screen** (a shortcut into Conduit's own viewer) instead
+of **Install app**, and the server enforces it too, unlocked or not. Turning
+App Lock on retires copies already installed: the server answers `423`, the
+page clears the copy's storage, and the service worker drops its cache and
+unregisters. A copy that can't reach Conduit stops opening offline after 14
+days.
+
+Known limit: Chrome identifies an installed app by its `http://…localhost`
+address, not by Conduit. If another app on the phone takes port 47417 while
+Conduit isn't running, it can serve pages at an installed app's address and
+read what that copy stored in Chrome. It can't reach Conduit's own data, the
+Hermes connection or other apps' storage. Conduit narrows the window by
+holding the port whenever it runs. Apps that keep sensitive data belong in
+Conduit's own viewer, which has no such exposure.
 
 **Settings > On this device > Mini apps** lists every saved app with
 **Open**, **Install app**, today's agent calls and **Remove app**

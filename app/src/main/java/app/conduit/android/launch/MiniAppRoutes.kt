@@ -28,8 +28,11 @@ class MiniAppRoutes(
     private val fallbackColor: () -> Int,
     /** The app's icon as PNG bytes at (size, maskable). */
     private val icon: (MiniAppRecord, Int, Boolean) -> ByteArray,
-    /** True while the app's dashboard is behind App Lock. */
-    private val locked: (MiniAppRecord) -> Boolean,
+    /**
+     * True when the app must only run inside Conduit: its dashboard uses App
+     * Lock (whether or not it's unlocked right now) or Conduit is locked.
+     */
+    private val insideOnly: (MiniAppRecord) -> Boolean,
     /** Runs one `hermes.ask`, blocking: (ok, reply or error). */
     private val ask: (MiniAppRecord, String) -> Pair<Boolean, String>,
 ) {
@@ -40,6 +43,7 @@ class MiniAppRoutes(
             ?: return Response.text(421, "Unknown host")
         val record = lookup(id)?.takeIf { it.instance == instance }
             ?: return gone(request)
+        if (request.path != "/sw.js" && insideOnly(record)) return retired(request)
         return when (request.path) {
             "/api/ask" -> askRoute(request, record)
             else -> if (request.method == "GET") file(request.path, record) else Response.text(405, "Method not allowed")
@@ -51,12 +55,19 @@ class MiniAppRoutes(
         if (request.path == "/api/ask") answer(410, false, tr("This app was removed"))
         else Response.text(410, MiniAppWeb.removedPage(), HTML, NO_CACHE)
 
+    /**
+     * The app's dashboard uses App Lock, so no copy may run outside Conduit:
+     * the page clears this copy's storage, and the service worker drops its
+     * cache and unregisters on seeing 423, so it can't reopen offline.
+     */
+    private fun retired(request: Request): Response =
+        if (request.path == "/api/ask") answer(423, false, tr("This app now opens only inside Conduit"))
+        else Response.text(423, MiniAppWeb.retiredPage(), HTML, NO_CACHE)
+
     private fun file(path: String, record: MiniAppRecord): Response {
         val color = fallbackColor()
         return when (path) {
-            "/", "/index.html" ->
-                if (locked(record)) Response.text(423, MiniAppWeb.lockedPage(), HTML, NO_CACHE)
-                else Response.text(200, MiniAppWeb.page(record, color), HTML, NO_CACHE + PAGE_POLICY)
+            "/", "/index.html" -> Response.text(200, MiniAppWeb.page(record, color), HTML, NO_CACHE + PAGE_POLICY)
             "/manifest.webmanifest" -> Response.text(200, MiniAppWeb.manifest(record, color), "application/manifest+json", NO_CACHE)
             "/sw.js" -> Response.text(200, MiniAppWeb.serviceWorker(record, color), "text/javascript; charset=utf-8", NO_CACHE)
             else -> MiniAppWeb.iconFor(path)?.let { (size, maskable) ->
@@ -76,7 +87,6 @@ class MiniAppRoutes(
         val prompt = runCatching { json.parseToJsonElement(request.body.toString(Charsets.UTF_8)) as? JsonObject }
             .getOrNull()?.get("prompt")?.let { (it as? JsonPrimitive)?.contentOrNull }
             ?: return answer(400, false, tr("Nothing to send"))
-        if (locked(record)) return answer(200, false, tr("Open Conduit and unlock it, then try again"))
         val (ok, text) = ask(record, prompt)
         return answer(200, ok, text)
     }

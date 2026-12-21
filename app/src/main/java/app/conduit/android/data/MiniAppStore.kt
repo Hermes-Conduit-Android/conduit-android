@@ -188,6 +188,13 @@ object MiniAppStore {
         return setLeftover(context, leftover, pending = false)
     }
 
+    /** True once any app has been opened in the browser on this phone (installed copies may exist). */
+    fun servedBefore(context: Context): Boolean = servedMarker(context).exists()
+
+    fun markServed(context: Context) {
+        runCatching { servedMarker(context).apply { parentFile?.mkdirs() }.createNewFile() }
+    }
+
     /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
     private fun write(context: Context, record: MiniAppRecord): Boolean {
         val committed = writeAtomically(file(context, record.id), MiniAppCodec.encode(record))
@@ -212,6 +219,8 @@ object MiniAppStore {
         if (!committed) temp.delete()
         return committed
     }
+
+    private fun servedMarker(context: Context) = File(File(context.applicationContext.filesDir, DIR), "served-in-browser")
 
     private fun leftoverFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "leftovers.txt")
 

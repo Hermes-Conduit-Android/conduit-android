@@ -24,6 +24,9 @@ import kotlinx.serialization.json.put
  */
 object MiniAppWeb {
     const val PORT = 47417
+
+    /** An installed copy opens offline for this long after Conduit last served it. */
+    const val OFFLINE_DAYS = 14
     private const val SUFFIX = ".localhost"
     private val HOST = Regex("""^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-([0-9a-f]{16})\.localhost(?::(\d+))?$""")
     private val THEME_META = Regex("""<meta\b[^>]*name\s*=\s*["']theme-color["']""", RegexOption.IGNORE_CASE)
@@ -128,8 +131,9 @@ object MiniAppWeb {
      * app's own files are served from cache. Scripts, styles, fonts and
      * images from other sites are fetched fresh and cached as a fallback, so
      * a CDN library still works offline. Other requests (APIs, `hermes.ask`)
-     * pass straight through. When Conduit answers 410 (the app was removed),
-     * the worker deletes its caches and unregisters.
+     * pass straight through. When Conduit answers 410 (the app was removed)
+     * or 423 (its dashboard now uses App Lock), the worker deletes its caches
+     * and unregisters.
      */
     fun serviceWorker(record: MiniAppRecord, fallbackColor: Int): String {
         val cache = "app-" + version(record, fallbackColor)
@@ -138,8 +142,11 @@ object MiniAppWeb {
             const RUNTIME = 'runtime';
             const FILES = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png'];
             const KEEP = ['script', 'style', 'font', 'image'];
+            const OFFLINE_DAYS = $OFFLINE_DAYS;
             self.addEventListener('install', e => {
-              e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+              e.waitUntil(caches.open(CACHE)
+                .then(c => c.addAll(FILES).then(() => c.put('/__seen', new Response(String(Date.now())))))
+                .then(() => self.skipWaiting()));
             });
             self.addEventListener('activate', e => {
               e.waitUntil(caches.keys()
@@ -154,13 +161,24 @@ object MiniAppWeb {
             async function page(req) {
               try {
                 const res = await fetch(req, { cache: 'no-store' });
-                if (res.status === 410) { await forget(); return res; }
-                if (res.ok) { const c = await caches.open(CACHE); await c.put('/', res.clone()); }
+                if (res.status === 410 || res.status === 423) { await forget(); return res; }
+                if (res.ok) {
+                  const c = await caches.open(CACHE);
+                  await c.put('/', res.clone());
+                  await c.put('/__seen', new Response(String(Date.now())));
+                }
                 return res;
               } catch (_) {
-                const hit = await caches.match('/');
-                return hit || new Response('Open Conduit to load this app.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+                return offline();
               }
+            }
+            // Offline, the cached page opens only if Conduit served it recently, so a copy that
+            // can no longer reach Conduit (App Lock turned on, app removed) stops opening by itself.
+            async function offline() {
+              const seen = await caches.match('/__seen');
+              const at = seen ? Number(await seen.text()) : 0;
+              const hit = Date.now() - at < OFFLINE_DAYS * 86400000 ? await caches.match('/') : null;
+              return hit || new Response('Open Conduit to load this app.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
             }
             self.addEventListener('fetch', e => {
               const req = e.request;
@@ -198,10 +216,15 @@ object MiniAppWeb {
             "try{indexedDB.databases().then(function(ds){ds.forEach(function(d){indexedDB.deleteDatabase(d.name);});});}catch(e){}"
 
 
-    /** Shown while the app's dashboard is behind App Lock. */
-    fun lockedPage(): String = notice(
-        tr("Conduit is locked"),
-        tr("Open Conduit and unlock it, then open this app again."),
+    /**
+     * Shown instead of the app once its dashboard uses App Lock: like
+     * [removedPage], it clears this installed copy's storage (the service
+     * worker forgets it on seeing the 423).
+     */
+    fun retiredPage(): String = notice(
+        tr("This app now opens inside Conduit"),
+        tr("Its dashboard uses App Lock, so it can't run outside Conduit. Open it from Conduit, and uninstall this copy from your home screen."),
+        script = WIPE,
     )
 
     private fun notice(title: String, body: String, script: String = ""): String =
