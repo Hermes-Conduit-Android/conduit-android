@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
@@ -64,6 +65,7 @@ class AgentWidgetInputActivity : ComponentActivity() {
         val placeholder: String,
         val confirm: String?,
         val actionKey: String?,
+        val checklistKey: String?,
         val seq: Int,
     )
 
@@ -75,6 +77,9 @@ class AgentWidgetInputActivity : ComponentActivity() {
         if (!applyIntent(intent)) return
         setContent {
             ConduitTheme {
+                LaunchedEffect(Unit) {
+                    (application as? ConduitApp)?.appLock?.locked?.collect { if (it) finish() }
+                }
                 val cur = target ?: return@ConduitTheme
                 var draft by remember(cur.seq) { mutableStateOf("") }
                 var error by remember(cur.seq) { mutableStateOf<String?>(null) }
@@ -148,6 +153,11 @@ class AgentWidgetInputActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (AgentWidgetProvider.isLocked(this)) finish()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -166,6 +176,11 @@ class AgentWidgetInputActivity : ComponentActivity() {
         val record = AgentWidgetStore.get(this, widgetId)
         val block = record?.spec?.findBlock(blockId) ?: run { finish(); return false }
         val isAdd = mode == MODE_CHECKLIST_ADD || (block is AgentWidgetBlock.Input && block.targetBlock != null)
+        val checklistTarget = if (isAdd) resolveChecklistTarget(record.spec, block, mode) else null
+        if (isAdd && checklistTarget == null) {
+            finish()
+            return false
+        }
         val placeholder = when {
             mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> tr("Add an item…")
             block is AgentWidgetBlock.Input -> block.placeholder
@@ -175,37 +190,50 @@ class AgentWidgetInputActivity : ComponentActivity() {
         val promptPair = if (isAdd) null else AgentWidgetJobService.inputPromptPair(block)
         val confirm = promptPair?.second
         val actionKey = promptPair?.let { AgentWidgetLogic.actionKey(it.first, it.second) }
-        target = Target(record, blockId, block, mode, isAdd, placeholder, confirm, actionKey, ++launchSeq)
+        val checklistKey = checklistTarget?.let(AgentWidgetLogic::checklistTargetKey)
+        target = Target(record, blockId, block, mode, isAdd, placeholder, confirm, actionKey, checklistKey, ++launchSeq)
         return true
     }
 
     private fun handleSubmit(cur: Target, text: String): String? {
-        val record = AgentWidgetStore.get(this, cur.record.id)?.takeIf { it.nonce == cur.record.nonce }
-            ?: return tr("Changed — tap again")
-        val block = record.spec.findBlock(cur.blockId) ?: return tr("Changed — tap again")
+        if (AgentWidgetProvider.isLocked(this)) {
+            finish()
+            return tr("Locked — tap to open Conduit")
+        }
         if (cur.isAdd) {
-            val targetChecklist = when {
-                cur.mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> block
-                block is AgentWidgetBlock.Input && block.targetBlock != null -> record.spec.findBlock(block.targetBlock) as? AgentWidgetBlock.Checklist
-                else -> null
-            } ?: return tr("Changed — tap again")
+            var targetChecklist: AgentWidgetBlock.Checklist? = null
+            var changed = false
             var added = false
-            val updated = AgentWidgetStore.updateState(this, cur.record.id, cur.record.nonce) { st ->
-                if (!AgentWidgetLogic.canAddChecklistItem(targetChecklist, st)) st
-                else {
-                    added = true
-                    AgentWidgetLogic.addChecklistItem(targetChecklist, st, text)
+            val updated = AgentWidgetStore.update(this, cur.record.id, cur.record.nonce) { latest ->
+                val block = latest.spec.findBlock(cur.blockId)
+                val target = block?.let { resolveChecklistTarget(latest.spec, it, cur.mode) }
+                    ?.takeIf { AgentWidgetLogic.checklistTargetKey(it) == cur.checklistKey }
+                if (target == null) {
+                    changed = true
+                    latest
+                } else {
+                    targetChecklist = target
+                    if (!AgentWidgetLogic.canAddChecklistItem(target, latest.state)) latest
+                    else {
+                        added = true
+                        latest.copy(state = AgentWidgetLogic.addChecklistItem(target, latest.state, text))
+                    }
                 }
             }
+            if (updated == null || changed) return tr("Changed — tap again")
             if (!added) {
                 return trf("Checklist is full (%s items max). Clear completed items first.", AgentWidgetParse.MAX_CHECKLIST_ITEMS)
             }
             AgentWidgetProvider.refreshRecord(this, cur.record.id)
-            if (updated != null && !targetChecklist.syncPrompt.isNullOrBlank()) {
-                AgentWidgetJobService.runStateSync(this, updated, targetChecklist.id, "Added item: $text")
+            val synced = targetChecklist
+            if (synced != null && !synced.syncPrompt.isNullOrBlank()) {
+                AgentWidgetJobService.runStateSync(this, updated, synced.id, "Added item: $text")
             }
             return null
         }
+        val record = AgentWidgetStore.get(this, cur.record.id)?.takeIf { it.nonce == cur.record.nonce }
+            ?: return tr("Changed — tap again")
+        val block = record.spec.findBlock(cur.blockId) ?: return tr("Changed — tap again")
         val currentKey = AgentWidgetJobService.inputPromptPair(block)?.let { AgentWidgetLogic.actionKey(it.first, it.second) }
         if (cur.actionKey == null || currentKey != cur.actionKey) {
             return tr("Changed — tap again")
@@ -218,6 +246,16 @@ class AgentWidgetInputActivity : ComponentActivity() {
         const val EXTRA_INPUT_MODE = "app.conduit.android.extra.AGENT_WIDGET_INPUT_MODE"
         const val MODE_CHECKLIST_ADD = "checklist_add"
         const val MODE_PROMPT = "prompt"
+
+        internal fun resolveChecklistTarget(
+            spec: app.conduit.android.data.AgentWidgetSpec,
+            block: AgentWidgetBlock,
+            mode: String,
+        ): AgentWidgetBlock.Checklist? = when {
+            mode == MODE_CHECKLIST_ADD && block is AgentWidgetBlock.Checklist -> block
+            block is AgentWidgetBlock.Input && block.targetBlock != null -> spec.findBlock(block.targetBlock) as? AgentWidgetBlock.Checklist
+            else -> null
+        }
 
         fun launch(context: Context, widgetId: String, blockId: String, mode: String) {
             runCatching {

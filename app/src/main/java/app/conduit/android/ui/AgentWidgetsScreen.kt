@@ -114,7 +114,7 @@ private fun WidgetManagerCard(record: AgentWidgetRecord, today: String, onOpenWi
                         style = AccentButtonStyle.TONAL,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            AgentWidgetJobService.refreshNow(context, record.id)
+                            AgentWidgetJobService.refreshNow(context, record.id, record.nonce)
                             Toast.makeText(context, tr("Refreshing…"), Toast.LENGTH_SHORT).show()
                         },
                     )

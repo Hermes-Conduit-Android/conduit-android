@@ -321,10 +321,12 @@ additional call toward the daily cap). Per-block bindings
 also support `prompt`, `url` (with optional `json_path` and `format`, fetched
 without dashboard credentials or redirects, first 64 KB only, deduplicated
 per refresh), `json`, `cron`, `pulse`, and `local`. Templates `{{state}}`
-(live JSON of on-device checklists, counters, toggles, and `vars`),
+(live JSON of on-device checklists, counters, toggles, and `vars`, sent only
+when a prompt opts in with `{{state}}`),
 `{{input}}`, `{{change}}`, `{{date}}`, and `{{time}}` are interpolated
 automatically. Widget refresh and action prompts reuse one dedicated Hermes
-session (rotating every 12 turns) to avoid cluttering your chat list, while
+session when idle (rotating every 12 turns, or opening a fresh session when
+another widget call is already running) to avoid cluttering your chat list, while
 **Tell the agent what to change** runs in a separate session.
 
 **Management & guardrails:** Track and edit every active (deployed) and
@@ -341,10 +343,11 @@ before sending; local scripts, `canvas`, `html`, `url`/`json`/`cron`/`pulse`/
 access via CSP; `prompt` buttons with `confirm` require a second
 confirmation tap within 15 s on the home screen, `input_prompt` buttons
 with `confirm` require confirmation in the quick-input sheet, and toggles
-with `confirm` require a second confirmation tap within 15 s on both the
+with `confirm` require a second confirmation tap within 15 s for
+prompt-backed directions (`on_prompt`/`off_prompt`) on both the
 home screen and the detail preview; widgets only talk to
 the dashboard they were saved on; App Lock
-stops active tickers and hides everything the agent wrote, title included,
+stops active tickers, closes open quick-input/HTML overlays, and hides everything the agent wrote, title included,
 until unlocked. Only placed widgets refresh in the background, each on its
 own `refresh_minutes`. The generic **Agent widget** entry in the launcher's
 widget picker binds to the pending or newest unplaced widget.

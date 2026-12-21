@@ -619,4 +619,109 @@ class AgentWidgetProviderTest {
         assertEquals("…", untouched.values["restart"])
         assertEquals(2_000L, untouched.running["restart"])
     }
+
+    @Test
+    fun preflightRejectionPreservesActiveInFlightJobToken() {
+        val activeState = app.conduit.android.data.AgentWidgetState(
+            values = mapOf("restart" to "…"),
+            running = mapOf("restart" to 10_000L),
+        )
+        // While job 1 is active, a rejected second tap must not overwrite status or drop job 1's token.
+        val duringFlight = AgentWidgetJobService.applyPreflightStatus(activeState, "restart", "Daily limit reached", now = 15_000L)
+        assertEquals("…", duringFlight.values["restart"])
+        assertEquals(10_000L, duringFlight.running["restart"])
+
+        // When no job is active (or a crashed token is stale), preflight rejection surfaces the error.
+        val whenIdle = AgentWidgetJobService.applyPreflightStatus(app.conduit.android.data.AgentWidgetState(), "restart", "Daily limit reached", now = 15_000L)
+        assertEquals("Daily limit reached", whenIdle.values["restart"])
+        assertNull(whenIdle.running["restart"])
+
+        val whenStale = AgentWidgetJobService.applyPreflightStatus(
+            activeState, "restart", "Daily limit reached", now = 10_000L + AgentWidgetLogic.ACTION_STALE_MS + 1L,
+        )
+        assertEquals("Daily limit reached", whenStale.values["restart"])
+        assertNull(whenStale.running["restart"])
+    }
+
+    @Test
+    fun manualRefreshSelectionRequiresMatchingNonce() {
+        val old = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.delete(context, old.id)
+        val replacement = AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Replacement"), "dash", "ada")
+        assertEquals(old.id, replacement.id)
+        assertTrue(old.nonce != replacement.nonce)
+
+        val selectedOld = AgentWidgetRefresh.selectRecordsForRefresh(listOf(replacement), old.id, old.nonce)
+        assertTrue(selectedOld.isEmpty())
+        val selectedCurrent = AgentWidgetRefresh.selectRecordsForRefresh(listOf(replacement), replacement.id, replacement.nonce)
+        assertEquals(listOf(replacement.id), selectedCurrent.map { it.id })
+    }
+
+    @Test
+    fun htmlBridgeRevokesAccessWhenActionChangesOrIsRemoved() {
+        val htmlSpec = AgentWidgetParse.parse(
+            """{
+              "id": "game",
+              "title": "Game",
+              "vars": {"score": 1},
+              "blocks": [
+                {"type": "button", "id": "play", "label": "Play", "action": {"kind": "html", "title": "V1", "html": "<canvas></canvas>"}}
+              ]
+            }""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, htmlSpec, "dash", "ada")
+        val act1 = (htmlSpec.findBlock("play") as app.conduit.android.data.AgentWidgetBlock.Button).action as AgentWidgetAction.Html
+        val key1 = AgentWidgetWebActivity.htmlActionKey("play", act1)
+
+        assertNotNull(AgentWidgetWebActivity.canAccessHtmlBridge(context, record.id, record.nonce, "play", key1))
+        assertTrue(AgentWidgetWebActivity.writeBridgeVar(context, record.id, record.nonce, "play", key1, "score", "9"))
+        assertEquals("9", AgentWidgetStore.get(context, record.id)!!.state.vars["score"].toString())
+
+        // In-place edit replaces the HTML action while keeping the same record nonce: old bridge loses access.
+        val edited = AgentWidgetParse.parse(
+            """{
+              "id": "game",
+              "title": "Game",
+              "vars": {"score": 1},
+              "blocks": [
+                {"type": "button", "id": "play", "label": "Play", "action": {"kind": "html", "title": "V2", "html": "<div>new</div>"}}
+              ]
+            }""",
+        )!!
+        AgentWidgetStore.updateSpec(context, record.id, edited)
+        assertNull(AgentWidgetWebActivity.canAccessHtmlBridge(context, record.id, record.nonce, "play", key1))
+        assertFalse(AgentWidgetWebActivity.writeBridgeVar(context, record.id, record.nonce, "play", key1, "score", "99"))
+        assertEquals("9", AgentWidgetStore.get(context, record.id)!!.state.vars["score"].toString())
+    }
+
+    @Test
+    fun checklistTargetKeyDetectsChecklistReplacementOrSyncPromptChange() {
+        val a = app.conduit.android.data.AgentWidgetBlock.Checklist("todo", "Groceries", emptyList(), true, null, "Sync A")
+        val b = a.copy(syncPrompt = "Sync B")
+        val c = a.copy(label = "Work")
+        assertTrue(AgentWidgetLogic.checklistTargetKey(a) != AgentWidgetLogic.checklistTargetKey(b))
+        assertTrue(AgentWidgetLogic.checklistTargetKey(a) != AgentWidgetLogic.checklistTargetKey(c))
+    }
+
+    @Test
+    fun promptAdmissionAndReusedSessionReplyAttributionValidateTurnOwnership() {
+        val rejected = kotlinx.serialization.json.buildJsonObject { put("status", kotlinx.serialization.json.JsonPrimitive("rejected")) }
+        val queued = kotlinx.serialization.json.buildJsonObject { put("status", kotlinx.serialization.json.JsonPrimitive("queued")) }
+        val accepted = kotlinx.serialization.json.buildJsonObject { put("status", kotlinx.serialization.json.JsonPrimitive("accepted")) }
+        assertFalse(AgentWidgetPrompt.isAcceptedSubmission(rejected, speaksSessionAuthority = false))
+        assertFalse(AgentWidgetPrompt.isAcceptedSubmission(queued, speaksSessionAuthority = false))
+        assertTrue(AgentWidgetPrompt.isAcceptedSubmission(queued, speaksSessionAuthority = true))
+        assertTrue(AgentWidgetPrompt.isAcceptedSubmission(accepted, speaksSessionAuthority = false))
+
+        val turns = listOf(
+            AgentWidgetPrompt.AssistantTurn("m1", "Old reply", "Prompt A"),
+            AgentWidgetPrompt.AssistantTurn("m2", "Foreign reply", "Other prompt"),
+        )
+        assertNull(AgentWidgetPrompt.matchingReply(turns, reused = true, baseCount = 1, baseLastKey = "m1" to "Old reply", sentPrompt = "My prompt"))
+        val ownTurns = listOf(
+            AgentWidgetPrompt.AssistantTurn("m1", "Old reply", "Prompt A"),
+            AgentWidgetPrompt.AssistantTurn("m2", "My reply", "My prompt"),
+        )
+        assertEquals("My reply", AgentWidgetPrompt.matchingReply(ownTurns, reused = true, baseCount = 1, baseLastKey = "m1" to "Old reply", sentPrompt = "My prompt"))
+    }
 }

@@ -138,7 +138,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                     recordKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
                     if (saved.appWidgetId != null) {
                         AgentWidgetProvider.refreshRecord(context, saved.id)
-                        AgentWidgetJobService.refreshNow(context, saved.id)
+                        AgentWidgetJobService.refreshNow(context, saved.id, saved.nonce)
                         return@WidgetCardButton
                     }
                     pinRequested = AgentWidgetProvider.requestPin(context, saved)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +35,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetScriptCodec
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
@@ -57,7 +60,15 @@ import kotlinx.serialization.json.JsonPrimitive
  * synced to the widget's persisted local `vars`.
  */
 class AgentWidgetWebActivity : ComponentActivity() {
-    private data class Target(val widgetId: String, val nonce: String, val title: String, val wrappedHtml: String, val seq: Int)
+    private data class Target(
+        val widgetId: String,
+        val nonce: String,
+        val blockId: String,
+        val actionKey: String,
+        val title: String,
+        val wrappedHtml: String,
+        val seq: Int,
+    )
 
     private var target by mutableStateOf<Target?>(null)
     private var launchSeq = 0
@@ -69,6 +80,9 @@ class AgentWidgetWebActivity : ComponentActivity() {
 
         setContent {
             ConduitTheme {
+                LaunchedEffect(Unit) {
+                    (application as? ConduitApp)?.appLock?.locked?.collect { if (it) finish() }
+                }
                 val cur = target ?: return@ConduitTheme
                 Column(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).systemBarsPadding().padding(12.dp),
@@ -81,13 +95,18 @@ class AgentWidgetWebActivity : ComponentActivity() {
                     key(cur.seq) {
                         AndroidView(
                             modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)),
-                            factory = { ctx -> createSandboxedWebView(ctx, cur.widgetId, cur.nonce, cur.wrappedHtml).also { webView = it } },
+                            factory = { ctx -> createSandboxedWebView(ctx, cur.widgetId, cur.nonce, cur.blockId, cur.actionKey, cur.wrappedHtml).also { webView = it } },
                             onRelease = { view -> destroyWebView(view) },
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (AgentWidgetProvider.isLocked(this)) finish()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -110,7 +129,10 @@ class AgentWidgetWebActivity : ComponentActivity() {
             finish()
             return false
         }
-        target = Target(record.id, record.nonce, action.title ?: record.spec.title, wrapSandboxedHtml(action.html), ++launchSeq)
+        target = Target(
+            record.id, record.nonce, blockId, htmlActionKey(blockId, action),
+            action.title ?: record.spec.title, wrapSandboxedHtml(action.html), ++launchSeq,
+        )
         return true
     }
 
@@ -125,7 +147,9 @@ class AgentWidgetWebActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createSandboxedWebView(context: Context, widgetId: String, nonce: String, html: String): WebView = WebView(context).apply {
+    private fun createSandboxedWebView(
+        context: Context, widgetId: String, nonce: String, blockId: String, actionKey: String, html: String,
+    ): WebView = WebView(context).apply {
         setBackgroundColor(AndroidColor.TRANSPARENT)
         settings.apply {
             javaScriptEnabled = true; javaScriptCanOpenWindowsAutomatically = false; domStorageEnabled = false
@@ -138,26 +162,27 @@ class AgentWidgetWebActivity : ComponentActivity() {
                 if (request.url?.scheme?.lowercase() in setOf("about", "data")) null
                 else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
-        addJavascriptInterface(WidgetBridge(widgetId, nonce), "ConduitWidget")
+        addJavascriptInterface(WidgetBridge(widgetId, nonce, blockId, actionKey), "ConduitWidget")
         loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null)
     }
 
-    private inner class WidgetBridge(private val widgetId: String, private val nonce: String) {
+    private inner class WidgetBridge(
+        private val widgetId: String,
+        private val nonce: String,
+        private val blockId: String,
+        private val actionKey: String,
+    ) {
         @JavascriptInterface
         fun getVars(): String {
-            val rec = AgentWidgetStore.get(this@AgentWidgetWebActivity, widgetId)?.takeIf { it.nonce == nonce } ?: return "{}"
+            val rec = canAccessHtmlBridge(this@AgentWidgetWebActivity, widgetId, nonce, blockId, actionKey) ?: return "{}"
             return AgentWidgetScriptCodec.encodeVars(AgentWidgetLogic.resolvedVars(rec.spec, rec.state)).toString()
         }
 
         @JavascriptInterface
         fun setVar(key: String, jsonValue: String) {
-            if (!AgentWidgetParse.isSafeId(key) || jsonValue.length > 2048) return
-            val parsed = runCatching { Json.parseToJsonElement(jsonValue) }.getOrElse { JsonPrimitive(jsonValue) }
-            val updated = AgentWidgetStore.updateState(this@AgentWidgetWebActivity, widgetId, nonce) { st ->
-                if (key !in st.vars && st.vars.size >= app.conduit.android.data.AgentWidgetEngine.MAX_VARS) st
-                else st.copy(vars = st.vars + (key to parsed))
+            if (writeBridgeVar(this@AgentWidgetWebActivity, widgetId, nonce, blockId, actionKey, key, jsonValue)) {
+                AgentWidgetProvider.refreshRecord(this@AgentWidgetWebActivity, widgetId)
             }
-            if (updated != null) AgentWidgetProvider.refreshRecord(this@AgentWidgetWebActivity, widgetId)
         }
 
         @JavascriptInterface
@@ -167,6 +192,38 @@ class AgentWidgetWebActivity : ComponentActivity() {
     companion object {
         private const val CSP =
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; object-src 'none';"
+
+        internal fun htmlActionKey(blockId: String, action: AgentWidgetAction.Html): String =
+            AgentWidgetLogic.actionKey("$blockId\u0000${action.html}", action.title)
+
+        internal fun canAccessHtmlBridge(
+            context: Context, widgetId: String, nonce: String, blockId: String, actionKey: String,
+        ): AgentWidgetRecord? {
+            if (AgentWidgetProvider.isLocked(context)) return null
+            val rec = AgentWidgetStore.get(context, widgetId)?.takeIf { it.nonce == nonce } ?: return null
+            val act = (rec.spec.findBlock(blockId) as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.Html ?: return null
+            return rec.takeIf { htmlActionKey(blockId, act) == actionKey }
+        }
+
+        internal fun writeBridgeVar(
+            context: Context, widgetId: String, nonce: String, blockId: String, actionKey: String, key: String, jsonValue: String,
+        ): Boolean {
+            if (!AgentWidgetParse.isSafeId(key) || jsonValue.length > 2048) return false
+            if (AgentWidgetProvider.isLocked(context)) return false
+            val parsed = runCatching { Json.parseToJsonElement(jsonValue) }.getOrElse { JsonPrimitive(jsonValue) }
+            var mutated = false
+            AgentWidgetStore.update(context, widgetId, nonce) { rec ->
+                val act = (rec.spec.findBlock(blockId) as? AgentWidgetBlock.Button)?.action as? AgentWidgetAction.Html
+                if (act == null || htmlActionKey(blockId, act) != actionKey) return@update rec
+                val st = rec.state
+                if (key !in st.vars && st.vars.size >= app.conduit.android.data.AgentWidgetEngine.MAX_VARS) rec
+                else {
+                    mutated = true
+                    rec.copy(state = st.copy(vars = st.vars + (key to parsed)))
+                }
+            }
+            return mutated
+        }
 
         private fun skipPreamble(s: String, start: Int): Int {
             var i = start

@@ -762,17 +762,18 @@ object AgentWidgetLogic {
 
     fun renderPrompt(
         template: String, spec: AgentWidgetSpec, state: AgentWidgetState,
-        input: String? = null, change: String? = null, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+        input: String? = null, change: String? = null, stateOverride: String? = null,
+        now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
     ): String {
         val dt = Instant.ofEpochMilli(now).atZone(zone)
-        val stateJson = stateSummaryJson(spec, state)
         var out = template
-            .replace("{{state}}", stateJson)
             .replace("{{date}}", dt.toLocalDate().toString())
             .replace("{{time}}", DateTimeFormatter.ofPattern("HH:mm", Locale.US).format(dt))
+        if ("{{state}}" in template) {
+            out = out.replace("{{state}}", stateOverride ?: stateSummaryJson(spec, state))
+        }
         if (input != null) out = out.replace("{{input}}", input)
         if (change != null) out = out.replace("{{change}}", change)
-        if (stateJson != "{}" && "{{state}}" !in template) out += "\n\nCurrent on-device widget state: $stateJson"
         if (input != null && "{{input}}" !in template) out += "\nUser input: $input"
         if (change != null && "{{change}}" !in template) out += "\nUser change: $change"
         return out
@@ -977,6 +978,9 @@ object AgentWidgetLogic {
         java.security.MessageDigest.getInstance("SHA-256")
             .digest((prompt + "\u0000" + confirm.orEmpty()).toByteArray(Charsets.UTF_8))
             .take(8).joinToString("") { "%02x".format(it) }
+
+    fun checklistTargetKey(block: AgentWidgetBlock.Checklist): String =
+        actionKey("${block.id}\u0000${block.label.orEmpty()}", block.syncPrompt)
 
     fun asItems(text: String): List<String> = text.lines()
         .map { it.trim().replace(BULLET, "").trim() }

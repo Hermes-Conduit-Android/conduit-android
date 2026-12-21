@@ -16,6 +16,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.Call
 import okhttp3.Callback
@@ -50,6 +52,36 @@ object AgentWidgetPrompt {
     private const val REPLY_TIMEOUT_MS = 90_000L
     private const val POLL_MS = 1_500L
     private const val MAX_REPLY_CHARS = 500
+    private val busySessions = ConcurrentHashMap.newKeySet<String>()
+
+    internal data class AssistantTurn(val id: String, val text: String, val promptText: String?)
+
+    internal fun isAcceptedSubmission(result: JsonObject?, speaksSessionAuthority: Boolean): Boolean {
+        if (result == null) return true
+        if ((result["accepted"] as? JsonPrimitive)?.booleanOrNull == false) return false
+        val status = (result["status"] as? JsonPrimitive)?.contentOrNull?.lowercase()
+        if (status in setOf("rejected", "refused", "error", "failed", "steered", "redirected")) return false
+        return PromptSubmissionOutcome.fromGatewayResult(result, speaksSessionAuthority, isRunning = false) ==
+            PromptSubmissionOutcome.Accepted
+    }
+
+    internal fun matchingReply(
+        replies: List<AssistantTurn>,
+        reused: Boolean,
+        baseCount: Int,
+        baseLastKey: Pair<String, String>?,
+        sentPrompt: String,
+    ): String? {
+        val latest = replies.lastOrNull() ?: return null
+        val isNew = !reused || replies.size > baseCount || (latest.id to latest.text) != baseLastKey
+        if (!isNew) return null
+        if (reused && latest.promptText != null) {
+            val expected = sentPrompt.replace("\r\n", "\n").trim()
+            val actual = latest.promptText.replace("\r\n", "\n").trim()
+            if (actual != expected) return null
+        }
+        return latest.text
+    }
 
     suspend fun run(
         app: ConduitApp, prompt: String, profile: String, title: String, dashboardId: String, stillOwned: () -> Boolean,
@@ -89,52 +121,59 @@ object AgentWidgetPrompt {
         val gen = connection.openSocketGeneration(baseUrl) ?: return null
         fun bound() = stillOwned() && connection.openSocketGeneration(baseUrl) == gen
 
-        var live: String? = null
-        var stored: String? = null
-        var reused = false
-        var baseCount = 0
-        var baseLastKey: Pair<String, String>? = null
-        if (!reuseSessionId.isNullOrBlank()) {
-            val resumed = rpcOrNull { connection.resume(reuseSessionId, scope, expectedGeneration = gen) }
-            val resumedLive = resumed?.ids?.live?.takeIf { !resumed.running && it.isNotBlank() }
-            if (resumedLive != null) {
-                val resumedStored = resumed.ids.stored.ifBlank { resumedLive }
-                val existing = assistantReplies(connection, resumedStored, profile, baseUrl)
-                if (existing != null) {
-                    live = resumedLive
-                    stored = resumedStored
-                    reused = true
-                    baseCount = existing.size
-                    baseLastKey = existing.lastOrNull()
+        val reservedReuse = reuseSessionId?.takeIf { it.isNotBlank() && busySessions.add(it) }
+        try {
+            var live: String? = null
+            var stored: String? = null
+            var reused = false
+            var baseCount = 0
+            var baseLastKey: Pair<String, String>? = null
+            if (reservedReuse != null) {
+                val resumed = rpcOrNull { connection.resume(reservedReuse, scope, expectedGeneration = gen) }
+                val resumedLive = resumed?.ids?.live?.takeIf { !resumed.running && it.isNotBlank() }
+                if (resumedLive != null) {
+                    val resumedStored = resumed.ids.stored.ifBlank { resumedLive }
+                    val existing = assistantReplies(connection, resumedStored, profile, baseUrl)
+                    if (existing != null) {
+                        live = resumedLive
+                        stored = resumedStored
+                        reused = true
+                        baseCount = existing.size
+                        baseLastKey = existing.lastOrNull()?.let { it.id to it.text }
+                    }
                 }
             }
-        }
-        if (!bound()) return null
-        if (live == null) {
-            val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
-            live = ids.live?.ifBlank { null } ?: return null
-            stored = ids.stored.ifBlank { live }
             if (!bound()) return null
-            rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
-        }
-        if (!bound()) return null
-        if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
-        val storedId = stored ?: live
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            delay(POLL_MS)
-            if (!bound()) return null
-            val replies = assistantReplies(connection, storedId, profile, baseUrl) ?: continue
-            if (!bound()) return null
-            val latest = replies.lastOrNull()
-            if (latest != null && (!reused || replies.size > baseCount || latest != baseLastKey)) {
-                return WidgetPromptResult(latest.second, storedId, reused)
+            if (live == null) {
+                val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
+                live = ids.live?.ifBlank { null } ?: return null
+                stored = ids.stored.ifBlank { live }
+                if (!bound()) return null
+                rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
             }
+            if (!bound()) return null
+            val accepted = rpcOrNull {
+                val submitRes = connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen)
+                isAcceptedSubmission(submitRes, connection.speaksSessionAuthority)
+            } ?: false
+            if (!accepted) return null
+            val storedId = stored ?: live
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                delay(POLL_MS)
+                if (!bound()) return null
+                val replies = assistantReplies(connection, storedId, profile, baseUrl) ?: continue
+                if (!bound()) return null
+                val reply = matchingReply(replies, reused, baseCount, baseLastKey, prompt)
+                if (reply != null) return WidgetPromptResult(reply, storedId, reused)
+            }
+            return null
+        } finally {
+            reservedReuse?.let { busySessions.remove(it) }
         }
-        return null
     }
 
-    private suspend fun assistantReplies(connection: Connection, sessionId: String, profile: String, dashboardScope: String): List<Pair<String, String>>? {
+    private suspend fun assistantReplies(connection: Connection, sessionId: String, profile: String, dashboardScope: String): List<AssistantTurn>? {
         val response = rpcOrNull {
             connection.sessionMessages(
                 sessionId, profile,
@@ -143,7 +182,20 @@ object AgentWidgetPrompt {
             )
         } ?: return null
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        return Parse.transcript(rows).filter { it.role == Role.Assistant && it.text.trim().isNotEmpty() }.map { it.id to it.text.trim() }
+        val out = mutableListOf<AssistantTurn>()
+        var lastUser: String? = null
+        for (m in Parse.transcript(rows)) {
+            when (m.role) {
+                Role.User -> if (m.displayKind != "steer" && m.displayKind != "content_refused") {
+                    lastUser = m.text.trim().takeIf { it.isNotEmpty() }
+                }
+                Role.Assistant -> m.text.trim().takeIf { it.isNotEmpty() }?.let { txt ->
+                    out += AssistantTurn(m.id, txt, lastUser)
+                }
+                else -> Unit
+            }
+        }
+        return out
     }
 }
 
@@ -168,12 +220,10 @@ object AgentWidgetRefresh {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).callTimeout(URL_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
-    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
+    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null, nonce: String? = null) {
         try {
             val now = System.currentTimeMillis()
-            val records = AgentWidgetStore.all(context).filter {
-                if (widgetId != null) it.id == widgetId else it.appWidgetId != null && AgentWidgetLogic.isDue(it.spec, it.state, now)
-            }
+            val records = selectRecordsForRefresh(AgentWidgetStore.all(context), widgetId, nonce, now)
             for (record in records) {
                 if (!owned(app, record)) continue
                 val result = resolve(context, app, record)
@@ -187,6 +237,16 @@ object AgentWidgetRefresh {
         } finally {
             if (widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)
         }
+    }
+
+    internal fun selectRecordsForRefresh(
+        records: List<AgentWidgetRecord>,
+        widgetId: String?,
+        nonce: String?,
+        now: Long = System.currentTimeMillis(),
+    ): List<AgentWidgetRecord> = records.filter {
+        if (widgetId != null) it.id == widgetId && (nonce == null || it.nonce == nonce)
+        else it.appWidgetId != null && AgentWidgetLogic.isDue(it.spec, it.state, now)
     }
 
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =

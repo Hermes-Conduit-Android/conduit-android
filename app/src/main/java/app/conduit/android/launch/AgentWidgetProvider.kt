@@ -74,7 +74,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         AgentWidgetStore.bind(context, appWidgetId, widgetId, nonce)
         refreshAll(context)
         AgentWidgetJobService.schedulePeriodic(context)
-        AgentWidgetJobService.refreshNow(context, widgetId)
+        AgentWidgetJobService.refreshNow(context, widgetId, nonce)
     }
 
     private fun handleTap(context: Context, intent: Intent) {
@@ -96,7 +96,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
         when (tap) {
             TAP_TITLE -> openWidgetPage(context, widgetId)
-            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId)
+            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, record.id, record.nonce)
             TAP_CANVAS -> (record.spec.findBlock(blockId) as? AgentWidgetBlock.CanvasBlock)?.onTap?.let {
                 dispatchLocalEvent(context, record, it)
             }
@@ -125,7 +125,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             TAP_BUTTON -> {
                 val block = record.spec.findBlock(blockId) as? AgentWidgetBlock.Button ?: return
                 when (val action = block.action) {
-                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId)
+                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, record.id, record.nonce)
                     is AgentWidgetAction.Open -> runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }

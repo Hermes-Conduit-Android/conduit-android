@@ -246,7 +246,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             AgentWidgetTicker.stop(current.id)
                             AgentWidgetStore.updateSpec(context, current.id, next)
                             AgentWidgetProvider.refreshRecord(context, current.id)
-                            AgentWidgetJobService.refreshNow(context, current.id)
+                            AgentWidgetJobService.refreshNow(context, current.id, current.nonce)
                             changeText = ""; status = tr("Updated.")
                         }
                         proposed = null
@@ -281,7 +281,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                     } else {
                         refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
                         refreshAsked = System.currentTimeMillis()
-                        AgentWidgetJobService.refreshNow(context, current.id)
+                        AgentWidgetJobService.refreshNow(context, current.id, current.nonce)
                         status = tr("Refreshing…")
                     }
                 },

@@ -73,7 +73,7 @@ object AgentWidgetGuidance {
               • input: {type:"input", id, placeholder, prompt?, target_block?} | divider | spacer{height} | row{blocks[2..4]}
             - Local scripts (events, on_tick, event buttons; <1ms on-device, 0 network, vars persist): ops set/set_at/push/shift/pop/if(when,then,else)/repeat(count,var,ops)/emit(event)/start_tick/stop_tick. tap_grid passes tap_x, tap_y, tap_index. Exprs: + - * / % == != < <= > >= && || ! ?: arr[i] and min/max/abs/floor/ceil/round/clamp/rand/randint/sin/cos/sqrt/len/str/num/int/pad/join.
             - Games & 60fps: set show_header:false & show_footer:false so taps play instead of opening settings (edited in Settings > Agent widgets). Optional kind:"html" button launches a 60fps offline HTML5 Canvas overlay with window.ConduitWidget.getVars()/setVar(k,json)/close() synced back to widget vars.
-            - Bindings: prompt, url(url,json_path?,format?), json(path,format?), cron(job), pulse, local. Templates {{state}}, {{input}}, {{change}}, {{date}}, {{time}} interpolate automatically.
+            - Bindings: prompt, url(url,json_path?,format?), json(path,format?), cron(job), pulse, local. Templates {{input}}, {{change}}, {{date}}, {{time}} interpolate automatically; include {{state}} whenever a prompt needs on-device checklists/counters/toggles/vars.
             """.trimIndent(),
         )
         if (existingWidgets.isNotEmpty()) {

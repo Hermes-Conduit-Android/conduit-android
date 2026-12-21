@@ -763,6 +763,31 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun renderPromptKeepsOnDeviceStateOptInAndSupportsStateOverride() {
+        val spec = AgentWidgetParse.parse(
+            """{
+              "title": "Shared",
+              "vars": {"secret": "private"},
+              "blocks": [
+                {"type": "checklist", "id": "todo", "items": [{"id": "a", "text": "Doctor visit", "done": false}]},
+                {"type": "counter", "id": "cups", "label": "Coffee", "step": 1, "value": 3}
+              ]
+            }""",
+        )!!
+        val state = AgentWidgetState()
+        val plain = AgentWidgetLogic.renderPrompt("Restart web app", spec, state)
+        assertEquals("Restart web app", plain)
+        assertFalse(plain.contains("Doctor visit"))
+        assertFalse(plain.contains("private"))
+
+        val injected = AgentWidgetLogic.renderPrompt("Say: {{input}}", spec, state, input = "{{state}}")
+        assertEquals("Say: {{state}}", injected)
+
+        val optedIn = AgentWidgetLogic.renderPrompt("Sync {{change}} with {{state}}", spec, state, change = "Checked: a", stateOverride = "{\"todo\":[]}")
+        assertEquals("Sync Checked: a with {\"todo\":[]}", optedIn)
+    }
+
+    @Test
     fun sandboxedHtmlWrapperIgnoresDocumentTagsInsideJavaScriptStrings() {
         val scriptWithHead = "<script>const label = '<head>'; const root = '<html>';</script>"
         val wrapped = app.conduit.android.launch.AgentWidgetWebActivity.wrapSandboxedHtml(scriptWithHead)
