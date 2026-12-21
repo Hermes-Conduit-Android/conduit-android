@@ -60,6 +60,12 @@ class ReadAloudController(
     /** Another voice holds the audio (a voice call, dictation): reading yields. */
     var microphoneIsHeld: () -> Boolean = { false }
 
+    /** Pauses wake listening before requesting speech; invokes its callback once any stop-chime tail ends. */
+    var pauseWake: (onReady: () -> Unit) -> Unit = { it() }
+
+    /** Releases the wake-listening pause once reading stops, finishes, or fails. */
+    var resumeWake: () -> Unit = {}
+
     fun isActive(messageId: String): Boolean = when (val s = state) {
         is State.Preparing -> s.messageId == messageId
         is State.Playing -> s.messageId == messageId
@@ -87,7 +93,7 @@ class ReadAloudController(
         }
         if (autoId != null && autoId != messageId) {
             autoStoppedId = autoId
-            autoId = null; autoForwarded = ""; autoDone = false
+            clearAuto()
         }
         if (retryHermes) backend()?.resetSpeechFallback()
         start(messageId, readable)
@@ -109,7 +115,7 @@ class ReadAloudController(
         if (autoStoppedId == messageId) return
         if (autoId != null && autoId != messageId) {
             if (state is State.Preparing || state is State.Playing) return
-            autoId = null; autoForwarded = ""; autoDone = false
+            clearAuto()
         }
         val readable = SpokenText.dropMediaTags(content)
         if (autoId == null) {
@@ -126,21 +132,19 @@ class ReadAloudController(
             start(messageId, content, finish = false)
             return
         }
-        activeStream?.let { stream ->
-            if (content.startsWith(autoForwarded)) {
-                val delta = content.substring(autoForwarded.length)
-                if (delta.isNotEmpty()) {
-                    autoForwarded = content
-                    stream.append(delta)
-                }
-            } else if (autoForwarded.isEmpty() && content.isNotEmpty()) {
+        if (content.startsWith(autoForwarded)) {
+            val delta = content.substring(autoForwarded.length)
+            if (delta.isNotEmpty()) {
                 autoForwarded = content
-                stream.append(content)
+                activeStream?.append(delta)
             }
-            if (complete && !autoDone) {
-                autoDone = true
-                stream.finish()
-            }
+        } else if (autoForwarded.isEmpty() && content.isNotEmpty()) {
+            autoForwarded = content
+            activeStream?.append(content)
+        }
+        if (complete && !autoDone) {
+            autoDone = true
+            activeStream?.finish()
         }
     }
 
@@ -164,67 +168,81 @@ class ReadAloudController(
     /** Stops an unfinished automatic reading only if [messageId] still owns it. */
     fun cancelAutoRead(messageId: String) {
         if (autoId != messageId) return
-        autoId = null; autoForwarded = ""; autoDone = false
-        activeStream = null
+        clearAuto()
         activeSerial++
         speaker.stop()
-        if (nowReading?.messageId == messageId) {
+        finishReading(if (nowReading?.messageId == messageId) State.Idle else null)
+    }
+
+    private fun clearAuto() {
+        autoId = null; autoForwarded = ""; autoDone = false
+    }
+
+    private fun finishReading(nextState: State? = null) {
+        activeStream = null
+        if (nextState != null) {
             nowReading = null
             isPaused = false
-            state = State.Idle
+            state = nextState
         }
+        resumeWake()
     }
 
     private fun start(messageId: String, content: String, finish: Boolean = true) {
         speaker.stop()
+        activeStream = null
         isPaused = false
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
         state = State.Preparing(messageId)
         nowReading = NowReading(messageId, SpokenText.title(content))
         val serial = ++activeSerial
+        pauseWake { beginPlayback(serial, messageId, content, finish) }
+    }
+
+    private fun beginPlayback(serial: Long, messageId: String, content: String, finish: Boolean) {
+        if (activeSerial != serial) return
+        val id = nowReading?.messageId ?: messageId
+        val isAuto = autoId == id
+        if (microphoneIsHeld()) {
+            if (isAuto) clearAuto()
+            finishReading(
+                if (isAuto) State.Idle
+                else State.Failed(id, tr("Dictation or a call is using the microphone. Read Aloud will work once it ends.")),
+            )
+            return
+        }
+        val initialText = if (isAuto) autoForwarded else content
+        val shouldFinish = if (isAuto) autoDone else finish
         val stream = speaker.beginStream(
             output = prefs.speechOutput,
             rate = speed.rate,
             onStart = {
-                if (activeSerial == serial && state is State.Preparing) {
-                    val id = nowReading?.messageId ?: messageId
-                    state = State.Playing(id)
-                }
+                if (activeSerial == serial && state is State.Preparing) state = State.Playing(nowReading?.messageId ?: messageId)
             },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
-                if (activeSerial == serial) {
-                    val id = nowReading?.messageId ?: messageId
-                    activeStream = null
-                    if (autoId == id) {
-                        if (outcome is ReplySpeaker.Outcome.Failed) autoStoppedId = id
-                        autoId = null; autoForwarded = ""; autoDone = false
-                    }
-                    nowReading = null
-                    isPaused = false
-                    state = when (outcome) {
-                        is ReplySpeaker.Outcome.Failed -> State.Failed(id, outcome.message)
-                        else -> State.Idle
-                    }
+                if (activeSerial != serial) return@beginStream
+                val endId = nowReading?.messageId ?: messageId
+                if (autoId == endId) {
+                    if (outcome is ReplySpeaker.Outcome.Failed) autoStoppedId = endId
+                    clearAuto()
                 }
+                finishReading(if (outcome is ReplySpeaker.Outcome.Failed) State.Failed(endId, outcome.message) else State.Idle)
             },
         )
-        activeStream = stream
-        stream.append(content)
-        if (finish) stream.finish()
+        if (activeSerial == serial && nowReading != null) {
+            activeStream = stream
+            stream.append(initialText)
+            if (shouldFinish) stream.finish()
+        }
     }
 
     fun stop() {
         if (autoId != null) autoStoppedId = autoId
-        autoId = null; autoForwarded = ""; autoDone = false
-        activeStream = null
+        clearAuto()
         activeSerial++
         speaker.stop()
-        if (nowReading != null) {
-            nowReading = null
-            isPaused = false
-            state = State.Idle
-        }
+        finishReading(if (nowReading != null) State.Idle else null)
     }
 
     fun togglePause() {
@@ -239,7 +257,12 @@ class ReadAloudController(
         speaker.setRate(value.rate)
     }
 
-    fun release() = speaker.shutdown()
+    fun release() {
+        clearAuto()
+        activeSerial++
+        finishReading()
+        speaker.shutdown()
+    }
 }
 
 /** What a reply's speaker button shows for this controller's state. */

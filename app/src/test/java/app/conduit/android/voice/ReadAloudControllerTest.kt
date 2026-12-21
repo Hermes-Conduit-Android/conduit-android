@@ -4,6 +4,7 @@ import android.app.Application
 import app.conduit.android.data.VoiceBackend
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -239,6 +240,58 @@ class ReadAloudControllerTest {
             ShadowLooper.idleMainLooper()
             assertEquals(2, resets)
             assertEquals(listOf("First reply.", "Auto reply.", "Retry reply."), appended)
+        } finally {
+            gate.complete(true)
+            controller.release()
+        }
+    }
+
+    @Test fun `read aloud pauses wake before requesting speech and buffers auto read during wait`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val events = mutableListOf<String>()
+        var pendingReady: (() -> Unit)? = null
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = controller(app, appended, finishes, onFinish = { gate.await() })
+        controller.pauseWake = { onReady ->
+            events += "pause"
+            pendingReady = onReady
+        }
+        controller.resumeWake = { events += "resume" }
+        try {
+            // Auto-read chunks and completion arriving while waiting for wake stop chime are preserved.
+            controller.readReplyUpdate("m1", "Hello", complete = false)
+            controller.readReplyUpdate("m1", "Hello world", complete = true)
+            assertEquals(emptyList<String>(), appended)
+            assertEquals(listOf("pause"), events)
+
+            val ready1 = checkNotNull(pendingReady)
+            pendingReady = null
+            ready1()
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello world"), appended)
+            assertEquals(1, finishes.size)
+
+            gate.complete(true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("pause", "resume"), events)
+
+            // Superseded pending start ignores stale callback; mic held during wait yields and resumes wake.
+            controller.toggle("m2", "Second")
+            val staleReady = checkNotNull(pendingReady)
+            controller.toggle("m3", "Third")
+            val thirdReady = checkNotNull(pendingReady)
+            staleReady()
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello world"), appended)
+
+            controller.microphoneIsHeld = { true }
+            thirdReady()
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Hello world"), appended)
+            assertEquals("resume", events.last())
+            assertTrue(controller.state is ReadAloudController.State.Failed)
         } finally {
             gate.complete(true)
             controller.release()

@@ -388,7 +388,9 @@ phone (`ConduitApp`).
   Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
   foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`
   on Android 10+ so wake yields when another app takes focus in split-screen/multi-window (falling back to pause/resume on
-  API 26–28). It defers arming and yields while `AudioManager.AudioPlaybackCallback` / `activePlaybackConfigurations` reports
+  API 26–28). It also pauses for `ReadAloudController` before speech is requested, waits out any pending stop-chime mute tail
+  before starting playback, and resumes when reading stops, finishes, or fails (leaving existing user mutes untouched via
+  `SpeechCueGate`). It defers arming and yields while `AudioManager.AudioPlaybackCallback` / `activePlaybackConfigurations` reports
   active `USAGE_MEDIA` or `USAGE_GAME` playback (re-arming when playback stops, matching iOS's default policy without
   registering the callback off screen or while ineligible). While Conduit remains the focused foreground window (e.g.
   Bluetooth/hardware media controls or pulling down the notification shade without pausing the activity), Android provides
