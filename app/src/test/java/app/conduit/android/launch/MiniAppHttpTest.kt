@@ -154,6 +154,25 @@ class MiniAppHttpTest {
         assertTrue(asked.isEmpty())
     }
 
+    @Test
+    fun appLockTurnedOnDuringAnAskRetiresTheCopy() {
+        // The route admitted the ask, then App Lock was turned on while the agent was answering.
+        val routes = MiniAppRoutes(
+            port = port,
+            lookup = { id -> saved?.takeIf { it.id == id } },
+            fallbackColor = { 0xFF336699.toInt() },
+            icon = { _, size, maskable -> "png:$size:$maskable".toByteArray() },
+            insideOnly = { insideOnly },
+            ask = { _, prompt -> insideOnly = true; true to "reply to $prompt" },
+        )
+        server.stop()
+        server = MiniAppHttp(port, routes::handle)
+        assertTrue(server.start())
+        val api = ask("hello")
+        assertEquals(423, api.status)
+        assertEquals("false", Json.parseToJsonElement(api.body).jsonObject["ok"]!!.jsonPrimitive.content)
+    }
+
     @Test(timeout = 25_000)
     fun aTricklingClientIsCutOffAtTheRequestDeadline() {
         Socket("127.0.0.1", port).use { s ->

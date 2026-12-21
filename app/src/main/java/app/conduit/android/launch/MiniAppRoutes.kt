@@ -88,6 +88,8 @@ class MiniAppRoutes(
             .getOrNull()?.get("prompt")?.let { (it as? JsonPrimitive)?.contentOrNull }
             ?: return answer(400, false, tr("Nothing to send"))
         val (ok, text) = ask(record, prompt)
+        // App Lock may have been turned on while the ask waited: retire the copy instead of answering.
+        if (insideOnly(record)) return retired(request)
         return answer(200, ok, text)
     }
 

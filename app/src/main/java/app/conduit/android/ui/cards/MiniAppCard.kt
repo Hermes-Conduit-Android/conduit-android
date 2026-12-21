@@ -124,8 +124,12 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
                 ) {
                     val record = save() ?: return@MiniAppButton
                     note = when {
-                        changed -> tr("Saved. Its icon and any installed copy open this version (an installed copy updates the next time it opens while Conduit is running).")
                         lockGuarded -> pinShortcut(record)
+                        saved != null && saved.instance != record.instance ->
+                            if (MiniAppServer.openInBrowser(context, record))
+                                tr("Saved. The old installation is retired; Chrome opens the new version to install again.")
+                            else tr("Saved. The old installation is retired; install this version again.")
+                        changed -> tr("Saved. Its icon and any installed copy open this version (an installed copy updates the next time it opens while Conduit is running).")
                         MiniAppServer.openInBrowser(context, record) ->
                             tr("Chrome opens the app. Tap Install app in Chrome's menu (⋮) to add it to your home screen and app drawer.")
                         else -> tr("Couldn't start Conduit's app server. Add a shortcut instead.")
