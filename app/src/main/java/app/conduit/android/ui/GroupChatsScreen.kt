@@ -1377,6 +1377,7 @@ private fun RoomMessage(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 selectable = false,
                                 messageKey = "$roomKey:${row.key}",
+                                allowMiniApps = true,
                             )
                         }
                     }

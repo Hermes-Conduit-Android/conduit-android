@@ -2,6 +2,9 @@ package app.conduit.android.data
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,13 +12,18 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * On-device storage for mini apps: one JSON file per app under
  * `files/mini-apps/`, since a page can be far bigger than a preference.
+ * Every write is atomic and reports whether it committed; a failed write
+ * leaves the last committed record in place.
  */
 object MiniAppStore {
     private const val DIR = "mini-apps"
 
+    /** How many derived ids [idFor] tries before giving up on a contested id. */
+    private const val MAX_ID_HOPS = 4
+
     private val _revision = MutableStateFlow(0L)
 
-    /** Bumps on every change, so chat cards can re-read. */
+    /** Bumps on every change, so chat cards, Settings and running apps can re-read. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
     @Synchronized
@@ -26,21 +34,27 @@ object MiniAppStore {
     }
 
     /**
-     * The id [spec] is stored under on [dashboardId]: its own id, unless
-     * another dashboard already owns that id, in which case one derived from
-     * both, so the same page on this dashboard always finds the same app.
+     * The id [spec] is stored under on [dashboardId], or null if none is
+     * usable. Candidates are the page's own id, then ids derived from it for
+     * this dashboard ([MiniAppParse.scopedId], chained). The first candidate
+     * this dashboard already owns wins, so a copy is found again even after
+     * the original id is freed; otherwise the first free one. A candidate
+     * owned by another dashboard is never returned, whether its id came from a
+     * page or was derived.
      */
     @Synchronized
-    fun idFor(context: Context, spec: MiniAppSpec, dashboardId: String): String {
-        val owner = get(context, spec.id) ?: return spec.id
-        return if (owner.dashboardId.equals(dashboardId, ignoreCase = true)) spec.id
-        else MiniAppParse.scopedId(spec.id, dashboardId)
+    fun idFor(context: Context, spec: MiniAppSpec, dashboardId: String): String? {
+        val candidates = generateSequence(spec.id) { MiniAppParse.scopedId(it, dashboardId) }.take(MAX_ID_HOPS).toList()
+        val records = candidates.map { get(context, it) }
+        candidates.indices.firstOrNull { i -> records[i]?.let { it.dashboardId.equals(dashboardId, ignoreCase = true) } == true }
+            ?.let { return candidates[it] }
+        return candidates.indices.firstOrNull { records[it] == null }?.let { candidates[it] }
     }
 
     /**
-     * Saves [spec] as a new app, or as an update to the app its id names when
-     * that app was saved on the same dashboard. A spec naming another
-     * dashboard's app is stored under [idFor] instead of taking it over.
+     * Saves [spec] as a new app, or as an update to this dashboard's app with
+     * the same id ([idFor]); another dashboard's app is never touched. Null
+     * when no id is usable or the write failed.
      */
     @Synchronized
     fun createOrUpdate(
@@ -49,13 +63,16 @@ object MiniAppStore {
         dashboardId: String,
         profile: String,
         now: Long = System.currentTimeMillis(),
-    ): MiniAppRecord {
-        val id = idFor(context, spec, dashboardId)
+    ): MiniAppRecord? {
+        val id = idFor(context, spec, dashboardId) ?: return null
         val existing = get(context, id)
+        if (existing != null && !existing.dashboardId.equals(dashboardId, ignoreCase = true)) return null
         val record = existing?.copy(spec = spec.copy(id = id), profile = profile.ifBlank { "default" })
-            ?: MiniAppRecord(id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" }, createdAt = now)
-        write(context, record)
-        return record
+            ?: MiniAppRecord(
+                id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" },
+                createdAt = now, instance = MiniAppParse.newInstance(),
+            )
+        return record.takeIf { write(context, it) }
     }
 
     /** Every saved app, newest first. */
@@ -66,38 +83,55 @@ object MiniAppStore {
         return ids.mapNotNull { get(context, it) }.sortedByDescending { it.createdAt }
     }
 
-    /** Counts one agent call against today's cap before it is sent. False at the cap. */
+    /**
+     * Counts one agent call against today's cap before it is sent. True only
+     * when the app is still [instance] (not removed or replaced since the page
+     * loaded), it's under the cap, and the new count was written.
+     */
     @Synchronized
-    fun reserveCall(context: Context, id: String, today: String = AgentWidgetLogic.today()): Boolean {
-        val record = get(context, id) ?: return false
+    fun reserveCall(context: Context, id: String, instance: String, today: String = AgentWidgetLogic.today()): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
         if (!MiniAppLogic.canCall(record, today)) return false
-        write(context, MiniAppLogic.recordCall(record, today))
-        return true
+        return write(context, MiniAppLogic.recordCall(record, today))
     }
 
-    /** Records which Hermes chat answered the app's last call. */
+    /** Records which Hermes chat answered the app's last call, if the app is still [instance]. */
     @Synchronized
-    fun noteSession(context: Context, id: String, sessionId: String, reused: Boolean) {
-        val record = get(context, id) ?: return
+    fun noteSession(context: Context, id: String, instance: String, sessionId: String, reused: Boolean) {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return
         write(context, MiniAppLogic.noteSession(record, sessionId, reused))
     }
 
+    /** Deletes the app's record. True when it's gone (or was already). */
     @Synchronized
-    fun delete(context: Context, id: String) {
-        if (MiniAppParse.isSafeId(id) && file(context, id).delete()) _revision.value++
+    fun delete(context: Context, id: String): Boolean {
+        if (!MiniAppParse.isSafeId(id)) return false
+        val file = file(context, id)
+        if (!file.exists()) return true
+        val gone = file.delete()
+        if (gone) _revision.value++
+        return gone
     }
 
-    private fun write(context: Context, record: MiniAppRecord) {
+    /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
+    private fun write(context: Context, record: MiniAppRecord): Boolean {
         val target = file(context, record.id)
-        target.parentFile?.mkdirs()
-        // Write beside the file, then swap, so a crash mid-write can't leave half a page.
         val temp = File(target.parentFile, "${record.id}.tmp")
-        temp.writeText(MiniAppCodec.encode(record))
-        if (!temp.renameTo(target)) {
-            target.delete()
-            temp.renameTo(target)
+        val committed = try {
+            target.parentFile?.mkdirs()
+            temp.writeText(MiniAppCodec.encode(record))
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
-        _revision.value++
+        if (!committed) temp.delete()
+        if (committed) _revision.value++
+        return committed
     }
 
     private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")

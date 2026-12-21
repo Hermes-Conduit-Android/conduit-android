@@ -47,6 +47,12 @@ class MiniAppTest {
         assertTrue(spec.id.startsWith("app-"))
     }
 
+    @Test(timeout = 5_000)
+    fun aHugeAttributeRunParsesInLinearTime() {
+        val page = "<meta " + "a".repeat(190_000) + "><title>x</title>"
+        assertEquals("x", MiniAppParse.parse(page)!!.title)
+    }
+
     @Test
     fun rejectsTextThatIsNotAPage() {
         assertNull(MiniAppParse.parse(""))
@@ -78,7 +84,12 @@ class MiniAppTest {
         assertFalse(MiniAppParse.isSafeId("a_b"))
         assertFalse(MiniAppParse.isSafeId("-a"))
         assertFalse(MiniAppParse.isSafeId("a".repeat(MiniAppParse.MAX_ID + 1)))
-        assertEquals("https://pomodoro.mini-app.invalid", MiniAppParse.origin("pomodoro"))
+        assertEquals("https://pomodoro.mini-app.invalid", MiniAppParse.origin("pomodoro", ""))
+        assertEquals("https://pomodoro-ab12cd34.mini-app.invalid", MiniAppParse.origin("pomodoro", "ab12cd34"))
+        val inst = MiniAppParse.newInstance()
+        assertEquals(8, inst.length)
+        assertTrue(inst.all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue(("a".repeat(MiniAppParse.MAX_ID) + "-" + inst).length <= 63)
     }
 
     @Test
@@ -133,7 +144,7 @@ class MiniAppTest {
         val spec = MiniAppParse.parse(page)!!
         val record = MiniAppRecord(
             spec.id, spec, "dash", "ada", 42L,
-            callsDate = "2026-12-21", callsToday = 3, sessionId = "s1", sessionTurns = 4,
+            callsDate = "2026-12-21", callsToday = 3, sessionId = "s1", sessionTurns = 4, instance = "ab12cd34",
         )
         assertEquals(record, MiniAppCodec.decode(MiniAppCodec.encode(record)))
         assertNull(MiniAppCodec.decode("""{"id":"x","html":"no tags"}"""))

@@ -57,7 +57,8 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
     val revision by MiniAppStore.revision.collectAsState()
     val apps = remember(revision) { MiniAppStore.list(context) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    val today = remember { AgentWidgetLogic.today() }
+    // Read on every redraw, so a screen left open past midnight counts today's calls.
+    val today = AgentWidgetLogic.today()
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
@@ -166,8 +167,14 @@ private fun MiniAppRow(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (confirmRemove) {
-                        MiniAppActivity.remove(context, record.id)
-                        onNotice(trf("Removed %s", record.spec.title) to false)
+                        confirmRemove = false
+                        onNotice(
+                            if (MiniAppActivity.remove(context, record)) {
+                                trf("Removed %s", record.spec.title) to false
+                            } else {
+                                tr("Couldn't remove the app. Try again.") to true
+                            },
+                        )
                     } else {
                         confirmRemove = true
                     }

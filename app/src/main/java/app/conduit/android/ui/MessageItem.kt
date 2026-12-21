@@ -1043,6 +1043,7 @@ private fun AssistantMessage(
                         readVideoBytes = readVideoBytes,
                         downloadVideoFile = downloadVideoFile,
                         messageKey = "$widgetScope:${message.id}:prose",
+                        allowMiniApps = true,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1558,6 +1559,7 @@ private fun AssistantCardBoard(
             readVideoBytes = readVideoBytes,
             downloadVideoFile = downloadVideoFile,
             messageKey = widgetKey,
+            allowMiniApps = true,
         )
         return
     }

@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,6 +44,13 @@ data class MiniAppRecord(
     /** The Hermes chat `hermes.ask` reuses, so calls don't each open a new chat. */
     val sessionId: String = "",
     val sessionTurns: Int = 0,
+    /**
+     * Fixed for the life of one saved app and new each time an app is saved
+     * from scratch (after a removal, too). It's part of the page's web origin,
+     * so a removed app's leftover storage is never seen by a later app with
+     * the same id, and a running page is bound to the instance it loaded.
+     */
+    val instance: String = "",
 )
 
 object MiniAppParse {
@@ -54,7 +62,8 @@ object MiniAppParse {
     private val TAG = Regex("""<[a-zA-Z!]""")
     private val TITLE = Regex("""<title[^>]*>([\s\S]*?)</title>""", RegexOption.IGNORE_CASE)
     private val META = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE)
-    private val ATTR = Regex("""([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+    // The lookbehind lets only the first letter of a run start a name, so a long run costs linear time, not quadratic.
+    private val ATTR = Regex("""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
     private val HEX_COLOR = Regex("""#[0-9a-fA-F]{6}""")
     private val DOCTYPE = Regex("""^\s*<!doctype[^>]*>""", RegexOption.IGNORE_CASE)
 
@@ -90,8 +99,15 @@ object MiniAppParse {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
             .take(6).joinToString("") { "%02x".format(it) }
 
-    /** The page's own origin: its storage is kept apart from every other mini app's. */
-    fun origin(id: String): String = "https://$id.mini-app.invalid"
+    /**
+     * The page's own origin: its storage is kept apart from every other mini
+     * app's, and from earlier apps that had the same id ([MiniAppRecord.instance]).
+     */
+    fun origin(id: String, instance: String): String =
+        if (instance.isEmpty()) "https://$id.mini-app.invalid" else "https://$id-$instance.mini-app.invalid"
+
+    /** A new [MiniAppRecord.instance]: 8 hex digits, so the origin's host label stays under 63 characters. */
+    fun newInstance(): String = UUID.randomUUID().toString().replace("-", "").take(8)
 
     /**
      * The page with the `window.hermes` shim as its very first script: right
@@ -109,11 +125,14 @@ object MiniAppParse {
     /**
      * `hermes.ask(prompt)` resolves with the agent's reply text, or rejects
      * with an Error whose message says why (limit reached, no connection).
+     * It talks to Conduit through a web message listener (`window.<bridgeName>`)
+     * that Android only gives this app's own origin, top frame only. Without
+     * it (an old WebView), `ask` rejects.
      */
     private fun bridgeScript(bridgeName: String): String = """
         (function(){var n=0,w={};var b=window.$bridgeName;
-        window.__conduitDone=function(id,ok,text){var p=w[id];if(!p)return;delete w[id];ok?p[0](text):p[1](new Error(text));};
-        window.hermes=Object.freeze({ask:function(prompt){return new Promise(function(res,rej){var id=String(++n);w[id]=[res,rej];b.ask(id,String(prompt));});}});
+        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.text):p[1](new Error(m.text));};}
+        window.hermes=Object.freeze({ask:function(prompt){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for hermes.ask"));return;}var id=String(++n);w[id]=[res,rej];b.postMessage(JSON.stringify({id:id,prompt:String(prompt)}));});}});
         })();
     """.trimIndent().replace("\n", "")
 
@@ -178,6 +197,7 @@ object MiniAppCodec {
         put("callsToday", record.callsToday)
         put("sessionId", record.sessionId)
         put("sessionTurns", record.sessionTurns)
+        put("instance", record.instance)
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -196,6 +216,7 @@ object MiniAppCodec {
             callsToday = string("callsToday")?.toIntOrNull() ?: 0,
             sessionId = string("sessionId").orEmpty(),
             sessionTurns = string("sessionTurns")?.toIntOrNull() ?: 0,
+            instance = string("instance").orEmpty(),
         )
     }
 }

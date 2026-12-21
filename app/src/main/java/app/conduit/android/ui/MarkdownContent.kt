@@ -93,6 +93,7 @@ import app.conduit.android.ui.render.MermaidSegment
 import app.conduit.android.ui.render.PreviewSegment
 import app.conduit.android.ui.render.WidgetSegment
 import app.conduit.android.ui.render.MiniAppSegment
+import app.conduit.android.data.MiniAppSpec
 import app.conduit.android.ui.cards.MiniAppCard
 import app.conduit.android.ui.cards.AgentWidgetCard
 import app.conduit.android.ui.render.TableAlignment
@@ -254,6 +255,8 @@ fun MarkdownContent(
     selectable: Boolean = true,
     /** The message's id; keys each widget card so a re-created card finds its record. */
     messageKey: String? = null,
+    /** True only for an agent's chat reply: a ```conduit-app fence becomes a card that can save the app. */
+    allowMiniApps: Boolean = false,
 ) {
     val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
@@ -280,6 +283,7 @@ fun MarkdownContent(
                     mentionMembers = mentionMembers,
                     mentionColor = mentionColor,
                     widgetKey = messageKey?.let { "$it:$index" },
+                    allowMiniApps = allowMiniApps,
                 )
             }
         }
@@ -306,6 +310,7 @@ private fun RenderSegment(
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
     widgetKey: String? = null,
+    allowMiniApps: Boolean = false,
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -459,7 +464,26 @@ private fun RenderSegment(
             AgentWidgetCard(seg.spec, cardKey = widgetKey)
         }
         is MiniAppSegment -> {
-            MiniAppCard(seg.spec)
+            // Only an agent's chat reply may offer to save a mini app; anywhere
+            // else (files, release notes, the user's own bubble) the page stays code.
+            if (allowMiniApps) {
+                MiniAppCard(seg.spec)
+            } else {
+                RenderSegment(
+                    seg = TextSegment("```${MiniAppSpec.FENCE_LANGUAGE}\n${seg.spec.html}\n```"),
+                    textColor = textColor,
+                    usesAccentSurface = usesAccentSurface,
+                    readPreview = readPreview,
+                    isComplete = isComplete,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
+                    onOpenPicture = onOpenPicture,
+                    compact = compact,
+                    mentionMembers = mentionMembers,
+                    mentionColor = mentionColor,
+                )
+            }
         }
         is PreviewSegment -> {
             val written = seg.html

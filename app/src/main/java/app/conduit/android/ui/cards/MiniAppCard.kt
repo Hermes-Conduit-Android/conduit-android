@@ -55,7 +55,7 @@ fun MiniAppCard(spec: MiniAppSpec) {
         ?: "default"
     val revision by MiniAppStore.revision.collectAsState()
     val saved = remember(spec, revision, dashboard) {
-        MiniAppStore.get(context, MiniAppStore.idFor(context, spec, dashboard))
+        MiniAppStore.idFor(context, spec, dashboard)?.let { MiniAppStore.get(context, it) }
             ?.takeIf { it.dashboardId.equals(dashboard, ignoreCase = true) }
     }
     // An older card in the chat offers its own version back, so it doesn't say "update".
@@ -69,6 +69,10 @@ fun MiniAppCard(spec: MiniAppSpec) {
             return null
         }
         val record = MiniAppStore.createOrUpdate(context, spec, dashboard, profile)
+        if (record == null) {
+            Toast.makeText(context, tr("Couldn't save the app. Try again."), Toast.LENGTH_LONG).show()
+            return null
+        }
         if (changed) MiniAppActivity.refreshShortcut(context, record)
         return record
     }
@@ -116,8 +120,7 @@ fun MiniAppCard(spec: MiniAppSpec) {
                     color = ConduitColors.TextSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.clickable {
-                        MiniAppActivity.remove(context, saved.id)
-                        note = null
+                        note = if (MiniAppActivity.remove(context, saved)) null else tr("Couldn't remove the app. Try again.")
                     },
                 )
             }

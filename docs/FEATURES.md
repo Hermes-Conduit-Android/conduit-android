@@ -373,10 +373,15 @@ characters.
 
 The page runs its own scripts, can use the internet (fetch, images,
 scripts, the usual browser rules and CORS), and keeps its own
-`localStorage` (each app has its own origin,
-`https://<id>.mini-app.invalid`, so apps can't read each other's data). It
-can't open windows or navigate away; a tapped http/https link opens in the
-browser. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
+`localStorage`. Each saved app gets its own origin,
+`https://<id>-<instance>.mini-app.invalid`, so apps can't read each other's
+data, and an app saved again after a removal never sees the old one's. It
+can't open windows or leave its page: a tapped http/https link opens in the
+browser, and any other top-level navigation (a form POST included) reloads
+the app. `hermes.ask` reaches Conduit through a web message listener that
+Android only exposes to the app's own origin and top frame, so an iframe or
+another page can't call it. Only an agent's chat reply shows the card; the
+same fence in a file preview or the user's own message stays code. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
 run on the dashboard and profile the app was saved on, one at a time, at
 most 30 per app per day, counted before they are sent. Each app keeps one
 Hermes chat (named after the app) and continues it for 12 calls before
@@ -387,8 +392,10 @@ letter or emoji is drawn black or white, whichever reads better on
 `theme-color`. After
 a dashboard switch the app's calls fail until you switch back. The same
 page sent on another dashboard is saved as that dashboard's own copy. With App Lock
-on, the icon opens Conduit's lock screen instead of the app. **Remove app**
-on the card deletes the page, clears its storage and greys out its icon.
+on the dashboard the app was saved on, the icon opens Conduit's lock screen
+instead of the app. Every call is bound to the saved app the page loaded:
+**Remove app** (card or Settings) deletes the page, closes a running copy,
+cuts off its calls, and greys out its icon; a replaced page reloads.
 **Settings > On this device > Mini apps** lists every saved app with
 **Open**, **Add to home screen**, today's agent calls and **Remove app**
 (a second tap within 5 s confirms).

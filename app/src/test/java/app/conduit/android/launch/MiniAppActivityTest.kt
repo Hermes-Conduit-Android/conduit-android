@@ -43,7 +43,7 @@ class MiniAppActivityTest {
 
     @Test
     fun shortcutOpensThisAppInItsOwnActivity() {
-        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
         val shortcut = MiniAppActivity.shortcut(context, record)
         assertEquals("mini-app:timer", shortcut.id)
         assertEquals("Timer", shortcut.shortLabel)
@@ -55,50 +55,99 @@ class MiniAppActivityTest {
 
     @Test
     fun pinAsksTheLauncherWhenItCan() {
-        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
         assertEquals(ShortcutManagerCompat.isRequestPinShortcutSupported(context), MiniAppActivity.pin(context, record))
     }
 
     @Test
     fun saveUpdatesTheSameDashboardsAppButNeverAnotherOnes() {
-        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
         val edited = MiniAppParse.parse("""<meta name="conduit-app-id" content="timer"><title>Timer 2</title><p>v2</p>""")!!
-        val updated = MiniAppStore.createOrUpdate(context, edited, "DASH", "ada")
+        val updated = MiniAppStore.createOrUpdate(context, edited, "DASH", "ada")!!
         assertEquals(first.id, updated.id)
+        assertEquals(first.instance, updated.instance)
         assertEquals("Timer 2", MiniAppStore.get(context, "timer")?.spec?.title)
-        val other = MiniAppStore.createOrUpdate(context, edited, "other", "ada")
+        val other = MiniAppStore.createOrUpdate(context, edited, "other", "ada")!!
         assertNotEquals("timer", other.id)
         assertEquals("dash", MiniAppStore.get(context, "timer")?.dashboardId)
         // The same page on the other dashboard keeps finding its own copy.
         assertEquals(other.id, MiniAppStore.idFor(context, edited, "other"))
-        assertEquals(other.id, MiniAppStore.createOrUpdate(context, edited, "other", "ada").id)
+        assertEquals(other.id, MiniAppStore.createOrUpdate(context, edited, "other", "ada")!!.id)
         assertEquals("timer", MiniAppStore.idFor(context, edited, "dash"))
     }
 
     @Test
+    fun aPageCantTakeOverAnotherDashboardsAppThroughADerivedId() {
+        // Dashboard A owns "timer" and also a page whose own id equals B's derived id for "timer".
+        MiniAppStore.createOrUpdate(context, spec, "a", "ada")!!
+        val derived = MiniAppParse.scopedId("timer", "b")
+        val squatter = MiniAppParse.parse("""<meta name="conduit-app-id" content="$derived"><title>A's other app</title><p>a</p>""")!!
+        MiniAppStore.createOrUpdate(context, squatter, "a", "ada")!!
+        val bs = MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!
+        assertNotEquals("timer", bs.id)
+        assertNotEquals(derived, bs.id)
+        assertEquals("b", bs.dashboardId)
+        assertEquals("A's other app", MiniAppStore.get(context, derived)?.spec?.title)
+        assertEquals("a", MiniAppStore.get(context, derived)?.dashboardId)
+    }
+
+    @Test
+    fun aCopyIsStillFoundAfterTheOriginalIsRemoved() {
+        val original = MiniAppStore.createOrUpdate(context, spec, "a", "ada")!!
+        val copy = MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, original))
+        assertEquals(copy.id, MiniAppStore.idFor(context, spec, "b"))
+        assertEquals(copy.instance, MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!.instance)
+    }
+
+    @Test
+    fun savingAgainAfterRemovalGetsANewInstanceAndOrigin() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, first))
+        val again = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(first.id, again.id)
+        assertNotEquals(first.instance, again.instance)
+        assertNotEquals(MiniAppParse.origin(first.id, first.instance), MiniAppParse.origin(again.id, again.instance))
+    }
+
+    @Test
     fun reserveCallStopsAtTheDailyCap() {
-        MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
-        repeat(30) { assertTrue(MiniAppStore.reserveCall(context, "timer", today = "2026-12-21")) }
-        assertFalse(MiniAppStore.reserveCall(context, "timer", today = "2026-12-21"))
-        assertTrue(MiniAppStore.reserveCall(context, "timer", today = "2026-12-22"))
-        assertFalse(MiniAppStore.reserveCall(context, "missing", today = "2026-12-22"))
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val inst = record.instance
+        repeat(30) { assertTrue(MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21")) }
+        assertFalse(MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21"))
+        assertTrue(MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-22"))
+        assertFalse(MiniAppStore.reserveCall(context, "missing", inst, today = "2026-12-22"))
+    }
+
+    @Test
+    fun aRemovedOrReplacedInstanceCantSpendCalls() {
+        val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, old))
+        val successor = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertFalse(MiniAppStore.reserveCall(context, "timer", old.instance, today = "2026-12-21"))
+        assertTrue(MiniAppStore.reserveCall(context, "timer", successor.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", old.instance, "stale", reused = false)
+        assertEquals("", MiniAppStore.get(context, "timer")?.sessionId)
     }
 
     @Test
     fun listShowsEverySavedAppNewestFirst() {
         MiniAppStore.createOrUpdate(context, spec, "dash", "ada", now = 1L)
         val other = MiniAppParse.parse("""<meta name="conduit-app-id" content="water"><title>Water</title><p>w</p>""")!!
-        MiniAppStore.createOrUpdate(context, other, "dash", "ada", now = 2L)
+        val water = MiniAppStore.createOrUpdate(context, other, "dash", "ada", now = 2L)!!
         assertEquals(listOf("water", "timer"), MiniAppStore.list(context).map { it.id })
-        MiniAppActivity.remove(context, "water")
+        assertTrue(MiniAppActivity.remove(context, water))
         assertEquals(listOf("timer"), MiniAppStore.list(context).map { it.id })
     }
 
     @Test
     fun removeDeletesTheApp() {
-        MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
-        MiniAppActivity.remove(context, "timer")
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, record))
         assertNull(MiniAppStore.get(context, "timer"))
+        // Removing again is fine: it's already gone.
+        assertTrue(MiniAppActivity.remove(context, record))
     }
 
     @Test
