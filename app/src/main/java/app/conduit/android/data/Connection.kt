@@ -2393,7 +2393,8 @@ class Connection(
         query: List<Pair<String, String>> = emptyList(),
         body: JsonObject? = null,
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
-            path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX),
+            path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
+            path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
     ): JsonObject = restClient().json(
         method,
         path,
