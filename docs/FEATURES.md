@@ -359,20 +359,22 @@ screen in its own task, so it shows in Recents under its own name.
 
 The page's own tags describe it: `<title>` (up to 40 characters),
 `conduit-app-id` (lowercase letters, digits and `-`; send the same id again
-to update the app, and the card shows **Update app**), `conduit-app-icon`
+to update the app, and the card shows **Use this version**), `conduit-app-icon`
 (an emoji or up to 4 characters drawn on the icon; the title's first letter
 otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
 without an id gets one from its content. Pages are capped at 200,000
 characters.
 
-The page runs its own scripts and keeps its own `localStorage` (each app has
-its own origin, `https://<id>.mini-app.invalid`), but it can't load anything
-from the network, open windows or navigate; a tapped http/https link opens
-in the browser. Its one way out is `hermes.ask(prompt)`, which returns a
-promise of the agent's reply. Each call is a one-shot session on the
+The page runs its own scripts, can use the internet (fetch, images,
+scripts, the usual browser rules and CORS), and keeps its own
+`localStorage` (each app has its own origin,
+`https://<id>.mini-app.invalid`, so apps can't read each other's data). It
+can't open windows or navigate away; a tapped http/https link opens in the
+browser. `hermes.ask(prompt)` returns a promise of the agent's reply. Each call is a one-shot session on the
 dashboard and profile the app was saved on (the same route widget prompts
 use), at most 30 calls per app per day, counted before they are sent. After
-a dashboard switch the app's calls fail until you switch back. With App Lock
+a dashboard switch the app's calls fail until you switch back. The same
+page sent on another dashboard is saved as that dashboard's own copy. With App Lock
 on, the icon opens Conduit's lock screen instead of the app. **Remove app**
 on the card deletes the page, clears its storage and greys out its icon.
 

@@ -69,6 +69,10 @@ class MiniAppActivityTest {
         val other = MiniAppStore.createOrUpdate(context, edited, "other", "ada")
         assertNotEquals("timer", other.id)
         assertEquals("dash", MiniAppStore.get(context, "timer")?.dashboardId)
+        // The same page on the other dashboard keeps finding its own copy.
+        assertEquals(other.id, MiniAppStore.idFor(context, edited, "other"))
+        assertEquals(other.id, MiniAppStore.createOrUpdate(context, edited, "other", "ada").id)
+        assertEquals("timer", MiniAppStore.idFor(context, edited, "dash"))
     }
 
     @Test

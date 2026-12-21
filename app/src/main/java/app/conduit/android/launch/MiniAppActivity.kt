@@ -21,6 +21,8 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.conduit.android.ConduitApp
@@ -45,11 +47,11 @@ import org.json.JSONObject
  * One mini app, full screen (`conduit://mini-app/<id>`). Each app opens in its
  * own task, so it sits in Recents under its own name like an installed app.
  *
- * The page runs its own scripts and keeps its own storage (its origin is
- * unique to the app), but can't load anything from the network, open
- * windows or navigate: a tapped link opens in the browser. Its one way out
- * is `hermes.ask(prompt)`, a one-shot prompt to the agent on the dashboard
- * and profile it was saved on, counted against a daily cap.
+ * The page runs its own scripts, can use the internet, and keeps its own
+ * storage (its origin is unique to the app). It can't open windows or
+ * navigate away: a tapped link opens in the browser. `hermes.ask(prompt)`
+ * sends a one-shot prompt to the agent on the dashboard and profile it was
+ * saved on, counted against a daily cap.
  */
 class MiniAppActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -84,6 +86,17 @@ class MiniAppActivity : Activity() {
         })
     }
 
+    /**
+     * The icon or card opened this app again while its task was alive
+     * (`documentLaunchMode="intoExisting"`): reload, since the page may have
+     * been updated or removed meanwhile.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         webView?.apply {
@@ -98,7 +111,6 @@ class MiniAppActivity : Activity() {
     private fun buildWebView(record: MiniAppRecord) = WebView(this).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.blockNetworkLoads = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.javaScriptCanOpenWindowsAutomatically = false
@@ -159,7 +171,7 @@ class MiniAppActivity : Activity() {
         private const val SHORTCUT_PREFIX = "mini-app:"
         private const val ICON_PX = 216
 
-        fun link(id: String): Uri = Uri.parse("conduit://$HOST/$id")
+        fun link(id: String): Uri = "conduit://$HOST/$id".toUri()
 
         /** The app id in a `conduit://mini-app/<id>` link; null for anything else. */
         fun parseLink(uri: Uri?): String? {
@@ -209,7 +221,7 @@ class MiniAppActivity : Activity() {
          * sized to stay inside the launcher's mask (the middle two thirds).
          */
         fun icon(record: MiniAppRecord): Bitmap {
-            val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(ICON_PX, ICON_PX)
             val canvas = Canvas(bitmap)
             canvas.drawColor(iconColor(record))
             val glyph = record.spec.icon ?: record.spec.title.trim().take(1).uppercase()

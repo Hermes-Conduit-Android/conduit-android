@@ -43,7 +43,7 @@ import app.conduit.android.ui.theme.ConduitColors
  * The chat card for a mini app the agent wrote in a ```conduit-app fence:
  * its icon and what it may do, with **Open** and **Add to home screen**
  * (Android's pin-shortcut flow). Either one saves the app on the phone first;
- * a page that changes a saved app's id shows **Update app** instead.
+ * a page that changes a saved app shows **Use this version** instead.
  */
 @Composable
 fun MiniAppCard(spec: MiniAppSpec) {
@@ -54,10 +54,12 @@ fun MiniAppCard(spec: MiniAppSpec) {
         ?: app?.credentialStore?.load()?.profile
         ?: "default"
     val revision by MiniAppStore.revision.collectAsState()
-    val saved = remember(spec.id, revision, dashboard) {
-        MiniAppStore.get(context, spec.id)?.takeIf { it.dashboardId.equals(dashboard, ignoreCase = true) }
+    val saved = remember(spec, revision, dashboard) {
+        MiniAppStore.get(context, MiniAppStore.idFor(context, spec, dashboard))
+            ?.takeIf { it.dashboardId.equals(dashboard, ignoreCase = true) }
     }
-    val changed = saved != null && saved.spec != spec
+    // An older card in the chat offers its own version back, so it doesn't say "update".
+    val changed = saved != null && saved.spec.html != spec.html
     var note by remember(spec) { mutableStateOf<String?>(null) }
     val preview = remember(spec) { MiniAppActivity.icon(MiniAppRecord(spec.id, spec, "", "", 0L)).asImageBitmap() }
 
@@ -84,20 +86,20 @@ fun MiniAppCard(spec: MiniAppSpec) {
             }
             Text(text = tr("What this app can do:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in listOf(
-                tr("Runs on this phone and can't load anything from the internet"),
+                tr("Runs on this phone and can use the internet"),
                 trf("Ask %s for answers, up to %s times a day", profile, MiniAppLogic.DAILY_CALL_CAP),
             )) {
                 Text(text = "• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MiniAppButton(
-                    label = if (changed) tr("Update app") else tr("Add to home screen"),
+                    label = if (changed) tr("Use this version") else tr("Add to home screen"),
                     primary = true,
                     modifier = Modifier.weight(1f),
                 ) {
                     val record = save() ?: return@MiniAppButton
                     note = when {
-                        changed -> tr("Updated. The icon on your home screen opens the new version.")
+                        changed -> tr("Saved. The icon on your home screen opens this version.")
                         MiniAppActivity.pin(context, record) -> tr("Finish placing it on your home screen.")
                         else -> tr("Your launcher can't add icons. Open the app from this card instead.")
                     }
@@ -105,6 +107,7 @@ fun MiniAppCard(spec: MiniAppSpec) {
                 Spacer(Modifier.width(8.dp))
                 MiniAppButton(label = tr("Open"), primary = false, modifier = Modifier.weight(1f)) {
                     save()?.let { MiniAppActivity.open(context, it.id) }
+                    note = null
                 }
             }
             if (saved != null) {

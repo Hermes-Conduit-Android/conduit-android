@@ -64,6 +64,14 @@ class MiniAppTest {
     }
 
     @Test
+    fun scopedIdsAreStableSafeAndPerDashboard() {
+        val a = MiniAppParse.scopedId("timer", "dash-a")
+        assertEquals(a, MiniAppParse.scopedId("timer", "dash-a"))
+        assertNotEquals(a, MiniAppParse.scopedId("timer", "dash-b"))
+        assertTrue(MiniAppParse.isSafeId(a))
+    }
+
+    @Test
     fun idsAreHostnameLabels() {
         assertTrue(MiniAppParse.isSafeId("pomodoro-2"))
         assertFalse(MiniAppParse.isSafeId("Pomodoro"))

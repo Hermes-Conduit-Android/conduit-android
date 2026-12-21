@@ -26,9 +26,21 @@ object MiniAppStore {
     }
 
     /**
+     * The id [spec] is stored under on [dashboardId]: its own id, unless
+     * another dashboard already owns that id, in which case one derived from
+     * both, so the same page on this dashboard always finds the same app.
+     */
+    @Synchronized
+    fun idFor(context: Context, spec: MiniAppSpec, dashboardId: String): String {
+        val owner = get(context, spec.id) ?: return spec.id
+        return if (owner.dashboardId.equals(dashboardId, ignoreCase = true)) spec.id
+        else MiniAppParse.scopedId(spec.id, dashboardId)
+    }
+
+    /**
      * Saves [spec] as a new app, or as an update to the app its id names when
      * that app was saved on the same dashboard. A spec naming another
-     * dashboard's app becomes a new app instead of taking it over.
+     * dashboard's app is stored under [idFor] instead of taking it over.
      */
     @Synchronized
     fun createOrUpdate(
@@ -38,13 +50,10 @@ object MiniAppStore {
         profile: String,
         now: Long = System.currentTimeMillis(),
     ): MiniAppRecord {
-        val existing = get(context, spec.id)
-        val record = if (existing != null && existing.dashboardId.equals(dashboardId, ignoreCase = true)) {
-            existing.copy(spec = spec, profile = profile.ifBlank { "default" })
-        } else {
-            val id = if (existing == null) spec.id else MiniAppParse.newId()
-            MiniAppRecord(id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" }, createdAt = now)
-        }
+        val id = idFor(context, spec, dashboardId)
+        val existing = get(context, id)
+        val record = existing?.copy(spec = spec.copy(id = id), profile = profile.ifBlank { "default" })
+            ?: MiniAppRecord(id, spec.copy(id = id), dashboardId, profile.ifBlank { "default" }, createdAt = now)
         write(context, record)
         return record
     }

@@ -2,7 +2,6 @@ package app.conduit.android.data
 
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,10 +79,13 @@ object MiniAppParse {
         id.length in 1..MAX_ID && id.first().isLetterOrDigit() && id.last().isLetterOrDigit() &&
             id.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
 
-    fun newId(): String = UUID.randomUUID().toString()
+    /** The id for [id] on a dashboard where another dashboard already owns [id]. */
+    fun scopedId(id: String, dashboardId: String): String = "app-" + hash("$dashboardId\n$id")
 
-    private fun contentId(page: String): String =
-        "app-" + MessageDigest.getInstance("SHA-256").digest(page.toByteArray(Charsets.UTF_8))
+    private fun contentId(page: String): String = "app-" + hash(page)
+
+    private fun hash(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
             .take(6).joinToString("") { "%02x".format(it) }
 
     /** The page's own origin: its storage is kept apart from every other mini app's. */
