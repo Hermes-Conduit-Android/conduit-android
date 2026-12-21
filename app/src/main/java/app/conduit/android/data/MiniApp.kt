@@ -106,8 +106,12 @@ object MiniAppParse {
     fun origin(id: String, instance: String): String =
         if (instance.isEmpty()) "https://$id.mini-app.invalid" else "https://$id-$instance.mini-app.invalid"
 
-    /** A new [MiniAppRecord.instance]: 8 hex digits, so the origin's host label stays under 63 characters. */
-    fun newInstance(): String = UUID.randomUUID().toString().replace("-", "").take(8)
+    /**
+     * A new [MiniAppRecord.instance]: 16 hex digits (64 random bits), so a new
+     * app never lands on an earlier app's origin by chance; with a 40-character
+     * id the host label stays at 57 of DNS's 63 characters.
+     */
+    fun newInstance(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 
     /**
      * The page with the `window.hermes` shim as its very first script: right
@@ -115,11 +119,24 @@ object MiniAppParse {
      * start. It never searches the page for a tag, so text like `'<head>'`
      * inside the page's own scripts can't move it; a script before `<html>`
      * still runs first, in the document's head.
+     *
+     * A `form-action 'none'` policy comes first, so a form can never submit
+     * and navigate the viewer away (JavaScript `onsubmit` handlers still
+     * run). That holds however early a response arrives, unlike checks in
+     * `onPageStarted`.
      */
-    fun withBridge(html: String, bridgeName: String): String {
-        val script = "<script>${bridgeScript(bridgeName)}</script>"
-        DOCTYPE.find(html)?.let { return html.substring(0, it.range.last + 1) + script + html.substring(it.range.last + 1) }
-        return script + html
+    fun withBridge(html: String, bridgeName: String): String = withHead(html, NO_FORMS + "<script>${bridgeScript(bridgeName)}</script>")
+
+    const val NO_FORMS = """<meta http-equiv="Content-Security-Policy" content="form-action 'none'">"""
+
+    /**
+     * The page with [head] placed first: right after a leading doctype, else
+     * at the very start. The parser puts elements before `<html>` into the
+     * document's head, ahead of the page's own head content.
+     */
+    fun withHead(html: String, head: String): String {
+        DOCTYPE.find(html)?.let { return html.substring(0, it.range.last + 1) + head + html.substring(it.range.last + 1) }
+        return head + html
     }
 
     /**

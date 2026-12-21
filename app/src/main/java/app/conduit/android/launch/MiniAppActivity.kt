@@ -15,7 +15,6 @@ import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -236,8 +235,11 @@ class MiniAppActivity : Activity() {
         if (!allowed()) return false to tr("Sign in to the dashboard this app was saved on")
         val text = prompt.trim().take(AgentWidgetParse.MAX_PROMPT)
         if (text.isEmpty()) return false to tr("Nothing to send")
-        if (!withContext(Dispatchers.IO) { MiniAppStore.reserveCall(this@MiniAppActivity, record.id, record.instance) }) {
-            return false to tr("Daily limit reached")
+        when (withContext(Dispatchers.IO) { MiniAppStore.reserveCall(this@MiniAppActivity, record.id, record.instance) }) {
+            MiniAppStore.Reservation.RESERVED -> Unit
+            MiniAppStore.Reservation.DAILY_LIMIT -> return false to tr("Daily limit reached")
+            MiniAppStore.Reservation.GONE -> return false to tr("This app was removed")
+            MiniAppStore.Reservation.NOT_SAVED -> return false to tr("Couldn't save the app's usage. Try again.")
         }
         val reply = MiniAppPrompt.ask(app, record, text) { allowed() }
             ?: return false to tr("The agent didn't answer in time")
@@ -294,21 +296,13 @@ class MiniAppActivity : Activity() {
         }
 
         /**
-         * Deletes the app. False when its record couldn't be deleted (nothing
-         * else is touched then, so Remove can be tried again). Once it's gone,
-         * a running copy closes itself, the home-screen icon is greyed out, and
-         * the page's storage is dropped where WebView allows; `localStorage`
-         * can't be cleared from outside the page, but its origin belongs to
-         * this instance only, so no later app ever sees it.
+         * Deletes the app ([MiniAppCleanup.remove]). False when nothing
+         * changed, so Remove can be tried again. Once it's gone, a running
+         * copy closes itself, and its icon and web storage are cleared in the
+         * background, retried at the next start until they succeed.
          */
-        fun remove(context: Context, record: MiniAppRecord): Boolean {
-            if (!MiniAppStore.delete(context, record.id)) return false
-            runCatching {
-                ShortcutManagerCompat.disableShortcuts(context, listOf(SHORTCUT_PREFIX + record.id), tr("This app was removed"))
-            }
-            runCatching { WebStorage.getInstance().deleteOrigin(MiniAppParse.origin(record.id, record.instance)) }
-            return true
-        }
+        fun remove(context: Context, record: MiniAppRecord): Boolean =
+            MiniAppCleanup.remove(context, record.id, record.instance)
 
         fun iconColor(record: MiniAppRecord): Int = record.spec.color ?: ConduitColors.Accent.toArgb()
 

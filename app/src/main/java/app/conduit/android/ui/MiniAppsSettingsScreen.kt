@@ -57,8 +57,14 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
     val revision by MiniAppStore.revision.collectAsState()
     val apps = remember(revision) { MiniAppStore.list(context) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    // Read on every redraw, so a screen left open past midnight counts today's calls.
-    val today = AgentWidgetLogic.today()
+    // Re-read every minute, so a screen left open past midnight shows the new day's count.
+    var today by remember { mutableStateOf(AgentWidgetLogic.today()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TODAY_POLL_MS)
+            today = AgentWidgetLogic.today()
+        }
+    }
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
@@ -183,3 +189,5 @@ private fun MiniAppRow(
         }
     }
 }
+
+private const val TODAY_POLL_MS = 60_000L

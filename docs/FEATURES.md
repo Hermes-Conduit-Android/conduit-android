@@ -377,8 +377,8 @@ scripts, the usual browser rules and CORS), and keeps its own
 `https://<id>-<instance>.mini-app.invalid`, so apps can't read each other's
 data, and an app saved again after a removal never sees the old one's. It
 can't open windows or leave its page: a tapped http/https link opens in the
-browser, and any other top-level navigation (a form POST included) reloads
-the app. `hermes.ask` reaches Conduit through a web message listener that
+browser, forms can't submit (a `form-action 'none'` policy; `onsubmit`
+handlers still run), and any other top-level navigation reloads the app. `hermes.ask` reaches Conduit through a web message listener that
 Android only exposes to the app's own origin and top frame, so an iframe or
 another page can't call it. Only an agent's chat reply shows the card; the
 same fence in a file preview or the user's own message stays code. `hermes.ask(prompt)` returns a promise of the agent's reply. Calls
@@ -395,7 +395,10 @@ page sent on another dashboard is saved as that dashboard's own copy. With App L
 on the dashboard the app was saved on, the icon opens Conduit's lock screen
 instead of the app. Every call is bound to the saved app the page loaded:
 **Remove app** (card or Settings) deletes the page, closes a running copy,
-cuts off its calls, and greys out its icon; a replaced page reloads.
+cuts off its calls, greys out its icon, and clears the page's
+`localStorage`, `sessionStorage`, IndexedDB and Cache Storage from inside its
+origin. If the icon or storage step fails, the app stays on a cleanup list
+that's retried every time Conduit starts. A replaced page reloads.
 **Settings > On this device > Mini apps** lists every saved app with
 **Open**, **Add to home screen**, today's agent calls and **Remove app**
 (a second tap within 5 s confirms).

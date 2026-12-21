@@ -1088,6 +1088,10 @@ class ConduitApp : Application() {
             phoneSyncController.onMessageSent()
         }
         app.conduit.android.phone.PhoneSyncHooks.shouldHoldIncomingCalls = { phoneSyncController.shouldHoldIncomingCalls() }
+        // Finish any mini app removals that didn't clean up last time (icon, web storage).
+        appScope.launch(Dispatchers.IO) {
+            runCatching { app.conduit.android.launch.MiniAppCleanup.retryAll(this@ConduitApp) }
+        }
         // The mini app guide lists this dashboard's saved apps, so "make my timer blue" updates it.
         app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
             app.conduit.android.data.MiniAppStore.list(this)

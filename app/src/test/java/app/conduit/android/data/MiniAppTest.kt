@@ -87,7 +87,7 @@ class MiniAppTest {
         assertEquals("https://pomodoro.mini-app.invalid", MiniAppParse.origin("pomodoro", ""))
         assertEquals("https://pomodoro-ab12cd34.mini-app.invalid", MiniAppParse.origin("pomodoro", "ab12cd34"))
         val inst = MiniAppParse.newInstance()
-        assertEquals(8, inst.length)
+        assertEquals(16, inst.length)
         assertTrue(inst.all { it in '0'..'9' || it in 'a'..'f' })
         assertTrue(("a".repeat(MiniAppParse.MAX_ID) + "-" + inst).length <= 63)
     }
@@ -95,17 +95,18 @@ class MiniAppTest {
     @Test
     fun bridgeGoesFirstAndKeepsTheDoctypeFirst() {
         val withHead = MiniAppParse.withBridge("<!doctype html><html><head><title>x</title></head></html>", "B")
-        assertTrue(withHead.startsWith("<!doctype html><script>"))
+        assertTrue(withHead.startsWith("<!doctype html>" + MiniAppParse.NO_FORMS + "<script>"))
         assertTrue(withHead.contains("window.B"))
         assertTrue(withHead.endsWith("<html><head><title>x</title></head></html>"))
-        assertTrue(MiniAppParse.withBridge("<p>x</p>", "B").startsWith("<script>"))
+        assertTrue(MiniAppParse.withBridge("<p>x</p>", "B").startsWith(MiniAppParse.NO_FORMS + "<script>"))
+        assertTrue(MiniAppParse.NO_FORMS.contains("form-action 'none'"))
     }
 
     @Test
     fun bridgeIgnoresTagLikeTextInThePagesOwnScripts() {
         val page = "<script>const label = '<head>';</script><head><title>x</title></head>"
         val bridged = MiniAppParse.withBridge(page, "B")
-        assertTrue(bridged.startsWith("<script>(function"))
+        assertTrue(bridged.startsWith(MiniAppParse.NO_FORMS + "<script>(function"))
         assertTrue(bridged.endsWith(page))
         // A doctype that isn't at the start (inside a string) is left alone too.
         val quoted = "<script>const d = '<!doctype html>';</script>"
