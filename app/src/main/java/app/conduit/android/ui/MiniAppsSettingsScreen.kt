@@ -36,6 +36,8 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.MiniAppActivity
+import app.conduit.android.launch.MiniAppAsk
+import app.conduit.android.launch.MiniAppServer
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
@@ -121,6 +123,9 @@ private fun MiniAppRow(
 ) {
     val context = LocalContext.current
     val icon = remember(record.spec) { MiniAppActivity.icon(record).asImageBitmap() }
+    val lockGuarded = remember(record.dashboardId) {
+        (context.applicationContext as? ConduitApp)?.let { MiniAppAsk.guardedByAppLock(it, record) } == true
+    }
     var confirmRemove by remember(record.id, record.instance) { mutableStateOf(false) }
     // A remove tap needs a second tap within 5 s.
     LaunchedEffect(confirmRemove) {
@@ -163,15 +168,18 @@ private fun MiniAppRow(
             }
             val homeButton: @Composable (Modifier) -> Unit = { modifier ->
                 ConduitAccentButton(
-                    label = tr("Add to home screen"),
+                    label = if (lockGuarded) tr("Add to home screen") else tr("Install app"),
                     style = AccentButtonStyle.TONAL,
                     modifier = modifier,
                     onClick = {
                         onNotice(
-                            if (MiniAppActivity.pin(context, record)) {
-                                tr("Finish placing it on your home screen.") to false
-                            } else {
-                                tr("Your launcher can't add icons. Open the app from here instead.") to true
+                            when {
+                                lockGuarded && MiniAppActivity.pin(context, record) ->
+                                    tr("Finish placing it on your home screen.") to false
+                                lockGuarded -> tr("Your launcher can't add icons. Open the app from here instead.") to true
+                                MiniAppServer.openInBrowser(context, record) ->
+                                    tr("Chrome opens the app. Tap Install app in Chrome's menu (⋮).") to false
+                                else -> tr("Couldn't start Conduit's app server.") to true
                             },
                         )
                     },
@@ -198,7 +206,7 @@ private fun MiniAppRow(
                         confirmRemove = false
                         onNotice(
                             if (MiniAppActivity.remove(context, record)) {
-                                trf("Removed %s", record.spec.title) to false
+                                trf("Removed %s. If you installed it, uninstall it from your home screen too.", record.spec.title) to false
                             } else {
                                 tr("Couldn't remove the app. Try again.") to true
                             },

@@ -1,0 +1,102 @@
+package app.conduit.android.launch
+
+import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppWeb
+import app.conduit.android.data.tr
+import app.conduit.android.launch.MiniAppHttp.Request
+import app.conduit.android.launch.MiniAppHttp.Response
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * What Conduit's local web server answers. Every request must name a saved
+ * app in its Host header (`<id>-<instance>.localhost:<port>`): that keeps out
+ * DNS rebinding and anyone who doesn't already know the app's unguessable
+ * address. `hermes.ask` (`POST /api/ask`) also needs the app's own Origin,
+ * which browsers set and pages can't fake, so no other site can spend the
+ * app's calls. Pure Kotlin, so it's tested on the JVM.
+ */
+class MiniAppRoutes(
+    private val port: Int,
+    /** The saved app with this id, if any. */
+    private val lookup: (String) -> MiniAppRecord?,
+    /** Conduit's accent, for apps without a theme color. */
+    private val fallbackColor: () -> Int,
+    /** The app's icon as PNG bytes at (size, maskable). */
+    private val icon: (MiniAppRecord, Int, Boolean) -> ByteArray,
+    /** True while the app's dashboard is behind App Lock. */
+    private val locked: (MiniAppRecord) -> Boolean,
+    /** Runs one `hermes.ask`, blocking: (ok, reply or error). */
+    private val ask: (MiniAppRecord, String) -> Pair<Boolean, String>,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun handle(request: Request): Response {
+        val (id, instance) = MiniAppWeb.parseHost(request.header("host"), port)
+            ?: return Response.text(421, "Unknown host")
+        val record = lookup(id)?.takeIf { it.instance == instance }
+            ?: return gone(request)
+        return when (request.path) {
+            "/api/ask" -> askRoute(request, record)
+            else -> if (request.method == "GET") file(request.path, record) else Response.text(405, "Method not allowed")
+        }
+    }
+
+    /** The app was removed (or replaced): pages get a notice, the service worker sees 410 and forgets the app. */
+    private fun gone(request: Request): Response =
+        if (request.path == "/api/ask") answer(410, false, tr("This app was removed"))
+        else Response.text(410, MiniAppWeb.removedPage(), HTML, NO_CACHE)
+
+    private fun file(path: String, record: MiniAppRecord): Response {
+        val color = fallbackColor()
+        return when (path) {
+            "/", "/index.html" ->
+                if (locked(record)) Response.text(423, MiniAppWeb.lockedPage(), HTML, NO_CACHE)
+                else Response.text(200, MiniAppWeb.page(record, color), HTML, NO_CACHE + PAGE_POLICY)
+            "/manifest.webmanifest" -> Response.text(200, MiniAppWeb.manifest(record, color), "application/manifest+json", NO_CACHE)
+            "/sw.js" -> Response.text(200, MiniAppWeb.serviceWorker(record, color), "text/javascript; charset=utf-8", NO_CACHE)
+            else -> MiniAppWeb.iconFor(path)?.let { (size, maskable) ->
+                Response(200, "image/png", icon(record, size, maskable), NO_CACHE)
+            } ?: Response.text(404, "Not found")
+        }
+    }
+
+    private fun askRoute(request: Request, record: MiniAppRecord): Response {
+        if (request.method != "POST") return Response.text(405, "Method not allowed")
+        // Browsers always send Origin on a POST fetch and pages can't change it.
+        if (request.header("origin") != MiniAppWeb.origin(record, port)) return Response.text(403, "Forbidden")
+        request.header("sec-fetch-site")?.let { if (it != "same-origin") return Response.text(403, "Forbidden") }
+        if (request.header("content-type")?.substringBefore(';')?.trim() != "application/json") {
+            return Response.text(415, "Send JSON")
+        }
+        val prompt = runCatching { json.parseToJsonElement(request.body.toString(Charsets.UTF_8)) as? JsonObject }
+            .getOrNull()?.get("prompt")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?: return answer(400, false, tr("Nothing to send"))
+        if (locked(record)) return answer(200, false, tr("Open Conduit and unlock it, then try again"))
+        val (ok, text) = ask(record, prompt)
+        return answer(200, ok, text)
+    }
+
+    private fun answer(status: Int, ok: Boolean, text: String): Response =
+        Response.text(
+            status,
+            buildJsonObject {
+                put("ok", ok)
+                put("text", text)
+            }.toString(),
+            "application/json; charset=utf-8",
+            NO_CACHE,
+        )
+
+    private companion object {
+        const val HTML = "text/html; charset=utf-8"
+        val NO_CACHE = mapOf("Cache-Control" to "no-cache")
+
+        /** The page can't be framed by anyone else. */
+        val PAGE_POLICY = mapOf("Content-Security-Policy" to "frame-ancestors 'self'")
+    }
+}

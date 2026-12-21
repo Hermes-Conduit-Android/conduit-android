@@ -402,8 +402,40 @@ cuts off its calls, greys out its icon, and clears the page's
 `localStorage`, `sessionStorage`, IndexedDB and Cache Storage from inside its
 origin. If the icon or storage step fails, the app stays on a cleanup list
 that's retried every time Conduit starts. A replaced page reloads.
+
+**Install app** makes the mini app a real Android app through Chrome.
+Conduit runs a small web server on the phone's loopback address only
+(`127.0.0.1`/`::1`, port 47417; the debug build uses 47418), and serves each
+app at `http://<id>-<instance>.localhost:47417/` with a web manifest, icons
+and a service worker. Chrome sends every `*.localhost` name to the phone
+itself and treats it as a secure context, so the card opens that address in
+Chrome and Chrome's menu offers **Install app**: the app gets its own icon
+and app-drawer entry, has no Conduit badge, and can use notifications,
+camera, microphone and location with Chrome's permission prompts. The
+service worker keeps the page (and any CDN scripts, styles, fonts and
+images it loaded) cached, so an installed app opens even when Conduit isn't
+running; while Conduit is running it loads the latest version, and
+`hermes.ask` works. Removing the app makes the server answer `410 Gone` the
+next time the installed copy opens with Conduit running: that page clears
+the copy's `localStorage`, `sessionStorage` and IndexedDB, and the worker
+deletes its caches and unregisters (the installed icon itself has to be
+uninstalled by hand).
+
+The server answers only a Host it knows: the address's 64-bit instance is
+unguessable, so it keeps out DNS rebinding, websites, and other apps on the
+phone that don't already know the app's address. `hermes.ask`
+(`POST /api/ask`) additionally needs the app's own `Origin` and
+`Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
+Requests are limited to 16 KB of headers and 16 KB of body, one per
+connection, with a 15 s read timeout. While the app's dashboard is behind
+App Lock the server returns a "Conduit is locked" page instead of the app
+and refuses `hermes.ask`; dashboards that use App Lock at all get **Add to
+home screen** (a shortcut into Conduit's own viewer) instead of **Install
+app**, since an installed copy runs outside Conduit. **Add a shortcut
+instead** on the card pins that same shortcut for any app.
+
 **Settings > On this device > Mini apps** lists every saved app with
-**Open**, **Add to home screen**, today's agent calls and **Remove app**
+**Open**, **Install app**, today's agent calls and **Remove app**
 (a second tap within 5 s confirms).
 
 ### QR pairing scanner

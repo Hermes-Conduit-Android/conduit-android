@@ -1094,6 +1094,10 @@ class ConduitApp : Application() {
         appScope.launch(Dispatchers.IO) {
             runCatching { app.conduit.android.launch.MiniAppCleanup.retryAll(this@ConduitApp) }
         }
+        // Installed mini apps (Chrome PWAs) reach Conduit through its local web server.
+        appScope.launch(Dispatchers.IO) {
+            runCatching { app.conduit.android.launch.MiniAppServer.startIfNeeded(this@ConduitApp) }
+        }
         // The mini app guide lists this dashboard's saved apps, so "make my timer blue" updates it.
         // Sends read it on the main thread, so it reads an index kept current off it (pages dropped, only names kept).
         appScope.launch(Dispatchers.IO) {

@@ -37,13 +37,18 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.MiniAppActivity
+import app.conduit.android.launch.MiniAppAsk
+import app.conduit.android.launch.MiniAppServer
 import app.conduit.android.ui.theme.ConduitColors
 
 /**
  * The chat card for a mini app the agent wrote in a ```conduit-app fence:
- * its icon and what it may do, with **Open** and **Add to home screen**
- * (Android's pin-shortcut flow). Either one saves the app on the phone first;
- * a page that changes a saved app shows **Use this version** instead.
+ * its icon and what it may do, with **Install app** (opens it in Chrome from
+ * Conduit's local web server, where Chrome installs it as a real app) and
+ * **Open** (Conduit's own viewer). **Add a shortcut instead** pins a launcher
+ * shortcut to the viewer; it's the main button when the dashboard uses App
+ * Lock, since an installed app runs outside Conduit. Every action saves the
+ * app first; a page that changes a saved app shows **Use this version**.
  */
 @Composable
 fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
@@ -64,6 +69,14 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
     val changed = saved != null && saved.spec.html != spec.html
     var note by remember(spec) { mutableStateOf<String?>(null) }
     val preview = remember(spec) { MiniAppActivity.icon(MiniAppRecord(spec.id, spec, "", "", 0L)).asImageBitmap() }
+    // An installed app runs outside Conduit, so a dashboard behind App Lock only gets shortcuts.
+    val lockGuarded = remember(dashboard) {
+        app?.let { MiniAppAsk.guardedByAppLock(it, MiniAppRecord(spec.id, spec, dashboard, profile, 0L)) } == true
+    }
+
+    fun pinShortcut(record: MiniAppRecord): String =
+        if (MiniAppActivity.pin(context, record)) tr("Finish placing it on your home screen.")
+        else tr("Your launcher can't add icons. Open the app from this card instead.")
 
     fun save(): MiniAppRecord? {
         if (dashboard.isBlank()) {
@@ -95,20 +108,27 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
             for (line in listOf(
                 tr("Runs on this phone and can use the internet"),
                 trf("Ask %s for answers, up to %s times a day", profile, MiniAppLogic.DAILY_CALL_CAP),
+                if (lockGuarded) tr("Opens inside Conduit, behind App Lock") else tr("Installs as its own app through Chrome"),
             )) {
                 Text(text = "• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MiniAppButton(
-                    label = if (changed) tr("Use this version") else tr("Add to home screen"),
+                    label = when {
+                        changed -> tr("Use this version")
+                        lockGuarded -> tr("Add to home screen")
+                        else -> tr("Install app")
+                    },
                     primary = true,
                     modifier = Modifier.weight(1f),
                 ) {
                     val record = save() ?: return@MiniAppButton
                     note = when {
-                        changed -> tr("Saved. The icon on your home screen opens this version.")
-                        MiniAppActivity.pin(context, record) -> tr("Finish placing it on your home screen.")
-                        else -> tr("Your launcher can't add icons. Open the app from this card instead.")
+                        changed -> tr("Saved. Its icon and any installed copy open this version (an installed copy updates the next time it opens while Conduit is running).")
+                        lockGuarded -> pinShortcut(record)
+                        MiniAppServer.openInBrowser(context, record) ->
+                            tr("Chrome opens the app. Tap Install app in Chrome's menu (⋮) to add it to your home screen and app drawer.")
+                        else -> tr("Couldn't start Conduit's app server. Add a shortcut instead.")
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -117,15 +137,29 @@ fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
                     note = null
                 }
             }
-            if (saved != null) {
-                Text(
-                    text = tr("Remove app"),
-                    color = ConduitColors.TextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable {
-                        note = if (MiniAppActivity.remove(context, saved)) null else tr("Couldn't remove the app. Try again.")
-                    },
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!lockGuarded && !changed) {
+                    Text(
+                        text = tr("Add a shortcut instead"),
+                        color = ConduitColors.TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { save()?.let { note = pinShortcut(it) } },
+                    )
+                }
+                if (saved != null) {
+                    Text(
+                        text = tr("Remove app"),
+                        color = ConduitColors.TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable {
+                            note = if (MiniAppActivity.remove(context, saved)) {
+                                tr("Removed. If you installed it, uninstall it from your home screen too.")
+                            } else {
+                                tr("Couldn't remove the app. Try again.")
+                            }
+                        },
+                    )
+                }
             }
             note?.let { Text(text = it, color = ConduitColors.TextSecondary, fontSize = 12.sp) }
         }

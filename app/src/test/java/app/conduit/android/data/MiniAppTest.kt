@@ -131,6 +131,7 @@ class MiniAppTest {
         assertFalse(MiniAppParse.isSafeId("a".repeat(MiniAppParse.MAX_ID + 1)))
         assertEquals("https://pomodoro.mini-app.invalid", MiniAppParse.origin("pomodoro", ""))
         assertEquals("https://pomodoro-ab12cd34.mini-app.invalid", MiniAppParse.origin("pomodoro", "ab12cd34"))
+        assertNotEquals(MiniAppParse.newInstance(), MiniAppParse.newInstance())
         val inst = MiniAppParse.newInstance()
         assertEquals(16, inst.length)
         assertTrue(inst.all { it in '0'..'9' || it in 'a'..'f' })

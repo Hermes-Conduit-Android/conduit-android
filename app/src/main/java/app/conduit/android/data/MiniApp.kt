@@ -150,9 +150,10 @@ object MiniAppParse {
         if (instance.isEmpty()) "https://$id.mini-app.invalid" else "https://$id-$instance.mini-app.invalid"
 
     /**
-     * A new [MiniAppRecord.instance]: 16 hex digits (64 random bits), so a new
-     * app never lands on an earlier app's origin by chance; with a 40-character
-     * id the host label stays at 57 of DNS's 63 characters.
+     * A new [MiniAppRecord.instance]: 16 hex digits (64 random bits). It's
+     * part of the app's web address, which doubles as its key on Conduit's
+     * local web server, so it must be unguessable; with a 40-character id the
+     * host label stays at 57 of DNS's 63 characters.
      */
     fun newInstance(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 

@@ -29,24 +29,18 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
-import app.conduit.android.data.AgentWidgetLogic
-import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -70,9 +64,6 @@ class MiniAppActivity : Activity() {
 
     /** The app as this page loaded it; calls only go through while the store still holds this instance. */
     private var loaded: MiniAppRecord? = null
-
-    /** Calls share one Hermes chat, so they run one at a time and each reply matches its call. */
-    private val askLock = Mutex()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,11 +128,10 @@ class MiniAppActivity : Activity() {
     /** True when the app's dashboard needs an unlock first; raises the lock so Conduit asks. */
     private fun raiseLockFor(record: MiniAppRecord): Boolean {
         val app = application as ConduitApp
-        if (app.appLock.locked.value) return true
-        val saved = app.dashboardRegistry.entry(record.dashboardId)?.credentials()
-        val guarded = saved ?: app.credentialStore.load()
-        if (!app.appLock.needsUnlock(guarded)) return false
-        app.appLock.lockIfNeeded(guarded)
+        if (!MiniAppAsk.locked(app, record)) return false
+        if (!app.appLock.locked.value) {
+            app.appLock.lockIfNeeded(app.dashboardRegistry.entry(record.dashboardId)?.credentials() ?: app.credentialStore.load())
+        }
         return true
     }
 
@@ -154,9 +144,6 @@ class MiniAppActivity : Activity() {
             now.spec.html != shown.spec.html -> recreate()
         }
     }
-
-    private fun isCurrent(instance: MiniAppRecord): Boolean =
-        MiniAppStore.get(this, instance.id)?.instance == instance.instance
 
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     private fun buildWebView(record: MiniAppRecord) = WebView(this).apply {
@@ -176,7 +163,7 @@ class MiniAppActivity : Activity() {
                 val callId = request.optString("id")
                 val prompt = request.optString("prompt")
                 scope.launch {
-                    val (ok, text) = askLock.withLock { answer(record, prompt) }
+                    val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt)
                     val out = JSONObject().put("id", callId).put("ok", ok).put("text", text)
                     runCatching { reply.postMessage(out.toString()) }
                 }
@@ -220,35 +207,6 @@ class MiniAppActivity : Activity() {
     private fun loadApp(view: WebView, record: MiniAppRecord) {
         val html = MiniAppParse.withBridge(record.spec.html, BRIDGE)
         view.loadDataWithBaseURL(MiniAppParse.origin(record.id, record.instance) + "/", html, "text/html", "UTF-8", null)
-    }
-
-    private suspend fun answer(record: MiniAppRecord, prompt: String): Pair<Boolean, String> = try {
-        askAgent(record, prompt)
-    } catch (_: IOException) {
-        false to tr("Couldn't save the app's usage. Try again.")
-    }
-
-    private suspend fun askAgent(loadedRecord: MiniAppRecord, prompt: String): Pair<Boolean, String> {
-        val app = application as ConduitApp
-        val record = withContext(Dispatchers.IO) { MiniAppStore.get(this@MiniAppActivity, loadedRecord.id) }
-            ?.takeIf { it.instance == loadedRecord.instance }
-            ?: return false to tr("This app was removed")
-        fun allowed() = AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId()) && isCurrent(record)
-        if (!allowed()) return false to tr("Sign in to the dashboard this app was saved on")
-        val text = prompt.trim().take(AgentWidgetParse.MAX_PROMPT)
-        if (text.isEmpty()) return false to tr("Nothing to send")
-        when (withContext(Dispatchers.IO) { MiniAppStore.reserveCall(this@MiniAppActivity, record.id, record.instance) }) {
-            MiniAppStore.Reservation.RESERVED -> Unit
-            MiniAppStore.Reservation.DAILY_LIMIT -> return false to tr("Daily limit reached")
-            MiniAppStore.Reservation.GONE -> return false to tr("This app was removed")
-            MiniAppStore.Reservation.NOT_SAVED -> return false to tr("Couldn't save the app's usage. Try again.")
-        }
-        val reply = MiniAppPrompt.ask(app, record, text) { allowed() }
-            ?: return false to tr("The agent didn't answer in time")
-        withContext(Dispatchers.IO) {
-            MiniAppStore.noteSession(this@MiniAppActivity, record.id, record.instance, reply.sessionId, reply.reused)
-        }
-        return true to reply.text
     }
 
     companion object {
@@ -321,18 +279,18 @@ class MiniAppActivity : Activity() {
          * An adaptive icon: the app's color with its emoji or first letter,
          * sized to stay inside the launcher's mask (the middle two thirds).
          */
-        fun icon(record: MiniAppRecord): Bitmap {
-            val bitmap = createBitmap(ICON_PX, ICON_PX)
+        fun icon(record: MiniAppRecord, px: Int = ICON_PX): Bitmap {
+            val bitmap = createBitmap(px, px)
             val canvas = Canvas(bitmap)
             canvas.drawColor(iconColor(record))
             val glyph = record.spec.icon ?: record.spec.title.trim().take(1).uppercase()
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = MiniAppLogic.glyphColor(iconColor(record))
                 textAlign = Paint.Align.CENTER
-                textSize = ICON_PX * 0.32f
+                textSize = px * 0.32f
             }
-            val y = ICON_PX / 2f - (paint.descent() + paint.ascent()) / 2f
-            canvas.drawText(glyph, ICON_PX / 2f, y, paint)
+            val y = px / 2f - (paint.descent() + paint.ascent()) / 2f
+            canvas.drawText(glyph, px / 2f, y, paint)
             return bitmap
         }
     }
