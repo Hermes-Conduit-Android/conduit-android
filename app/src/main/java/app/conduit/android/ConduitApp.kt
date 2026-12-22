@@ -87,6 +87,7 @@ import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.combine
@@ -252,6 +253,7 @@ class ConduitApp : Application() {
     /** Disk + memory cache of circular bot avatars for notifications. */
     lateinit var notificationAvatarCache: NotificationAvatarCache
         private set
+    private var notificationAvatarFill: Job? = null
 
     /** Direct Connection host poller (foreground loop, live Foreground Service, and JobScheduler sweep). */
     lateinit var directPushWatcher: DirectHostPushWatcher
@@ -769,6 +771,16 @@ class ConduitApp : Application() {
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
             chatShortcuts.updateBots(snapshot.bots)
+            // One pass at a time; a dashboard change or sign-out cancels it.
+            if (notificationAvatarFill?.isActive != true) {
+                notificationAvatarFill = appScope.launch {
+                    notificationAvatarCache.readMissing(
+                        snapshot.bots,
+                        dashboardUrl,
+                        isCurrent = { currentDashboardScope() == dashboardUrl },
+                    ) { connection.botProfilesApi().avatar(it) }
+                }
+            }
         }
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -1207,6 +1219,7 @@ class ConduitApp : Application() {
     private fun clearDashboardNotificationCaches() {
         pushStore.directKnownProfiles = emptyList()
         chatOnScreenSync.resetForDashboardChange()
+        notificationAvatarFill?.cancel()
         notificationAvatarCache.clear()
         pushNotifier.clearOutboxFailures()
         pushNotifier.tracker.clear()
