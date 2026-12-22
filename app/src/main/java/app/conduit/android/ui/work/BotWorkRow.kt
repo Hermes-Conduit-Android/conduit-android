@@ -277,17 +277,18 @@ object BotWorkTextRender {
             .trim()
     }
 
-    /** Plain-text single-line preview for status lines (`WorkStartStatusLine`). */
-    fun plainPreview(text: String): String {
-        val tidy = tidyMarkdown(text)
-        if (tidy.isEmpty()) return ""
-        return tidy
-            .replace(Regex("""\[([^\]\n]+)\]\([^)\n]+\)"""), "$1")
-            .replace(Regex("""[*_`~]+"""), "")
-            .replace('\n', ' ')
+    // Hermes cuts a long preview with "...", which can leave its last link or marks open.
+    private val CUT_LINK = Regex("""\[([^\[\]]+)]\([^()\s]*\.{3}$""")
+    private val CUT_MARK = Regex("""(?<!\S)(?:\*{2,3}|`)++(?=\S)(?=.*\.{3}$)""")
+    private val PLAIN = Color.Unspecified.let { InlineMarkdownPalette(it, it, it, it, it) }
+
+    /** Plain-text single-line preview: Markdown marks dropped, code and identifiers kept (iOS `PreviewText.plain`). */
+    fun plainPreview(text: String): String =
+        InlineMarkdownParser.parse(tidyMarkdown(text), PLAIN).text
             .replace(Regex("""\s+"""), " ")
             .trim()
-    }
+            .replace(CUT_LINK, "$1...")
+            .replace(CUT_MARK, "")
 }
 
 @Composable
