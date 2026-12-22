@@ -5,12 +5,14 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -98,6 +101,67 @@ class OfflineCacheViewModelTest {
 
         assertEquals("Live", vm.state.value.sessions.single().title)
         assertEquals("Live", cache.loadList("https://dash.example", "default")!!.sessions.single().title)
+    }
+
+    @Test
+    fun `saved pins show after a cold start when the live listing fails`() = runTest {
+        cache.saveList("https://dash.example", "default", listOf(row("s1", "Plain"), row("s2", "Pinned").copy(pinned = true)))
+        val conn = connection().apply { sessionsError = DashboardHttpException(503, "") }
+        val vm = SessionsViewModel(conn, store, cache)
+        assertEquals(listOf("s2"), vm.state.value.pinned.map { it.id })
+
+        advanceUntilIdle()
+
+        assertEquals(listOf("s2"), vm.state.value.pinned.map { it.id })
+        assertEquals(listOf("s1"), vm.state.value.recent.map { it.id })
+        assertNotNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `the live listing drops saved pins the host no longer has`() = runTest {
+        val kept = row("s1", "Kept").copy(pinned = true)
+        cache.saveList("https://dash.example", "default", listOf(kept, row("s2", "Unpinned elsewhere").copy(pinned = true)))
+        val conn = connection().apply { sessionsResult = listOf(kept, row("s2", "Unpinned elsewhere")) }
+        val vm = SessionsViewModel(conn, store, cache)
+        assertEquals(listOf("s1", "s2"), vm.state.value.pinnedIds)
+
+        advanceUntilIdle()
+
+        assertEquals(listOf("s1"), vm.state.value.pinnedIds)
+        assertEquals(listOf("s2"), vm.state.value.recent.map { it.id })
+    }
+
+    @Test
+    fun `a saved pin unpinned while the first listing is on its way stays unpinned`() = runTest {
+        val saved = row("s1", "Pinned").copy(pinned = true)
+        cache.saveList("https://dash.example", "default", listOf(saved))
+        val firstListing = CompletableDeferred<Unit>()
+        val unpin = CompletableDeferred<Unit>()
+        val fake = connection()
+        var listings = 0
+        val conn = object : ConduitConnection by fake {
+            override suspend fun sessions(): List<SessionSummary> {
+                if (++listings > 1) return listOf(saved.copy(pinned = false))
+                firstListing.await()
+                return listOf(saved)
+            }
+
+            override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) {
+                fake.setPinned(sessionId, pinned, profile)
+                unpin.await()
+            }
+        }
+        val vm = SessionsViewModel(conn, store, cache)
+        advanceUntilIdle()
+
+        vm.togglePin(saved)
+        firstListing.complete(Unit)
+        advanceUntilIdle()
+        unpin.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(FakeConnection.PinCall("s1", false, "default")), fake.pinCalls)
+        assertEquals(emptyList<String>(), vm.state.value.pinnedIds)
     }
 
     @Test
