@@ -165,6 +165,23 @@ class OfflineCacheViewModelTest {
     }
 
     @Test
+    fun `a saved pin pinned again on the phone stays when Hermes refuses it`() = runTest {
+        val saved = row("s1", "Pinned").copy(pinned = true)
+        cache.saveList("https://dash.example", "default", listOf(saved))
+        val conn = connection().apply {
+            sessionsResult = listOf(saved.copy(pinned = false))
+            pinError = DashboardHttpException(404, "not_found")
+        }
+        val vm = SessionsViewModel(conn, store, cache)
+
+        vm.togglePin(saved)
+        vm.togglePin(saved)
+        advanceUntilIdle()
+
+        assertEquals(listOf("s1"), vm.state.value.pinnedIds)
+    }
+
+    @Test
     fun `sign out wipes the saved chats`() = runTest {
         cache.saveList("https://dash.example", "default", listOf(row("s1", "Cached")))
         val vm = SessionsViewModel(connection(), store, cache)
