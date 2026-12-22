@@ -926,9 +926,9 @@ class Connection(
             val rows = (chats.await() + cron.await()).distinctBy { it.id }
             withVisibleUnread(rows, profile, generation)
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
+    } catch (e: DashboardHttpException) {
+        // Any other failure keeps the list on screen: these rows have no pins and stop at the newest 200.
+        if (e.status != 404) throw e
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
     }
 

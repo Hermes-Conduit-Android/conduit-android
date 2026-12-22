@@ -13,7 +13,6 @@ import app.conduit.android.data.Credentials
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.net.dashboardErrorMessage
-import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.StreamEvent
@@ -31,6 +30,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** UI state for [SessionsViewModel]. */
 data class SessionsUiState(
@@ -298,7 +298,7 @@ class SessionsViewModel(
             throw e
         } catch (t: Throwable) {
             if (generation != listingGeneration) return
-            if (t is RpcSocketClosedException && connection.state.value != SocketState.Open) {
+            if (t is IOException && connection.state.value != SocketState.Open) {
                 // The saved sign-in is still opening its socket: keep saying
                 // the list is loading (no error, no "No Sessions"); the
                 // reconnect lists it.
