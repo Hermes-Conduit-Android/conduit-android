@@ -12,6 +12,7 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.BotMentions
+import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ComposerSendChoice
 import app.conduit.android.data.ChatIds
@@ -1003,13 +1004,23 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        val outbound = reference?.outboundText(mentioned, allAttachments.isNotEmpty()) ?: mentioned
+        // Asking for a mini app: the ```conduit-app guide goes along, hidden from the bubble.
+        val guided = withMiniAppGuidance(mentioned)
+        val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn)
             return
         }
         sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn)
     }
+
+    /** [text] plus the mini app guide when it asks for or tweaks an app (see [MiniAppGuidance]). */
+    private fun withMiniAppGuidance(text: String): String =
+        MiniAppGuidance.middlewareAnnotation(
+            text,
+            dashboardIdProvider(),
+            chatHasMiniApp = MiniAppGuidance.chatContainsMiniApp(_source.value.messages),
+        ) ?: text
 
     private fun loadMentionRoster() {
         viewModelScope.launch {
@@ -1502,7 +1513,8 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
-        val outbound = reference?.outboundText(text, allAttachments.isNotEmpty()) ?: text
+        val guided = withMiniAppGuidance(text)
+        val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry)
             return
@@ -1521,14 +1533,15 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
+        val guided = withMiniAppGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
-            val outbound = reference?.outboundText(text, true) ?: text
+            val outbound = reference?.outboundText(guided, true) ?: guided
             sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
-        val outbound = reference?.outboundText(text) ?: text
+        val outbound = reference?.outboundText(guided) ?: guided
         if (mustHold) {
             hold(outbound, HeldSendMode.Steer, draftText = text, reference = reference)
             return
@@ -1626,14 +1639,15 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
+        val guided = withMiniAppGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
-            val outbound = reference?.outboundText(text, true) ?: text
+            val outbound = reference?.outboundText(guided, true) ?: guided
             sendWithAttachments(text, outbound, HeldSendMode.Interrupt, reference, composerAttachments, pendingEntry)
             return
         }
         val reference = referenceFor(text)
-        val outbound = reference?.outboundText(text) ?: text
+        val outbound = reference?.outboundText(guided) ?: guided
         if (mustHold) {
             hold(outbound, HeldSendMode.Interrupt, draftText = text, reference = reference)
             return

@@ -85,6 +85,18 @@ private fun splitMarkdownImpl(input: String): List<MarkdownSegment> {
                         }
                     }
                 }
+                app.conduit.android.data.MiniAppSpec.FENCE_LANGUAGE -> {
+                    val spec = app.conduit.android.data.MiniAppParse.parse(code)
+                    if (spec != null) {
+                        flushText()
+                        out.add(MiniAppSegment(spec))
+                    } else {
+                        for (k in i..j) {
+                            if (textBuf.isNotEmpty()) textBuf.append('\n')
+                            textBuf.append(lines[k])
+                        }
+                    }
+                }
                 else -> {
                     for (k in i..j) {
                         if (textBuf.isNotEmpty()) textBuf.append('\n')

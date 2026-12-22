@@ -1,6 +1,7 @@
 package app.conduit.android.ui.render
 
 import app.conduit.android.data.AgentWidgetSpec
+import app.conduit.android.data.MiniAppSpec
 
 /**
  * A piece of a Markdown document after splitting into renderable segments.
@@ -94,6 +95,17 @@ data class WidgetSegment(
     val code: String get() = json
     val latex: String get() = json
     val html: String get() = json
+}
+
+/**
+ * An agent-built mini app: a ```conduit-app fence holding one self-contained
+ * HTML page. Drawn as a card with **Open** and **Add to home screen**.
+ */
+data class MiniAppSegment(
+    val spec: MiniAppSpec,
+) : MarkdownSegment {
+    override val raw: String get() = spec.html
+    override val kind: String get() = "mini-app"
 }
 
 data class PreviewSegment(

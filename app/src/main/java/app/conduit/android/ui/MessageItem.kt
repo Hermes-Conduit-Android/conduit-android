@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
+import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BotWorkCall
@@ -652,8 +653,10 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    val reply = remember(message.text) { ReplyQuoteEnvelope.parse(message.text) }
-    val displayText = reply?.message ?: message.text
+    // A mini app request carries a guide for the agent; the bubble (and copy, quote, edit) shows only the user's words.
+    val ownText = remember(message.text) { MiniAppGuidance.strippingAnnotation(message.text) }
+    val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
+    val displayText = reply?.message?.let(MiniAppGuidance::strippingAnnotation) ?: ownText
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 
@@ -1062,6 +1065,8 @@ private fun AssistantMessage(
                         readVideoBytes = readVideoBytes,
                         downloadVideoFile = downloadVideoFile,
                         messageKey = "$widgetScope:${message.id}:prose",
+                        allowMiniApps = true,
+                        miniAppProfile = agentProfileName,
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1138,6 +1143,7 @@ private fun AssistantMessage(
                                 videoClient = videoClient,
                                 readVideoBytes = readVideoBytes,
                                 downloadVideoFile = downloadVideoFile,
+                                miniAppProfile = agentProfileName,
                             )
                         }
                     }
@@ -1561,6 +1567,7 @@ private fun AssistantCardBoard(
     videoClient: okhttp3.OkHttpClient? = null,
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
+    miniAppProfile: String? = null,
 ) {
     val markdown = board.markdown
     if (board.cards.isEmpty() && markdown != null) {
@@ -1577,6 +1584,8 @@ private fun AssistantCardBoard(
             readVideoBytes = readVideoBytes,
             downloadVideoFile = downloadVideoFile,
             messageKey = widgetKey,
+            allowMiniApps = true,
+            miniAppProfile = miniAppProfile,
         )
         return
     }

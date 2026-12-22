@@ -1,0 +1,229 @@
+package app.conduit.android.data
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * On-device storage for mini apps: one JSON file per app under
+ * `files/mini-apps/`, since a page can be far bigger than a preference.
+ * Every write is atomic and reports whether it committed; a failed write
+ * leaves the last committed record in place.
+ */
+object MiniAppStore {
+    private const val DIR = "mini-apps"
+
+    /** How many derived ids [idFor] tries before giving up on a contested id. */
+    private const val MAX_ID_HOPS = 4
+
+    private val _revision = MutableStateFlow(0L)
+
+    /** Bumps on every change, so chat cards, Settings and running apps can re-read. */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    /** What's stored under one id: nothing, a record, or a file that can't be read or decoded. */
+    sealed interface Slot {
+        data object Missing : Slot
+        data class Saved(val record: MiniAppRecord) : Slot
+        data object Unreadable : Slot
+    }
+
+    /** Why [reserveCall] did or didn't reserve a call. */
+    enum class Reservation { RESERVED, DAILY_LIMIT, GONE, NOT_SAVED }
+
+    /** The saved app with this id; null when there's none or it can't be read. */
+    @Synchronized
+    fun get(context: Context, id: String): MiniAppRecord? = (slot(context, id) as? Slot.Saved)?.record
+
+    /**
+     * Reads one id. An unreadable file is reported as [Slot.Unreadable], never
+     * as missing, so nothing treats it as free and overwrites it.
+     */
+    @Synchronized
+    fun slot(context: Context, id: String): Slot {
+        if (!MiniAppParse.isSafeId(id)) return Slot.Unreadable
+        val file = file(context, id)
+        if (!file.exists()) return Slot.Missing
+        val record = runCatching { file.readText() }.getOrNull()?.let(MiniAppCodec::decode)?.takeIf { it.id == id }
+        return record?.let { Slot.Saved(it) } ?: Slot.Unreadable
+    }
+
+    /**
+     * The id [spec] is stored under on [dashboardId], or null if none is
+     * usable. Candidates are the page's own id, then ids derived from it for
+     * this dashboard ([MiniAppParse.scopedId], chained). The first candidate
+     * this dashboard already owns wins, so a copy is found again even after
+     * the original id is freed; otherwise the first free one. A candidate
+     * owned by another dashboard is never returned, whether its id came from a
+     * page or was derived. An id whose file can't be read is skipped: its
+     * owner can't be verified, so it's neither ours nor free.
+     */
+    @Synchronized
+    fun idFor(context: Context, spec: MiniAppSpec, dashboardId: String): String? {
+        val candidates = generateSequence(spec.id) { MiniAppParse.scopedId(it, dashboardId) }.take(MAX_ID_HOPS).toList()
+        val slots = candidates.map { slot(context, it) }
+        candidates.indices.firstOrNull { i ->
+            (slots[i] as? Slot.Saved)?.record?.let { it.dashboardId.equals(dashboardId, ignoreCase = true) } == true
+        }?.let { return candidates[it] }
+        return candidates.indices.firstOrNull { slots[it] == Slot.Missing }?.let { candidates[it] }
+    }
+
+    /**
+     * Saves [spec] as a new app, or as an update to this dashboard's app with
+     * the same id ([idFor]); another dashboard's app is never touched. Null
+     * when no id is usable or the write failed.
+     */
+    @Synchronized
+    fun createOrUpdate(
+        context: Context,
+        spec: MiniAppSpec,
+        dashboardId: String,
+        profile: String,
+        now: Long = System.currentTimeMillis(),
+    ): MiniAppRecord? {
+        val id = idFor(context, spec, dashboardId) ?: return null
+        // Re-check the final key: write only over nothing, or over this dashboard's own readable record.
+        val existing = when (val slot = slot(context, id)) {
+            Slot.Missing -> null
+            Slot.Unreadable -> return null
+            is Slot.Saved -> slot.record.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) } ?: return null
+        }
+        val asks = profile.ifBlank { "default" }
+        // Asking another profile is a new grant: the old instance's page loses its data owner,
+        // so it's retired for cleanup before the replacement is written.
+        val retiring = existing?.takeIf { !it.profile.equals(asks, ignoreCase = true) }?.let { Leftover(id, it.instance) }
+        if (retiring != null && !setLeftover(context, retiring, pending = true)) return null
+        val record = existing?.let {
+            if (it.profile.equals(asks, ignoreCase = true)) {
+                it.copy(spec = spec.copy(id = id))
+            } else {
+                // A new instance cuts off any page already running (and its in-flight call),
+                // and the old profile's chat isn't continued.
+                it.copy(spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(), sessionId = "", sessionTurns = 0)
+            }
+        }
+            ?: MiniAppRecord(
+                id, spec.copy(id = id), dashboardId, asks,
+                createdAt = now, instance = MiniAppParse.newInstance(),
+            )
+        val committed = write(context, record)
+        if (!committed && retiring != null) setLeftover(context, retiring, pending = false)
+        return record.takeIf { committed }
+    }
+
+    /** Every saved app, newest first. */
+    @Synchronized
+    fun list(context: Context): List<MiniAppRecord> {
+        val dir = File(context.applicationContext.filesDir, DIR)
+        val ids = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty().map { it.name.removeSuffix(".json") }
+        return ids.mapNotNull { get(context, it) }.sortedByDescending { it.createdAt }
+    }
+
+    /**
+     * Counts one agent call against today's cap before it is sent.
+     * [Reservation.RESERVED] only when the app is still [instance] (not removed
+     * or replaced since the page loaded), it's under the cap, and the new
+     * count was written; otherwise which of those failed.
+     */
+    @Synchronized
+    fun reserveCall(context: Context, id: String, instance: String, today: String = AgentWidgetLogic.today()): Reservation {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Reservation.GONE
+        if (!MiniAppLogic.canCall(record, today)) return Reservation.DAILY_LIMIT
+        return if (write(context, MiniAppLogic.recordCall(record, today))) Reservation.RESERVED else Reservation.NOT_SAVED
+    }
+
+    /** Records which Hermes chat answered the app's last call, if the app is still [instance]. */
+    @Synchronized
+    fun noteSession(context: Context, id: String, instance: String, sessionId: String, reused: Boolean) {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return
+        write(context, MiniAppLogic.noteSession(record, sessionId, reused))
+    }
+
+    /**
+     * Deletes the app's record, leaving it alone when a different [instance]
+     * has replaced it since. True when it's gone (or was already, or was replaced).
+     */
+    @Synchronized
+    fun delete(context: Context, id: String, instance: String? = null): Boolean {
+        if (!MiniAppParse.isSafeId(id)) return false
+        val file = file(context, id)
+        if (!file.exists()) return true
+        val replaced = instance != null && (slot(context, id) as? Slot.Saved)?.record?.instance?.let { it != instance } == true
+        if (replaced) return true
+        val gone = file.delete()
+        if (gone) _revision.value++
+        return gone
+    }
+
+    /** An app removed from the store whose shortcut or web storage may still need clearing. */
+    data class Leftover(val id: String, val instance: String)
+
+    /** Removed apps whose cleanup hasn't finished yet, oldest first. */
+    @Synchronized
+    fun leftovers(context: Context): List<Leftover> {
+        val text = runCatching { leftoverFile(context).takeIf { it.isFile }?.readText() }.getOrNull() ?: return emptyList()
+        return text.lines().mapNotNull { line ->
+            val (id, instance) = line.split(' ').takeIf { it.size == 2 } ?: return@mapNotNull null
+            Leftover(id, instance).takeIf { MiniAppParse.isSafeId(id) && instance.all(Char::isLetterOrDigit) }
+        }.distinct()
+    }
+
+    /** Adds or drops one leftover; false if the list couldn't be saved. */
+    @Synchronized
+    fun setLeftover(context: Context, leftover: Leftover, pending: Boolean): Boolean {
+        val now = leftovers(context).filter { it != leftover } + listOfNotNull(leftover.takeIf { pending })
+        return writeAtomically(leftoverFile(context), now.joinToString("\n") { "${it.id} ${it.instance}" })
+    }
+
+    /** Drops [leftover] only while the app is still saved as that instance; false leaves it pending. */
+    @Synchronized
+    fun clearLeftoverIfSaved(context: Context, leftover: Leftover): Boolean {
+        val saved = (slot(context, leftover.id) as? Slot.Saved)?.record ?: return false
+        if (saved.instance != leftover.instance) return false
+        return setLeftover(context, leftover, pending = false)
+    }
+
+    /** True once any app has been opened in the browser on this phone (installed copies may exist). */
+    fun servedBefore(context: Context): Boolean = servedMarker(context).exists()
+
+    /** Records that an app was opened in the browser; false if the marker couldn't be saved. */
+    fun markServed(context: Context): Boolean =
+        runCatching { servedMarker(context).apply { parentFile?.mkdirs() }.let { it.isFile || it.createNewFile() } }
+            .getOrDefault(false)
+
+    /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
+    private fun write(context: Context, record: MiniAppRecord): Boolean {
+        val committed = writeAtomically(file(context, record.id), MiniAppCodec.encode(record))
+        if (committed) _revision.value++
+        return committed
+    }
+
+    private fun writeAtomically(target: File, text: String): Boolean {
+        val temp = File(target.parentFile, target.name + ".tmp")
+        val committed = try {
+            target.parentFile?.mkdirs()
+            temp.writeText(text)
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!committed) temp.delete()
+        return committed
+    }
+
+    private fun servedMarker(context: Context) = File(File(context.applicationContext.filesDir, DIR), "served-in-browser")
+
+    private fun leftoverFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "leftovers.txt")
+
+    private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
+}

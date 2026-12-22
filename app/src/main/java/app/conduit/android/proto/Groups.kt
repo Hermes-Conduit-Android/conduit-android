@@ -45,7 +45,11 @@ data class GroupMember(
     val profile: String?,
     val handle: String?,
     val displayName: String?,
-    /** The routing target's `kind` (`local` or `peer`); a peer's turns run on another Hermes. */
+    /**
+     * The routing target's `kind` (`local` or `peer`); a peer's turns run on
+     * another Hermes. The gateway omits it for local members, so only an
+     * explicit `peer` is a peer.
+     */
     val targetKind: String? = null,
     val previousNames: List<String> = emptyList(),
 ) {

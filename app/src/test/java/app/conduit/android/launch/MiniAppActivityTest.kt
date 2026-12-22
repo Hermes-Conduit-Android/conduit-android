@@ -1,0 +1,394 @@
+package app.conduit.android.launch
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.pm.ShortcutManagerCompat
+import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore
+import app.conduit.android.data.MiniAppStore.Reservation.DAILY_LIMIT
+import app.conduit.android.data.MiniAppStore.Reservation.GONE
+import app.conduit.android.data.MiniAppStore.Reservation.NOT_SAVED
+import app.conduit.android.data.MiniAppStore.Reservation.RESERVED
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class MiniAppActivityTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val spec = MiniAppParse.parse("""<meta name="conduit-app-id" content="timer"><title>Timer</title><p>hi</p>""")!!
+
+    private val dir get() = File(context.filesDir, "mini-apps")
+    private var wipeWorks = true
+    private var shortcutWorks = true
+    private val disabled = mutableListOf<String>()
+    private val wiped = mutableListOf<String>()
+
+    @Before
+    fun reset() {
+        dir.deleteRecursively()
+        MiniAppCleanup.wipeStorage = { _, origin, done -> wiped += origin; done(wipeWorks) }
+        MiniAppCleanup.disableShortcut = { _, id -> disabled += id; shortcutWorks }
+        MiniAppCleanup.restoreShortcut = { _, _ -> }
+    }
+
+    @Test
+    fun anUnreadableRecordIsNeverOverwritten() {
+        dir.mkdirs()
+        File(dir, "timer.json").writeText("{not json")
+        assertEquals(MiniAppStore.Slot.Unreadable, MiniAppStore.slot(context, "timer"))
+        assertEquals(MiniAppStore.Slot.Missing, MiniAppStore.slot(context, "other"))
+        val saved = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertNotEquals("timer", saved.id)
+        assertEquals("{not json", File(dir, "timer.json").readText())
+        // Found again under the same derived id, still without touching the unreadable file.
+        assertEquals(saved.instance, MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!.instance)
+        assertEquals("{not json", File(dir, "timer.json").readText())
+    }
+
+    @Test
+    fun noIdAtAllWhenEveryCandidateIsUnreadable() {
+        dir.mkdirs()
+        generateSequence("timer") { MiniAppParse.scopedId(it, "dash") }.take(4).forEach { File(dir, "$it.json").writeText("x") }
+        assertNull(MiniAppStore.idFor(context, spec, "dash"))
+        assertNull(MiniAppStore.createOrUpdate(context, spec, "dash", "ada"))
+    }
+
+    @Test
+    fun aFailedCountWriteIsNotReportedAsTheDailyLimit() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        // A directory where the temp file goes makes the write fail.
+        File(dir, "timer.json.tmp").mkdirs()
+        assertEquals(NOT_SAVED, MiniAppStore.reserveCall(context, "timer", record.instance, today = "2026-12-21"))
+        assertEquals(0, MiniAppStore.get(context, "timer")!!.callsToday)
+    }
+
+    @Test
+    fun removalCleansUpTheIconAndStorage() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        var cleaned: Boolean? = null
+        assertTrue(MiniAppCleanup.remove(context, record.id, record.instance) { cleaned = it })
+        assertEquals(true, cleaned)
+        assertEquals(listOf("timer"), disabled)
+        assertEquals(listOf(MiniAppParse.origin("timer", record.instance)), wiped)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun failedCleanupIsKeptAndRetriedUntilItWorks() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        wipeWorks = false
+        assertTrue(MiniAppActivity.remove(context, record))
+        assertNull(MiniAppStore.get(context, "timer"))
+        assertEquals(listOf(MiniAppStore.Leftover("timer", record.instance)), MiniAppStore.leftovers(context))
+        shortcutWorks = false
+        wipeWorks = true
+        MiniAppCleanup.retryAll(context)
+        assertEquals(1, MiniAppStore.leftovers(context).size)
+        shortcutWorks = true
+        MiniAppCleanup.retryAll(context)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+        assertEquals(3, wiped.size)
+    }
+
+    @Test
+    fun retryingDoesntDisableTheIconOfAnAppSavedAgainWithTheSameId() {
+        val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        wipeWorks = false
+        assertTrue(MiniAppActivity.remove(context, old))
+        MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        disabled.clear()
+        wipeWorks = true
+        MiniAppCleanup.retryAll(context)
+        assertTrue(disabled.isEmpty())
+        assertEquals(MiniAppParse.origin("timer", old.instance), wiped.last())
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun removalChangesNothingWhenItCantBeRecorded() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        File(dir, "leftovers.txt.tmp").mkdirs()
+        assertFalse(MiniAppActivity.remove(context, record))
+        assertEquals(record.instance, MiniAppStore.get(context, "timer")?.instance)
+        assertTrue(disabled.isEmpty())
+        assertTrue(wiped.isEmpty())
+    }
+
+    @Test
+    fun linksRoundTripAndRejectAnythingElse() {
+        assertEquals("timer", MiniAppActivity.parseLink(MiniAppActivity.link("timer")))
+        assertNull(MiniAppActivity.parseInstance(MiniAppActivity.link("timer")))
+        val withInstance = MiniAppActivity.link("timer", "abc123")
+        assertEquals("timer", MiniAppActivity.parseLink(withInstance))
+        assertEquals("abc123", MiniAppActivity.parseInstance(withInstance))
+        assertNull(MiniAppActivity.parseInstance(Uri.parse("conduit://mini-app/timer?instance=a-b")))
+        assertNull(MiniAppActivity.parseLink(Uri.parse("conduit://mini-app/Bad_Id")))
+        assertNull(MiniAppActivity.parseLink(Uri.parse("conduit://widget/timer")))
+        assertNull(MiniAppActivity.parseLink(Uri.parse("https://mini-app/timer")))
+        assertNull(MiniAppActivity.parseLink(null))
+    }
+
+    @Test
+    fun shortcutOpensThisAppInItsOwnActivity() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val shortcut = MiniAppActivity.shortcut(context, record)
+        assertEquals("mini-app:timer", shortcut.id)
+        assertEquals("Timer", shortcut.shortLabel)
+        val intent = shortcut.intent
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(MiniAppActivity::class.java.name, intent.component?.className)
+        assertEquals("timer", MiniAppActivity.parseLink(intent.data))
+        assertEquals(record.instance, MiniAppActivity.parseInstance(intent.data))
+    }
+
+    @Test
+    fun aLinkForAReplacedInstanceClosesInsteadOfOpeningTheReplacement() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val replacement = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertNotEquals(first.instance, replacement.instance)
+        val stale = MiniAppActivity.intent(context, first.id, first.instance)
+        assertTrue(Robolectric.buildActivity(MiniAppActivity::class.java, stale).create().get().isFinishing)
+    }
+
+    @Test
+    fun pinAsksTheLauncherWhenItCan() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(ShortcutManagerCompat.isRequestPinShortcutSupported(context), MiniAppActivity.pin(context, record))
+    }
+
+    @Test
+    fun saveUpdatesTheSameDashboardsAppButNeverAnotherOnes() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val edited = MiniAppParse.parse("""<meta name="conduit-app-id" content="timer"><title>Timer 2</title><p>v2</p>""")!!
+        val updated = MiniAppStore.createOrUpdate(context, edited, "DASH", "ada")!!
+        assertEquals(first.id, updated.id)
+        assertEquals(first.instance, updated.instance)
+        assertEquals("Timer 2", MiniAppStore.get(context, "timer")?.spec?.title)
+        val other = MiniAppStore.createOrUpdate(context, edited, "other", "ada")!!
+        assertNotEquals("timer", other.id)
+        assertEquals("dash", MiniAppStore.get(context, "timer")?.dashboardId)
+        // The same page on the other dashboard keeps finding its own copy.
+        assertEquals(other.id, MiniAppStore.idFor(context, edited, "other"))
+        assertEquals(other.id, MiniAppStore.createOrUpdate(context, edited, "other", "ada")!!.id)
+        assertEquals("timer", MiniAppStore.idFor(context, edited, "dash"))
+    }
+
+    @Test
+    fun aPageCantTakeOverAnotherDashboardsAppThroughADerivedId() {
+        // Dashboard A owns "timer" and also a page whose own id equals B's derived id for "timer".
+        MiniAppStore.createOrUpdate(context, spec, "a", "ada")!!
+        val derived = MiniAppParse.scopedId("timer", "b")
+        val squatter = MiniAppParse.parse("""<meta name="conduit-app-id" content="$derived"><title>A's other app</title><p>a</p>""")!!
+        MiniAppStore.createOrUpdate(context, squatter, "a", "ada")!!
+        val bs = MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!
+        assertNotEquals("timer", bs.id)
+        assertNotEquals(derived, bs.id)
+        assertEquals("b", bs.dashboardId)
+        assertEquals("A's other app", MiniAppStore.get(context, derived)?.spec?.title)
+        assertEquals("a", MiniAppStore.get(context, derived)?.dashboardId)
+    }
+
+    @Test
+    fun aCopyIsStillFoundAfterTheOriginalIsRemoved() {
+        val original = MiniAppStore.createOrUpdate(context, spec, "a", "ada")!!
+        val copy = MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, original))
+        assertEquals(copy.id, MiniAppStore.idFor(context, spec, "b"))
+        assertEquals(copy.instance, MiniAppStore.createOrUpdate(context, spec, "b", "ada")!!.instance)
+    }
+
+    @Test
+    fun savingAgainAfterRemovalGetsANewInstanceAndOrigin() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, first))
+        val again = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(first.id, again.id)
+        assertNotEquals(first.instance, again.instance)
+        assertNotEquals(MiniAppParse.origin(first.id, first.instance), MiniAppParse.origin(again.id, again.instance))
+    }
+
+    @Test
+    fun reserveCallStopsAtTheDailyCap() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val inst = record.instance
+        repeat(30) { assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21")) }
+        assertEquals(DAILY_LIMIT, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21"))
+        assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-22"))
+        assertEquals(GONE, MiniAppStore.reserveCall(context, "missing", inst, today = "2026-12-22"))
+    }
+
+    @Test
+    fun aRemovedOrReplacedInstanceCantSpendCalls() {
+        val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, old))
+        val successor = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(GONE, MiniAppStore.reserveCall(context, "timer", old.instance, today = "2026-12-21"))
+        assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", successor.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", old.instance, "stale", reused = false)
+        assertEquals("", MiniAppStore.get(context, "timer")?.sessionId)
+    }
+
+    @Test
+    fun listShowsEverySavedAppNewestFirst() {
+        MiniAppStore.createOrUpdate(context, spec, "dash", "ada", now = 1L)
+        val other = MiniAppParse.parse("""<meta name="conduit-app-id" content="water"><title>Water</title><p>w</p>""")!!
+        val water = MiniAppStore.createOrUpdate(context, other, "dash", "ada", now = 2L)!!
+        assertEquals(listOf("water", "timer"), MiniAppStore.list(context).map { it.id })
+        assertTrue(MiniAppActivity.remove(context, water))
+        assertEquals(listOf("timer"), MiniAppStore.list(context).map { it.id })
+    }
+
+    @Test
+    fun removeDeletesTheApp() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppActivity.remove(context, record))
+        assertNull(MiniAppStore.get(context, "timer"))
+        // Removing again is fine: it's already gone.
+        assertTrue(MiniAppActivity.remove(context, record))
+    }
+
+    @Test
+    fun aRemovedAppClosesAtOnce() {
+        val intent = MiniAppActivity.intent(context, "gone")
+        val activity = Robolectric.buildActivity(MiniAppActivity::class.java, intent).create().get()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun savingForAnotherProfileIsANewGrant() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", first.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", first.instance, "s1", reused = false)
+        assertEquals(first.instance, MiniAppStore.createOrUpdate(context, spec, "dash", "ADA")!!.instance)
+        val other = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertNotEquals(first.instance, other.instance)
+        assertEquals("roman", other.profile)
+        assertEquals("", other.sessionId)
+        // The page loaded under the old grant can't spend calls or write its chat back.
+        assertEquals(GONE, MiniAppStore.reserveCall(context, "timer", first.instance, today = "2026-12-21"))
+        MiniAppStore.noteSession(context, "timer", first.instance, "s1", reused = true)
+        assertEquals("", MiniAppStore.get(context, "timer")!!.sessionId)
+    }
+
+    @Test
+    fun profileChangeRetiresTheOldInstanceForCleanup() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val replacement = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertEquals(listOf(MiniAppStore.Leftover("timer", first.instance)), MiniAppStore.leftovers(context))
+        disabled.clear()
+        MiniAppCleanup.retryAll(context)
+        assertTrue(disabled.isEmpty())
+        assertEquals(listOf(MiniAppParse.origin("timer", first.instance)), wiped)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+        assertEquals(replacement.instance, MiniAppStore.get(context, "timer")?.instance)
+    }
+
+    @Test
+    fun startupRecoveryKeepsTheSavedAppWhenRemovalNeverDeletedIt() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", record.instance), pending = true))
+        MiniAppCleanup.retryAll(context)
+        assertEquals(record.instance, MiniAppStore.get(context, "timer")?.instance)
+        assertTrue(disabled.isEmpty())
+        assertTrue(wiped.isEmpty())
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun startupRecoveryFinishesTheRemovalWhenTheRecordWasDeleted() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", record.instance), pending = true))
+        assertTrue(MiniAppStore.delete(context, "timer", record.instance))
+        MiniAppCleanup.retryAll(context)
+        assertNull(MiniAppStore.get(context, "timer"))
+        assertEquals(listOf("timer"), disabled)
+        assertEquals(listOf(MiniAppParse.origin("timer", record.instance)), wiped)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun removingAnOldInstanceLeavesItsReplacementSaved() {
+        val first = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val replacement = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        disabled.clear()
+        wiped.clear()
+        assertTrue(MiniAppActivity.remove(context, first))
+        assertEquals(replacement.instance, MiniAppStore.get(context, "timer")?.instance)
+        assertTrue(disabled.isEmpty())
+        assertEquals(listOf(MiniAppParse.origin("timer", first.instance)), wiped)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun cleanupFailsWhenIndexedDbCantBeEnumerated() {
+        assertTrue(MiniAppCleanup.WIPE_SCRIPT.contains("indexedDB.databases?indexedDB.databases()"))
+        assertTrue(MiniAppCleanup.WIPE_SCRIPT.contains("Promise.reject()"))
+    }
+
+    @Test
+    fun anUnreadableRecordKeepsItsDataAndCleanupObligation() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", record.instance), pending = true))
+        File(dir, "timer.json").writeText("{not json")
+        MiniAppCleanup.retryAll(context)
+        assertTrue(disabled.isEmpty())
+        assertTrue(wiped.isEmpty())
+        assertEquals(listOf(MiniAppStore.Leftover("timer", record.instance)), MiniAppStore.leftovers(context))
+    }
+
+    @Test
+    fun clearLeftoverIfSavedLeavesItWhenTheRecordIsGoneOrReplaced() {
+        val record = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val leftover = MiniAppStore.Leftover("timer", record.instance)
+        assertTrue(MiniAppStore.setLeftover(context, leftover, pending = true))
+        assertTrue(MiniAppStore.clearLeftoverIfSaved(context, leftover))
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+        assertTrue(MiniAppStore.setLeftover(context, leftover, pending = true))
+        assertTrue(MiniAppStore.delete(context, "timer", record.instance))
+        assertFalse(MiniAppStore.clearLeftoverIfSaved(context, leftover))
+        assertEquals(listOf(leftover), MiniAppStore.leftovers(context))
+    }
+
+    @Test
+    fun aSuccessorSavedWhileTheIconIsDisabledKeepsItsIcon() {
+        val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        assertTrue(MiniAppStore.setLeftover(context, MiniAppStore.Leftover("timer", old.instance), pending = true))
+        assertTrue(MiniAppStore.delete(context, "timer", old.instance))
+        var successor: MiniAppRecord? = null
+        val restored = mutableListOf<String>()
+        MiniAppCleanup.disableShortcut = { _, id ->
+            disabled += id
+            successor = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")
+            true
+        }
+        MiniAppCleanup.restoreShortcut = { _, record -> restored += record.instance }
+        MiniAppCleanup.retryAll(context)
+        assertEquals(listOf(successor!!.instance), restored)
+        assertEquals(successor!!.instance, MiniAppStore.get(context, "timer")?.instance)
+        assertTrue(MiniAppStore.leftovers(context).isEmpty())
+    }
+
+    @Test
+    fun markServedReportsWhenTheMarkerCantBeSaved() {
+        assertTrue(MiniAppStore.markServed(context))
+        assertTrue(MiniAppStore.servedBefore(context))
+        dir.deleteRecursively()
+        File(dir, "served-in-browser").mkdirs()
+        assertFalse(MiniAppStore.markServed(context))
+    }
+}

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
@@ -776,6 +777,10 @@ fun SessionsScreen(
                 openInfoPage == "screen-question" -> {
                     BackHandler { openInfoPage = null }
                     ScreenQuestionSettingsScreen(onBack = { openInfoPage = null })
+                }
+                openInfoPage == "mini-apps" -> {
+                    BackHandler { openInfoPage = null }
+                    MiniAppsSettingsScreen(onBack = { openInfoPage = null })
                 }
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
@@ -3250,6 +3255,14 @@ private fun SettingsTab(
                                 icon = Icons.Rounded.PhotoCamera,
                                 iconTint = ConduitColors.Accent,
                                 onClick = { onOpenInfo("screen-question") },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Mini apps"),
+                                subtitle = tr("Apps your agent made for this phone"),
+                                icon = Icons.Rounded.Apps,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("mini-apps") },
                             )
                         }
                     }

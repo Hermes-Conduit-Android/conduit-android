@@ -34,6 +34,14 @@ class GroupRoomTest {
         GroupLogPage(events.toList(), events.lastOrNull()?.seq ?: 0, events.lastOrNull()?.seq ?: 0, false, "g", 1)
 
     @Test
+    fun `only an explicit peer target kind is a peer`() {
+        fun member(s: String) = GroupDecoders.member(json(s))!!
+        assertFalse(member("""{"member_id":"a","profile":"a"}""").isPeer)
+        assertFalse(member("""{"member_id":"a","profile":"a","target":{"kind":"local"}}""").isPeer)
+        assertTrue(member("""{"member_id":"a","profile":"a","target":{"kind":"peer"}}""").isPeer)
+    }
+
+    @Test
     fun `capabilities need methods and report the foundation`() {
         val caps = GroupDecoders.capabilities(
             json("""{"protocol_version":2,"methods":["groups.list","groups.create","groups.state","groups.send","groups.log","groups.disband","groups.stop"],"driver":true}"""),

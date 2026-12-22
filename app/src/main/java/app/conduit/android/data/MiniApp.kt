@@ -1,0 +1,362 @@
+package app.conduit.android.data
+
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * An agent-built mini app: one self-contained HTML page the agent wrote in a
+ * ```conduit-app fence. Conduit keeps it on the phone, opens it full screen,
+ * and can pin it to the home screen as its own icon.
+ *
+ * Everything but the page comes from its own tags: `<title>`, and the
+ * optional `<meta name="conduit-app-id">` (reuse it to update an app; without
+ * one the id comes from the page itself, so the same page is the same app),
+ * `<meta name="conduit-app-icon">` (an emoji or short text drawn on the icon)
+ * and `<meta name="theme-color">` (`#rrggbb`, the icon's background).
+ */
+data class MiniAppSpec(
+    val id: String,
+    val title: String,
+    val icon: String?,
+    val color: Int?,
+    val html: String,
+) {
+    companion object {
+        const val FENCE_LANGUAGE = "conduit-app"
+    }
+}
+
+data class MiniAppRecord(
+    val id: String,
+    val spec: MiniAppSpec,
+    val dashboardId: String,
+    val profile: String,
+    val createdAt: Long,
+    val callsDate: String = "",
+    val callsToday: Int = 0,
+    /** The Hermes chat `hermes.ask` reuses, so calls don't each open a new chat. */
+    val sessionId: String = "",
+    val sessionTurns: Int = 0,
+    /**
+     * Fixed for the life of one saved app and new each time an app is saved
+     * from scratch (after a removal, too). It's part of the page's web origin,
+     * so a removed app's leftover storage is never seen by a later app with
+     * the same id, and a running page is bound to the instance it loaded.
+     */
+    val instance: String = "",
+)
+
+object MiniAppParse {
+    const val MAX_HTML = 200_000
+    const val MAX_TITLE = 40
+    /** UTF-16 units in the longest icon accepted (family and flag emoji run long). */
+    const val MAX_ICON_UNITS = 16
+    const val MAX_ID = 40
+
+    private const val MAX_METAS = 64
+    private val WHITESPACE = Regex("""\s+""")
+    private val TAG = Regex("""<[a-zA-Z!]""")
+    // The lookbehind lets only the first letter of a run start a name, so a long run costs linear time, not quadratic.
+    private val ATTR = Regex("""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+    private val HEX_COLOR = Regex("""#[0-9a-fA-F]{6}""")
+    private val DOCTYPE = Regex("""^\s*<!doctype[^>]*>""", RegexOption.IGNORE_CASE)
+
+    /** The page in a ```conduit-app fence; null when it isn't usable HTML. */
+    fun parse(html: String): MiniAppSpec? {
+        val page = html.trim()
+        if (page.isEmpty() || page.length > MAX_HTML || !TAG.containsMatchIn(page)) return null
+        val metas = metaTags(page).map(::attributes)
+        fun meta(name: String) = metas.firstOrNull { it["name"].equals(name, ignoreCase = true) }
+            ?.get("content")?.trim()?.takeIf { it.isNotEmpty() }
+        val title = titleText(page)?.let(::decodeEntities)?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
+        return MiniAppSpec(
+            id = meta("conduit-app-id")?.lowercase(Locale.US)?.takeIf(::isSafeId) ?: contentId(page),
+            title = cut(title ?: "Mini app", MAX_TITLE),
+            icon = meta("conduit-app-icon")?.let(::icon),
+            color = meta("theme-color")?.takeIf { HEX_COLOR.matches(it) }
+                ?.let { (0xFF000000 or it.substring(1).toLong(16)).toInt() },
+            html = page,
+        )
+    }
+
+    /**
+     * The page's `<meta ...>` tags, in one forward pass: each search starts
+     * where the last tag ended, and an unterminated tag ends the scan, so a
+     * page full of `<meta` without `>` costs linear time, not quadratic.
+     */
+    private fun metaTags(page: String): List<String> {
+        val tags = ArrayList<String>()
+        var from = 0
+        while (tags.size < MAX_METAS) {
+            val start = page.indexOf("<meta", from, ignoreCase = true)
+            if (start < 0) break
+            val next = page.getOrNull(start + 5)
+            if (next != null && (next.isLetterOrDigit() || next == '-')) {
+                from = start + 5
+                continue
+            }
+            val end = page.indexOf('>', start)
+            if (end < 0) break
+            tags += page.substring(start, end + 1)
+            from = end + 1
+        }
+        return tags
+    }
+
+    /** The first `<title>`'s text, found with three forward searches (no backtracking). */
+    private fun titleText(page: String): String? {
+        var from = 0
+        while (true) {
+            val open = page.indexOf("<title", from, ignoreCase = true)
+            if (open < 0) return null
+            val next = page.getOrNull(open + 6)
+            if (next != null && (next.isLetterOrDigit() || next == '-')) {
+                from = open + 6
+                continue
+            }
+            val bodyStart = page.indexOf('>', open)
+            if (bodyStart < 0) return null
+            val close = page.indexOf("</title", bodyStart, ignoreCase = true)
+            return if (close < 0) null else page.substring(bodyStart + 1, close)
+        }
+    }
+
+    /** Ids name a web origin (`https://<id>.mini-app.invalid`), so they stay a plain hostname label. */
+    fun isSafeId(id: String): Boolean =
+        id.length in 1..MAX_ID && id.first().isLetterOrDigit() && id.last().isLetterOrDigit() &&
+            id.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+
+    /** The id for [id] on a dashboard where another dashboard already owns [id]. */
+    fun scopedId(id: String, dashboardId: String): String = "app-" + hash("$dashboardId\n$id")
+
+    private fun contentId(page: String): String = "app-" + hash(page)
+
+    private fun hash(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .take(6).joinToString("") { "%02x".format(it) }
+
+    /**
+     * The page's own origin: its storage is kept apart from every other mini
+     * app's, and from earlier apps that had the same id ([MiniAppRecord.instance]).
+     */
+    fun origin(id: String, instance: String): String =
+        if (instance.isEmpty()) "https://$id.mini-app.invalid" else "https://$id-$instance.mini-app.invalid"
+
+    /**
+     * A new [MiniAppRecord.instance]: 16 hex digits (64 random bits). It's
+     * part of the app's web address, which doubles as its key on Conduit's
+     * local web server, so it must be unguessable; with a 40-character id the
+     * host label stays at 57 of DNS's 63 characters.
+     */
+    fun newInstance(): String = UUID.randomUUID().toString().replace("-", "").take(16)
+
+    /**
+     * The page with the `window.hermes` shim as its very first script: right
+     * after a leading doctype (so the page keeps standards mode), else at the
+     * start. It never searches the page for a tag, so text like `'<head>'`
+     * inside the page's own scripts can't move it; a script before `<html>`
+     * still runs first, in the document's head.
+     *
+     * A `form-action 'none'` policy comes first, so a form can never submit
+     * and navigate the viewer away (JavaScript `onsubmit` handlers still
+     * run). That holds however early a response arrives, unlike checks in
+     * `onPageStarted`.
+     */
+    fun withBridge(html: String, bridgeName: String): String = withHead(html, NO_FORMS + "<script>${bridgeScript(bridgeName)}</script>")
+
+    const val NO_FORMS = """<meta http-equiv="Content-Security-Policy" content="form-action 'none'">"""
+
+    /**
+     * The page with [head] placed first: right after a leading doctype, else
+     * at the very start. The parser puts elements before `<html>` into the
+     * document's head, ahead of the page's own head content.
+     */
+    fun withHead(html: String, head: String): String {
+        DOCTYPE.find(html)?.let { return html.substring(0, it.range.last + 1) + head + html.substring(it.range.last + 1) }
+        return head + html
+    }
+
+    /**
+     * `hermes.ask(prompt)` resolves with the agent's reply text, or rejects
+     * with an Error whose message says why (limit reached, no connection).
+     * It talks to Conduit through a web message listener (`window.<bridgeName>`)
+     * that Android only gives this app's own origin, top frame only. Without
+     * it (an old WebView), `ask` rejects.
+     */
+    private fun bridgeScript(bridgeName: String): String = """
+        (function(){var n=0,w={};var b=window.$bridgeName;
+        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.text):p[1](new Error(m.text));};}
+        window.hermes=Object.freeze({ask:function(prompt){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for hermes.ask"));return;}var id=String(++n);w[id]=[res,rej];b.postMessage(JSON.stringify({id:id,prompt:String(prompt)}));});}});
+        })();
+    """.trimIndent().replace("\n", "")
+
+    private fun attributes(tag: String): Map<String, String> =
+        ATTR.findAll(tag).associate { it.groupValues[1].lowercase(Locale.US) to decodeEntities(it.groupValues[2] + it.groupValues[3]) }
+
+    private fun decodeEntities(text: String): String =
+        text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+
+    /**
+     * At most [max] UTF-16 units of [text], cut only between whole characters
+     * as people see them (grapheme clusters), so an emoji or accented letter
+     * is never split; a first cluster longer than [max] gives an empty string.
+     */
+    internal fun cut(text: String, max: Int): String {
+        if (text.length <= max) return text
+        var end = 0
+        while (end < text.length) {
+            val next = clusterEnd(text, end)
+            if (next > max) break
+            end = next
+        }
+        return text.substring(0, end).trimEnd()
+    }
+
+    /** The icon: the first character as people see it (a ZWJ emoji counts as one), if it isn't too long. */
+    private fun icon(text: String): String? {
+        if (text.isEmpty()) return null
+        return text.substring(0, clusterEnd(text, 0)).takeIf { it.length <= MAX_ICON_UNITS && it.isNotBlank() }
+    }
+
+    /**
+     * Where the grapheme cluster starting at [start] ends. Deliberately simple
+     * and the same on every JVM (JDK 17's BreakIterator splits ZWJ emoji): a
+     * code point plus any combining marks, variation selectors, skin tones,
+     * keycaps and tag characters, joined across zero-width joiners, with
+     * regional-indicator flags taken in pairs.
+     */
+    internal fun clusterEnd(text: String, start: Int): Int {
+        var i = start + Character.charCount(text.codePointAt(start))
+        val first = text.codePointAt(start)
+        var prev = first
+        if (isRegionalIndicator(first) && i < text.length && isRegionalIndicator(text.codePointAt(i))) {
+            prev = text.codePointAt(i)
+            i += Character.charCount(prev)
+        }
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            when {
+                isExtender(cp) -> { i += Character.charCount(cp); prev = cp }
+                cp == ZWJ && i + 1 < text.length -> {
+                    i += 1
+                    prev = text.codePointAt(i)
+                    i += Character.charCount(prev)
+                }
+                joinsHangul(prev, cp) -> { i += Character.charCount(cp); prev = cp }
+                else -> break
+            }
+        }
+        return i
+    }
+
+    private const val ZWJ = 0x200D
+
+    private fun isRegionalIndicator(cp: Int) = cp in 0x1F1E6..0x1F1FF
+
+    /** Hangul syllable classes for grapheme joining: L, V, T, LV, LVT (UAX #29). */
+    private fun hangulClass(cp: Int): Int = when {
+        cp in 0x1100..0x115F || cp in 0xA960..0xA97C -> 1
+        cp in 0x1160..0x11A7 || cp in 0xD7B0..0xD7C6 -> 2
+        cp in 0x11A8..0x11FF || cp in 0xD7CB..0xD7FB -> 3
+        cp in 0xAC00..0xD7A3 -> if ((cp - 0xAC00) % 28 == 0) 4 else 5
+        else -> 0
+    }
+
+    private fun joinsHangul(prev: Int, next: Int): Boolean = when (hangulClass(prev)) {
+        1 -> hangulClass(next).let { it == 1 || it == 2 || it == 4 || it == 5 }
+        2 -> hangulClass(next).let { it == 2 || it == 3 }
+        3 -> hangulClass(next) == 3
+        4 -> hangulClass(next).let { it == 2 || it == 3 }
+        5 -> hangulClass(next) == 3
+        else -> false
+    }
+
+    private fun isExtender(cp: Int): Boolean =
+        cp in 0xFE00..0xFE0F || cp in 0x1F3FB..0x1F3FF || cp == 0x20E3 || cp in 0xE0020..0xE007F ||
+            Character.getType(cp).let {
+                it == Character.NON_SPACING_MARK.toInt() || it == Character.ENCLOSING_MARK.toInt() ||
+                    it == Character.COMBINING_SPACING_MARK.toInt()
+            }
+}
+
+object MiniAppLogic {
+    /** Each mini app may call the agent at most this many times a day, as a widget may. */
+    const val DAILY_CALL_CAP = AgentWidgetLogic.DAILY_CALL_CAP
+
+    /** `hermes.ask` starts a fresh Hermes chat after this many calls, so one chat never grows long. */
+    const val MAX_SESSION_TURNS = 12
+
+    /** The chat the next call should continue, or null to start a new one. */
+    fun reusableSession(record: MiniAppRecord): String? =
+        record.sessionId.takeIf { it.isNotBlank() && record.sessionTurns < MAX_SESSION_TURNS }
+
+    /** After a call answered in [sessionId]: one more turn there, or turn 1 of a new chat. */
+    fun noteSession(record: MiniAppRecord, sessionId: String, reused: Boolean): MiniAppRecord =
+        if (reused && sessionId == record.sessionId) record.copy(sessionTurns = record.sessionTurns + 1)
+        else record.copy(sessionId = sessionId, sessionTurns = 1)
+
+    /**
+     * Black or white for the icon's glyph on [background], whichever has the
+     * higher WCAG contrast, so a light `theme-color` still gets a readable icon.
+     */
+    fun glyphColor(background: Int): Int {
+        fun channel(shift: Int): Double {
+            val c = ((background shr shift) and 0xFF) / 255.0
+            return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        val luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        val withWhite = 1.05 / (luminance + 0.05)
+        val withBlack = (luminance + 0.05) / 0.05
+        return if (withBlack > withWhite) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    }
+
+    fun callsToday(record: MiniAppRecord, today: String): Int =
+        if (record.callsDate == today) record.callsToday else 0
+
+    fun canCall(record: MiniAppRecord, today: String): Boolean = callsToday(record, today) < DAILY_CALL_CAP
+
+    fun recordCall(record: MiniAppRecord, today: String): MiniAppRecord =
+        record.copy(callsDate = today, callsToday = callsToday(record, today) + 1)
+}
+
+object MiniAppCodec {
+    fun encode(record: MiniAppRecord): String = buildJsonObject {
+        put("id", record.id)
+        put("html", record.spec.html)
+        put("dashboardId", record.dashboardId)
+        put("profile", record.profile)
+        put("createdAt", record.createdAt)
+        put("callsDate", record.callsDate)
+        put("callsToday", record.callsToday)
+        put("sessionId", record.sessionId)
+        put("sessionTurns", record.sessionTurns)
+        put("instance", record.instance)
+    }.toString()
+
+    /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
+    fun decode(raw: String): MiniAppRecord? {
+        val obj = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
+        fun string(key: String) = (obj[key] as? JsonPrimitive)?.contentOrNull
+        val id = string("id")?.takeIf(MiniAppParse::isSafeId) ?: return null
+        val spec = string("html")?.let(MiniAppParse::parse) ?: return null
+        return MiniAppRecord(
+            id = id,
+            spec = spec.copy(id = id),
+            dashboardId = string("dashboardId").orEmpty(),
+            profile = string("profile")?.ifEmpty { null } ?: "default",
+            createdAt = string("createdAt")?.toLongOrNull() ?: 0L,
+            callsDate = string("callsDate").orEmpty(),
+            callsToday = string("callsToday")?.toIntOrNull() ?: 0,
+            sessionId = string("sessionId").orEmpty(),
+            sessionTurns = string("sessionTurns")?.toIntOrNull() ?: 0,
+            instance = string("instance").orEmpty(),
+        )
+    }
+}
