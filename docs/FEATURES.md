@@ -549,6 +549,14 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   (`deliver: inbox`), which is hidden and stripped automatically if a job is
   switched to **Script only**.
 
+### Scheduled job reports in a Bot Chat
+
+A finished report that a scheduled job shows in its Bot Chat is a card: the
+job's name, the time and a six-line preview. **Show all** opens the full
+Markdown, **Show less** folds it, and **Quote** puts the job name and report
+in the composer. **Settings > Chat > Open reports in full** starts every
+report open (off by default). Files a run delivered are listed by name.
+
 ### Scheduled-job Inbox
 
 Scheduled jobs delivered with `--deliver inbox` appear in a profile- and

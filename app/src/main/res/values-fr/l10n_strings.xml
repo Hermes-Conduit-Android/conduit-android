@@ -72,6 +72,7 @@
     <string name="l_067035591f44" formatted="false">"Nombre maximal d'octets de sortie de commande lus par Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Une personne liée"</string>
     <string name="l_073b7423f6db" formatted="false">"Ce Hermes n’a pas de boîte de réception."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Un rapport qu’une tâche planifiée affiche dans un Bot Chat est replié sur ses premières lignes jusqu’à ce que vous l’ouvriez. Activez cette option pour afficher chaque rapport en entier ; Afficher moins en replie toujours un."</string>
     <string name="l_07573e5791ec" formatted="false">"Un fichier dans le dossier scripts de Hermes. Sa sortie est ajoutée au prompt ou envoyée comme message sans agent."</string>
     <string name="l_075dd030d831" formatted="false">"Le responsable"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s dit ne plus l’avoir"</string>
@@ -1754,6 +1755,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Enregistré"</string>
     <string name="l_c0c6a202749c" formatted="false">"Lecture d’images"</string>
     <string name="l_c0c9a525e903" formatted="false">"Impossible de lire l’écran"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Rapport de tâche planifiée"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Suivis"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse a signalé ceci : %s\n\nOù en est-on maintenant ?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Partager avec les autres profils de cet hôte"</string>
@@ -2256,6 +2258,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit n'est pas connecté à Hermes pour le moment. Il se reconnecte tout seul : réessayez dans un instant."</string>
     <string name="l_f9197b55df13" formatted="false">"Question sur cette photo"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit n'installe ni ne configure jamais Tailscale, et ne suppose aucune adresse ni aucun port : Hermes vous indique quoi utiliser."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Ouvrir les rapports en entier"</string>
     <string name="l_f9312169efb2" formatted="false">"Épinglés"</string>
     <string name="l_f94225dae379" formatted="false">"Pièces d’identité"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archive les discussions auxquelles personne n'a touché depuis un moment. Les discussions épinglées restent, et rien n'est supprimé."</string>

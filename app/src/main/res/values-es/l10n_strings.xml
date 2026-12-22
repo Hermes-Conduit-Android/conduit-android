@@ -72,6 +72,7 @@
     <string name="l_067035591f44" formatted="false">"Máximo de bytes de salida de comandos que lee Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Alguien con quien te vinculaste"</string>
     <string name="l_073b7423f6db" formatted="false">"Este Hermes no tiene bandeja de entrada."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Un informe que una tarea programada muestra en un Bot Chat aparece plegado en sus primeras líneas hasta que lo abres. Actívalo para mostrar cada informe completo; Ver menos sigue plegando uno."</string>
     <string name="l_07573e5791ec" formatted="false">"Un archivo en la carpeta de scripts de Hermes. Su salida se añade al prompt o se envía como mensaje cuando no hay agente."</string>
     <string name="l_075dd030d831" formatted="false">"El líder"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s dice que ya no lo tiene"</string>
@@ -1754,6 +1755,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Guardado"</string>
     <string name="l_c0c6a202749c" formatted="false">"Lectura de imágenes"</string>
     <string name="l_c0c9a525e903" formatted="false">"No se pudo leer la pantalla"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Informe de trabajo programado"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Seguimientos"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse mencionó esto: %s\n\n¿Cómo va eso ahora?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Compartir con los otros perfiles de este host"</string>
@@ -2257,6 +2259,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit no está conectado a Hermes en este momento. Se reconecta solo, así que vuelve a intentarlo en un momento."</string>
     <string name="l_f9197b55df13" formatted="false">"Preguntando sobre esta foto"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit nunca instala ni configura Tailscale, y no da por hecha ninguna dirección ni puerto: Hermes te dice qué usar."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Abrir los informes completos"</string>
     <string name="l_f9312169efb2" formatted="false">"Fijados"</string>
     <string name="l_f94225dae379" formatted="false">"Documentos de identidad"</string>
     <string name="l_f9442961fd8c" formatted="false">"Archiva los chats que nadie ha tocado en un tiempo. Los chats fijados se quedan y no se elimina nada."</string>
