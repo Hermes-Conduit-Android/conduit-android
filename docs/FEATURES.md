@@ -1104,7 +1104,8 @@ the bot's current setting when the timer fires. The voice screen opens in
 Conduit after the phone is unlocked, App Lock allows access, and its chat is
 ready. Ring rules: a call whose
 push is more than 90 seconds old lands as "Missed call from Hermes" at
-once; unanswered calls count as missed after 45 seconds; a call that
+once; after 45 seconds an unanswered ring is replaced by that missed-call
+notification, whose tap opens the call's chat; a call that
 arrives mid-call does not ring; with ringing off you get the ordinary
 "Hermes wants to talk" notification. Do Not Disturb follows the
 notification channel.

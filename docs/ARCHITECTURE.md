@@ -418,6 +418,8 @@ uses the same `AudioAttributes` usage as streamed/encoded playback. If Telecom r
 (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls` falls back to its full-screen ringing
 notification and still requests voice on answer (while the process is alive). `CallPlan`
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
+An unanswered ring becomes a missed call after 45 seconds through an in-process timer; the inexact alarm behind it covers a
+process that is gone or asleep. A call can name its chat by several ids, and answering it or tapping its missed call tries each.
 `ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
 `MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.
 
