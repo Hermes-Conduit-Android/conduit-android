@@ -187,7 +187,7 @@ object ChatReducer {
         val msg = ChatMessage(
             id = id,
             role = Role.User,
-            text = AgentWidgetGuidance.strippingAnnotation(text),
+            text = text,
             timestamp = System.currentTimeMillis() / 1000.0,
             pending = pending,
             attachments = attachments,

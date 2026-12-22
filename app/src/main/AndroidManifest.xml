@@ -321,23 +321,6 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Floating home-screen quick input for agent-built widgets (checklist add / quick prompt). -->
-        <activity
-            android:name=".launch.AgentWidgetInputActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.Conduit.AssistantOverlay"
-            android:windowSoftInputMode="adjustResize|stateVisible" />
-
-        <!-- Sandboxed 60fps HTML5 Canvas / interactive overlay launched from agent-built widgets. -->
-        <activity
-            android:name=".launch.AgentWidgetWebActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.Conduit.AssistantOverlay" />
-
         <!-- Quick Settings tile: one tap opens Conduit on a new chat. -->
         <service
             android:name=".launch.ConduitTileService"

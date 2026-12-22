@@ -309,7 +309,7 @@ object Parse {
                 attachments = emptyList()
             } else if (role == Role.User) {
                 val prompt = AttachmentText.splitUserAttachmentReferences(rawContent, id, stored = rowId != null)
-                contentText = app.conduit.android.data.AgentWidgetGuidance.strippingAnnotation(prompt.text)
+                contentText = prompt.text
                 attachments = prompt.attachments
             } else {
                 contentText = rawContent
