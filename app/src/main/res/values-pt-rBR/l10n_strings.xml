@@ -117,6 +117,7 @@
     <string name="l_0b09326eddde" formatted="false">"Há uma chamada em andamento, então a captura está neste perfil, não no que o atalho pediu."</string>
     <string name="l_0b1580469d34" formatted="false">"O Conduit ficou sem tempo antes de conseguir enviar. Nada foi enviado; tente de novo."</string>
     <string name="l_0b1d6c0b1a56" formatted="false">"Preparando…"</string>
+    <string name="l_0b58a99403fd" formatted="false">"Notificações desativadas"</string>
     <string name="l_0b5c2e93ebcf" formatted="false">"Os fluxos de trabalho pedem aprovação como os chats deste bot no Hermes."</string>
     <string name="l_0bb18642b70b" formatted="false">"Uso"</string>
     <string name="l_0bb209424bf5" formatted="false">"O Hermes tem uma alteração no calendário"</string>
@@ -262,6 +263,7 @@
     <string name="l_19dedf0426e3" formatted="false">"Consultar antes"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Verificar status do emparelhamento"</string>
     <string name="l_1a59c05a7033" formatted="false">"O Hermes não vê seu calendário."</string>
+    <string name="l_1a6ee60b1488" formatted="false">"O relay recusou"</string>
     <string name="l_1a7530a845d2" formatted="false">"Não foi possível conectar ao seu servidor de voz."</string>
     <string name="l_1a839ed31991" formatted="false">"Marcar como concluído"</string>
     <string name="l_1a89bbf65934" formatted="false">"Configuração da Conexão"</string>
@@ -516,6 +518,7 @@
     <string name="l_3653a4fc5c9a" formatted="false">"Atualizações disponíveis: %s"</string>
     <string name="l_368940f8731a" formatted="false">"Para que serve esta sala, em uma linha"</string>
     <string name="l_36902b6e0f20" formatted="false">"Após polegares para cima"</string>
+    <string name="l_36b7ef64b255" formatted="false">"Uma chamada tocou no lugar"</string>
     <string name="l_36c7e588c385" formatted="false">"Arquivar automaticamente conversas paradas"</string>
     <string name="l_36c88e57ae24" formatted="false">"Escolha pelo menos um dia."</string>
     <string name="l_36d1a06ea087" formatted="false">"Inventários"</string>
@@ -547,6 +550,7 @@
     <string name="l_3ac4be0003a4" formatted="false">"Continuar o trabalho seguro"</string>
     <string name="l_3acfb188fd91" formatted="false">"Não foi possível salvar o modelo auxiliar: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"Permitir"</string>
+    <string name="l_3ae5e94459fb" formatted="false">"Chat na tela"</string>
     <string name="l_3b2eb5131055" formatted="false">"Todos os dias"</string>
     <string name="l_3b3b27278273" formatted="false">"Habilidades populares do Hermes Index. O Hermes verifica cada habilidade antes de instalar."</string>
     <string name="l_3b4b291f0122" formatted="false">"Coordenar trabalho"</string>
@@ -608,6 +612,7 @@
     <string name="l_41fc0860886a" formatted="false">"Técnico"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"A instalação não terminou."</string>
     <string name="l_4277659c74a1" formatted="false">"O Hermes e o Pulse não poderão mais ler. Suas automações continuam registrando novos eventos."</string>
+    <string name="l_42bfbac9bcd2" formatted="false">"Chat silenciado"</string>
     <string name="l_43182644bba4" formatted="false">"Notado sobre %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marcado como concluído"</string>
     <string name="l_434dddc1ba0e" formatted="false">"Caiu de %s, melhor"</string>
@@ -725,6 +730,7 @@
     <string name="l_4e149bb6c820" formatted="false">"Login salvo"</string>
     <string name="l_4e18a3ff3237" formatted="false">"Conectado. Seu servidor de voz respondeu em %s ms."</string>
     <string name="l_4e3ad111ef1e" formatted="false">"sua localização"</string>
+    <string name="l_4e5b9b585042" formatted="false">"Notificado"</string>
     <string name="l_4e65a478ff7a" formatted="false">"O dispositivo pareado"</string>
     <string name="l_4e6a710d7f85" formatted="false">"Conversar"</string>
     <string name="l_4e6b56bfea0d" formatted="false">"Diretório Personalizado…"</string>
@@ -845,6 +851,7 @@
     <string name="l_5ad0cd68ae2d" formatted="false">"ENVIADO"</string>
     <string name="l_5aff0e6b6979" formatted="false">"Removido dos seus lembretes"</string>
     <string name="l_5b0821a484df" formatted="false">"Explorar o hub de habilidades"</string>
+    <string name="l_5b3c65b3e539" formatted="false">"Enviado pelo chat do bot"</string>
     <string name="l_5b524389015a" formatted="false">"%s tocou. As ligações deste perfil vão para esse dispositivo."</string>
     <string name="l_5b9999758913" formatted="false">"Assumir"</string>
     <string name="l_5bb7829901d4" formatted="false">"Meus bots"</string>
@@ -858,6 +865,7 @@
     <string name="l_5c4310dc5c6b" formatted="false">"Mover %s"</string>
     <string name="l_5c5a7eb31d65" formatted="false">"2. Aponte o servidor para o Hermes"</string>
     <string name="l_5cb13633413f" formatted="false">"Fração mantida após a compressão."</string>
+    <string name="l_5ce2dbc9dd5c" formatted="false">"A notificação falhou"</string>
     <string name="l_5d12bd53552c" formatted="false">"Reproduzir"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Alterações do Hermes"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Arquivos que o Hermes envia ou grava, páginas que ele desenha, arquivos que você anexa e links aparecem aqui."</string>
@@ -934,6 +942,7 @@
     <string name="l_66c55ada0108" formatted="false">"Máximo de caracteres do perfil do usuário que o Hermes guarda."</string>
     <string name="l_66c96fd8a65a" formatted="false">"Orçamento do perfil"</string>
     <string name="l_66de02dfaac2" formatted="false">"Testar uma ligação"</string>
+    <string name="l_672178ac9cc7" formatted="false">"Relay inacessível"</string>
     <string name="l_672d82d0a6fb" formatted="false">"Copiar link"</string>
     <string name="l_67300d0fed7c" formatted="false">"Limpar busca"</string>
     <string name="l_674df7316b2d" formatted="false">"Granizo fino"</string>
@@ -1040,6 +1049,7 @@
     <string name="l_71cde71ce679" formatted="false">"Concluído, visto no chat"</string>
     <string name="l_722233dbba0c" formatted="false">"Checkpoints de arquivos"</string>
     <string name="l_72331f91c870" formatted="false">"O Pulse está em execução no painel."</string>
+    <string name="l_723d81c0918d" formatted="false">"Notificando…"</string>
     <string name="l_72af4a1bc705" formatted="false">"O Hermes configura o Tailscale Serve para o painel."</string>
     <string name="l_72c0bb5a2c01" formatted="false">"EXPIRADO"</string>
     <string name="l_72f1537d06f1" formatted="false">"Não foi possível preparar %s para envio."</string>
@@ -1313,6 +1323,7 @@
     <string name="l_92020dc477cd" formatted="false">"Usando o navegador"</string>
     <string name="l_92038f97bef5" formatted="false">"Seu servidor de voz respondeu em vez de ler a resposta. Configure o endereço do modelo dele com o que aparece nos ajustes de voz do Conduit."</string>
     <string name="l_9204ef26ef47" formatted="false">"Somente adicionar"</string>
+    <string name="l_920dd742c46f" formatted="false">"Talvez não tenha notificado"</string>
     <string name="l_92185dc52f71" formatted="false">"Ausente"</string>
     <string name="l_922f2408f356" formatted="false">"Limite de comprimento de linha"</string>
     <string name="l_923cc60d8a42" formatted="false">"Aguardando a tela do bot"</string>
@@ -1541,6 +1552,7 @@
     <string name="l_a9a9871eb3db" formatted="false">"Mensagem para a sala"</string>
     <string name="l_a9b59783a976" formatted="false">"Conversa por voz"</string>
     <string name="l_a9f8e4fd0a2c" formatted="false">"Igual aos outros bots"</string>
+    <string name="l_aa0fa943e814" formatted="false">"Nenhum dispositivo pareado"</string>
     <string name="l_aa1f58e3a845" formatted="false">"O streaming de fala do Hermes expirou."</string>
     <string name="l_aa635ccc5316" formatted="false">"Um cliente nativo, pensado para o toque, para o seu gateway Hermes."</string>
     <string name="l_aa7efffd67c6" formatted="false">"Efeito moderado"</string>
@@ -2040,6 +2052,7 @@
     <string name="l_de69d54d09d5_other" formatted="false">"%s arquivos alterados"</string>
     <string name="l_de6b911b8e27" formatted="false">"Tempo limite do agente delegado"</string>
     <string name="l_de89cc9d5b8c" formatted="false">"Segundos antes de um agente delegado ser parado. 0 significa sem limite."</string>
+    <string name="l_de8ba52c73f0" formatted="false">"Nada a relatar"</string>
     <string name="l_deaa9cd223ce" formatted="false">"Delegados coordenadores"</string>
     <string name="l_deaba4404b37" formatted="false">"Copiar configuração para seu agente"</string>
     <string name="l_deb9d03cf06d" formatted="false">"Aprovações"</string>
@@ -2135,6 +2148,7 @@
     <string name="l_e9c45563358e" formatted="false">"Aviso"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Remover Painel?"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Pronto para ouvir"</string>
+    <string name="l_ea757c97489c" formatted="false">"Ajustes do dispositivo"</string>
     <string name="l_eac4e4a48928" formatted="false">"O Hermes não iniciou a instalação."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultrarrápido"</string>
     <string name="l_eafb556167bc" formatted="false">"Lendo em voz alta"</string>
@@ -2188,6 +2202,7 @@
     <string name="l_efc007a393f6" formatted="false">"Salvar"</string>
     <string name="l_efe53db68b72" formatted="false">"Dias de silêncio"</string>
     <string name="l_effb60da89b3" formatted="false">"Mostrar a versão do Hermes Agent"</string>
+    <string name="l_f00ec8d1a37b" formatted="false">"Não notificado"</string>
     <string name="l_f030d7efdbe3" formatted="false">"Aprovado antes"</string>
     <string name="l_f05b1e53ab80" formatted="false">"Ainda não está no chat dele"</string>
     <string name="l_f09b9f46808f" formatted="false">"Você escreveu uma mensagem em vez de responder, então o Hermes parou de esperar por esta pergunta."</string>
