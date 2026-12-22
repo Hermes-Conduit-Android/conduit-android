@@ -122,7 +122,7 @@ class AndroidDictationDriverTest {
         }
     }
 
-    @Test fun autoStopsCleanlyOnFinalResultsAndRestoresCuesAfterStopEarconTail() {
+    @Test fun resumesAfterFinalResultsThenStopsOnSilentSessionAndRestoresCuesAfterStopEarconTail() {
         val h = Harness()
         assertTrue(h.driver.start(listOf(h.maker())))
 
@@ -152,11 +152,20 @@ class AndroidDictationDriverTest {
 
         h.clock.advanceBy(50L)
         rec.callbacks.onFinalResult("What time is it?")
+        assertTrue(h.driver.isDictating)
 
-        // Dictation auto-stopped cleanly without restarting.
+        // The session heard words, so it restarts the same recognizer after the short gap.
+        h.clock.advanceBy(AndroidDictationDriver.RESTART_DELAY_MILLIS)
+        assertTrue(h.driver.isDictating)
+        assertEquals(2, rec.startCount)
+
+        // A resumed session that ends without hearing words finishes dictation.
+        rec.callbacks.onError(7 /* ERROR_NO_MATCH */)
+
+        // Dictation auto-stopped cleanly after the silent resumed session.
         assertFalse(h.driver.isDictating)
         assertFalse(h.driver.isCapturing)
-        assertEquals(1, rec.startCount)
+        assertEquals(2, rec.startCount)
         assertEquals(1, rec.destroyCount)
         assertEquals("What time is it?", h.transcripts.last())
         assertEquals(listOf(true), h.finished)
@@ -169,7 +178,7 @@ class AndroidDictationDriverTest {
         assertTrue(h.audio.muted.isEmpty())
     }
 
-    @Test fun staysSuppressedThroughSlowFinalResultAndTeardownTail() {
+    @Test fun staysSuppressedThroughSlowFinalResultAndResumedSessionTeardownTail() {
         val h = Harness()
         assertTrue(h.driver.start(listOf(h.maker())))
         val rec = h.activeRecognizer!!
@@ -184,6 +193,11 @@ class AndroidDictationDriverTest {
         assertTrue(h.suppressor.isSuppressed)
 
         rec.callbacks.onFinalResult("Hello world")
+        assertTrue(h.driver.isDictating)
+        h.clock.advanceBy(AndroidDictationDriver.RESTART_DELAY_MILLIS)
+        assertEquals(2, rec.startCount)
+        assertTrue(h.driver.isDictating)
+        rec.callbacks.onError(7 /* ERROR_NO_MATCH */)
         assertFalse(h.driver.isDictating)
         assertEquals(1, rec.destroyCount)
         assertTrue(h.suppressor.isSuppressed)
@@ -192,10 +206,10 @@ class AndroidDictationDriverTest {
         h.clock.advanceBy(AndroidDictationDriver.CHIME_TAIL_MILLIS)
         assertFalse(h.suppressor.isSuppressed)
         assertTrue(h.audio.muted.isEmpty())
-        assertEquals(1, rec.startCount)
+        assertEquals(2, rec.startCount)
     }
 
-    @Test fun autoStopsCleanlyOnNoMatchAndSpeechTimeoutPreservingPartials() {
+    @Test fun resumesAfterNoMatchAndSpeechTimeoutPreservingPartialsThenStopsOnSilentSession() {
         for (errorCode in listOf(6 /* ERROR_SPEECH_TIMEOUT */, 7 /* ERROR_NO_MATCH */)) {
             val h = Harness()
             assertTrue(h.driver.start(listOf(h.maker())))
@@ -205,11 +219,18 @@ class AndroidDictationDriverTest {
             rec.callbacks.onPartialResult("What time is it")
             h.clock.advanceBy(2_000L)
             rec.callbacks.onError(errorCode)
+            assertTrue("error $errorCode after words should keep listening", h.driver.isDictating)
+            h.clock.advanceBy(AndroidDictationDriver.BUSY_RETRY_DELAY_MILLIS)
+            assertEquals(2, rec.startCount)
+            assertTrue(h.driver.isDictating)
 
-            assertFalse("error $errorCode should auto-stop cleanly", h.driver.isDictating)
-            assertEquals("must not restart loop on error $errorCode", 1, rec.startCount)
+            // The resumed session heard no words, so it ends dictation cleanly.
+            rec.callbacks.onError(errorCode)
+
+            assertFalse("error $errorCode on silent resumed session should finish", h.driver.isDictating)
+            assertEquals(2, rec.startCount)
             assertEquals(1, rec.destroyCount)
-            assertEquals(listOf("What time is it"), h.transcripts)
+            assertEquals(listOf("What time is it", "What time is it"), h.transcripts)
             assertEquals(listOf(true), h.finished)
             assertTrue(h.failures.isEmpty())
 
@@ -319,6 +340,9 @@ class AndroidDictationDriverTest {
         val rec2 = h2.activeRecognizer!!
         rec2.callbacks.onEndOfSpeech()
         rec2.callbacks.onFinalResult("Done")
+        h2.clock.advanceBy(AndroidDictationDriver.RESTART_DELAY_MILLIS)
+        assertEquals(2, rec2.startCount)
+        rec2.callbacks.onError(7 /* ERROR_NO_MATCH */)
         assertFalse(h2.driver.isDictating)
         assertTrue(h2.suppressor.isSuppressed) // tail pending
         h2.driver.destroy()
@@ -351,7 +375,7 @@ class AndroidDictationDriverTest {
         assertTrue(h2.audio.muted.isEmpty())
     }
 
-    @Test fun segmentedSessionKeepsListeningAcrossPausesUntilSessionEnds() {
+    @Test fun segmentedSessionKeepsListeningAcrossPausesAndResumesAfterSessionEnds() {
         val h = Harness()
         assertTrue(h.driver.start(listOf(h.maker())))
         val rec = h.activeRecognizer!!
@@ -376,10 +400,17 @@ class AndroidDictationDriverTest {
         assertEquals("First sentence. Second sentence?", h.transcripts.last())
         assertTrue(h.driver.isDictating)
 
-        // Recognizer ends the segmented session after trailing silence.
+        // Recognizer ends the segmented session after trailing silence; it restarts.
         rec.callbacks.onEndOfSegmentedSession()
+        assertTrue(h.driver.isDictating)
+        h.clock.advanceBy(AndroidDictationDriver.RESTART_DELAY_MILLIS)
+        assertEquals(2, rec.startCount)
+        assertTrue(h.driver.isDictating)
+
+        // The resumed session heard no words, so it ends dictation.
+        rec.callbacks.onError(7 /* ERROR_NO_MATCH */)
         assertFalse(h.driver.isDictating)
-        assertEquals(1, rec.startCount)
+        assertEquals(2, rec.startCount)
         assertEquals(listOf(true), h.finished)
         assertTrue(h.failures.isEmpty())
 
@@ -454,8 +485,12 @@ class AndroidDictationDriverTest {
         rec.callbacks.onSegmentResult("hey can you check my calendar")
         assertEquals("Hey, can you check my calendar?", h.transcripts.last())
 
-        // Segment 2 only delivers partials before timeout; finish() formats the trailing partial.
+        // Segment 2 only delivers partials before timeout; resume commits the formatted partial.
         rec.callbacks.onPartialResult("also remind me to buy milk")
+        rec.callbacks.onError(7 /* ERROR_NO_MATCH */)
+        assertTrue(h.driver.isDictating)
+        h.clock.advanceBy(AndroidDictationDriver.BUSY_RETRY_DELAY_MILLIS)
+        assertEquals(2, rec.startCount)
         rec.callbacks.onError(7 /* ERROR_NO_MATCH */)
         assertFalse(h.driver.isDictating)
         assertEquals("Hey, can you check my calendar? Also, remind me to buy milk.", h.transcripts.last())
@@ -528,5 +563,92 @@ class AndroidDictationDriverTest {
         h2.clock.advanceBy(0L)
         backup.callbacks.onFinalResult("Backup worked.")
         assertEquals("Backup worked.", h2.transcripts.last())
+    }
+
+    @Test fun keepsListeningWhenRecognizerEndsMidSpeech() {
+        val endings: List<(FakeRecognizer) -> Unit> = listOf(
+            { rec -> rec.callbacks.onFinalResult("first part") },
+            { rec -> rec.callbacks.onError(2 /* ERROR_NETWORK */) },
+            { rec -> rec.callbacks.onEndOfSegmentedSession() },
+        )
+        for (end in endings) {
+            val h = Harness()
+            assertTrue(h.driver.start(listOf(h.maker())))
+            val rec = h.activeRecognizer!!
+            rec.callbacks.onReadyForSpeech()
+            rec.callbacks.onPartialResult("first part")
+            assertTrue(h.driver.isReadyForSpeech)
+            end(rec)
+
+            assertTrue(h.driver.isDictating)
+            assertTrue(h.driver.isCapturing)
+            assertTrue(h.driver.isReadyForSpeech)
+            assertTrue(h.failures.isEmpty())
+
+            h.clock.advanceBy(AndroidDictationDriver.BUSY_RETRY_DELAY_MILLIS)
+            assertEquals(2, rec.startCount)
+            assertTrue(h.driver.isDictating)
+
+            rec.callbacks.onPartialResult("second part")
+            assertTrue(h.transcripts.last().contains("first part"))
+            assertTrue(h.transcripts.last().contains("second part"))
+        }
+    }
+
+    @Test fun resumedSessionThatKeepsFailingStopsWithAMessage() {
+        val h = Harness()
+        assertTrue(h.driver.start(listOf(h.maker())))
+        val rec = h.activeRecognizer!!
+        rec.callbacks.onReadyForSpeech()
+        rec.callbacks.onPartialResult("first part")
+        rec.callbacks.onError(2 /* ERROR_NETWORK */)
+        assertTrue(h.driver.isDictating)
+
+        repeat(DictationErrorPolicy.MAX_TRANSIENT_RETRIES + 1) {
+            h.clock.advanceBy(AndroidDictationDriver.BUSY_RETRY_DELAY_MILLIS)
+            assertTrue(h.driver.isDictating)
+            rec.callbacks.onReadyForSpeech()
+            rec.callbacks.onError(2 /* ERROR_NETWORK */)
+        }
+
+        assertFalse(h.driver.isDictating)
+        assertEquals(listOf("dictation-unavailable"), h.failures)
+        assertEquals(listOf(true), h.finished)
+        assertTrue(h.transcripts.last().contains("first part"))
+    }
+
+    @Test fun resumedSessionThatNeverGetsReadyStopsWithAMessage() {
+        val h = Harness()
+        assertTrue(h.driver.start(listOf(h.maker())))
+        val rec = h.activeRecognizer!!
+        rec.callbacks.onReadyForSpeech()
+        rec.callbacks.onPartialResult("first part")
+        rec.callbacks.onFinalResult("first part")
+        assertTrue(h.driver.isDictating)
+
+        h.clock.advanceBy(AndroidDictationDriver.RESTART_DELAY_MILLIS + AndroidDictationDriver.READY_TIMEOUT_MILLIS)
+
+        assertFalse(h.driver.isDictating)
+        assertEquals(2, rec.startCount)
+        assertEquals(listOf("dictation-unavailable"), h.failures)
+        assertEquals(listOf(true), h.finished)
+        assertTrue(h.transcripts.last().contains("first part"))
+    }
+
+    @Test fun stopDuringResumeGapDoesNotRestart() {
+        val h = Harness()
+        assertTrue(h.driver.start(listOf(h.maker())))
+        val rec = h.activeRecognizer!!
+        rec.callbacks.onReadyForSpeech()
+        rec.callbacks.onPartialResult("first part")
+        rec.callbacks.onFinalResult("first part")
+        assertTrue(h.driver.isDictating)
+
+        h.driver.stop()
+        h.clock.advanceBy(AndroidDictationDriver.SETTLE_MILLIS)
+
+        assertEquals(1, rec.startCount)
+        assertFalse(h.driver.isDictating)
+        assertEquals(listOf(true), h.finished)
     }
 }

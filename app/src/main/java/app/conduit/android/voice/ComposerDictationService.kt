@@ -30,10 +30,10 @@ class DictationException(message: String) : Exception(message)
  * #335). A speech recognizer turns what is said into text in the draft;
  * nothing is sent.
  *
- * - Android's built-in [SpeechRecognizer] runs one utterance with partial
- *   results streaming into the draft and auto-stops cleanly once the user
- *   pauses and the final result arrives (modeled on Kyllene's
- *   `AndroidDeviceDictation`), rather than restarting in an infinite chime loop.
+ * - Android's built-in [SpeechRecognizer] streams partial results into the draft
+ *   as it listens (modeled on Kyllene's `AndroidDeviceDictation`); if the session
+ *   ends after hearing words it resumes listening until Stop or a silent session,
+ *   and repeated recognizer failures end dictation with a message.
  * - [SpeechCueSuppressor] suppresses Android's start/stop earcons across the
  *   session and stop-earcon tail, and restores audio on every exit path.
  * - Hermes STT records 16 kHz mono PCM via [PcmRecorder] with RMS [SpeechDetector]

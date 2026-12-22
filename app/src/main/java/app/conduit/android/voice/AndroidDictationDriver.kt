@@ -35,10 +35,10 @@ interface DictationScheduler {
  * Pure-Kotlin driver for Android [android.speech.SpeechRecognizer] composer dictation.
  *
  * Lifecycle guarantees:
- * - Single-utterance auto-stop (modeled on Kyllene's `AndroidDeviceDictation`): commits
- *   partial and final transcripts and automatically returns to idle on `onResults` or
- *   silence (`ERROR_NO_MATCH` / `ERROR_SPEECH_TIMEOUT`), preserving any captured partial
- *   words instead of restarting in an infinite chime loop.
+ * - Keeps listening after the recognizer ends on its own once it has heard words
+ *   (modeled on Kyllene's `AndroidDeviceDictation`): commits partial words and restarts
+ *   the same recognizer until Stop is tapped or a resumed session ends with silence
+ *   (`ERROR_NO_MATCH` / `ERROR_SPEECH_TIMEOUT`); repeated failures end with a message.
  * - Engages [SpeechCueSuppressor] before creating/starting the recognizer and keeps it
  *   active through `onEndOfSpeech()` + [CHIME_TAIL_MILLIS] stop-earcon tail.
  * - Guarantees synchronous [SpeechCueSuppressor.restore] on `cancel()`, `destroy()`,
@@ -83,6 +83,9 @@ internal class AndroidDictationDriver(
     private var stopped = false
     private var graceRetries = 0
     private var transientRetries = 0
+    private var sessionHeardWords = false
+    private var resumed = false
+    private var resumeRetries = 0
     private var startedAtMillis = 0L
     private var readyForSpeechAtMillis = 0L
 
@@ -124,6 +127,9 @@ internal class AndroidDictationDriver(
         stopped = false
         graceRetries = 0
         transientRetries = 0
+        sessionHeardWords = false
+        resumed = false
+        resumeRetries = 0
         startedAtMillis = clockMillis()
         readyForSpeechAtMillis = 0L
         isReadyForSpeech = false
@@ -258,8 +264,8 @@ internal class AndroidDictationDriver(
     }
 
     private fun markReady() {
-        if (isReadyForSpeech) return
         readyTimer.cancel()
+        if (isReadyForSpeech) return
         isReadyForSpeech = true
         readyForSpeechAtMillis = clockMillis()
         onStateChanged(isDictating, isCapturing, settleCanEnd)
@@ -291,6 +297,24 @@ internal class AndroidDictationDriver(
                 runCatching { active.startListening() }
                     .onFailure { if (!tryNextRecognizer(gen, -1)) noRecognizerLeft(gen) }
             }
+        }
+    }
+
+    /** The recognizer ended by itself after hearing words: keep the words and listen again until Stop or a silent session. */
+    private fun resumeListening(gen: Long, delayMillis: Long = RESTART_DELAY_MILLIS) {
+        val active = recognizer ?: return finish(restoreDelayMillis = CHIME_TAIL_MILLIS)
+        resumed = true
+        sessionHeardWords = false
+        if (transcript.current.isNotEmpty()) {
+            transcript.receiveSegment(formatSegment(transcript.current))
+            onTranscriptChanged(transcript.text)
+            if (gen != generation || !isDictating) return
+        }
+        // isReadyForSpeech stays true so the button keeps showing Stop across the short gap.
+        scheduleSessionTimer(delayMillis) {
+            if (generation != gen || !isDictating || stopped) return@scheduleSessionTimer
+            readyTimer.schedule(READY_TIMEOUT_MILLIS) { fail(gen, unavailableMessage()) }
+            runCatching { active.startListening() }.onFailure { fail(gen, unavailableMessage()) }
         }
     }
 
@@ -339,6 +363,8 @@ internal class AndroidDictationDriver(
         markReady()
         beganSpeech = true
         transientRetries = 0
+        sessionHeardWords = true
+        resumeRetries = 0
         apply(text)
         producedText = true
         onTranscriptChanged(transcript.text)
@@ -371,6 +397,7 @@ internal class AndroidDictationDriver(
 
         override fun onEndOfSegmentedSession() {
             if (gen != generation || !isDictating) return
+            if (!stopped && sessionHeardWords) return resumeListening(gen)
             val sinceReadyMs = readyForSpeechAtMillis.takeIf { it > 0L }?.let { (clockMillis() - it).coerceAtLeast(0L) }
             val action = RecognizerFallback.action(
                 RecognizerFallback.Kind.NoMatchOrTimeout,
@@ -389,6 +416,7 @@ internal class AndroidDictationDriver(
             if (gen != generation || !isDictating) return
             acceptText(text) { transcript.receive(formatSegment(it), endsUtterance = true) }
             if (gen != generation || !isDictating) return
+            if (!stopped && sessionHeardWords) return resumeListening(gen)
             when (
                 DictationErrorPolicy.decideOnFinalResult(
                     stopped = stopped,
@@ -412,6 +440,11 @@ internal class AndroidDictationDriver(
         override fun onError(error: Int) {
             if (gen != generation || !isDictating) return
             onLogWarning("recognizer error $error")
+            if (!stopped && sessionHeardWords) return resumeListening(gen, BUSY_RETRY_DELAY_MILLIS)
+            if (!stopped && resumed && error != ERROR_NO_MATCH && error != ERROR_SPEECH_TIMEOUT) {
+                if (resumeRetries++ < DictationErrorPolicy.MAX_TRANSIENT_RETRIES) return resumeListening(gen, BUSY_RETRY_DELAY_MILLIS)
+                return fail(gen, unavailableMessage())
+            }
             when (
                 DictationErrorPolicy.decide(
                     error = error,
@@ -459,5 +492,7 @@ internal class AndroidDictationDriver(
         /** Backoff after transient ERROR_RECOGNIZER_BUSY before any words arrive. */
         const val BUSY_RETRY_DELAY_MILLIS = 250L
         private const val ERROR_INSUFFICIENT_PERMISSIONS = 9
+        private const val ERROR_SPEECH_TIMEOUT = 6
+        private const val ERROR_NO_MATCH = 7
     }
 }

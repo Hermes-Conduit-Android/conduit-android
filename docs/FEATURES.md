@@ -1075,7 +1075,10 @@ stalling on-device services finalize promptly), while Hermes uses a 2.2 s
 trailing-silence cutoff; push-to-talk keeps a 300 ms release tail and both
 signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
 trying until the app restarts and uploads are used instead; a mere
-transport blip only sends that one utterance to the upload.
+transport blip only sends that one utterance to the upload. If the phone's
+recognizer ends by itself after hearing words, the composer keeps listening
+until Stop is tapped or a whole listening session passes with no words, and a
+repeated recognizer failure ends dictation with a message.
 
 ### Calls from Hermes (incoming only)
 
