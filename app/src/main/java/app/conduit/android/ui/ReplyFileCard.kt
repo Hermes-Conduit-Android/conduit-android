@@ -137,7 +137,8 @@ internal fun replyFileMimeType(name: String): String {
  * A file a reply names with a `MEDIA:` tag. Nothing is fetched until a tap, which downloads it and
  * hands it to another app; a long press also offers Save to Files (iOS `GatewayMediaFileCard`).
  * It shows the file's own name, never the link's label as iOS does: `[bill.pdf](MEDIA:/x.apk)` would
- * open the installer under another name. An audio file also plays in the card (iOS `InlineAudioClipView`).
+ * open the installer under another name. A tap on an audio file plays it in the card instead (iOS
+ * `InlineAudioClipView`), and opening it moves to the menu, which the tap shows if it can't be played.
  */
 @Composable
 internal fun ReplyFileCard(
@@ -225,6 +226,9 @@ internal fun ReplyFileCard(
     }
     val save = { fetch(tr("Couldn't save the file. Try again."), files.save) }
 
+    // A failed Open or Save leaves a loaded clip playable.
+    val broken = failure != null && clip?.player == null && clip?.loading == null
+
     Box(modifier) {
         PreviewFileCard(
             name = name,
@@ -239,14 +243,18 @@ internal fun ReplyFileCard(
             },
             modifier = (if (clip?.playing == true) Modifier.keepScreenOn() else Modifier)
                 .combinedClickable(
-                    onClick = open,
+                    onClickLabel = if (broken) null else clip?.action,
+                    onClick = { if (clip == null) open() else if (broken) menuOpen = true else clip.toggle() },
                     onLongClick = {
                         Haptics.longPress(view)
                         menuOpen = true
                     },
                 )
                 .semantics {
-                    customActions = listOf(CustomAccessibilityAction(tr("Save to Files")) { save(); true })
+                    customActions = listOfNotNull(
+                        clip?.let { CustomAccessibilityAction(tr("Open")) { open(); true } },
+                        CustomAccessibilityAction(tr("Save to Files")) { save(); true },
+                    )
                 },
         )
         ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

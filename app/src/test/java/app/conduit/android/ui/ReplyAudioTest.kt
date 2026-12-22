@@ -7,8 +7,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasStateDescription
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -405,13 +408,68 @@ class ReplyAudioTest {
     // --- the card ---
 
     @Test
-    fun aTapOnTheCardStillOpensItAndPausesTheClip() {
+    fun aTapOnTheCardPlaysAndPausesLikeTheButton() {
+        show("/a.mp3")
+        tapName()
+        assertTrue(players.single().playWhenReady)
+        tapName()
+        assertFalse(players.single().playWhenReady)
+        assertEquals(1, downloads)
+        assertNull(opened())
+    }
+
+    @Test
+    fun theMenuAndTalkBackOpenTheFileAndPauseTheClip() {
         show("/a.mp3")
         tap("Play")
-        tapName()
+        val name = composeRule.onNodeWithText("a.mp3")
+        name.performTouchInput { longClick() }
+        composeRule.onNodeWithText("Open").performClick()
+        composeRule.waitForIdle()
         assertFalse(players.single().playWhenReady)
         assertNotNull(opened())
         assertEquals("the copy handed over is not the clip's", 2, copies())
+        val actions = name.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Open", "Save to Files"), actions.map { it.label })
+        onMain { actions[0].action() }
+        assertNotNull(opened())
+    }
+
+    @Test
+    fun aTapOnAClipThatFailedOffersToOpenIt() {
+        show("/a.mp3")
+        tap("Play")
+        onMain { players[0].listener.onPlayerError(PlaybackException("bad", null, PlaybackException.ERROR_CODE_DECODING_FAILED)) }
+        tapName()
+        assertEquals(1, players.size)
+        composeRule.onNodeWithText("Open").performClick()
+        composeRule.waitForIdle()
+        assertNotNull(opened())
+    }
+
+    @Test
+    fun aFailedSaveLeavesTheTapPausing() {
+        show("/a.mp3")
+        tap("Play")
+        gate = CompletableDeferred(false)
+        composeRule.onNodeWithText("a.mp3").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Save to Files").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Couldn't save the file. Try again.").assertIsDisplayed()
+        assertTrue(players.single().playWhenReady)
+        tapName()
+        assertFalse(players.single().playWhenReady)
+    }
+
+    @Test
+    fun aTapBesideTheSliderDoesNotPause() {
+        show("/a.mp3")
+        tap("Play")
+        onMain { players.single().ready() }
+        composeRule.onNodeWithText("0:00 / 3:20", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        assertTrue(players.single().playWhenReady)
+        button("Playback position").assertHeightIsAtLeast(48.dp)
     }
 
     @Test

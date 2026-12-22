@@ -2,17 +2,24 @@ package app.conduit.android.ui
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDirection
@@ -101,6 +107,8 @@ internal class AudioClip(
         private set
     private var file: File? = null
     val playing get() = InlineAudio.current === this && loading == null
+    /** What [toggle] does now. */
+    val action get() = tr(if (loading != null) "Cancel" else if (playing) "Pause" else "Play")
 
     fun toggle() {
         when {
@@ -185,18 +193,16 @@ internal fun newAudioPlayer(context: Context): Player = ExoPlayer.Builder(contex
 internal fun AudioButton(clip: AudioClip, name: String) {
     val loading = clip.loading != null
     val off = InlineAudio.dictating && !loading
-    val label = tr(if (loading) "Cancel" else if (clip.playing) "Pause" else "Play")
     IconButton(
         onClick = clip::toggle,
+        enabled = !off,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = ConduitColors.Accent.copy(alpha = 0.14f),
             contentColor = ConduitColors.Accent,
         ),
-        // Not `enabled = false`: the tap would fall through to the card and open the file.
-        modifier = Modifier.alpha(if (off) 0.4f else 1f).semantics {
-            contentDescription = label
+        modifier = Modifier.semantics {
+            contentDescription = clip.action
             stateDescription = name
-            if (off) disabled()
         },
     ) {
         if (loading) CircularProgressIndicator(Modifier.size(18.dp), ConduitColors.Accent, strokeWidth = 2.dp)
@@ -205,6 +211,7 @@ internal fun AudioButton(clip: AudioClip, name: String) {
 }
 
 /** The only reader of the position, so its ticks redraw nothing else. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AudioPosition(clip: AudioClip) {
     val player = clip.player ?: return
@@ -220,7 +227,11 @@ internal fun AudioPosition(clip: AudioClip) {
     }
     val label = tr("Playback position")
     val time = "${mediaClock((position / 1000).toInt())} / ${mediaClock((clip.duration / 1000).toInt())}"
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // A tap that just misses the slider must not reach the card, which would pause.
+        modifier = Modifier.pointerInput(Unit) { detectTapGestures {} },
+    ) {
         Slider(
             value = position.toFloat(),
             onValueChange = {
@@ -232,7 +243,20 @@ internal fun AudioPosition(clip: AudioClip) {
                 dragging = false
             },
             valueRange = 0f..clip.duration.toFloat(),
-            colors = SliderDefaults.colors(thumbColor = ConduitColors.Accent, activeTrackColor = ConduitColors.Accent),
+            // Thin, like iOS' mini slider; the thumb's box keeps the touch area 48 dp tall.
+            thumb = {
+                Box(Modifier.size(12.dp, 48.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(12.dp).background(ConduitColors.Accent, CircleShape))
+                }
+            },
+            track = {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(ConduitColors.overlay(0.2f), CircleShape)) {
+                    Box(
+                        Modifier.fillMaxWidth(it.coercedValueAsFraction).fillMaxHeight()
+                            .background(ConduitColors.Accent, CircleShape),
+                    )
+                }
+            },
             // With large text the time goes under the slider instead of squeezing it.
             modifier = Modifier.widthIn(min = 120.dp).weight(1f).semantics {
                 contentDescription = label
