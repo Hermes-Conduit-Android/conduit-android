@@ -145,37 +145,4 @@ class HeldSendsTest {
         assertEquals(1, HeldSends.all("s1").size)
         assertEquals(1, HeldSends.all("s2").size)
     }
-
-    @Test
-    fun `reconciles widget-guided held send against stripped transcript row`() {
-        val raw = "Make a weather home-screen widget"
-        val guided = app.conduit.android.data.AgentWidgetGuidance.middlewareAnnotation(raw)!!
-        HeldSends.add(
-            "s1",
-            HeldSends.Held(
-                id = "pending-w1",
-                text = guided,
-                mode = HeldSendMode.Send,
-                possiblySent = true,
-                dashboard = dashA,
-                priorMatchingUserCount = 0,
-            ),
-        )
-        val transcript = listOf(
-            app.conduit.android.proto.ChatMessage(
-                id = "u1",
-                role = app.conduit.android.proto.Role.User,
-                text = raw,
-            ),
-        )
-        val result = HeldSends.reconcileArrivedDetailed(
-            sessionKey = "s1",
-            messages = transcript,
-            dashboardScope = dashA,
-            profile = null,
-            allowTextHeuristic = true,
-        )
-        assertTrue(result.arrivedAny)
-        assertTrue(HeldSends.all("s1").isEmpty())
-    }
 }

@@ -630,9 +630,8 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    val cleanText = remember(message.text) { app.conduit.android.data.AgentWidgetGuidance.strippingAnnotation(message.text) }
-    val reply = remember(cleanText) { ReplyQuoteEnvelope.parse(cleanText) }
-    val displayText = reply?.message ?: cleanText
+    val reply = remember(message.text) { ReplyQuoteEnvelope.parse(message.text) }
+    val displayText = reply?.message ?: message.text
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 

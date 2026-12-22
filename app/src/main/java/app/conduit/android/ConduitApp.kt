@@ -1013,7 +1013,6 @@ class ConduitApp : Application() {
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
-                if (locked) app.conduit.android.launch.AgentWidgetTicker.stopAll()
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()
