@@ -659,9 +659,11 @@ class ConduitApp : Application() {
             dashboardId = { pushService.signedInDashboardId() },
             bind = { id ->
                 // Until the plugin says how it takes a profile, a request could reach another one's feeds.
-                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown &&
-                    connection.refreshPluginCapabilities().state == NotifierPluginCapabilities.State.Unknown
-                ) {
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    // That request has no time limit of its own, and a page waits on this one.
+                    withTimeoutOrNull(FEEDS_REQUEST_TIMEOUT_MS) { connection.refreshPluginCapabilities() }
+                }
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     throw IOException("plugin capabilities unknown")
                 }
                 val base = connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl
@@ -836,7 +838,8 @@ class ConduitApp : Application() {
                 readUnreadBotsWork(profiles)
             }
             if (caps.servesShortcutInbox) appScope.launch { shortcutInbox.drainShortcutInbox() }
-            if (prev != caps) feedsStore.sync()
+            // A reconnect forgets the plugin for a moment, which empties the feeds without changing these.
+            if (prev != caps || !feedsStore.state.value.supported) feedsStore.sync()
         }
         connection.onBotAvatarLoaded = { name, bytes ->
             notificationAvatarCache.put(name, bytes, scope = currentDashboardScope())
@@ -865,9 +868,12 @@ class ConduitApp : Application() {
             ringProfiles = { connection.profilesForBackground() },
             readReplyCursor = { key -> pushStore.directReplyCursors[key] },
             writeReplyCursor = { key, cursor ->
-                val current = pushStore.directReplyCursors
-                if (current[key] != cursor) {
-                    pushStore.directReplyCursors = (current - key) + (key to cursor)
+                // Feeds are also polled on their own, so two checks can save at once.
+                synchronized(directPollMemory) {
+                    val current = pushStore.directReplyCursors
+                    if (current[key] != cursor) {
+                        pushStore.directReplyCursors = (current - key) + (key to cursor)
+                    }
                 }
             },
             replyCursorScope = currentDashboardScope,

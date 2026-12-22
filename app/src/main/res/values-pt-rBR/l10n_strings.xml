@@ -1270,6 +1270,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Ninguém está usando agora. Último uso: %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Não conectado"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s responde e faz as coisas rápidas no chat do bot. O que leva mais tempo roda em segundo plano, e você fica sabendo ali quando terminar."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Um receptor no host do Hermes recebe os relatórios de todos os feeds. Só o dono do host pode alterá-lo."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Seu calendário, seus lembretes ou um trabalho agendado já cuidam disso"</string>
     <string name="l_8bac9125019b" formatted="false">"A rede"</string>
     <string name="l_8be16584ee76" formatted="false">"Acompanhamento do trabalho do Conduit"</string>

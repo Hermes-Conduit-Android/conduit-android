@@ -1250,6 +1250,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Gerade nutzt ihn niemand. Zuletzt genutzt von %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Nicht verbunden"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s beantwortet und erledigt Schnelles im Bot-Chat. Alles, was länger dauert, läuft im Hintergrund, und du erfährst dort, wenn es fertig ist."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Ein Empfänger auf dem Hermes-Host nimmt die Berichte aller Feeds an. Nur der Besitzer des Hosts kann ihn ändern."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Dein Kalender, deine Erinnerungen oder ein geplanter Job decken es ab"</string>
     <string name="l_8bac9125019b" formatted="false">"Dem Netzwerk"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduit-Arbeitsbeobachtung"</string>

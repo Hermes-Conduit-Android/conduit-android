@@ -147,7 +147,7 @@ internal class FeedChangesViewModel(private val store: FeedsStore, private val d
         run(onDone = { feed: Feed -> _state.update { it.copy(created = profile to feed) } }) { store.create(dashboard, profile, name, push) }
 
     fun saveListener(profile: String, changes: JsonObject) = run<Unit>(
-        why = { if (it is DashboardHttpException && it.status == 403) tr(LISTENER_OWNER) else feedErrorText(it) },
+        why = { if (it is DashboardHttpException && it.status == 403) listenerOwner else feedErrorText(it) },
         onDone = {},
     ) { store.change(dashboard) { saveListener(profile, changes) } }
 
@@ -157,8 +157,8 @@ internal class FeedChangesViewModel(private val store: FeedsStore, private val d
     }
 }
 
-private const val LISTENER_OWNER =
-    "One listener on the Hermes host takes every feed's reports. Only the host's owner can change it."
+private val listenerOwner: String
+    get() = tr("One listener on the Hermes host takes every feed's reports. Only the host's owner can change it.")
 
 /** A feed's name, notifications and history, what its senders need, and the host's listener (iOS `V2FeedSettingsForm`). */
 @Composable
@@ -173,6 +173,7 @@ internal fun FeedSettingsScreen(
     onDeleted: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val feeds by store.state.collectAsStateWithLifecycle()
     val state by changes.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(changes) {
@@ -202,7 +203,7 @@ internal fun FeedSettingsScreen(
             ListenerSection(listener, !state.busy) { changes.saveListener(profile, it) }
         }
         item(key = "danger") { DangerSection(!state.busy, { keep -> changes.change<Feed> { rotate(profile, feedId, keep) } }) {
-            changes.change({ _: Unit -> onDeleted() }) { delete(profile, feedId) }
+            changes.change({ _: Unit -> FeedIcons.choose(context, feedId, null); onDeleted() }) { delete(profile, feedId) }
         } }
     }
 }
@@ -358,7 +359,7 @@ private fun ListenerSection(listener: FeedListener, enabled: Boolean, save: (Jso
             ) { save(buildJsonObject { put("port", it.toInt()) }) }
         }
     }
-    Note(tr(LISTENER_OWNER))
+    Note(listenerOwner)
     turning?.let { on ->
         ConfirmationDialog(
             title = if (on) tr("Take reports on this host?") else tr("Stop taking reports on this host?"),

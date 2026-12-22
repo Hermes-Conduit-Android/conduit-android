@@ -1230,6 +1230,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Saat ini tidak ada yang memakai. Terakhir dipakai oleh %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Tidak terhubung"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s menjawab dan mengerjakan hal-hal cepat di Obrolan Bot-nya. Apa pun yang lebih lama berjalan di latar belakang, dan kamu diberi tahu di sana saat selesai."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Satu penerima di host Hermes menerima laporan semua feed. Hanya pemilik host yang dapat mengubahnya."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Sudah tercakup oleh kalender, pengingat, atau pekerjaan terjadwal Anda"</string>
     <string name="l_8bac9125019b" formatted="false">"Jaringan"</string>
     <string name="l_8be16584ee76" formatted="false">"Pemantau kerja Conduit"</string>

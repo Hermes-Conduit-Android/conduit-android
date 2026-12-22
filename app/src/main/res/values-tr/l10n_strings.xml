@@ -1250,6 +1250,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Şu an kimse kullanmıyor. Son kullanan: %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Bağlı değil"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s hızlı işleri bot sohbetinde kendisi yapar ve yanıtlar. Daha uzun sürenler arka planda çalışır ve bittiğinde orada haber verilir."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Hermes ana makinesindeki tek bir alıcı tüm akışların raporlarını alır. Yalnızca ana makinenin sahibi değiştirebilir."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Takviminiz, anımsatıcılarınız ya da zamanlanmış bir iş bunu zaten kapsıyor"</string>
     <string name="l_8bac9125019b" formatted="false">"Ağ"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduit iş izleme"</string>

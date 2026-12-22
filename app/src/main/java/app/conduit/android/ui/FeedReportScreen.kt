@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -235,7 +236,7 @@ private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: 
             if (report.body.isNotBlank()) ReportMarkdown(report.body)
             report.links.forEach { link ->
                 // Level with the words above; the button's own padding would set it in.
-                TextButton(contentPadding = PaddingValues(vertical = 8.dp), onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } }) {
+                TextButton(modifier = Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(vertical = 8.dp), onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } }) {
                     Text(link.title, color = ConduitColors.Accent, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 6.dp).size(16.dp), tint = ConduitColors.Accent)
                 }

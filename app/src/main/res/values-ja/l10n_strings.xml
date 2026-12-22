@@ -1230,6 +1230,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"現在は誰も使っていません。最後に使用：%s（%s）。"</string>
     <string name="l_8b02f3de3906" formatted="false">"未接続"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s は簡単な質問や作業をボットチャットでそのまま行います。時間がかかるものはバックグラウンドで進み、終わるとそこで知らせます。"</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Hermesホストの1つの受信口がすべてのフィードのレポートを受け取ります。変更できるのはホストの所有者だけです。"</string>
     <string name="l_8b7bff3cc959" formatted="false">"カレンダー、リマインダー、またはスケジュール済みジョブで対応済みです"</string>
     <string name="l_8bac9125019b" formatted="false">"ネットワーク"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduitの作業見守り"</string>

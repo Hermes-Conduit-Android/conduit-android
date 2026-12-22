@@ -31,7 +31,6 @@ data class FeedsState(
     /** Profiles whose last read failed, with why. Their earlier rows stay. */
     val failed: Map<String, String> = emptyMap(),
     val answered: Set<String> = emptySet(),
-    val loading: Boolean = false,
 ) {
     /** What All unread counts: every feed's unread but a muted one's. */
     val unread: Int get() = rows.filterNot { it.feed.muted }.sumOf { it.feed.unread }
@@ -152,7 +151,6 @@ class FeedsStore(
                         .map { row -> row.copy(source = wanted.first { it.profile == row.source.profile }) },
                     failed = old.failed.filterKeys { it in profiles },
                     answered = old.answered.intersect(profiles),
-                    loading = true,
                 )
             }
             ++generation
@@ -160,7 +158,6 @@ class FeedsStore(
         scope.launch {
             wanted.forEach { source -> launch { readSource(id, source, reading) } }
         }.join()
-        update(reading) { it.copy(loading = false) }
     }
 
     private suspend fun readSource(id: String, source: FeedSource, reading: Int) {

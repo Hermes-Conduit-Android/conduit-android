@@ -1270,6 +1270,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Personne ne l’utilise pour l’instant. Dernière utilisation : %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Non connecté"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s répond et fait les choses rapides dans sa discussion du bot. Ce qui prend plus de temps s’exécute en arrière-plan, et tu y es prévenu quand c’est fini."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Un seul récepteur sur l’hôte Hermes reçoit les rapports de tous les flux. Seul le propriétaire de l’hôte peut le modifier."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Votre calendrier, vos rappels ou un job planifié s'en chargent déjà"</string>
     <string name="l_8bac9125019b" formatted="false">"Le réseau"</string>
     <string name="l_8be16584ee76" formatted="false">"Surveillance du travail Conduit"</string>

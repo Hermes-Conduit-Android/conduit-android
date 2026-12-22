@@ -1661,6 +1661,7 @@
     <string name="l_8b2fcbe2fd94" formatted="false">"%s 会在机器人聊天里直接回答并做完简单的事。耗时更久的事在后台进行，完成后会在那里告诉你。"</string>
     <string name="l_8b3c2462e7bd" formatted="false">"关闭，保留数据"</string>
     <string name="l_8b417fa06a2d" formatted="false">"推送中继器已满。请稍后再试，或提高中继器的上限。"</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Hermes 主机上的一个接收器接收所有订阅源的报告。只有主机的所有者可以更改它。"</string>
     <string name="l_8b7bff3cc959" formatted="false">"你的日历、提醒事项或定时任务已经涵盖了它"</string>
     <string name="l_8b82a80f368d" formatted="false">"重新开始？"</string>
     <string name="l_8bac9125019b" formatted="false">"网络"</string>

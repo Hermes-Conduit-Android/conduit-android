@@ -1290,6 +1290,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Teraz nikt go nie używa. Ostatnio używał: %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Nie połączono"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s odpowiada i załatwia szybkie sprawy w swoim czacie bota. Wszystko, co trwa dłużej, działa w tle, a gdy się skończy, dowiesz się o tym tam."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Jeden odbiornik na hoście Hermesa przyjmuje raporty wszystkich kanałów. Zmienić go może tylko właściciel hosta."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Obejmuje to już twój kalendarz, przypomnienia lub zaplanowane zlecenie"</string>
     <string name="l_8bac9125019b" formatted="false">"Sieci"</string>
     <string name="l_8be16584ee76" formatted="false">"Obserwator pracy Conduit"</string>

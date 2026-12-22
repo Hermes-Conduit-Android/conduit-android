@@ -42,7 +42,7 @@ import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedLooks
 import app.conduit.android.data.FeedRow
-import app.conduit.android.ui.theme.AppearanceSettings
+import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitSourceCircle
 
@@ -55,7 +55,7 @@ internal fun rememberFeedLooks(rows: List<FeedRow>): FeedLooks {
 /** A feed's icon or first letter in its own colour. The feed's name is always beside it, so it says nothing itself. */
 @Composable
 internal fun FeedMarkCircle(look: FeedLook, modifier: Modifier = Modifier, muted: Boolean = false, size: Dp = 38.dp) {
-    val tint = if (muted) ConduitColors.TextSecondary else feedTint(look.shade)
+    val tint = if (muted) ConduitColors.TextSecondary else ConduitColors.feed(look.shade)
     val icon = look.icon.image
     if (icon != null) {
         ConduitSourceCircle(icon, tint, modifier, size = size, iconSize = size / 2)
@@ -66,7 +66,9 @@ internal fun FeedMarkCircle(look: FeedLook, modifier: Modifier = Modifier, muted
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text(look.letter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+        ClampedFontScale(1f) {
+            Text(look.letter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+        }
     }
 }
 
@@ -91,18 +93,3 @@ private val FeedIcon.image: ImageVector?
         FeedIcon.SHOPPING -> Icons.Rounded.ShoppingCart
         FeedIcon.SENSOR -> Icons.Rounded.Sensors
     }
-
-/** Eight colours apart from the red and amber that mean critical and warning. */
-@Composable
-private fun feedTint(shade: Int): Color = when (shade) {
-    0 -> ConduitColors.AuraText
-    1 -> ConduitColors.Success
-    2 -> ConduitColors.Scheduled
-    3 -> pick(0xFF4FC3CF, 0xFF0B7285)
-    4 -> pick(0xFFF08BC0, 0xFFB0307A)
-    5 -> pick(0xFFA3BE5C, 0xFF5B7311)
-    6 -> pick(0xFF8FA3C4, 0xFF4A5F85)
-    else -> pick(0xFFC79F82, 0xFF855333)
-}
-
-private fun pick(dark: Long, light: Long): Color = Color(if (AppearanceSettings.isDark) dark else light)

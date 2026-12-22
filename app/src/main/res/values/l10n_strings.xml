@@ -1721,6 +1721,7 @@
     <string name="l_8b2fcbe2fd94" formatted="false">"%s answers and does quick things in its Bot Chat. Anything that takes longer runs in the background, and you’re told there when it’s done."</string>
     <string name="l_8b3c2462e7bd" formatted="false">"Turn off, keep it"</string>
     <string name="l_8b417fa06a2d" formatted="false">"The push relay is full. Try again later, or raise the relay's limit."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"One listener on the Hermes host takes every feed's reports. Only the host's owner can change it."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Your calendar, reminders or a scheduled job covers it"</string>
     <string name="l_8b82a80f368d" formatted="false">"Start over?"</string>
     <string name="l_8bac9125019b" formatted="false">"The network"</string>

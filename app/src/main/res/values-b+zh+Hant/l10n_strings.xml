@@ -1661,6 +1661,7 @@
     <string name="l_8b2fcbe2fd94" formatted="false">"%s 會在機器人聊天裡直接回答並做完簡單的事。耗時更久的事在背景進行，完成後會在那裡告訴你。"</string>
     <string name="l_8b3c2462e7bd" formatted="false">"關閉，保留資料"</string>
     <string name="l_8b417fa06a2d" formatted="false">"推播中繼器已滿。請稍後再試，或提高中繼器的上限。"</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Hermes 主機上的一個接收器會接收所有訂閱源的報告。只有主機的擁有者可以變更它。"</string>
     <string name="l_8b7bff3cc959" formatted="false">"你的行事曆、提醒事項或排程工作已經涵蓋了它"</string>
     <string name="l_8b82a80f368d" formatted="false">"重新開始？"</string>
     <string name="l_8bac9125019b" formatted="false">"網路"</string>

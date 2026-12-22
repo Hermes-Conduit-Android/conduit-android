@@ -47,7 +47,6 @@ class FeedsStoreTest {
         assertEquals(setOf("work"), state.failed.keys)
         assertEquals(2, state.unread)
         assertEquals(setOf("Backups", "Deploys"), state.rows.map { it.feed.name }.toSet())
-        assertFalse(state.loading)
         host.before = {}
         store.refresh()
         assertTrue(store.state.value.failed.isEmpty())

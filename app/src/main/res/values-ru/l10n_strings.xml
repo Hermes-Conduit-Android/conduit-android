@@ -1290,6 +1290,7 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Сейчас им никто не пользуется. Последним был %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Не подключено"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s отвечает и делает быстрые дела прямо в чате бота. Всё, что дольше, выполняется в фоне, а когда будет готово, вам скажут там же."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Один приёмник на хосте Hermes принимает отчёты всех лент. Изменить его может только владелец хоста."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Это уже есть в календаре, напоминаниях или запланированном задании"</string>
     <string name="l_8bac9125019b" formatted="false">"Сети"</string>
     <string name="l_8be16584ee76" formatted="false">"Наблюдение за работой Conduit"</string>

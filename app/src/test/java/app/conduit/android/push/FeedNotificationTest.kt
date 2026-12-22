@@ -150,23 +150,27 @@ class FeedNotificationTest {
         assertEquals(1, announced.size)
     }
 
-    @Test fun `a feed check that hangs holds up no full sweep`() = runTest {
+    @Test fun `a feed check that hangs holds up no call and no full sweep`() = runTest {
         val feed = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
         host.report(feed, 1, "Old", at = seconds - 60)
         val sweeps = mutableListOf<Long>()
+        val rings = mutableListOf<Long>()
         val watcher = DirectHostPushWatcher(
             dashboard = DashboardRequest { method, path, profile, query, body ->
                 if (path == DirectHostPushWatcher.WAITING_PATH) sweeps += testScheduler.currentTime
+                if (path == DirectHostPushWatcher.RINGS_PATH) rings += testScheduler.currentTime
                 if (path.startsWith(FeedsApi.PATH)) host.request(method, path, profile, query, body) else JsonObject(emptyMap())
             },
             activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(store), onAlert = { announced += it },
-            pollIntervalMs = { 300_000L }, feedsPollIntervalMs = { 60_000L },
+            pollIntervalMs = { 300_000L }, feedsPollIntervalMs = { 60_000L }, ringsPollIntervalMs = { 70_000L }, ringProfiles = { listOf("default") },
             clock = { now + testScheduler.currentTime }, elapsedClock = { testScheduler.currentTime },
         )
+        watcher.updateCallsEnabled("default", true)
         watcher.start(backgroundScope)
         runCurrent()
         host.before = { awaitCancellation() }
         advanceTimeBy(299_000L)
+        assertTrue("calls are still looked for: $rings", rings.count { it > 60_000L } >= 3)
         host.before = {}
         host.report(feed, 2, "New", at = seconds + 90)
         advanceTimeBy(2_000L)

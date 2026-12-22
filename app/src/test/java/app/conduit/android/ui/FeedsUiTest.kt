@@ -40,6 +40,7 @@ import app.conduit.android.net.DashboardHttpException
 import java.time.Duration
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,6 +135,19 @@ class FeedsUiTest {
         show { FeedReportsScreen(model, "Reports", null, null, { null }, {}, {}, gone = true) }
         waitFor("This feed is gone from its host.")
         compose.onNodeWithText("No reports yet").assertDoesNotExist()
+    }
+
+    @Test fun aReportThatArrivesJoinsTheOpenList() {
+        val feed = host.feed(1, "Backups")
+        host.report(feed, 1, "First night", at = 1_000.0)
+        scope.launch { store.refresh() }
+        shadowOf(Looper.getMainLooper()).idle()
+        history(feed.id)
+        waitFor("First night")
+        host.report(feed, 2, "Second night", at = 2_000.0)
+        scope.launch { store.refresh() }
+        waitFor("Second night")
+        compose.onNodeWithText("First night").assertIsDisplayed()
     }
 
     @Test fun openingAFeedMarksNothingAndSearchReadsReportText() {

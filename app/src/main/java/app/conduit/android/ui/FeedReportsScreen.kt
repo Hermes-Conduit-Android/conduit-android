@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,7 +90,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -146,7 +150,16 @@ internal class FeedReportsViewModel(
             store.state.first { it.sources.isNotEmpty() }
             if (reading?.isActive != true) reload()
         }
+        // A report that arrives while the list is open joins it, unless the user has paged down.
+        viewModelScope.launch {
+            store.state.map { feeds ->
+                feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
+                    .mapNotNull { row -> row.feed.latestAt?.let { row.feed.id to it } }.toSet()
+            }.distinctUntilChanged().drop(1).collect { if (loadedAt > 0 && !paged) reload() }
+        }
     }
+
+    private val paged: Boolean get() = _state.value.loaded.groupBy { it.profile }.any { it.value.size > FeedsApi.PAGE }
 
     fun filter(filter: FeedReportsFilter) {
         val old = _state.value.filter
@@ -157,7 +170,6 @@ internal class FeedReportsViewModel(
 
     /** Reads the first page again unless the list is fresh or the user has paged down it. */
     fun reloadIfStale() {
-        val paged = _state.value.loaded.groupBy { it.profile }.any { it.value.size > FeedsApi.PAGE }
         if (reading?.isActive != true && !paged && System.currentTimeMillis() - loadedAt > STALE_MS) reload()
     }
 
@@ -460,6 +472,7 @@ private fun FeedReportListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .testTag("inbox.report.${report.id}")
             .semantics(mergeDescendants = true) { stateDescription = readState }
             .combinedClickable(onClick = onOpen, onLongClickLabel = tr("More"), onLongClick = { menuOpen = true })
