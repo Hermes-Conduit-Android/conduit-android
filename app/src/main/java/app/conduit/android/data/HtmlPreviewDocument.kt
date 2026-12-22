@@ -131,7 +131,7 @@ object HtmlPreviewDocument {
      * file's own scripts run, since a page reads what it saved as it loads.
      */
     fun framed(document: String, theme: HtmlPreviewTheme, storage: Boolean = false): String {
-        val prelude = themePrelude(theme) + if (storage) storageScript() else ""
+        val prelude = themePrelude(theme)
         val withPrelude = when {
             headTag.containsMatchIn(document) -> insertAfter(document, headTag.find(document)!!.range.last + 1, prelude)
             htmlTag.containsMatchIn(document) -> insertAfter(document, htmlTag.find(document)!!.range.last + 1, prelude)
@@ -145,16 +145,16 @@ object HtmlPreviewDocument {
         } else {
             withPrelude + scripts
         }
-        return withPolicyFirst(page)
+        return withPolicyFirst(page, if (storage) storageScript() else "")
     }
 
     /**
      * The policy goes before anything of the file's but a leading doctype
      * (moving that would change how the page lays out), so no script of the
-     * file's runs before it (`HTMLPreviewBlock.swift:721-729`).
+     * file's runs before it (`HTMLPreviewBlock.swift:721-729`). [script] comes right after it.
      */
-    private fun withPolicyFirst(page: String): String {
-        val policy = """<meta http-equiv="Content-Security-Policy" content="$contentSecurityPolicy">"""
+    private fun withPolicyFirst(page: String, script: String): String {
+        val policy = """<meta http-equiv="Content-Security-Policy" content="$contentSecurityPolicy">""" + script
         val found = doctype.find(page) ?: return policy + page
         return insertAfter(page, found.range.last + 1, policy)
     }
@@ -186,9 +186,11 @@ object HtmlPreviewDocument {
      * `window.hermes.storage` for a published page: get, set, remove and keys,
      * each a Promise. A call goes to the app with a number, and the app
      * answers it through `__conduitPage` with JSON text.
+     * Ids carry the document they came from, so an answer to a page since
+     * loaded again (its colors changed) settles nothing in the new one.
      */
     private fun storageScript(): String =
-        """<script>(function(){$HERMES_SCRIPT var waiting={},next=0;function call(op,key,value){return new Promise(function(resolve,reject){var id=++next;waiting[id]=[resolve,reject];window.$storageBridgeName.call(id,op,String(key),value)})}window.__conduitPage=function(id,ok,json){var w=waiting[id];delete waiting[id];if(!w)return;if(ok)w[0](JSON.parse(json));else w[1](new Error(JSON.parse(json)))};window.hermes.storage={get:function(k){return call('get',k,null)},set:function(k,v){var s=JSON.stringify(v);return s===undefined?Promise.reject(new TypeError('value must be JSON')):call('set',k,s)},remove:function(k){return call('remove',k,null)},keys:function(){return call('keys','',null)}}})()</script>"""
+        """<script>(function(){$HERMES_SCRIPT var waiting={},next=0,doc=Math.random().toString(36).slice(2);function call(op,key,value){return new Promise(function(resolve,reject){var id=doc+(++next);waiting[id]=[resolve,reject];window.$storageBridgeName.call(id,op,String(key),value)})}window.__conduitPage=function(id,ok,json){var w=waiting[id];delete waiting[id];if(!w)return;if(ok)w[0](JSON.parse(json));else w[1](new Error(JSON.parse(json)))};window.hermes.storage={get:function(k){return call('get',k,null)},set:function(k,v){var s=JSON.stringify(v);return s===undefined?Promise.reject(new TypeError('value must be JSON')):call('set',k,s)},remove:function(k){return call('remove',k,null)},keys:function(){return call('keys','',null)}}})()</script>"""
 
     private const val HERMES_SCRIPT =
         "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};"

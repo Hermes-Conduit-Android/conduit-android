@@ -91,6 +91,17 @@ class PagesApiTest {
         assertEquals("DELETE /api/plugins/conduit_push/pages/habit-1a2b3c/data/days?profile=work", next())
     }
 
+    @Test fun `an older version reads the page's data but can't change it`() = runBlocking {
+        answer("""{"page":{"id":"habit-1a2b3c","title":"Habits","current":3,"updated_at":1}}"""); answer("<h1>1</h1>")
+        val storage = api.open("habit-1a2b3c", version = 1).storage
+        answer("""{"data":{"goal":5}}""")
+        assertEquals("5", storage.call("get", "goal", null).toString())
+        for (op in listOf("set", "remove")) {
+            assertThrows(java.io.IOException::class.java) { runBlocking { storage.call(op, "goal", "6") } }
+        }
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun `a refused save isn't kept, and the page hears why`() = runBlocking {
         val storage = PageStorage(api, "habit-1a2b3c")
         answer("""{"data":{}}"""); answer("""{"detail":"A page keeps at most 256 KB"}""", 413)

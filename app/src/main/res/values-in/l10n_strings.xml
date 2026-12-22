@@ -143,6 +143,7 @@
     <string name="l_0f0973483d91" formatted="false">"Bisukan"</string>
     <string name="l_0f12d53a010b" formatted="false">"Tidak dapat memuat skill, alat, atau server MCP."</string>
     <string name="l_0f14985f9579" formatted="false">"%s mungkin memengaruhi %s"</string>
+    <string name="l_0f2716302863" formatted="false">"Halaman Langsung memerlukan plugin Conduit yang lebih baru di host Hermes Anda."</string>
     <string name="l_0f2bd6372af1" formatted="false">"Sejak %1$s · %2$s"</string>
     <string name="l_0f3799e4f23d" formatted="false">"Dijeda: masuk ke dasbor ini lagi. Berbagi akan menyusul saat Anda membuka Conduit."</string>
     <string name="l_0f509c8bc4f6" formatted="false">"Hermes perlu persetujuan Anda untuk lanjut: %s. Katakan ya untuk mengizinkannya sekali, atau tidak."</string>
@@ -425,6 +426,7 @@
     <string name="l_2e8a57cc5c47" formatted="false">"Situs web"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Tanpa notifikasi di pagi hari"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Lepas Sematan"</string>
+    <string name="l_2f077421dd1f" formatted="false">"Halaman Langsung"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fakta yang perlu diingat setiap anggota"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Perbarui Hermes untuk menjelajahi dan memasang skill dari hub."</string>
     <string name="l_2f3b5c55bc27" formatted="false">"Jelajahi"</string>
@@ -608,6 +610,7 @@
     <string name="l_44f391dc99d6" formatted="false">"%s: Tanpa notifikasi di malam hari"</string>
     <string name="l_45047f7f45b3_other" formatted="false">"Konfirmasi %s yang dipilih"</string>
     <string name="l_451345ca3f3d" formatted="false">"Dalam ringkasan pagi"</string>
+    <string name="l_451c056fc564" formatted="false">"Belum Ada Halaman Langsung"</string>
     <string name="l_45303cb23430" formatted="false">"Anda sebelumnya bilang ini tidak berguna"</string>
     <string name="l_4591f52ed735" formatted="false">"Dasbor menjalankan salinan Pulse yang lebih lama. Mulai ulang untuk menggunakan pembaruan."</string>
     <string name="l_45c956871393" formatted="false">"Nyalakan berbagi"</string>
@@ -734,6 +737,7 @@
     <string name="l_516cbee26f0b" formatted="false">"Perkiraan biaya"</string>
     <string name="l_517b1bf98e0f" formatted="false">"Pemimpin memilih siapa yang menjawab"</string>
     <string name="l_519c230e01f9" formatted="false">"Jumlah karakter terbanyak yang dibaca Hermes dari file dalam satu permintaan."</string>
+    <string name="l_519cef6ab773" formatted="false">"Versi %s"</string>
     <string name="l_51dd91dc98a9" formatted="false">"Mulai ulang"</string>
     <string name="l_51e9111b8711" formatted="false">"Dihentikan"</string>
     <string name="l_51ed65113221" formatted="false">"Tidak berubah"</string>
@@ -787,6 +791,7 @@
     <string name="l_579d7e74c922" formatted="false">"Menghapus…"</string>
     <string name="l_57e71f5c897d" formatted="false">"Perlu kamu di layarnya"</string>
     <string name="l_57ecf109854c" formatted="false">"Langkah %1$s dari %2$s · %3$s"</string>
+    <string name="l_57fcd558d90f" formatted="false">"Halaman Langsung"</string>
     <string name="l_58089a8f7e50" formatted="false">"Tidak dapat membuka file ini"</string>
     <string name="l_580f6ab716ab" formatted="false">"Uji Koneksi"</string>
     <string name="l_582d9a78d21a" formatted="false">"Hapus kunci"</string>
@@ -935,6 +940,7 @@
     <string name="l_6b9fcaae957b" formatted="false">"Hermes ingin bicara"</string>
     <string name="l_6ba232214285" formatted="false">"Tidak dapat memuat pekerjaan terjadwal: %s"</string>
     <string name="l_6bcc9abd8d54" formatted="false">"Pekerjaan terjadwal"</string>
+    <string name="l_6bce7f9f43b3" formatted="false">"Hermes tidak menerima peralihan model."</string>
     <string name="l_6bf03a6f432c" formatted="false">"Agar Hermes bisa menelepon atas inisiatifnya sendiri saat ada kabar yang tidak bisa menunggu, aktifkan Hermes memutuskan kapan menelepon."</string>
     <string name="l_6c03cbdc1101" formatted="false">"Eksekusi berikutnya"</string>
     <string name="l_6c0bc0496119" formatted="false">"Percakapan tidak tersedia"</string>
@@ -1071,6 +1077,7 @@
     <string name="l_7b2c7f146aba" formatted="false">"Setujui"</string>
     <string name="l_7b36e6ce7aab" formatted="false">"%s mengerjakan hingga %s langkah tugas di Obrolan Bot-nya. Tugas yang butuh lebih banyak dilanjutkan di latar belakang."</string>
     <string name="l_7b38cd40bd0e" formatted="false">"“%s” selesai."</string>
+    <string name="l_7b6aa4f83c07" formatted="false">"Hermes menghapus halaman ini, setiap versinya, dan apa yang disimpannya."</string>
     <string name="l_7b6d8276984e" formatted="false">"Hermes tidak mulai menghapusnya."</string>
     <string name="l_7b70d6b295c4" formatted="false">"Audio"</string>
     <string name="l_7b8d9acb8d90" formatted="false">"Matikan tenggat dari Pintasan?"</string>
@@ -1203,6 +1210,7 @@
     <string name="l_8a8b956178c8" formatted="false">"Menghubungkan ulang…"</string>
     <string name="l_8a92d8aab6e6" formatted="false">"Belum ada proyek di server ini — papan tetap tanpa cakupan (ruang kerja sementara)."</string>
     <string name="l_8aa57de6dce6" formatted="false">"Perubahan"</string>
+    <string name="l_8ad26ecef693" formatted="false">"Halaman tidak ada lagi di host"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"Saat ini tidak ada yang memakai. Terakhir dipakai oleh %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Tidak terhubung"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s menjawab dan mengerjakan hal-hal cepat di Obrolan Bot-nya. Apa pun yang lebih lama berjalan di latar belakang, dan kamu diberi tahu di sana saat selesai."</string>
@@ -1539,11 +1547,13 @@
     <string name="l_ae1ef0143294" formatted="false">"Gelap"</string>
     <string name="l_ae2264f82aa8" formatted="false">"Bot telah dibuat, tetapi gambar atau tampilannya tidak disimpan. Edit bot untuk mencoba lagi."</string>
     <string name="l_ae2f98a099fe" formatted="false">"Rencana"</string>
+    <string name="l_ae300a672aa3" formatted="false">"Versi %s, hanya baca"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"Unggulan"</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"Digunakan untuk tanggal, pengingat, dan pekerjaan terjadwal."</string>
     <string name="l_ae440774e98b" formatted="false">"Tahan untuk bicara"</string>
     <string name="l_ae556d83cfdd" formatted="false">"Meringkas pesan lama agar obrolan punya ruang lagi. Obrolan dan memorinya tetap ada."</string>
     <string name="l_ae8c3939382f" formatted="false">"Pengingat"</string>
+    <string name="l_ae9460a3beba" formatted="false">"Beralih ke %s setelah balasan ini selesai."</string>
     <string name="l_aeb28cecad29" formatted="false">"Alamat dasbor"</string>
     <string name="l_aeb2b4e1a55f" formatted="false">"Cari bot"</string>
     <string name="l_aec19c083fd8" formatted="false">"Kapan Hermes membaca lokasimu"</string>
@@ -1607,6 +1617,7 @@
     <string name="l_b52b36b7269f" formatted="false">"Kembali"</string>
     <string name="l_b568d47f2e24" formatted="false">"Input"</string>
     <string name="l_b57d40f347db" formatted="false">"Badai petir"</string>
+    <string name="l_b587990cb46b" formatted="false">"Halaman Langsung tidak dapat dimuat"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Tolak"</string>
     <string name="l_b5b1742452ec" formatted="false">"Lanjut dengan “%s” kecuali Anda memilih yang lain"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Dihapus"</string>
@@ -1995,6 +2006,7 @@
     <string name="l_e00ac23f2ac2" formatted="false">"Jenis"</string>
     <string name="l_e017b13f7cf4" formatted="false">"kode penutupan %s"</string>
     <string name="l_e04b3b7089b5" formatted="false">"Tidak dapat memuat eksekusi pekerjaan terjadwal: %s"</string>
+    <string name="l_e06a33d6a57b" formatted="false">"Lompat ke bawah"</string>
     <string name="l_e09212c7d3ea" formatted="false">"Skill"</string>
     <string name="l_e0a5da8d7ac3" formatted="false">"Model milik server ini yang menjawab panggilan Live, dan plugin Conduit menjalankan giliran semua panggilan lain di server ini, jadi tidak ada yang perlu diatur di sana."</string>
     <string name="l_e0aa7b10d29c" formatted="false">"Permintaan ini sudah tidak aktif."</string>
@@ -2096,6 +2108,7 @@
     <string name="l_ecb26f46e394" formatted="false">"Mendesak"</string>
     <string name="l_ecc98f669297" formatted="false">"Tidak dapat memuat pengaturan kerja."</string>
     <string name="l_ed06b9794711" formatted="false">"Abaikan pertanyaan"</string>
+    <string name="l_ed1897b414d0" formatted="false">"Hapus halaman ini?"</string>
     <string name="l_ed28e0686e12" formatted="false">"Putuskan"</string>
     <string name="l_ed2a02e0c5a8" formatted="false">"Hermes sedang memulai timer"</string>
     <string name="l_ed3dc45ada47" formatted="false">"Nama kategori"</string>
@@ -2223,6 +2236,7 @@
     <string name="l_fb9bb960fff9" formatted="false">"Jalur di sisi server untuk ruang kerja baru."</string>
     <string name="l_fbc0a850a536" formatted="false">"Pulse mengingatkan saya: %1$s\n\nIni muncul saat mengerjakan tugas Kanban %2$s. Periksa tugasnya di papan, dan jika macet, jalankan lagi."</string>
     <string name="l_fbce89d2cd26" formatted="false">"Tidak dapat menghapus tugas terjadwal: %s"</string>
+    <string name="l_fbe30497e29c" formatted="false">"Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini."</string>
     <string name="l_fbe3c91cce47_other" formatted="false">"Setelah %s notifikasi yang Anda biarkan"</string>
     <string name="l_fc14dc3255b8" formatted="false">"%s mengerjakan semuanya sendiri di Obrolan Bot-nya. Pekerjaan yang sudah berjalan tetap berlanjut."</string>
     <string name="l_fc1526abf2f0" formatted="false">"Gemini Live tidak tersedia di server Hermes ini."</string>

@@ -2485,6 +2485,15 @@ class Connection(
         body,
     )
 
+    /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
+    fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest {
+        val http = restClient()
+        val conduitProfile = usesConduitProfileParam
+        return app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            http.json(method, path, BotWorkApi.profileQuery(profile, conduitProfile) + query, body)
+        }
+    }
+
     /** Pins a plugin request handle to the active dashboard client; aborts if sign-in or profile changes. */
     fun pinnedPluginClient(
         expectedBaseUrl: String,

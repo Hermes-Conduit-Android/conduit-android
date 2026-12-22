@@ -34,7 +34,7 @@ class ChecklistSyncTest {
         chat: String = "c1",
         scope: CoroutineScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
         answer: suspend (JsonObject?) -> JsonObject?,
-    ) = ChecklistSync({ chat }, scope, { bodies += it; answer(it) }, { failures += it })
+    ) = ChecklistSync({ chat }, scope, { { bodies += it; answer(it) } }, { failures += it })
 
     private fun ChecklistSync.shown() = CardTicks.checklists[key(card)].orEmpty()
 
@@ -74,6 +74,41 @@ class ChecklistSyncTest {
         sync.toggle(card, "Socks")
         assertEquals(emptySet<String>(), sync.shown())
         assertEquals(1, failures.size)
+    }
+
+    @Test fun `two refused saves of one item leave it as the host has it`() = runTest {
+        val gates = ArrayDeque(List(2) { CompletableDeferred<JsonObject>() })
+        val waiting = gates.toList()
+        val sync = sync { gates.removeFirst().await() }
+        repeat(2) { sync.toggle(card, "Socks") }
+        waiting.forEach { it.completeExceptionally(DashboardHttpException(503, "")) }
+        assertEquals(emptySet<String>(), sync.shown())
+        assertEquals(2, failures.size)
+    }
+
+    @Test fun `a queued tick stays with the dashboard it was made on`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val sent = mutableListOf<String>()
+        var dashboard = "a"
+        val sync = ChecklistSync(
+            { "c1" }, CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            { val to = dashboard; { gate.await(); sent += to; null } }, { failures += it },
+        )
+        repeat(2) { sync.toggle(card, "Socks") }
+        dashboard = "b"
+        gate.complete(Unit)
+        assertEquals(listOf("a", "a"), sent)
+    }
+
+    @Test fun `a failed read is asked again once the connection is back`() = runTest {
+        var online = false
+        val sync = sync { if (online) ticks("""{"packing":["Socks"]}""") else throw java.io.IOException() }
+        sync.read()
+        online = true
+        sync.readAgain()
+        assertEquals(setOf("socks"), sync.shown())
+        sync.readAgain()
+        assertEquals(2, bodies.size)
     }
 
     @Test fun `a plugin without the route keeps ticks on this phone`() = runTest {

@@ -2658,24 +2658,29 @@ class ChatViewModel(
         listOfNotNull(ids.stored, ids.live).filter { it.isNotBlank() }.distinct().take(4)
 
     /** This chat's checklist ticks, kept on the host. */
-    val checklists = ChecklistSync(
-        chat = ::cardChat,
-        scope = viewModelScope,
-        request = { body ->
-            val sessions = cardSessions()
-            val dashboard = connection.dashboardRequest()
-            when {
-                sessions.isEmpty() || dashboard == null -> null
-                body == null ->
-                    dashboard.request("GET", ChecklistSync.PATH, activeProfile, sessions.map { "session" to it }, null)
-                else -> dashboard.request(
-                    "POST", ChecklistSync.PATH, activeProfile, emptyList(),
-                    JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
-                )
-            }
-        },
-        onFailed = { t -> applyImmediate { it.copy(error = dashboardErrorMessage(t)) } },
-    )
+    val checklists by lazy {
+        ChecklistSync(
+            chat = ::cardChat,
+            scope = viewModelScope,
+            host = {
+                val sessions = cardSessions()
+                val profile = activeProfile
+                connection.currentDashboardRequest()?.takeIf { sessions.isNotEmpty() }?.let { dashboard ->
+                    { body ->
+                        if (body == null) {
+                            dashboard.request("GET", ChecklistSync.PATH, profile, sessions.map { "session" to it }, null)
+                        } else {
+                            dashboard.request(
+                                "POST", ChecklistSync.PATH, profile, emptyList(),
+                                JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
+                            )
+                        }
+                    }
+                }
+            },
+            onFailed = { t -> applyImmediate { it.copy(error = dashboardErrorMessage(t)) } },
+        )
+    }
 
     /** Clear the current error. */
     fun clearError() = applyImmediate { it.copy(error = null) }
@@ -3501,6 +3506,7 @@ class ChatViewModel(
     }
 
     private fun onReconnected() {
+        checklists.readAgain()
         viewModelScope.launch {
             try {
                 var settlementsPersisted = true

@@ -401,6 +401,9 @@ interface ConduitConnection {
     /** The dashboard's plugin routes for any profile (bot directory); null when there is no dashboard. */
     fun dashboardRequest(): app.conduit.android.push.DashboardRequest? = null
 
+    /** [dashboardRequest] that stays with the dashboard signed in to now; null when there is none. */
+    fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest? = null
+
     /** Workstreams & Work Settings API honoring `dashboard-profiles`; null when there is no dashboard. */
     fun botWorkApi(): BotWorkApi? = null
 
@@ -704,6 +707,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
             inner.dashboardPluginRequest(method, path, profile, query, body)
         }
+
+    override fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest? =
+        try { inner.currentDashboardRequest() } catch (e: IllegalStateException) { null }
 
     override fun botWorkApi(): BotWorkApi = inner.botWorkApi()
 

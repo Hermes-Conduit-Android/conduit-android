@@ -142,6 +142,8 @@ class HtmlPreviewDocumentTest {
         // Defined once: the scripts at the body's end would replace the one that saves.
         assertEquals(1, Regex.fromLiteral("window.hermes={").findAll(page).count())
         assertTrue("hermes.storage" !in HtmlPreviewDocument.framed(html, theme))
+        val commented = HtmlPreviewDocument.framed("<!-- <head> -->$html", theme, storage = true)
+        assertTrue(commented.indexOf("window.hermes.storage=") < commented.indexOf("<!--"))
     }
 
     @Test

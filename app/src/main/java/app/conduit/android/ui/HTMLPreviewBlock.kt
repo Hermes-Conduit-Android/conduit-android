@@ -443,9 +443,9 @@ internal fun PreviewWebView(
 /** `window.hermes.storage`'s calls from a page's script; [run] evaluates each answer in the page. */
 internal class PageStorageBridge(private val storage: PageStorage, private val run: (script: String) -> Unit) {
     @JavascriptInterface
-    fun call(id: Int, op: String, key: String, value: String?) {
-        // The JSON goes in as a string literal, so nothing a page saved can run as script.
-        storage.launch(op, key, value) { ok, json -> run("window.__conduitPage($id,$ok,${JsonPrimitive(json)})") }
+    fun call(id: String, op: String, key: String, value: String?) {
+        // Both go in as string literals, so nothing a page saved can run as script.
+        storage.launch(op, key, value) { ok, json -> run("window.__conduitPage(${JsonPrimitive(id)},$ok,${JsonPrimitive(json)})") }
     }
 }
 

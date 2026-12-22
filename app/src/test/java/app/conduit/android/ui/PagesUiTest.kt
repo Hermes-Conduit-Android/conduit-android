@@ -61,10 +61,10 @@ class PagesUiTest {
         composeRule.setContent { PagesScreen(api, onBack = {}) }
         waitFor("Habit tracker")
         composeRule.onNodeWithContentDescription("Delete").performClick()
-        waitFor("This deletes the page")
+        waitFor("Hermes removes the page")
         assertTrue(requests.none { it.startsWith("DELETE") })
         composeRule.onNodeWithText("Delete").performClick()
-        waitFor("No Pages Yet")
+        waitFor("No Live Pages Yet")
         assertTrue("DELETE /habit-1a2b3c" in requests)
     }
 
@@ -75,26 +75,26 @@ class PagesUiTest {
         answers["GET /habit-1a2b3c/html?v=1"] = MockResponse().setBody("<h1>Old</h1>")
         composeRule.setContent { PagesScreen(api, onBack = {}) }
         waitFor("Habit tracker")
-        composeRule.onNodeWithContentDescription("Versions").performClick()
+        composeRule.onNodeWithContentDescription("Version").performClick()
         waitFor("Version 1")
         composeRule.onNodeWithText("Version 1", substring = true).performClick()
-        waitFor("Done")
+        waitFor("Version 1, read-only")
         assertTrue("GET /habit-1a2b3c/html?v=1" in requests)
     }
 
     @Test fun `a host without the route says to update the plugin`() {
         composeRule.setContent { PagesScreen(api, onBack = {}) }
-        waitFor("Update the Conduit plugin")
+        waitFor("need a newer Conduit plugin")
     }
 
     @Test fun `a reply draws its page, and a deleted one can be tried again`() {
         composeRule.setContent {
             CompositionLocalProvider(LocalPages provides api) { MarkdownContent("Here:\n\n::page{id=\"habit-1a2b3c\"}") }
         }
-        waitFor("no longer on your Hermes host")
+        waitFor("no longer on the host")
         answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":$meta}""")
         answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
-        composeRule.onNodeWithText("no longer on your Hermes host", substring = true).performClick()
+        composeRule.onNodeWithText("no longer on the host", substring = true).performClick()
         waitFor("Habit tracker")
         composeRule.onNodeWithText("Open").assertExists()
     }

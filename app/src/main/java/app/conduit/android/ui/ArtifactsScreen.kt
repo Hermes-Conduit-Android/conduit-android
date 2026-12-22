@@ -336,7 +336,7 @@ fun ArtifactsScreen(
                     ConduitControlCapsule {
                         ConduitCapsuleIconButton(
                             icon = Icons.Rounded.Web,
-                            contentDescription = tr("Pages"),
+                            contentDescription = tr("Live Pages"),
                             onClick = {
                                 Haptics.tap(view)
                                 showsPages = true

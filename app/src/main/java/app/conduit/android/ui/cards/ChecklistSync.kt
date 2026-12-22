@@ -27,33 +27,54 @@ import kotlinx.serialization.json.putJsonObject
 class ChecklistSync(
     private val chat: () -> String,
     private val scope: CoroutineScope,
-    /** Reads the chat's ticks (null body) or saves one; null when the chat has no id to file them under yet. */
-    private val request: suspend (body: JsonObject?) -> JsonObject?,
+    /**
+     * The call that reads this chat's ticks (null body) or saves one, fixed to
+     * the dashboard and chat on screen now; null when the chat has no id to
+     * file them under yet.
+     */
+    private val host: () -> (suspend (body: JsonObject?) -> JsonObject?)?,
     private val onFailed: (Throwable) -> Unit,
 ) {
     private val order = Mutex()
     private var saving = 0
+    private var unread = false
+
+    /** An item's saves on their way, and whether the host last had it ticked. */
+    private class Pending(var saves: Int, var ticked: Boolean)
+    private val pending = mutableMapOf<Pair<String, String>, Pending>()
 
     /** Where a card's ticks are in [CardTicks]: each chat has its own. */
     fun key(card: ChecklistCard): String = key(ChecklistKey.of(card))
 
-    private fun key(checklist: String) = "${chat()}\u001F$checklist"
+    private fun key(checklist: String, chat: String = chat()) = "$chat\u001F$checklist"
 
     fun read() {
+        val chat = chat()
+        val request = host()
+        unread = request == null
+        if (request == null) return
         scope.launch {
             try {
-                keep(order.withLock { request(null) })
+                keep(chat, order.withLock { request(null) })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                // The ticks this phone already shows stay; the next draw asks again.
+                // The ticks this phone already shows stay until [readAgain].
+                unread = true
             }
         }
     }
 
+    /** The connection is back: asks again if the last read failed. */
+    fun readAgain() {
+        if (unread) read()
+    }
+
     /** Ticks the item at once, then saves that one change; a refused save puts it back. */
     fun toggle(card: ChecklistCard, item: String) {
+        val chat = chat()
         val key = key(card)
+        val request = host()
         val ticked = CardTicks.toggleChecklist(key, item)
         val body = buildJsonObject {
             put("key", ChecklistKey.of(card))
@@ -64,33 +85,39 @@ class ChecklistSync(
                 put("ticked", ticked)
             }
         }
+        val place = key to item.lowercase()
+        val saves = pending.getOrPut(place) { Pending(0, !ticked) }
+        saves.saves++
         saving++
         scope.launch {
             // A tick made just before leaving the chat is still saved.
             withContext(NonCancellable) {
+                var failure: Throwable? = null
                 val answer = try {
-                    order.withLock { request(body) }
+                    order.withLock { request?.invoke(body) }
                 } catch (t: Throwable) {
                     // A plugin without the route: ticks stay on this phone, as before.
-                    if ((t as? DashboardHttpException)?.status !in NO_ROUTE) {
-                        CardTicks.setChecklist(key, item, !ticked)
-                        onFailed(t)
-                    }
+                    if ((t as? DashboardHttpException)?.status !in NO_ROUTE) failure = t
                     null
-                } finally {
-                    saving--
                 }
-                keep(answer)
+                saving--
+                if (failure == null) saves.ticked = ticked
+                if (--saves.saves == 0) {
+                    pending.remove(place)
+                    CardTicks.setChecklist(key, item, saves.ticked)
+                }
+                failure?.let(onFailed)
+                keep(chat, answer)
             }
         }
     }
 
     /** Takes the host's ticks, unless a newer tap is still on its way there. */
-    private fun keep(answer: JsonObject?) {
+    private fun keep(chat: String, answer: JsonObject?) {
         if (saving > 0) return
         val ticks = answer?.get("ticks") as? JsonObject ?: return
         for ((checklist, items) in ticks) {
-            CardTicks.checklists[key(checklist)] = (items as? JsonArray).orEmpty()
+            CardTicks.checklists[key(checklist, chat)] = (items as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }
                 .toSet()
         }

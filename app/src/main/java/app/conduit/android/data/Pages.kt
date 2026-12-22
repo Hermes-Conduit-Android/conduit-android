@@ -52,7 +52,13 @@ data class ConduitPage(
 data class PageVersion(val number: Int, val createdAtMs: Long, val note: String?)
 
 /** A page ready to draw: its title, one version's HTML, and what it saved. */
-class OpenPage(val title: String, val html: String, val storage: PageStorage)
+class OpenPage(
+    val title: String,
+    val html: String,
+    val storage: PageStorage,
+    /** The version asked for by number, which is read-only; null for the newest. */
+    val version: Int? = null,
+)
 
 /** The notifier plugin's Pages routes (`dashboard/api/pages.py`) for one profile. */
 class PagesApi(
@@ -64,14 +70,14 @@ class PagesApi(
         (http.json("GET", PATH, profileQuery())["pages"] as? JsonArray ?: throw IOException(tr(ArtifactsApi.MALFORMED)))
             .mapNotNull(ConduitPage::parse)
 
-    /** The page at [version], or its newest one. */
+    /** The page's newest version, or [version] read-only: it shows the page's data but can't change it, as on iOS. */
     suspend fun open(id: String, version: Int? = null): OpenPage {
         val page = ConduitPage.parse(http.json("GET", path(id), profileQuery())["page"])
             ?: throw IOException(tr(ArtifactsApi.MALFORMED))
         val query = listOf("v" to (version ?: page.current).toString()) + profileQuery()
         val html = http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
-            ?: throw IOException(tr("Couldn't open this page"))
-        return OpenPage(page.title, html.decodeToString(), PageStorage(this, id))
+            ?: throw IOException(tr("Live Pages couldn't load"))
+        return OpenPage(page.title, html.decodeToString(), PageStorage(this, id, readOnly = version != null), version)
     }
 
     /** The versions the host keeps of the page, newest first. */
@@ -131,7 +137,7 @@ class PagesApi(
  * run one at a time in the order the page made them. They outlive the page's
  * view, so a tap just before closing it is still saved.
  */
-class PageStorage(private val api: PagesApi, private val pageId: String) {
+class PageStorage(private val api: PagesApi, private val pageId: String, private val readOnly: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val order = Mutex()
     private var held: JsonObject? = null
@@ -155,6 +161,7 @@ class PageStorage(private val api: PagesApi, private val pageId: String) {
     }
 
     internal suspend fun call(op: String, key: String, value: String?): JsonElement = order.withLock {
+        if (readOnly && (op == "set" || op == "remove")) throw IOException("read_only")
         val data = held ?: api.data(pageId).also { held = it }
         when (op) {
             "get" -> data[key] ?: JsonNull

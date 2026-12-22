@@ -61,7 +61,7 @@ val LocalPages = compositionLocalOf<PagesApi?> { null }
 
 private fun pageFailure(error: Throwable): String =
     if ((error as? DashboardHttpException)?.status == 404) {
-        tr("This page is no longer on your Hermes host.")
+        tr("Page no longer on the host")
     } else {
         dashboardErrorMessage(error)
     }
@@ -75,7 +75,7 @@ private fun pageFailure(error: Throwable): String =
 internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Modifier) {
     val api = LocalPages.current
     if (api == null) {
-        PreviewFileCard(name = id, label = tr("Page"), failed = false, modifier = modifier)
+        PreviewFileCard(name = id, label = tr("Live Page"), failed = false, modifier = modifier)
         return
     }
     var attempt by remember(api, id, version) { mutableIntStateOf(0) }
@@ -103,16 +103,18 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
             failed = true,
             modifier = modifier.clickable(role = Role.Button) { page = null; attempt++ },
         )
-        shown == null -> PreviewLoadingCard(name = tr("Page"), modifier = modifier)
+        shown == null -> PreviewLoadingCard(name = tr("Live Page"), modifier = modifier)
         fullScreen -> {
             PreviewLoadingCard(name = shown.title, modifier = modifier)
-            ArtifactPageViewer(shown.title, shown.html, onClose = { fullScreen = false }, storage = shown.storage)
+            ArtifactPageViewer(
+                shown.title, shown.html, onClose = { fullScreen = false }, storage = shown.storage, version = shown.version,
+            )
         }
         else -> PreviewPageCard(
             name = shown.title,
             html = shown.html,
             modifier = modifier,
-            onUnavailable = { failure = tr("Couldn't open this page") },
+            onUnavailable = { failure = tr("Live Pages couldn't load") },
             storage = shown.storage,
             onOpen = { fullScreen = true },
         )
@@ -144,7 +146,7 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
             throw e
         } catch (t: Throwable) {
             failure = if ((t as? DashboardHttpException)?.status == 404) {
-                tr("Update the Conduit plugin on your Hermes host to use Pages.")
+                tr("Live Pages need a newer Conduit plugin on your Hermes host.")
             } else {
                 dashboardErrorMessage(t)
             }
@@ -171,7 +173,7 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
-        title = tr("Pages"),
+        title = tr("Live Pages"),
         onBack = onBack,
         actions = {
             IconButton(onClick = { attempt++ }) {
@@ -194,8 +196,8 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
             listed.isEmpty() -> item(key = "empty") {
                 ConduitEmptyState(
                     icon = Icons.Rounded.Web,
-                    title = tr("No Pages Yet"),
-                    description = tr("Ask Hermes for a page you'll come back to, like a tracker, a checklist or a calculator."),
+                    title = tr("No Live Pages Yet"),
+                    description = tr("Ask Hermes for a tracker, a checklist or a calculator and it can publish one here."),
                 )
             }
             else -> for (page in listed) {
@@ -203,13 +205,14 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
                     PageRow(
                         page = page,
                         busy = busyId == page.id,
+                        enabled = busyId == null,
                         onOpen = { run(page) { open = it.open(page.id) } },
                         onDelete = { deleting = page },
                         versions = versions?.takeIf { it.first == page.id }?.second,
                         onVersions = { run(page) { versions = page.id to it.versions(page.id) } },
                         onVersion = { number ->
                             versions = null
-                            if (number != null) run(page) { open = it.open(page.id, number) }
+                            if (number != null) run(page) { open = it.open(page.id, number.takeIf { n -> n != page.current }) }
                         },
                     )
                 }
@@ -218,7 +221,7 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
     }
 
     open?.let { page ->
-        ArtifactPageViewer(page.title, page.html, onClose = { open = null }, storage = page.storage)
+        ArtifactPageViewer(page.title, page.html, onClose = { open = null }, storage = page.storage, version = page.version)
     }
 
     deleting?.let { page ->
@@ -226,10 +229,10 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
             onDismissRequest = { deleting = null },
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(trf("Delete “%s”?", page.title), style = MaterialTheme.typography.titleMedium) },
+            title = { Text(tr("Delete this page?"), style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    tr("This deletes the page, its versions and everything it saved from your Hermes host."),
+                    page.title + "\n\n" + tr("Hermes removes the page, every version of it and what it saved."),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -253,6 +256,8 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
 private fun PageRow(
     page: ConduitPage,
     busy: Boolean,
+    /** Off while a call about any page runs. */
+    enabled: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     /** The page's versions while its menu shows them. */
@@ -265,7 +270,7 @@ private fun PageRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onOpen)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
                 .padding(start = ConduitSpacing.ScreenHorizontal, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -294,15 +299,16 @@ private fun PageRow(
             }
             if (page.versionCount > 1) {
                 Box {
-                    IconButton(onClick = onVersions, enabled = !busy) {
-                        Icon(Icons.Rounded.History, contentDescription = tr("Versions"), tint = ConduitColors.TextSecondary)
+                    IconButton(onClick = onVersions, enabled = enabled) {
+                        Icon(Icons.Rounded.History, contentDescription = tr("Version"), tint = ConduitColors.TextSecondary)
                     }
                     ConduitDropdownMenu(expanded = versions != null, onDismissRequest = { onVersion(null) }) {
                         versions.orEmpty().forEach { version ->
                             DropdownMenuItem(
                                 text = {
                                     Column {
-                                        Text(trf("Version %s", version.number.toString()))
+                                        val name = trf("Version %s", version.number.toString())
+                                        Text(if (version.number == page.current) "$name · ${tr("Current")}" else name)
                                         Text(
                                             text = listOfNotNull(
                                                 DateUtils.getRelativeTimeSpanString(version.createdAtMs).toString(),
@@ -321,7 +327,7 @@ private fun PageRow(
                     }
                 }
             }
-            IconButton(onClick = onDelete, enabled = !busy) {
+            IconButton(onClick = onDelete, enabled = enabled) {
                 if (busy) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = ConduitColors.Accent, strokeWidth = 2.dp)
                 } else {

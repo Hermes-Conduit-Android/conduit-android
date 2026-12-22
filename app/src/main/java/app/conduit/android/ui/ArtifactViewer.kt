@@ -30,6 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.HtmlPreviewDocument
 import app.conduit.android.data.PageStorage
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitColors
 
 /**
@@ -44,6 +45,8 @@ internal fun ArtifactPageViewer(
     onClose: () -> Unit,
     /** What a published page saves through; null for a file, which keeps nothing. */
     storage: PageStorage? = null,
+    /** A published page's older version, named under the title as read-only. */
+    version: Int? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val light = scheme.background.luminance() > 0.5f
@@ -76,16 +79,24 @@ internal fun ArtifactPageViewer(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable(onClick = onClose).padding(8.dp),
                 )
-                Text(
-                    text = name,
-                    color = ConduitColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = name,
+                        color = ConduitColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    version?.let {
+                        Text(
+                            text = trf("Version %s, read-only", it.toString()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ConduitColors.TextSecondary,
+                        )
+                    }
+                }
                 Spacer(Modifier.width(40.dp))
             }
             HorizontalDivider(color = ConduitColors.overlay(0.12f))

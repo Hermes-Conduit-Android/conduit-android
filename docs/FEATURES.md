@@ -775,21 +775,22 @@ through Hermes' file route (`/api/fs/read-data-url`, bounded by the
 gateway's 16 MB read). **Saved artifacts** (on-device pins that keep a copy
 of each file) are **not ported**.
 
-### Pages
+### Live Pages
 
 Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
-screen. The Pages button on the Artifacts screen lists every page of the
+screen. The Live Pages button on the Artifacts screen lists every page of the
 profile; tap one to open its newest version, pick an older one from its
-**Versions** menu, or delete it from the host. Reading a reply aloud skips
+**Version** menu, or delete it from the host. Reading a reply aloud skips
 the line that draws a page.
 
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
 runs in the same sandbox as a `::preview` page: no network, no navigation and
-no messages to Hermes; storage is its only extra. Every version of a page
-shares the same saved data. Needs a Conduit plugin with the `pages` capability.
+no messages to Hermes; storage is its only extra. An older version, or
+one a reply names, is read-only: it shows the page's saved data but can't
+change it. Needs a Conduit plugin with the `pages` capability.
 
 ### Bots before the connection is up
 
