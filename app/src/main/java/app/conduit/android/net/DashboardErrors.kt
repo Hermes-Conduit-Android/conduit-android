@@ -3,6 +3,7 @@ package app.conduit.android.net
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -46,8 +47,9 @@ fun AuthError.toDashboardHttpException(): DashboardHttpException = when (this) {
 /**
  * What a failed dashboard call says on screen: Hermes' own words where it
  * gave usable ones, the friendly 502 line above, and plain words for the
- * failures that carry none. A [CancellationException] has no message here;
- * callers rethrow it (see [runCatchingDashboard]).
+ * failures that carry none, a timed-out RPC included. Any other
+ * [CancellationException] has no message here; callers rethrow it (see
+ * [runCatchingDashboard]).
  */
 fun dashboardErrorMessage(error: Throwable): String = when (error) {
     is RpcError -> rpcErrorMessage(error)
@@ -65,6 +67,7 @@ fun dashboardErrorMessage(error: Throwable): String = when (error) {
         AuthError.NoSignInMethod -> tr("This dashboard offers no sign-in Conduit can use.")
         AuthError.UnexpectedResponse -> tr("The dashboard answered unexpectedly. Try again.")
     }
+    is TimeoutCancellationException -> tr("Hermes didn't answer.")
     is IOException -> error.message?.takeIf { it.isNotBlank() } ?: DashboardHttpException.NETWORK_MESSAGE
     else -> error.message?.takeIf { it.isNotBlank() } ?: tr("Hermes didn't answer.")
 }
