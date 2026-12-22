@@ -3,6 +3,7 @@ package app.conduit.android.push
 import app.conduit.android.data.BotLiveStatus
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ClarifyActivity
+import app.conduit.android.proto.ConnectionActivity
 import app.conduit.android.proto.ContextReading
 import app.conduit.android.proto.InputPromptActivity
 import app.conduit.android.proto.InputPromptKind
@@ -33,6 +34,15 @@ class LiveTurnProgressTest {
         profileName = "Hermes",
         dashboardId = "dash-1",
     )
+
+    @Test
+    fun openConnectCardWaitsOnTheUserUntilItSettles() {
+        val card = ConnectionActivity(opId = "op1", seq = 1, targets = emptyList())
+        val waiting = LiveTurnProgressReducer.apply(StreamEvent.Connection("live-1", card), TurnProgressState(phase = TurnPhase.TOOL), 0)!!
+        assertEquals(TurnPhase.INPUT, waiting.phase)
+        val settled = LiveTurnProgressReducer.apply(StreamEvent.Connection("live-1", card.copy(settled = true)), waiting, 0)!!
+        assertEquals(TurnPhase.THINKING, settled.phase)
+    }
 
     @Test
     fun toolClassifierCoversAll17CategoriesAndOverrides() {

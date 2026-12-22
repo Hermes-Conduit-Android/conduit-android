@@ -11,6 +11,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSummary
@@ -154,6 +155,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     val inputPromptCalls = mutableListOf<Pair<String, String>>()   // (requestId, value)
     var inputPromptError: Throwable? = null
     var inputPromptDuringCall: (suspend () -> Unit)? = null
+    val connectionAnswers = mutableListOf<Pair<String, ConnectionAnswer>>()   // (sessionId, answer)
+    var connectionAnswerDuringCall: (suspend () -> Unit)? = null
 
     // sessions / profiles
     var sessionsResult: List<SessionSummary> = emptyList()
@@ -403,6 +406,11 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         inputPromptError?.let { throw it }
     }
 
+    override suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) {
+        connectionAnswers += sessionId to answer
+        connectionAnswerDuringCall?.invoke()
+    }
+
     override suspend fun renameSession(sessionId: String, title: String): String {
         renameCalls += sessionId to title
         renameError?.let { throw it }
@@ -548,6 +556,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun readPicture(url: String): ByteArray? {
         readPictureCalls += url
         return readPictureBytes
+    }
+
+    val downloadProfiles = mutableListOf<String?>()
+
+    override suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String?): Boolean {
+        downloadProfiles += profile
+        return true
     }
 
     override suspend fun contextBreakdown(id: String): ContextBreakdown {

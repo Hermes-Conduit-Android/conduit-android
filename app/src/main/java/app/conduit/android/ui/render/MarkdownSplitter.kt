@@ -1,5 +1,6 @@
 package app.conduit.android.ui.render
 
+import app.conduit.android.data.GatewayMediaTags
 import java.util.Locale
 
 /**
@@ -15,14 +16,15 @@ object MarkdownSplitter {
 }
 
 /** Top-level entry point used by tests and callers. */
-fun splitMarkdown(input: String): List<MarkdownSegment> = splitMarkdownSegments(input)
+fun splitMarkdown(input: String, files: Boolean = true, complete: Boolean = true): List<MarkdownSegment> =
+    splitMarkdownImpl(input, files, complete)
 
 fun splitMarkdownSegments(input: String): List<MarkdownSegment> = splitMarkdownImpl(input)
 
 fun parseMarkdown(input: String): List<MarkdownSegment> = splitMarkdownImpl(input)
 
-private fun splitMarkdownImpl(input: String): List<MarkdownSegment> {
-    val text = input.replace("\r\n", "\n").replace("\r", "\n")
+private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Boolean = true): List<MarkdownSegment> {
+    val text = GatewayMediaTags.asMarkdown(input.replace("\r\n", "\n").replace("\r", "\n"), files, complete)
     val lines = text.split("\n")
     val out = mutableListOf<MarkdownSegment>()
     val textBuf = StringBuilder()
@@ -108,12 +110,18 @@ private fun splitMarkdownImpl(input: String): List<MarkdownSegment> {
             continue
         }
 
-        // Hermes' MEDIA:<path> video tag on its own line. A MEDIA picture tag
-        // was already rewritten to a Markdown picture before splitting, so
-        // only a video reaches here; anything else in this shape stays text.
-        parseMediaVideo(line.trim())?.let { path ->
-            flushText()
-            out.add(VideoSegment(path))
+        // A Hermes MEDIA:<path> tag, rewritten above: a video without a label
+        // is its own segment; anything else is a Markdown picture, kept whole
+        // so a `$` in its path isn't read as math.
+        TAG_PICTURE_LINE.matchEntire(line)?.let { match ->
+            val (name, path) = match.destructured
+            if (GatewayMediaTags.isVideo(path) && name == GatewayMediaTags.pictureName(path)) {
+                flushText()
+                out.add(VideoSegment(path))
+            } else {
+                if (textBuf.isNotEmpty()) textBuf.append('\n')
+                textBuf.append(line)
+            }
             i++
             continue
         }
@@ -246,7 +254,7 @@ private fun splitMarkdownImpl(input: String): List<MarkdownSegment> {
             else -> true
         }
     }
-    return if (result.isEmpty()) listOf(TextSegment(input)) else result
+    return if (result.isEmpty()) listOf(TextSegment(text)) else result
 }
 
 private data class FenceOpen(val char: Char, val length: Int, val language: String)
@@ -275,19 +283,8 @@ private fun isMatchingFenceClose(line: String, open: FenceOpen): Boolean {
     return t.substring(len).isBlank()
 }
 
-/** Hermes' explicit file tag on its own line: `MEDIA:<path>`. Kept in step with `ReplyPictures.MEDIA_TAG`. */
-private val MEDIA_TAG_LINE = Regex("""^MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
-
-/** Mirrors `AttachmentTypePolicy.videoExtension`; duplicated so this splitter stays dependency-free. */
-private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "3gp")
-
-/** The path a `MEDIA:` video tag names, or null when the line isn't one (or names something else). */
-private fun parseMediaVideo(trimmedLine: String): String? {
-    val path = MEDIA_TAG_LINE.find(trimmedLine)?.groupValues?.getOrNull(1) ?: return null
-    val ext = path.substringBefore('?').substringBefore('#')
-        .substringAfterLast('.', "").lowercase(Locale.US)
-    return path.takeIf { ext in VIDEO_EXTENSIONS }
-}
+/** The line [GatewayMediaTags.asMarkdown] writes for a tag. */
+private val TAG_PICTURE_LINE = Regex("""!\[([^\]]*)]\(<([^>]+)>\)""")
 
 private val PREVIEW_LINE_REGEX = Regex("""^::preview\{(.*)\}\s*$""")
 private val PREVIEW_FILE_REGEX = Regex("""file\s*=\s*(?:"([^"]*)"|'([^']*)')""")

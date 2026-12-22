@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1572,36 +1573,43 @@ private fun ChatRoute(
     if (loading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     } else {
-        ChatScreen(
-            viewModel = viewModel,
-            connection = connection,
-            onBack = { nav.popBackStack() },
-            onOpenChat = { targetStored, chatProfile ->
-                nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
-            },
-            answeredCall = readyCall,
-            onOpenArtifacts = { ids, folder ->
-                nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
-            },
-            botWorkStore = app.botWorkStore,
-            needsYouStore = app.needsYouStore,
-            initialOpenWorkPanel = initialOpenWorkPanel,
-            onConsumeInitialOpenWorkPanel = onConsumeBotChatOpensWithWork,
-            onOpenBotChat = onOpenBotChat,
-            onOpenWorkstreamSession = { sessionId, chatProfile ->
-                nav.navigate(ChatStoredRoute.build(sessionId, chatProfile))
-            },
-            onOpenBotScreen = { botProfile ->
-                nav.navigate(botScreenRoute(botProfile))
-            },
-            onOpenGroupRoom = { roomId ->
-                nav.navigate(groupChatsRoute(roomId))
-            },
-            onEditBot = { botProfile ->
-                nav.navigate(botEditorRoute(botProfile))
-            },
-            servesBotWorkstreams = servesBotWorkstreams,
-        )
+        // A chat left open over a dashboard switch must not fetch from, or open for, the new one.
+        val replyFiles = rememberReplyFiles(viewModel) { path, destination ->
+            fun sameDashboard() = connection.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
+            sameDashboard() && viewModel.downloadGatewayFile(path, destination) && sameDashboard()
+        }
+        CompositionLocalProvider(LocalReplyFiles provides replyFiles) {
+            ChatScreen(
+                viewModel = viewModel,
+                connection = connection,
+                onBack = { nav.popBackStack() },
+                onOpenChat = { targetStored, chatProfile ->
+                    nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
+                },
+                answeredCall = readyCall,
+                onOpenArtifacts = { ids, folder ->
+                    nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
+                },
+                botWorkStore = app.botWorkStore,
+                needsYouStore = app.needsYouStore,
+                initialOpenWorkPanel = initialOpenWorkPanel,
+                onConsumeInitialOpenWorkPanel = onConsumeBotChatOpensWithWork,
+                onOpenBotChat = onOpenBotChat,
+                onOpenWorkstreamSession = { sessionId, chatProfile ->
+                    nav.navigate(ChatStoredRoute.build(sessionId, chatProfile))
+                },
+                onOpenBotScreen = { botProfile ->
+                    nav.navigate(botScreenRoute(botProfile))
+                },
+                onOpenGroupRoom = { roomId ->
+                    nav.navigate(groupChatsRoute(roomId))
+                },
+                onEditBot = { botProfile ->
+                    nav.navigate(botEditorRoute(botProfile))
+                },
+                servesBotWorkstreams = servesBotWorkstreams,
+            )
+        }
     }
 }
 

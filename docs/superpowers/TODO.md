@@ -46,7 +46,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Installed-skill detail pages and bulk switches.** Installed-skill/toolset detail pages and bulk Turn All On/Off are not ported (hub skill detail is built; see [FEATURES](../FEATURES.md)).
 - **Connector editor, OAuth and Add Server.** Connector editor page (JSON/form), in-app OAuth sign-in, Add Server by hand, and saved keys are not ported. See also the verified connector entry in [PORT-AUDIT](../PORT-AUDIT.md).
 - **Plugin settings and catalog detail.** Plugin settings pages, the catalog detail page with screenshots, and plugin sign-in commands are not ported. Restarting the gateway from the app is also outstanding.
-- **Hosted apps.** `HostedAppsViews` equivalent is not ported.
+- **Hosted apps.** `HostedAppsViews` equivalent is not ported, including Browse Apps from a chat's connect card.
 - **Image generation model and Ultrafast.** The image generation model choice and the Ultrafast choice are not ported; iOS' model chooser page is replaced by menus.
 - **Background review extras.** Background review on/off switch and intervals, and a slot's own endpoint field, were listed as not ported.
 

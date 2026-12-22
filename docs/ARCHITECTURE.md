@@ -89,7 +89,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
-  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `DiagLog` (`data/DiagLog.kt`) keeps the
   in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
@@ -225,6 +225,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   the same socket (`Connection.onServerRequest` → `Parse.approval`/`Parse.clarify`/`InputPromptActivity.fromServerRequest`, answered via
   `approval.respond`/`clarify.respond`/`clarify.lock` or the request's `{value}` result frame). Private-input cards are live-only (replayed
   from `session.resume`'s `open_requests`, excluded from `ChatCache`, with typed secrets kept only in `InputPromptCard` view state).
+  Connect cards are ordinary events, not server requests: `connection.request` opens one and each `connection.update` carries the whole
+  operation again (`ConnectionActivity.over` drops older frames by `seq`), answered with `connection.respond`, `connectors.connect
+  {reconnect}` or `connectors.operation.wake` through `Connection.answerConnection`. They are live-only too, restored from
+  `session.resume`'s `pending_connection`.
 - **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
   `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
@@ -425,6 +429,8 @@ uses the same `AudioAttributes` usage as streamed/encoded playback. If Telecom r
 (`onCreateIncomingConnectionFailed`) or ringing is otherwise unavailable, `IncomingCalls` falls back to its full-screen ringing
 notification and still requests voice on answer (while the process is alive). `CallPlan`
 (`calls/CallPlan.kt`, pure) decides `Ring` / `Missed` (too old: >90 s) / `Busy` (already in a call) / `Notify` (ring off).
+An unanswered ring becomes a missed call after 45 seconds through an in-process timer; the inexact alarm behind it covers a
+process that is gone or asleep. A call can name its chat by several ids, and answering it or tapping its missed call tries each.
 `ConduitCallManager.hasActiveCall` guards Call a Bot (`CallBotAction`, `res/xml/shortcuts.xml`, `android.app.shortcuts` on
 `MainActivity`) against starting a second active call; Call a Bot opens an in-app voice conversation rather than an outgoing Telecom call.
 
@@ -494,7 +500,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   Conduit takes no prompt from the page and delivers nothing back.
 - **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by
   `ui/BotScreenView.kt`'s `BotScreenWebView` inside `ui/BotScreenZoomContainer.kt` (sharp frame-resizing pinch zoom, pan, and native
-  rounded outline clipping) under an offline `shouldInterceptRequest` sandbox (`https://appassets.androidplatform.net/`). An injected
+  rounded outline clipping) under an offline `shouldInterceptRequest` sandbox (`https://appassets.androidplatform.net/`) that lets only
+  `data:` URLs load, since WebView asks for the page itself that way. An injected
   `<head>` shim defines `window.webkit.messageHandlers.screen.postMessage`, disables Android WebView's `VideoDecoder` H.264 probe so
   noVNC renders reliably via 2D canvas, and normalizes leading whitespace on `data:` Tight/JPEG image URIs via
   `HTMLImageElement.prototype.src`. `data/Connection.kt` routes live `display.*` events and `display.install.sudo` server requests

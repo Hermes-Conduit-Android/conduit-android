@@ -210,6 +210,16 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a reply's file is downloaded as the chat's profile`() = runTest {
+        val conn = FakeConnection().apply {
+            saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")
+        }
+        val vm = ChatViewModel.forStored(conn, stored, profile = "mira")
+        assertTrue(vm.downloadGatewayFile("/tmp/a.pdf", java.io.File("unused")))
+        assertEquals(listOf<String?>("mira"), conn.downloadProfiles)
+    }
+
+    @Test
     fun `a chat with no profile of its own opens on the dashboard's`() = runTest {
         val conn = FakeConnection().apply {
             saved = Credentials(baseUrl = "https://dash.example", mode = AuthMode.Token("t"), profile = "default")

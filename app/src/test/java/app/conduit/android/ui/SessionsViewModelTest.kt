@@ -4,6 +4,7 @@ import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
@@ -31,12 +32,14 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.TimeUnit
@@ -559,6 +562,196 @@ class SessionsViewModelTest {
         advanceUntilIdle()
         assertNull(vm.state.value.error)
         assertTrue(vm.state.value.loading)
+    }
+
+    // --- a slow or timed-out read around the chats does not hold them back (issue #401) ---
+
+    @Test
+    fun `chats and pins show while the profiles, Done marks and mutes are unanswered`() = runTest {
+        val rows = fixtureSessions()
+        val pinned = rows[1].copy(pinned = true)
+        val answer = CompletableDeferred<Unit>()
+        val conn = object : ConduitConnection by connection(listOf(rows[0], pinned)) {
+            override suspend fun profiles(): List<String> { answer.await(); return listOf("default", "atlas") }
+            override suspend fun doneIds(profile: String): Set<String> { answer.await(); return setOf(rows[0].id) }
+        }
+        val mutesApi = ChatMutesApi(
+            request = { _, _, _ ->
+                answer.await()
+                Json.parseToJsonElement("""{"chats":[{"session_ids":["${rows[0].id}"]}]}""") as JsonObject
+            },
+            profile = { "default" },
+        )
+        val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(pinned), vm.state.value.pinned)
+        assertEquals(listOf(rows[0]), vm.state.value.recent)
+        assertFalse(vm.state.value.loading)
+        assertFalse(vm.state.value.reading)
+        assertFalse(vm.state.value.refreshing)
+
+        answer.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("default", "atlas"), vm.state.value.profiles)
+        assertEquals(setOf(rows[0].id), vm.state.value.doneIds)
+        assertNotNull(vm.state.value.mutes.muteFor(listOf(rows[0].id), "default", nowMs = 0))
+        assertEquals(listOf(pinned), vm.state.value.pinned)
+    }
+
+    @Test
+    fun `chats show while Pulse is unanswered, then its home chat leaves the list`() = runTest {
+        val rows = fixtureSessions().filterNot { SessionManagement.isCron(it) }.take(2)
+        val server = MockWebServer()
+        server.start()
+        try {
+            val pulse = PulseApi(DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("t"), OkHttpClient()))
+            val conn = object : ConduitConnection by connection(rows) {
+                override fun pulseApi(): PulseApi = pulse
+            }
+            val vm = SessionsViewModel(conn, store)
+            advanceUntilIdle()
+            assertEquals(rows, vm.state.value.sessions)
+            assertFalse(vm.state.value.loading)
+
+            server.enqueue(MockResponse().setBody("""{"profile":"${rows[0].profile ?: "default"}","home_chat_id":"${rows[0].id}","cards":[]}"""))
+            // The feed runs on Dispatchers.IO; drain Main until it lands.
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (vm.state.value.sessions.size > 1 && System.currentTimeMillis() < deadline) {
+                advanceUntilIdle()
+                Thread.sleep(5)
+            }
+            assertEquals(listOf(rows[1]), vm.state.value.sessions)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `a timed-out profiles read keeps the chats and says so`() = runTest {
+        val rows = fixtureSessions()
+        val conn = object : ConduitConnection by connection(rows) {
+            override suspend fun profiles(): List<String> = withTimeout(30_000) { awaitCancellation() }
+        }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+
+        assertEquals(chatCount(rows), vm.state.value.sessions.size)
+        assertFalse(vm.state.value.loading)
+        assertEquals("Hermes didn't answer.", vm.state.value.error)
+    }
+
+    @Test
+    fun `a timed-out listing stops loading and says so`() = runTest {
+        val conn = object : ConduitConnection by connection() {
+            override suspend fun sessions(): List<SessionSummary> = withTimeout(30_000) { awaitCancellation() }
+        }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.loading)
+        assertEquals("Hermes didn't answer.", vm.state.value.error)
+    }
+
+    @Test
+    fun `a chat marked Done and muted while those are being read stays so`() = runTest {
+        val rows = fixtureSessions()
+        val id = rows[0].id
+        val reads = CompletableDeferred<Unit>()
+        val conn = object : ConduitConnection by connection(rows).apply({ doneWriteResult = setOf(id) }) {
+            override suspend fun doneIds(profile: String): Set<String> { reads.await(); return emptySet() }
+        }
+        val mutesApi = ChatMutesApi(
+            request = { method, _, _ ->
+                if (method == "GET") reads.await()
+                val chats = if (method == "GET") "" else """{"session_ids":["$id"]}"""
+                Json.parseToJsonElement("""{"chats":[$chats]}""") as JsonObject
+            },
+            profile = { "default" },
+        )
+        val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
+        advanceUntilIdle()
+
+        vm.setDone(rows[0], done = true)
+        vm.setChatMute(listOf(rows[0]), ChatMutes.Duration.UNTIL_UNMUTED)
+        advanceUntilIdle()
+        reads.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(setOf(id), vm.state.value.doneIds)
+        assertNotNull(vm.state.value.mutes.muteFor(listOf(id), "default", nowMs = 0))
+    }
+
+    @Test
+    fun `a chat marked Done and reopened while the marks are being read stays open`() = runTest {
+        val rows = fixtureSessions()
+        val read = CompletableDeferred<Set<String>>()
+        val base = connection(rows)
+        val conn = object : ConduitConnection by base {
+            override suspend fun doneIds(profile: String): Set<String> = read.await()
+        }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+
+        base.doneWriteResult = setOf(rows[0].id)
+        vm.setDone(rows[0], done = true)
+        advanceUntilIdle()
+        base.doneWriteResult = emptySet()
+        vm.setDone(rows[0], done = false)
+        advanceUntilIdle()
+        read.complete(setOf(rows[0].id))
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), vm.state.value.doneIds)
+    }
+
+    @Test
+    fun `a refused mute while the mutes are being read reads them again`() = runTest {
+        val rows = fixtureSessions()
+        var reads = 0
+        val mutesApi = ChatMutesApi(
+            request = { method, _, _ ->
+                if (method == "PUT") throw DashboardHttpException(503, "")
+                if (++reads == 1) awaitCancellation()
+                Json.parseToJsonElement("""{"chats":[{"session_ids":["${rows[1].id}"]}]}""") as JsonObject
+            },
+            profile = { "default" },
+        )
+        val vm = SessionsViewModel(connection(rows), store, mutesApi = mutesApi)
+        advanceUntilIdle()
+
+        vm.setChatMute(listOf(rows[0]), ChatMutes.Duration.UNTIL_UNMUTED)
+        advanceUntilIdle()
+
+        val mutes = vm.state.value.mutes
+        assertNull(mutes.muteFor(listOf(rows[0].id), "default", nowMs = 0))
+        assertNotNull(mutes.muteFor(listOf(rows[1].id), "default", nowMs = 0))
+    }
+
+    @Test
+    fun `switching back before the Done marks landed reads the profile again`() = runTest {
+        val rows = fixtureSessions()
+        val base = connection(rows)
+        var reads = 0
+        val conn = object : ConduitConnection by base {
+            override suspend fun doneIds(profile: String): Set<String> {
+                if (++reads == 1) awaitCancellation()
+                return if (profile == "default") setOf(rows[0].id) else emptySet()
+            }
+
+            override suspend fun switchProfile(c: Credentials) = base.signIn(c)
+        }
+        val vm = SessionsViewModel(conn, store, nowMs = { 1_000L })
+        advanceUntilIdle()
+
+        vm.switchProfile("alpha")
+        advanceUntilIdle()
+        vm.switchProfile("default")
+        advanceUntilIdle()
+
+        assertEquals(setOf(rows[0].id), vm.state.value.doneIds)
     }
 
     // --- Review Focus 2 ---

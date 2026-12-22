@@ -70,6 +70,18 @@ class ConnectionPictureTest {
     }
 
     @Test
+    fun `a gateway file is downloaded as the chat's profile, else the signed-in one`() = runBlocking {
+        val file = java.io.File.createTempFile("reply", ".pdf").apply { deleteOnExit() }
+        val saved = store.load()!!
+        store.save(saved.copy(profile = "other"))
+        for ((profile, sent) in listOf("mira" to "mira", null to "other", "default" to null)) {
+            server.enqueue(MockResponse().setBody("file"))
+            assertEquals(true, connection.downloadGatewayFile("/tmp/a.pdf", file, profile = profile))
+            assertEquals(sent, server.takeRequest().requestUrl!!.queryParameter("profile"))
+        }
+    }
+
+    @Test
     fun `a data URL is decoded without asking the dashboard`() = runBlocking {
         assertArrayEquals(pngBytes, connection.readPicture(pngUrl))
         assertEquals(0, server.requestCount)

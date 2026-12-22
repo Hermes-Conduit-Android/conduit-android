@@ -21,6 +21,7 @@ import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ReplySpeeds
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSummary
@@ -236,6 +237,11 @@ interface ConduitConnection {
         throw app.conduit.android.net.RpcSocketClosedException("socket is not open")
     }
 
+    /** Answers the connect card of operation [opId] in the chat [sessionId]. */
+    suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) {
+        throw app.conduit.android.net.RpcSocketClosedException("socket is not open")
+    }
+
     // --- chat management (plan 2, task 2.2) ---
 
     /**
@@ -298,7 +304,7 @@ interface ConduitConnection {
      * large reply video). Default: no download, so delegates and fakes
      * without the route stay honestly empty.
      */
-    suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean = false
+    suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String? = null): Boolean = false
 
     // --- context and compression (plan 2, task 2.7 slice A) ---
 
@@ -581,6 +587,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun respondToInputPrompt(requestId: String, value: String) = inner.respondToInputPrompt(requestId, value)
 
+    override suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) =
+        inner.answerConnection(opId, sessionId, answer)
+
     override suspend fun renameSession(sessionId: String, title: String): String =
         inner.renameSession(sessionId, title)
 
@@ -620,8 +629,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun readPicture(url: String): ByteArray? = inner.readPicture(url)
 
-    override suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean =
-        inner.downloadGatewayFile(path, destination)
+    override suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String?): Boolean =
+        inner.downloadGatewayFile(path, destination, profile = profile)
 
     override suspend fun contextBreakdown(id: String): ContextBreakdown = inner.contextBreakdown(id)
 

@@ -221,7 +221,7 @@ class ChatCache(
         ensureMigrated()
         if (sessionId.isBlank()) return false
         val storable = messages.filter {
-            it.role != Role.Clarify && it.role != Role.InputPrompt && !it.pending && it.sendFailedError == null
+            it.role != Role.Clarify && it.role != Role.InputPrompt && it.role != Role.Connection && !it.pending && it.sendFailedError == null
         }
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
@@ -422,6 +422,7 @@ class ChatCache(
             Role.System -> "system"
             Role.Clarify -> "clarify"
             Role.InputPrompt -> "input_prompt"
+            Role.Connection -> "connection"
         })
         put("text", m.text)
         // Kept so a saved row reads back as what it was: without this a

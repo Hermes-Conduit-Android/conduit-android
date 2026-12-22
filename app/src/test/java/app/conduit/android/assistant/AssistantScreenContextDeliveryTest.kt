@@ -9,6 +9,8 @@ import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
 import app.conduit.android.data.*
 import app.conduit.android.net.SocketState
+import app.conduit.android.proto.ConnectionActivity
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
 import java.util.concurrent.CountDownLatch
@@ -396,6 +398,8 @@ class AssistantScreenContextDeliveryTest {
 
             // Next plain prompt must be blocked while detach still fails, without leaving a sent row.
             failSend = false
+            base.events.tryEmit(StreamEvent.Connection("live-detach", ConnectionActivity("op1", 1, emptyList())))
+            awaitUntil { chat.state.value.connections.isNotEmpty() }
             chat.send("Plain blocked")
             awaitUntil { base.detachImageCalls.size == 2 }
             assertTrue(base.sendCalls.isEmpty())
@@ -408,6 +412,7 @@ class AssistantScreenContextDeliveryTest {
             awaitUntil { base.detachImageCalls.size == 4 }
             assertTrue(base.redirectCalls.isEmpty())
             assertTrue(base.interruptCalls.isEmpty())
+            assertTrue("a message that never went out leaves the connect card open", base.connectionAnswers.isEmpty())
             assertTrue(base.sendCalls.isEmpty())
 
             // Reopening the same chat in a new ChatViewModel keeps the block until remote detach succeeds.

@@ -607,6 +607,30 @@ renders an inline private-input card in the chat transcript matching iOS
   reopening or reconnecting to a chat, expired on `request.cancel`, and
   reachable via the chat's waiting jump button.
 
+### In-chat connect cards (apps, MCP servers, plugins and skills)
+
+When Hermes connects or installs something from a chat and waits on you, the
+chat shows a connect card, matching iOS `ConnectionCard`, with a row for each
+app, MCP server, plugin or skill.
+
+- **Connect** opens an app's sign-in page in a browser tab, and coming back to
+  Conduit tells Hermes to check the account right away. **Try Again** asks for a
+  new page when the old one failed or expired, and **Skip** leaves that app out
+  while the others go on.
+- An install or a server's setup shows the keys it asks for, what an MCP server
+  runs or contacts, and a catalog item's tier and security scan, with
+  **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and
+  **Skip**.
+- **Continue** lets Hermes carry on without what isn't connected yet. Sending a
+  message while the card is open does the same first.
+- Rows follow Hermes' progress and keep their outcome when the card is done.
+  Leaving the chat and coming back restores an open card, and the chat's waiting
+  jump button and the turn-progress notification treat it as waiting on you.
+- Typed keys live only in the card, go once with the approval, and are never
+  written to the transcript cache or logs.
+- A card that suggests apps lists them, but browsing the app directory isn't on
+  Android yet.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session
@@ -810,6 +834,13 @@ connection is up. Tapping a bot before then opens the chat the roster names
 for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
 
+### Chats before the connection is up
+
+A cold launch shows the profile's last saved chat list, with its Pinned
+section, until Hermes sends the live one. If Hermes answers with an error, the
+saved list and pins stay on screen and the error shows. The next successful load
+replaces them, so a chat unpinned on another device leaves Pinned then.
+
 ### BotWork: workstreams beside the Bot Chat
 
 A bot's Bot Chat can coordinate its own workstreams instead of doing
@@ -914,6 +945,19 @@ WebView instead, using only bundled assets:
   No storage survives the page, and the page cannot navigate (tapped links
   open in the browser). The only bridge back to the app reports height
   (`ConduitBridge.reportHeight`).
+
+- **Files a reply sends.** Hermes names a file with a `MEDIA:<path>` tag,
+  alone on its line or inside a sentence. Pictures and videos draw inline;
+  any other file (documents, archives, APKs, audio, SVG) is a card with its
+  real name, never the link's label. Nothing downloads until you tap: the
+  file then comes through the authenticated dashboard (512 MB at most) and
+  opens in another app, and Android itself confirms an APK install. A long
+  press offers **Open** and **Save to Files**. Leaving the chat cancels the
+  download. Cards appear in chats, the Work side pane, and scheduled
+  reports; group rooms and the assistant sheet still show the tag as text,
+  as do tags in code, quotes, and tables. In a scheduled report, a tag alone
+  on its line shows only the file's name. Downloaded copies older than three
+  days are deleted when the app starts.
 
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub
@@ -1151,7 +1195,8 @@ the bot's current setting when the timer fires. The voice screen opens in
 Conduit after the phone is unlocked, App Lock allows access, and its chat is
 ready. Ring rules: a call whose
 push is more than 90 seconds old lands as "Missed call from Hermes" at
-once; unanswered calls count as missed after 45 seconds; a call that
+once; after 45 seconds an unanswered ring is replaced by that missed-call
+notification, whose tap opens the call's chat; a call that
 arrives mid-call does not ring; with ringing off you get the ordinary
 "Hermes wants to talk" notification. Do Not Disturb follows the
 notification channel.
