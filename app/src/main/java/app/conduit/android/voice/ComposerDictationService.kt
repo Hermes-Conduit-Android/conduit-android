@@ -14,6 +14,7 @@ import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.ui.InlineAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,7 @@ class ComposerDictationService(
     fun reserveStart(): Long? {
         if (isStarting || isCapturing || isTranscribing) return null
         if (isDictating) cancel()
+        InlineAudio.pause()
         startToken++
         isStarting = true
         return startToken

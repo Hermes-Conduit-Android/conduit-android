@@ -83,6 +83,7 @@ import app.conduit.android.ui.ConnectionAdapter
 import app.conduit.android.net.AuthError
 import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.HeldSends
+import app.conduit.android.ui.InlineAudio
 import app.conduit.android.ui.VoiceLaunch
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -520,6 +521,10 @@ class ConduitApp : Application() {
         readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         readAloud.pauseWake = wake::pauseForReadAloud
         readAloud.resumeWake = wake::resumeFromReadAloud
+        InlineAudio.stopReading = readAloud::stop
+        InlineAudio.pauseWake = wake::pauseForReadAloud
+        InlineAudio.resumeWake = wake::resumeFromReadAloud
+        InlineAudio.microphoneHeld = readAloud.microphoneIsHeld
         appUpdater = app.conduit.android.update.AppUpdateController(
             context = this,
             scope = appScope,
