@@ -62,9 +62,8 @@ data class HtmlSegment(
 }
 
 /**
- * Hermes' `MEDIA:<path>` video tag on its own line (images in the same shape
- * are rewritten to Markdown pictures before splitting; a video has no
- * Markdown picture form, so it travels as its own segment).
+ * A video Hermes' `MEDIA:<path>` tag names (a tagged picture or file is
+ * rewritten to a Markdown picture instead).
  */
 data class VideoSegment(
     /** The path or URL the tag named, unresolved (the dashboard join happens at draw time). */

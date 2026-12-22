@@ -118,13 +118,23 @@ class MarkdownSplitterTest {
     }
 
     @Test
-    fun mediaTagNamingSomethingElseStaysText() {
-        // Pictures are rewritten before splitting; documents and audio keep
-        // their tag line rather than becoming a video.
-        for (input in listOf("MEDIA:/home/redna/report.pdf", "MEDIA:/home/redna/voice.mp3")) {
-            val segs = splitMarkdown(input)
-            assertTrue("must stay text: $input", segs.none { it is VideoSegment })
+    fun mediaTagNamingSomethingElseBecomesAFilePicture() {
+        // Documents and audio become the `MEDIA:` picture the chat draws as a card.
+        for (path in listOf("/home/redna/report.pdf", "/home/redna/voice.mp3")) {
+            assertEquals(listOf(TextSegment("![](<MEDIA:$path>)")), splitMarkdown("MEDIA:$path"))
         }
+    }
+
+    @Test
+    fun aLabelledVideoKeepsItsLabel() {
+        val written = "![Demo](<x.mp4>)"
+        assertEquals(listOf(TextSegment(written)), splitMarkdown(written))
+        assertEquals(listOf(TextSegment("![Demo](</x.mp4>)")), splitMarkdown("[Demo](MEDIA:/x.mp4)"))
+    }
+
+    @Test
+    fun aReplyOfOnlyADirectiveShowsNothing() {
+        assertEquals(listOf(TextSegment("")), splitMarkdown("[[audio_as_voice]]"))
     }
 
     @Test
@@ -134,10 +144,11 @@ class MarkdownSplitterTest {
     }
 
     @Test
-    fun mediaVideoWordInProseStaysText() {
-        // The tag only counts on its own line, the way Hermes writes it.
-        val segs = splitMarkdown("Send it with MEDIA:/home/redna/clips/demo.mp4 please")
-        assertTrue(segs.none { it is VideoSegment })
+    fun mediaVideoTagInProseSplitsTheSentence() {
+        assertEquals(
+            listOf(TextSegment("Send it with"), VideoSegment("/home/redna/clips/demo.mp4"), TextSegment("please")),
+            splitMarkdown("Send it with MEDIA:/home/redna/clips/demo.mp4 please"),
+        )
     }
 
     @Test

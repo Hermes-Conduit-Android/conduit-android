@@ -298,7 +298,7 @@ interface ConduitConnection {
      * large reply video). Default: no download, so delegates and fakes
      * without the route stay honestly empty.
      */
-    suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean = false
+    suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String? = null): Boolean = false
 
     // --- context and compression (plan 2, task 2.7 slice A) ---
 
@@ -620,8 +620,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun readPicture(url: String): ByteArray? = inner.readPicture(url)
 
-    override suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean =
-        inner.downloadGatewayFile(path, destination)
+    override suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String?): Boolean =
+        inner.downloadGatewayFile(path, destination, profile = profile)
 
     override suspend fun contextBreakdown(id: String): ContextBreakdown = inner.contextBreakdown(id)
 

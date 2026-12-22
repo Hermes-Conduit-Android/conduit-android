@@ -253,11 +253,12 @@ private fun PreviewHeader(name: String) {
 
 /** The file card a page falls back to: its name and why it isn't drawn (iOS `GatewayMediaFileCard`, MarkdownText.swift:3118-3151). */
 @Composable
-private fun PreviewFileCard(
+internal fun PreviewFileCard(
     name: String,
     label: String,
     failed: Boolean,
     modifier: Modifier = Modifier,
+    busy: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -288,12 +289,20 @@ private fun PreviewFileCard(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                // The middle goes, so the extension always shows.
+                overflow = TextOverflow.MiddleEllipsis,
             )
             Text(
                 text = tr(label),
                 color = ConduitColors.TextSecondary,
                 fontSize = 11.sp,
+            )
+        }
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = ConduitColors.Accent,
             )
         }
     }

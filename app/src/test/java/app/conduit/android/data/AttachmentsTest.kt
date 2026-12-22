@@ -343,6 +343,24 @@ class AttachmentsTest {
     }
 
     @Test
+    fun theGalleryHasTheTaggedPicturesTheChatDraws() {
+        val markdown = "See MEDIA:/tmp/my a.png here\nMEDIA:`/tmp/b c.png`\nMEDIA:https://example.com/d.png?v=1\n" +
+            "MEDIA:/tmp/logo.svg\n> MEDIA:/tmp/quoted.png\n```\nMEDIA:/tmp/code.png\n```"
+        assertEquals(
+            listOf("/tmp/my a.png", "/tmp/b c.png", "https://example.com/d.png?v=1"),
+            ReplyPictures.urls(markdown),
+        )
+    }
+
+    @Test
+    fun aTaggedVideoIsNotAGalleryPicture() {
+        assertEquals(
+            listOf("/tmp/a.png", "/tmp/hand.mp4"),
+            ReplyPictures.urls("MEDIA:/v.mp4\n[Demo](MEDIA:https://example.com/w.mp4) and MEDIA:/tmp/a.png\n![hand](/tmp/hand.mp4)"),
+        )
+    }
+
+    @Test
     fun aHostVideoPathStaysBareLikeAPicturePath() {
         // A MEDIA: video's host path travels the same way: bare, so the
         // bytes read (gateway data-url route) names the host file itself.

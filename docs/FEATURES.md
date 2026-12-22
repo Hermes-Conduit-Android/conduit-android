@@ -875,6 +875,19 @@ WebView instead, using only bundled assets:
   open in the browser). The only bridge back to the app reports height
   (`ConduitBridge.reportHeight`).
 
+- **Files a reply sends.** Hermes names a file with a `MEDIA:<path>` tag,
+  alone on its line or inside a sentence. Pictures and videos draw inline;
+  any other file (documents, archives, APKs, audio, SVG) is a card with its
+  real name, never the link's label. Nothing downloads until you tap: the
+  file then comes through the authenticated dashboard (512 MB at most) and
+  opens in another app, and Android itself confirms an APK install. A long
+  press offers **Open** and **Save to Files**. Leaving the chat cancels the
+  download. Cards appear in chats, the Work side pane, and scheduled
+  reports; group rooms and the assistant sheet still show the tag as text,
+  as do tags in code, quotes, and tables. In a scheduled report, a tag alone
+  on its line shows only the file's name. Downloaded copies older than three
+  days are deleted when the app starts.
+
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub
 that resolves `{ok: false, error: 'undelivered'}`, so buttons that try to

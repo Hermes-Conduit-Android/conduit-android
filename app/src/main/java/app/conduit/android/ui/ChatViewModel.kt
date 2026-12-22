@@ -2828,7 +2828,7 @@ class ChatViewModel(
 
     /** A gateway file streamed to [destination] past the data-URL bound (a large reply video). */
     suspend fun downloadGatewayFile(path: String, destination: java.io.File): Boolean =
-        connection.downloadGatewayFile(path, destination)
+        connection.downloadGatewayFile(path, destination, activeProfile)
 
     // --- clarify (plan 2, task 2.4) ---
 

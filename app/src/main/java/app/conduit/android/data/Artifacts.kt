@@ -366,6 +366,7 @@ object ArtifactLogic {
         "mp4" -> "video/mp4"
         "mov" -> "video/quicktime"
         "zip" -> "application/zip"
+        "apk" -> "application/vnd.android.package-archive"
         else -> "application/octet-stream"
     }
 }

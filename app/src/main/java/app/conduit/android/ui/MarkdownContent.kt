@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -259,10 +260,15 @@ fun MarkdownContent(
     allowMiniApps: Boolean = false,
     /** The Hermes profile that wrote the reply; a saved app asks that profile. Null: the active one. */
     miniAppProfile: String? = null,
+    /** True only for an agent's words in the chat: a file its `MEDIA:` tag names becomes a card. */
+    allowFileCards: Boolean = false,
 ) {
-    val segments = remember(content) { splitMarkdown(mediaImageTagsAsPictures(content)) }
+    val files = LocalReplyFiles.current.takeIf { allowFileCards }
+    val segments = remember(content, files != null, isComplete) {
+        splitMarkdown(content, files = files != null, complete = isComplete)
+    }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
-    CompositionLocalProvider(LocalBlockSelectable provides selectable) {
+    CompositionLocalProvider(LocalBlockSelectable provides selectable, LocalReplyFiles provides files) {
         Column(
             modifier = colModifier,
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
@@ -666,7 +672,11 @@ private fun RenderMarkdownBlocks(
                     // of a blank box that opens a blank viewer.
                     val ext = block.url.substringBefore('?').substringBefore('#')
                         .substringAfterLast('.', "").lowercase()
-                    if (app.conduit.android.data.AttachmentTypePolicy.videoExtension(ext)) {
+                    val files = LocalReplyFiles.current
+                    if (files != null && block.url.startsWith("MEDIA:")) {
+                        val path = block.url.removePrefix("MEDIA:")
+                        key(path, files) { ReplyFileCard(path, files) }
+                    } else if (app.conduit.android.data.AttachmentTypePolicy.videoExtension(ext)) {
                         InlineReplyVideo(
                             rawUrl = block.url,
                             alt = block.alt,
@@ -916,25 +926,28 @@ private fun ConduitBlockQuoteCard(
             .padding(start = 15.5.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
     ) {
         if (block.blocks.isNotEmpty()) {
-            RenderMarkdownBlocks(
-                blocks = block.blocks,
-                bodyStyle = quoteStyle,
-                textColor = quoteColor,
-                scale = scale,
-                bodyFamily = bodyFamily,
-                palette = quotePalette,
-                usesAccentSurface = usesAccentSurface,
-                imageLoader = imageLoader,
-                resolvePicture = resolvePicture,
-                pictureBaseUrl = pictureBaseUrl,
-                onOpenPicture = onOpenPicture,
-                videoClient = videoClient,
-                readVideoBytes = readVideoBytes,
-                downloadVideoFile = downloadVideoFile,
-                ramp = ramp,
-                mentionMembers = mentionMembers,
-                mentionColor = mentionColor,
-            )
+            // A quoted tag is an example, not a file.
+            CompositionLocalProvider(LocalReplyFiles provides null) {
+                RenderMarkdownBlocks(
+                    blocks = block.blocks,
+                    bodyStyle = quoteStyle,
+                    textColor = quoteColor,
+                    scale = scale,
+                    bodyFamily = bodyFamily,
+                    palette = quotePalette,
+                    usesAccentSurface = usesAccentSurface,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
+                    onOpenPicture = onOpenPicture,
+                    videoClient = videoClient,
+                    readVideoBytes = readVideoBytes,
+                    downloadVideoFile = downloadVideoFile,
+                    ramp = ramp,
+                    mentionMembers = mentionMembers,
+                    mentionColor = mentionColor,
+                )
+            }
         } else {
             SelectableBlock {
                 Text(text = block.rawText, style = quoteStyle)
@@ -1231,33 +1244,11 @@ private fun LinkTapText(
     )
 }
 
-/**
- * Hermes' `MEDIA:<path>` file tag for a picture becomes an inline markdown
- * picture, so a reply's images draw in place of their tag line: the
- * gateway's own frontends inline them, and the transcript keeps the tag
- * (iOS reads the same host paths through `GatewayMediaDataURLResolver`).
- * A tag naming a video stays as its line here and the splitter turns it
- * into a video segment; a tag naming anything else stays text.
- */
-private val MEDIA_IMAGE_TAG = Regex("""(?m)^[ \t]*MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
-
 /** Extensions a Markdown picture must never be handed to Coil as an image. */
 private val NON_IMAGE_PICTURE_EXTENSIONS = setOf(
     "mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus",
     "pdf", "zip", "gz", "tar", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
 )
-
-private fun mediaImageTagsAsPictures(content: String): String =
-    MEDIA_IMAGE_TAG.replace(content) { match ->
-        val path = match.groupValues[1]
-        val ext = path.substringBefore('?').substringBefore('#')
-            .substringAfterLast('.', "").lowercase()
-        if (app.conduit.android.data.AttachmentTypePolicy.imageExtension(ext)) {
-            "![${path.substringAfterLast('/')}]($path)"
-        } else {
-            match.value
-        }
-    }
 
 /**
  * A video a reply names — a `MEDIA:<path>` tag or a Markdown picture whose
