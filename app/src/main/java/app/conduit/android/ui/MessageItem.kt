@@ -141,6 +141,7 @@ import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.ui.work.BotWorkLinkCard
 import app.conduit.android.ui.work.WorkStartStatusLine
 import app.conduit.android.ui.work.WorkstreamBriefCard
+import app.conduit.android.voice.ReadAloudController
 import app.conduit.android.voice.faceOf
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -221,6 +222,9 @@ fun MessageItem(
     /** The chat's stable identity (session id), scoping each widget card's remembered record. */
     widgetScope: String = "",
     modifier: Modifier = Modifier,
+    /** Reads a scheduled report aloud on tap; null hides its speaker. */
+    reportPlayer: ReadAloudController? =
+        (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.readAloud,
 ) {
     when (message.role) {
         Role.User -> {
@@ -318,6 +322,7 @@ fun MessageItem(
                     pictureBaseUrl = pictureBaseUrl,
                     onOpenPicture = onOpenPicture,
                     onQuote = onQuote,
+                    player = reportPlayer,
                     modifier = modifier,
                 )
             } else if (noticeLevel != null) {
@@ -1608,6 +1613,7 @@ private fun ScheduledReportCard(
     pictureBaseUrl: String?,
     onOpenPicture: (String) -> Unit,
     onQuote: (String) -> Unit,
+    player: ReadAloudController?,
     modifier: Modifier = Modifier,
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
@@ -1670,6 +1676,12 @@ private fun ScheduledReportCard(
                     Text(tr(if (expanded) "Show less" else "Show all"))
                 }
                 TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                if (player != null) {
+                    ReadAloudButton(player.faceOf(message.id)) {
+                        if (player.isPaused && player.isActive(message.id)) player.togglePause()
+                        else player.toggle(message.id, report.body)
+                    }
+                }
             }
         }
     }

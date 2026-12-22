@@ -555,7 +555,8 @@ A finished report that a scheduled job shows in its Bot Chat is a card: the
 job's name, the time and a six-line preview. **Show all** opens the full
 Markdown, **Show less** folds it, and **Quote** puts the job name and report
 in the composer. **Settings > Chat > Open reports in full** starts every
-report open (off by default). Files a run delivered are listed by name.
+report open (off by default). Files a run delivered are listed by name. The
+speaker reads the report with Read Aloud, folded or open, and only on a tap.
 
 ### Scheduled-job Inbox
 
