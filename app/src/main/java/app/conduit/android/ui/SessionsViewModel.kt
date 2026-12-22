@@ -19,7 +19,7 @@ import app.conduit.android.proto.StreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -133,6 +133,8 @@ class SessionsViewModel(
     /** In-flight switch and reload jobs, cancelled when superseded so rapid taps never flood the gateway. */
     private var profileSwitchJob: Job? = null
     private var reloadJob: Job? = null
+    /** [readExtras], apart from the listing so no slow read holds the chats back. */
+    private var extrasJob: Job? = null
     // Mutation reloads run outside reloadJob. Only the latest listing may publish or save.
     private var listingGeneration = 0L
 
@@ -230,45 +232,15 @@ class SessionsViewModel(
         if (profileSwitchJob?.isActive == true && committedProfile != _state.value.currentProfile) return
         val generation = ++listingGeneration
         _state.update { it.copy(loading = true, reading = true, error = if (clearError) null else it.error) }
+        val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
+        extrasJob?.cancel()
+        val extras = viewModelScope.launch { readExtras(current, includeProfiles, includePulse) }
+        extrasJob = extras
         try {
-            val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
-            val shouldFetchProfiles = includeProfiles || _state.value.profiles.isEmpty()
-            val prevProfiles = _state.value.profiles
-            val readNow = nowMs()
-            lateinit var sessions: List<SessionSummary>
-            var fetchedProfiles: List<String>? = null
-            lateinit var done: Set<String>
-            var hostMutes: List<ChatMutes.Mute>? = null
-            var pulseResult: Result<app.conduit.android.data.PulseFeedPage?>? = null
-            coroutineScope {
-                val sessionsDef = async { connection.sessions() }
-                val profilesDef = if (shouldFetchProfiles) async { connection.profiles() } else null
-                // Hosts without the notifier/mutes/pulse plugins keep prior local state.
-                val doneDef = async { catchNonCancel(_state.value.doneIds) { connection.doneIds(current) } }
-                val mutesDef = mutesApi?.let { api -> async { catchNonCancel(null) { api.read(readNow) } } }
-                // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
-                val pulseDef = if (includePulse) async {
-                    runCatching { connection.pulseApi()?.feed(proposals = false, looks = false) }
-                        .onFailure { if (it is CancellationException) throw it }
-                } else null
-                sessions = sessionsDef.await()
-                fetchedProfiles = profilesDef?.await()
-                done = doneDef.await()
-                hostMutes = mutesDef?.await()
-                pulseResult = pulseDef?.await()
-            }
+            val sessions = connection.sessions()
             if (generation != listingGeneration) return
-            val orderedProfiles = orderProfiles(fetchedProfiles ?: prevProfiles, prevProfiles.ifEmpty { listOf(current) })
-            val now = nowMs()
-            val dashboardId = activeDashboardId()
+            val fetchedAtMs = nowMs()
             val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds)
-            pulseResult?.onSuccess { page ->
-                if (page != null) {
-                    pulseHomeChatId = page.homeChatId
-                    pulseHomeProfile = page.profile
-                }
-                pulseHomeLoaded = true
-            }
             // iOS fetches cron runs apart from the main list (`source=cron` vs
             // `exclude_sources=cron`, AppState+SessionCatalog.swift:759-823);
             // Connection's one listing carries both, so split them here.
@@ -276,27 +248,20 @@ class SessionsViewModel(
             cronRows = sessions.filter { SessionManagement.isCron(it) }
             committedProfile = current
             _state.update {
-                it.copy(
-                    profiles = orderedProfiles,
-                    currentProfile = current,
-                    loading = false,
-                    mutes = hostMutes?.let { list ->
-                        it.mutes.droppingEnded(now).replacing(list, current, dashboardId)
-                    } ?: it.mutes,
-                )
+                it.copy(profiles = it.profiles.ifEmpty { listOf(current) }, currentProfile = current, loading = false)
             }
-            publish(order = order, done = done)
-            profileSnapshots[current] = ProfileSnapshot(
-                rows = rows,
-                cronRows = cronRows,
-                doneIds = done,
-                pinnedIds = order,
-                fetchedAtMs = nowMs(),
-            )
+            publish(order = order)
             cache?.saveList(dashboardKey(), current, sessions)
-        } catch (e: CancellationException) {
-            throw e
+            // A fresh snapshot skips the next read of this profile, so it waits for the extras too.
+            viewModelScope.launch {
+                extras.join()
+                if (generation == listingGeneration) {
+                    profileSnapshots[current] =
+                        ProfileSnapshot(rows, cronRows, _state.value.doneIds, _state.value.pinnedIds, fetchedAtMs)
+                }
+            }
         } catch (t: Throwable) {
+            if (isCancellation(t)) throw t
             if (generation != listingGeneration) return
             if (t is IOException && connection.state.value != SocketState.Open) {
                 // The saved sign-in is still opening its socket: keep saying
@@ -310,6 +275,48 @@ class SessionsViewModel(
             // Only the read itself counts, not the loading state an offline
             // list keeps until its reconnect (iOS `isReadingStaleChatList`).
             if (generation == listingGeneration) _state.update { it.copy(reading = false) }
+        }
+    }
+
+    /**
+     * Reads what shows around the chats: the profile strip, Done marks, mutes and Pulse's home chat.
+     * Each fills in when it lands (iOS reads them apart from its list too), and one that fails or
+     * times out leaves what was known.
+     */
+    private suspend fun readExtras(profile: String, includeProfiles: Boolean, includePulse: Boolean) = coroutineScope {
+        if (includeProfiles || _state.value.profiles.isEmpty()) launch {
+            try {
+                val fetched = connection.profiles()
+                _state.update { it.copy(profiles = orderProfiles(fetched, it.profiles.ifEmpty { listOf(profile) })) }
+            } catch (t: Throwable) {
+                if (isCancellation(t)) throw t
+                // A socket still opening is no error: the reconnect reads them.
+                if (t !is IOException || connection.state.value == SocketState.Open) {
+                    _state.update { it.copy(error = it.error ?: reason(t)) }
+                }
+            }
+        }
+        // Hosts without the notifier/mutes/pulse plugins keep prior local state. A mark or mute
+        // set here while its read was out is newer than the answer, so it stays.
+        launch {
+            val before = _state.value.doneIds
+            val done = answerOrNull { connection.doneIds(profile) }
+            if (done != null && _state.value.doneIds == before) publish(done = done)
+        }
+        if (mutesApi != null) launch {
+            val before = _state.value.mutes
+            val mutes = answerOrNull { mutesApi.read(nowMs()) }
+            if (mutes != null && _state.value.mutes == before) _state.update {
+                it.copy(mutes = before.droppingEnded(nowMs()).replacing(mutes, profile, activeDashboardId()))
+            }
+        }
+        // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
+        if (includePulse) launch {
+            val page = answerOrNull { connection.pulseApi()?.feed(proposals = false, looks = false) } ?: return@launch
+            pulseHomeChatId = page.homeChatId
+            pulseHomeProfile = page.profile
+            pulseHomeLoaded = true
+            publish()
         }
     }
 
@@ -340,13 +347,15 @@ class SessionsViewModel(
         if (cached.isNotEmpty()) _state.update { it.copy(profiles = orderProfiles(cached + committedProfile)) }
     }
 
-    private suspend fun <T> catchNonCancel(fallback: T, block: suspend () -> T): T = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        fallback
+    private suspend fun <T> answerOrNull(read: suspend () -> T): T? = try {
+        read()
+    } catch (t: Throwable) {
+        if (isCancellation(t)) throw t
+        null
     }
+
+    /** Whether [t] ends this coroutine. An RPC with no answer throws a cancellation too, but is a failure. */
+    private fun isCancellation(t: Throwable): Boolean = t is CancellationException && t !is TimeoutCancellationException
 
     private fun restoreSnapshot(profile: String): Boolean {
         val snap = profileSnapshots[profile] ?: return false
@@ -631,6 +640,7 @@ class SessionsViewModel(
         listingGeneration++
         profileSwitchJob?.cancel()
         reloadJob?.cancel()
+        extrasJob?.cancel()
 
         // Immediately reflect the tapped profile in the strip and show any cached
         // snapshot so switching feels instant; if the switch fails we roll back.
@@ -707,6 +717,7 @@ class SessionsViewModel(
         listingGeneration++
         profileSwitchJob?.cancel()
         reloadJob?.cancel()
+        extrasJob?.cancel()
         profileSnapshots.clear()
         pulseHomeLoaded = false
         pulseHomeChatId = null
