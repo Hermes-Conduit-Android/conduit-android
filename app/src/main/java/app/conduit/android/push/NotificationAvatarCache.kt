@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.util.Base64
 import android.util.LruCache
 import androidx.core.graphics.createBitmap
+import app.conduit.android.proto.BotProfile
 import java.io.File
 import java.io.FileOutputStream
 
@@ -47,6 +48,16 @@ class NotificationAvatarCache(context: Context) {
         } catch (_: Throwable) {
             tmp?.delete()
             // Avatar rendering is purely cosmetic; never disrupt notification delivery.
+        }
+    }
+
+    /** Drops the copies of bots the roster says have no picture, removed here or on another client. */
+    fun removeWithoutPicture(bots: List<BotProfile>, scope: String = "") {
+        for (bot in bots) {
+            if (bot.hasAvatar) continue
+            val key = normalizeKey(bot.name, scope) ?: continue
+            synchronized(memory) { memory.remove(key) }
+            fileFor(key).delete()
         }
     }
 
