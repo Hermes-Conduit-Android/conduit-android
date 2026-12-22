@@ -763,6 +763,13 @@ connection is up. Tapping a bot before then opens the chat the roster names
 for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
 
+### Chats before the connection is up
+
+A cold launch shows the profile's last saved chat list, with its Pinned
+section, until Hermes sends the live one. If Hermes answers with an error, the
+saved list and pins stay on screen and the error shows. The next successful load
+replaces them, so a chat unpinned on another device leaves Pinned then.
+
 ### BotWork: workstreams beside the Bot Chat
 
 A bot's Bot Chat can coordinate its own workstreams instead of doing
