@@ -170,12 +170,15 @@ data class FeedReport(
     val links: List<FeedLink>,
     val read: Boolean,
 ) {
-    /** A list keeps an excerpt, not up to 64K of body for every row. */
-    fun forList(): FeedReport = copy(body = body.take(EXCERPT_SOURCE).replace(MARKUP, " ").trim().take(EXCERPT))
+    /** A list keeps the body's first line of words, still Markdown, not up to 64K for every row. */
+    fun forList(): FeedReport = copy(
+        body = body.take(EXCERPT_SOURCE).lineSequence().map { it.trim() }
+            .firstOrNull { line -> !line.startsWith("```") && line.any(Char::isLetterOrDigit) }.orEmpty()
+            .let { if (it.length > EXCERPT) it.take(EXCERPT) + "..." else it },
+    )
 
     companion object {
         private val ID = Regex("r_[0-9a-f]{16}")
-        private val MARKUP = Regex("""[\s*#`>|]+""")
         private const val EXCERPT = 200
         private const val EXCERPT_SOURCE = 600
 

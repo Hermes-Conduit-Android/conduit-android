@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -232,7 +234,8 @@ private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: 
             }
             if (report.body.isNotBlank()) ReportMarkdown(report.body)
             report.links.forEach { link ->
-                TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } }) {
+                // Level with the words above; the button's own padding would set it in.
+                TextButton(contentPadding = PaddingValues(vertical = 8.dp), onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } }) {
                     Text(link.title, color = ConduitColors.Accent, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 6.dp).size(16.dp), tint = ConduitColors.Accent)
                 }
@@ -242,10 +245,11 @@ private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: 
                 ConduitAccentButton(tr("Copy"), {
                     context.getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(ClipData.newPlainText(report.feedName, copyText(report)))
-                }, style = AccentButtonStyle.TONAL, icon = Icons.Rounded.ContentCopy)
+                }, Modifier.heightIn(min = 40.dp), style = AccentButtonStyle.TONAL, icon = Icons.Rounded.ContentCopy)
                 ConduitAccentButton(
                     if (report.read) tr("Mark as Unread") else tr("Mark as Read"),
                     onToggleRead,
+                    Modifier.heightIn(min = 40.dp),
                     style = AccentButtonStyle.TONAL,
                     icon = if (report.read) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead,
                 )

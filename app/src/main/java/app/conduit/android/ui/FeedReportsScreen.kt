@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -39,7 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.ArtifactLogic
 import app.conduit.android.data.FeedLists
+import app.conduit.android.data.FeedLook
+import app.conduit.android.data.FeedLooks
 import app.conduit.android.data.FeedMark
 import app.conduit.android.data.FeedReportRow
 import app.conduit.android.data.FeedReportsFilter
@@ -68,10 +78,11 @@ import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
+import app.conduit.android.ui.theme.ConduitHairlineDivider
+import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSectionHeader
-import app.conduit.android.ui.theme.ConduitSettingsCard
-import app.conduit.android.ui.theme.ConduitSourceCircle
 import app.conduit.android.ui.theme.ConduitSpacing
+import app.conduit.android.ui.work.BotWorkTextRender
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -251,6 +262,8 @@ internal fun FeedReportsScreen(
     onBack: () -> Unit,
     /** The feed was deleted: the host lists nothing for it rather than refusing. */
     gone: Boolean = false,
+    /** Each feed's mark, where several are listed; null for one feed's own page. */
+    looks: FeedLooks? = null,
     /** What else can be done with the feed; a failure goes to the page's notice. */
     menu: (@Composable (close: () -> Unit, onFailure: (String) -> Unit) -> Unit)? = null,
 ) {
@@ -259,6 +272,7 @@ internal fun FeedReportsScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var severityOpen by remember { mutableStateOf(false) }
 
     fun marking(work: suspend () -> Boolean) {
         scope.launch { if (!work()) notice = tr("Couldn't update the read state.") }
@@ -279,14 +293,23 @@ internal fun FeedReportsScreen(
                 searchOpen = !searchOpen
                 if (!searchOpen) viewModel.filter(state.filter.copy(query = ""))
             }, tint = if (searchOpen) ConduitColors.Accent else null)
-            if (state.canMarkAllRead || menu != null) Box {
+            Box {
                 ConduitCapsuleIconButton(Icons.Rounded.MoreHoriz, tr("More"), { menuOpen = true })
                 ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (state.canMarkAllRead) FeedMenuItem(tr("Mark All as Read"), Icons.Rounded.MarkEmailRead) {
                         menuOpen = false
                         marking(viewModel::markAllRead)
                     }
+                    FeedMenuItem(tr("Severity"), Icons.Rounded.FilterList) { menuOpen = false; severityOpen = true }
                     menu?.invoke({ menuOpen = false }, { notice = it })
+                }
+                ConduitDropdownMenu(expanded = severityOpen, onDismissRequest = { severityOpen = false }) {
+                    (listOf<FeedSeverity?>(null) + FeedSeverity.entries).forEach { severity ->
+                        FeedMenuItem(severity?.title ?: tr("Every Severity"), severity?.icon ?: Icons.Rounded.FilterList) {
+                            severityOpen = false
+                            viewModel.filter(state.filter.copy(severity = severity))
+                        }
+                    }
                 }
             }
         },
@@ -321,8 +344,21 @@ internal fun FeedReportsScreen(
         }
         rows.groupBy { dayStartMillis(it.report.at) }.forEach { (day, reports) ->
             item(key = "day:$day") { ConduitSectionHeader(ArtifactLogic.dayTitle(day, locale = formattingLocale())) }
-            items(reports, key = { it.key }) { row ->
-                FeedReportCard(row, sourceOf(row), onOpen = { onOpen(row) }) { marking { viewModel.mark(row, !row.report.read) } }
+            itemsIndexed(reports, key = { _, row -> row.key }) { index, row ->
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal)
+                        .cardSlice(first = index == 0, last = index == reports.lastIndex),
+                ) {
+                    FeedReportListRow(
+                        row = row,
+                        source = sourceOf(row),
+                        look = looks?.of(row.report.feedId, row.report.feedName),
+                        // On a list of unread reports only, every row would have it.
+                        showsDot = !row.report.read && !(looks != null && state.filter.unread),
+                        onOpen = { onOpen(row) },
+                    ) { marking { viewModel.mark(row, !row.report.read) } }
+                    if (index > 0) ConduitHairlineDivider(insetStart = if (looks == null) 28.dp else 58.dp, insetEnd = 0.dp)
+                }
             }
         }
         if (state.cursors.isNotEmpty() && !state.loading) item(key = "more") {
@@ -342,100 +378,134 @@ private fun dayStartMillis(atSeconds: Double): Long = ZoneId.systemDefault().let
     Instant.ofEpochMilli((atSeconds * 1000).toLong()).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 }
 
+/**
+ * A row's slice of its day's card: the rows of one day draw a single rounded card between them,
+ * while each stays a list item of its own.
+ */
 @Composable
-private fun FeedReportFilters(filter: FeedReportsFilter, feedUnread: Int?, onFilter: (FeedReportsFilter) -> Unit) {
-    var severityOpen by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ConduitSpacing.ScreenHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilterChip(selected = !filter.unread, onClick = { onFilter(filter.copy(unread = false)) }, label = { Text(tr("All")) })
-        FilterChip(
-            selected = filter.unread,
-            onClick = { onFilter(filter.copy(unread = true)) },
-            label = { Text(if (feedUnread != null && feedUnread > 0) trf("%s unread", feedUnread) else tr("Unread")) },
+private fun Modifier.cardSlice(first: Boolean, last: Boolean): Modifier {
+    val fill = ConduitColors.CardFill
+    val stroke = ConduitColors.CardStroke
+    val round = ConduitRadius.SettingsCard
+    val top = if (first) round else 0.dp
+    val bottom = if (last) round else 0.dp
+    return clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)).drawBehind {
+        val radius = round.toPx()
+        val line = 0.5.dp.toPx()
+        // Past the slice's own edge where the card goes on, so the clip leaves only its sides.
+        val from = if (first) 0f else -2 * radius
+        val to = if (last) size.height else size.height + 2 * radius
+        drawRoundRect(fill, Offset(0f, from), Size(size.width, to - from), CornerRadius(radius))
+        drawRoundRect(
+            stroke, Offset(line / 2, from + line / 2), Size(size.width - line, to - from - line), CornerRadius(radius), style = Stroke(line),
         )
-        Box {
-            FilterChip(
-                selected = filter.severity != null,
-                onClick = { severityOpen = true },
-                label = { Text(filter.severity?.title ?: tr("Severity")) },
-                trailingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp)) },
-            )
-            ConduitDropdownMenu(expanded = severityOpen, onDismissRequest = { severityOpen = false }) {
-                (listOf<FeedSeverity?>(null) + FeedSeverity.entries).forEach { severity ->
-                    FeedMenuItem(severity?.title ?: tr("Every Severity"), severity.icon) {
-                        severityOpen = false
-                        onFilter(filter.copy(severity = severity))
-                    }
-                }
-            }
-        }
     }
 }
 
-internal val FeedSeverity?.icon: ImageVector
+@Composable
+private fun FeedReportFilters(filter: FeedReportsFilter, feedUnread: Int?, onFilter: (FeedReportsFilter) -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ConduitSpacing.ScreenHorizontal),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    FilterChip(selected = !filter.unread, onClick = { onFilter(filter.copy(unread = false)) }, label = { Text(tr("All")) })
+    FilterChip(
+        selected = filter.unread,
+        onClick = { onFilter(filter.copy(unread = true)) },
+        label = { Text(if (feedUnread != null && feedUnread > 0) trf("%s unread", feedUnread) else tr("Unread")) },
+    )
+    filter.severity?.let { severity ->
+        FilterChip(
+            selected = true,
+            onClick = { onFilter(filter.copy(severity = null)) },
+            label = { Text(severity.title) },
+            trailingIcon = { Icon(Icons.Rounded.Close, tr("Remove"), Modifier.size(18.dp)) },
+        )
+    }
+}
+
+internal val FeedSeverity.icon: ImageVector
     get() = when (this) {
         FeedSeverity.CRITICAL -> Icons.Rounded.ErrorOutline
         FeedSeverity.WARNING -> Icons.Rounded.WarningAmber
-        else -> Icons.Rounded.Info
+        FeedSeverity.INFO -> Icons.Rounded.Info
     }
 
 internal val FeedSeverity.tint: Color
     @Composable get() = when (this) {
         FeedSeverity.CRITICAL -> ConduitColors.Destructive
         FeedSeverity.WARNING -> ConduitColors.Attention
-        FeedSeverity.INFO -> ConduitColors.Accent
+        FeedSeverity.INFO -> ConduitColors.TextSecondary
     }
+
+/** Beside a title in a list. Info is the usual case and gets none. */
+@Composable
+internal fun FeedSeverityIcon(severity: FeedSeverity, modifier: Modifier = Modifier) {
+    if (severity != FeedSeverity.INFO) Icon(severity.icon, severity.title, modifier.size(16.dp), tint = severity.tint)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeedReportCard(row: FeedReportRow, source: String?, onOpen: () -> Unit, onToggleRead: () -> Unit) {
+private fun FeedReportListRow(
+    row: FeedReportRow,
+    source: String?,
+    look: FeedLook?,
+    showsDot: Boolean,
+    onOpen: () -> Unit,
+    onToggleRead: () -> Unit,
+) {
     val report = row.report
     val readState = if (report.read) tr("Read") else tr("Unread")
+    val preview = remember(report.body) { BotWorkTextRender.plainPreview(report.body) }
     var menuOpen by remember { mutableStateOf(false) }
-    ConduitSettingsCard(Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("inbox.report.${report.id}")
-                .semantics(mergeDescendants = true) { stateDescription = readState }
-                .combinedClickable(onClick = onOpen, onLongClickLabel = tr("More"), onLongClick = { menuOpen = true })
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box {
-                ConduitSourceCircle(report.severity.icon, report.severity.tint, contentDescription = report.severity.title)
-                if (!report.read) {
-                    Box(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(ConduitColors.Accent))
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("inbox.report.${report.id}")
+            .semantics(mergeDescendants = true) { stateDescription = readState }
+            .combinedClickable(onClick = onOpen, onLongClickLabel = tr("More"), onLongClick = { menuOpen = true })
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        if (look == null) {
+            // The slot stays when there is no dot, so every title starts level.
+            Box(Modifier.width(16.dp).padding(top = 6.dp)) { if (showsDot) UnreadDot() }
+        } else {
+            Box(Modifier.padding(end = 12.dp)) {
+                FeedMarkCircle(look, size = 34.dp)
+                if (showsDot) UnreadDot(Modifier.align(Alignment.TopEnd))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                FeedSeverityIcon(report.severity, Modifier.padding(top = 2.dp))
                 Text(
                     report.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (report.read) FontWeight.Medium else FontWeight.SemiBold,
+                    fontWeight = if (report.read) FontWeight.Medium else FontWeight.Bold,
                     color = ConduitColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (report.body.isNotEmpty()) {
-                    Text(report.body, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
             }
-            Text(
-                formatFeedTime(report.at),
-                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                color = ConduitColors.TextSecondary,
-                maxLines = 1,
-            )
+            if (preview.isNotEmpty()) {
+                Text(preview, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            FeedMenuItem(
-                if (report.read) tr("Mark as Unread") else tr("Mark as Read"),
-                if (report.read) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead,
-            ) { menuOpen = false; onToggleRead() }
-        }
+        Text(
+            formatFeedTime(report.at),
+            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+            color = ConduitColors.TextSecondary,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 10.dp, top = 2.dp),
+        )
+    }
+    ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        FeedMenuItem(
+            if (report.read) tr("Mark as Unread") else tr("Mark as Read"),
+            if (report.read) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead,
+        ) { menuOpen = false; onToggleRead() }
     }
 }
+
+@Composable
+private fun UnreadDot(modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(CircleShape).background(ConduitColors.Accent))

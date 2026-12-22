@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,7 +64,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.conduit.android.data.FeedLists
+import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedRow
+import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
@@ -197,6 +198,7 @@ internal fun FeedsMailbox(
     var query by rememberSaveable { mutableStateOf("") }
     val searches = state.rows.size > SEARCH_FROM
     val searching = searches && query.isNotBlank()
+    val looks = rememberFeedLooks(state.rows)
 
     fun LazyListScope.feeds(rows: List<FeedRow>, header: String?) {
         if (rows.isEmpty()) return
@@ -204,6 +206,7 @@ internal fun FeedsMailbox(
         items(rows, key = { it.key }) { row ->
             FeedListRow(
                 row = row,
+                look = looks.of(row.feed),
                 onOpen = { onNavigate(FeedRoutes.reports(state.dashboardId, row)) },
                 onMarkAllRead = { onMarkAllRead(row) },
                 onChange = { onChange(row, it) },
@@ -382,6 +385,7 @@ internal fun FeedUnreadBadge(count: Int, critical: Boolean) = ConduitCountBadge(
 @Composable
 private fun FeedListRow(
     row: FeedRow,
+    look: FeedLook,
     onOpen: () -> Unit,
     onMarkAllRead: () -> Unit,
     onChange: (JsonObject) -> Unit,
@@ -400,20 +404,13 @@ private fun FeedListRow(
                 .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ConduitSourceCircle(
-                icon = Icons.Rounded.Sensors,
-                tint = when {
-                    feed.criticalUnread > 0 -> ConduitColors.Destructive
-                    feed.muted -> ConduitColors.TextSecondary
-                    else -> ConduitColors.Accent
-                },
-            )
+            FeedMarkCircle(look, muted = feed.muted)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         feed.name,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
                         color = ConduitColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -423,7 +420,12 @@ private fun FeedListRow(
                     if (feed.muted) FeedStateIcon(Icons.Rounded.NotificationsOff, tr("Muted"))
                 }
                 row.source.label?.let { FeedSecondLine(it) }
-                feed.latestTitle?.let { FeedSecondLine(it) }
+                feed.latestTitle?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (feed.criticalUnread > 0) FeedSeverityIcon(FeedSeverity.CRITICAL)
+                        FeedSecondLine(it)
+                    }
+                }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 feed.latestAt?.let {

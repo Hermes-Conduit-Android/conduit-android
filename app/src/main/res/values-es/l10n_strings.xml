@@ -1620,6 +1620,7 @@
     <string name="l_ad8b2150fb08" formatted="false">"Aprobaciones inteligentes"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"Iniciar sesión"</string>
     <string name="l_adab5090ac6a" formatted="false">"Calendario"</string>
+    <string name="l_adac69379a62" formatted="false">"Código"</string>
     <string name="l_adc32affacf9_many" formatted="false">"El texto se recortó a sus primeros %s caracteres."</string>
     <string name="l_adc32affacf9_one" formatted="false">"El texto se recortó a su primer carácter (%s)."</string>
     <string name="l_adc32affacf9_other" formatted="false">"El texto se recortó a sus primeros %s caracteres."</string>

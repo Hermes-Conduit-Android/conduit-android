@@ -748,8 +748,17 @@ scheduled jobs' list.
   signed-in dashboard are listed, and another profile's feeds say whose they
   are. Past eight feeds a search field finds one by name, group or profile. A
   profile that can't be read is named with **Try Again** while the others stay.
-- **Reports:** Newest first by day, 50 at a time, filtered by unread and by
-  severity (Info, Warning, Critical). Search looks through the title and text
+- **Telling feeds apart:** In the mailbox and in **All unread** each feed has an
+  icon in a colour of its own. The icon is suggested by the feed's name, then
+  its folder (in English: Transactions gets a card, Backups a cloud), and is the
+  name's first letter when nothing fits. **Icon** in the feed's settings changes
+  it, on this phone only. Red is kept for critical: a feed with an unread
+  critical report has a red count and an icon beside its latest report.
+- **Reports:** Newest first, one card per day, 50 at a time. A row has the title,
+  the body's first line without its Markdown marks, and the time; unread ones are
+  bold with a dot, and only a warning or critical report has a severity icon.
+  **All** and **Unread** filter the list. **Severity** (Info, Warning, Critical)
+  is in the menu, and a chip shows it and takes it off while it's on. Search looks through the title and text
   of every report the host keeps, in one feed or in all unmuted ones. Opening a
   feed marks nothing; opening a report marks it read once it shows. Long-press
   turns one read or unread. **Mark All as Read** covers up to the newest report
@@ -764,9 +773,12 @@ scheduled jobs' list.
   for a critical report, **Notify** for every report, **Time-sensitive** on the
   Approvals channel. A tap opens the report itself on the dashboard and profile
   that sent it, switching saved dashboards when needed and waiting for a call to
-  end. Direct Connection finds new reports in its full sweeps: about every 20
-  seconds, or every 5 minutes in the background while the chat connection stays
-  open, and longer on metered data or battery saver. A sweep takes each
+  end, and the notification has the time the report was filed. Direct Connection
+  looks for new reports about every 20 seconds, or every minute in the background
+  while the chat connection stays open (2 minutes on metered data, 3 on battery
+  saver); a feed's first ever report can take 5. With Instant background delivery
+  off, Android's own background checks find them, about every 15 minutes. While
+  Conduit is on screen a new report only shows in the Inbox. A check takes each
   profile's newest 20 unread reports, and its newest 20 critical ones when more
   came, up to a day old; the rest wait in the Inbox. A report that a relay push
   already announced isn't announced again.

@@ -5,6 +5,8 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -23,6 +25,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
+import app.conduit.android.data.FeedIcons
+import app.conduit.android.data.FeedIcon
 import app.conduit.android.data.FeedListener
 import app.conduit.android.data.FeedPush
 import app.conduit.android.data.FeedSource
@@ -108,6 +112,26 @@ class FeedSettingsUiTest {
         .getSystemService(ClipboardManager::class.java).primaryClip
 
     private fun changes(method: String) = host.calls.filter { it.method == method }.map { it.body.toString() }
+
+    @Test fun anIconIsThisPhonesOwnAndCanGoBackToTheSuggestedOne() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        host.feed(1, "Backups")
+        settings()
+        tap("Icon")
+        compose.onNodeWithContentDescription("Backup").assertIsSelected()
+        compose.onNodeWithContentDescription("Car").performScrollTo().performClick()
+        compose.waitForIdle()
+        reveal("Car")
+        compose.onNodeWithText("Car").assertIsDisplayed()
+        FeedIcons.init(app)
+        assertEquals(mapOf(FakeFeedsHost.feedId(1) to FeedIcon.CAR), FeedIcons.chosen.value)
+        tap("Icon")
+        tap("Automatic")
+        compose.onNodeWithText("Backup").assertIsDisplayed()
+        FeedIcons.init(app)
+        assertTrue(FeedIcons.chosen.value.isEmpty())
+        assertTrue(host.calls.none { it.method != "GET" })
+    }
 
     @Test fun aChangeSendsOnlyWhatItChanges() {
         host.feed(1, "Backups") { it.copy(group = "Home", push = FeedPush.NOTIFY) }

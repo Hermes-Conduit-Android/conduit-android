@@ -2187,6 +2187,7 @@
     <string name="l_ada1b7255975" formatted="false">"Last checked"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"Sign in"</string>
     <string name="l_adab5090ac6a" formatted="false">"Calendar"</string>
+    <string name="l_adac69379a62" formatted="false">"Code"</string>
     <string name="l_adc32affacf9_few" formatted="false">"The text was cut to its first %s characters."</string>
     <string name="l_adc32affacf9_many" formatted="false">"The text was cut to its first %s characters."</string>
     <string name="l_adc32affacf9_one" formatted="false">"The text was cut to its first %s character."</string>

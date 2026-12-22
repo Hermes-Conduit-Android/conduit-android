@@ -20,6 +20,7 @@ import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.CronPins
+import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
@@ -521,6 +522,7 @@ class ConduitApp : Application() {
         ChatDeviceSettings.init(this)
         PinnedReplies.init(this)
         CronPins.init(this)
+        FeedIcons.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }

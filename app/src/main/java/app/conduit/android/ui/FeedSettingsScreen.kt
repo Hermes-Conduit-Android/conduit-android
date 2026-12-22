@@ -8,15 +8,25 @@ import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.os.PersistableBundle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -28,6 +38,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
@@ -47,9 +58,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,7 +74,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedIcon
+import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedListener
+import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedPush
 import app.conduit.android.data.FeedRow
 import app.conduit.android.data.FeedsApi
@@ -177,7 +196,7 @@ internal fun FeedSettingsScreen(
         val listener = feeds.listeners[profile]
         val folders = feeds.rows.map { it.feed.group }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sorted()
         fun save(change: JsonObject) = changes.change<Feed> { update(profile, feedId, change) }
-        item(key = "feed") { FeedSection(row.feed, folders, !state.busy, ::save) }
+        item(key = "feed") { FeedSection(row.feed, rememberFeedLooks(feeds.rows).of(row.feed), folders, !state.busy, ::save) }
         section("sending", tr("Sending reports")) { SendingSection(row, listener, dashboardUrl, !state.busy, changes) }
         if (listener != null) section("listener", tr("Listener")) {
             ListenerSection(listener, !state.busy) { changes.saveListener(profile, it) }
@@ -200,7 +219,7 @@ private fun LazyListScope.section(key: String, title: String, content: @Composab
 }
 
 @Composable
-private fun FeedSection(feed: Feed, folders: List<String>, enabled: Boolean, save: (JsonObject) -> Unit) = Column {
+private fun FeedSection(feed: Feed, look: FeedLook, folders: List<String>, enabled: Boolean, save: (JsonObject) -> Unit) = Column {
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column {
             EditRow(tr("Name"), Icons.Rounded.Edit, feed.name, feed.name, enabled) { save(buildJsonObject { put("name", it) }) }
@@ -209,6 +228,8 @@ private fun FeedSection(feed: Feed, folders: List<String>, enabled: Boolean, sav
                 tr("Folder"), Icons.Rounded.Folder, feed.group.ifEmpty { tr("None") }, feed.group, enabled,
                 mayBeEmpty = true, suggestions = folders,
             ) { save(buildJsonObject { put("group", it) }) }
+            RowDivider()
+            IconRow(feed, look)
             RowDivider()
             SettingsToggleRow(
                 tr("Pinned"), feed.pinned, { save(buildJsonObject { put("pinned", it) }) },
@@ -481,6 +502,37 @@ internal fun FeedManageMenuItems(feed: Feed, close: () -> Unit, onChange: (JsonO
         onChange(buildJsonObject { put("muted", !feed.muted) })
     }
     FeedMenuItem(tr("Settings"), Icons.Rounded.Settings) { close(); onSettings() }
+}
+
+/** The feed's mark in the Inbox. The notifier keeps none, so it is this phone's own and needs no connection. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IconRow(feed: Feed, look: FeedLook) {
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    SettingsBadgeRow(tr("Icon"), Icons.Rounded.Palette, { open = true }, trailingValue = look.icon.title)
+    if (!open) return
+    fun pick(icon: FeedIcon?) {
+        open = false
+        FeedIcons.choose(context, feed.id, icon)
+    }
+    FeedDialog(tr("Icon"), { open = false }, { DialogAction(tr("Automatic")) { pick(null) } }) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
+                FeedIcon.entries.forEach { icon ->
+                    val picked = icon == look.icon
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .then(if (picked) Modifier.border(2.dp, ConduitColors.Accent, CircleShape) else Modifier)
+                            .selectable(picked, role = Role.RadioButton) { pick(icon) }
+                            .semantics { contentDescription = icon.title },
+                        Alignment.Center,
+                    ) { FeedMarkCircle(look.copy(icon = icon)) }
+                }
+            }
+            Note(tr("Only this phone uses it."))
+        }
+    }
 }
 
 @Composable

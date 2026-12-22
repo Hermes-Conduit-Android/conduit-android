@@ -47,6 +47,7 @@ internal fun NavGraphBuilder.feedDestinations(app: ConduitApp, nav: NavHostContr
         val state by store.state.collectAsStateWithLifecycle()
         val row = profile?.let { state.row(it, feed) }
         val scope = rememberCoroutineScope()
+        val looks = rememberFeedLooks(state.rows)
         FeedReportsScreen(
             viewModel = viewModel(
                 factory = viewModelFactory { initializer { FeedReportsViewModel(store, dashboard, profile, feed) } },
@@ -60,6 +61,7 @@ internal fun NavGraphBuilder.feedDestinations(app: ConduitApp, nav: NavHostContr
                 else listOfNotNull(report.report.feedName, state.sources.firstOrNull { it.profile == report.profile }?.label)
                     .joinToString(" · ")
             },
+            looks = looks.takeIf { feed == null },
             onOpen = { nav.navigate(FeedRoutes.report(dashboard, it.profile, it.report.feedId, it.report.id)) },
             onBack = back,
             menu = row?.let {

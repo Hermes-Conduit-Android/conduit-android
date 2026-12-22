@@ -101,7 +101,7 @@ class FeedsTest {
         host.report(backups, 1, "Nightly failed", severity = FeedSeverity.CRITICAL, body = "disk **full** on nas")
         val api = FeedsApi(host)
         val page = api.reports("default", FeedReportsFilter(backups.id, unread = true, FeedSeverity.CRITICAL, " disk nas "), before = "9.0:z")
-        assertEquals("disk full on nas", page.reports.single().body)
+        assertEquals("disk **full** on nas", page.reports.single().body)
         assertEquals(
             mapOf("limit" to "50", "feed" to backups.id, "unread" to "true", "severity" to "critical", "q" to "disk nas", "before" to "9.0:z"),
             host.calls.last().query,
@@ -110,6 +110,38 @@ class FeedsTest {
         assertEquals(mapOf("limit" to "50", "unmuted" to "true"), host.calls.last().query)
         assertEquals("disk **full** on nas", api.report("default", reportId(1)).body)
         assertThrows(FeedGoneException::class.java) { kotlinx.coroutines.runBlocking { api.report("default", reportId(2)) } }
+    }
+
+    @Test fun aListKeepsTheFirstLineOfWords() {
+        fun line(body: String) = FeedReport(reportId(1), feedId(1), "x", 1.0, "x", body, FeedSeverity.INFO, emptyList(), false).forList().body
+        assertEquals("**Merged** #424 in bot_screen", line("\n---\n```sh\n\n  **Merged** #424 in bot_screen  \nMore below"))
+        assertEquals("", line("---\n\n***"))
+        assertEquals("w".repeat(200) + "...", line("w".repeat(5_000)))
+    }
+
+    @Test fun aFeedsIconComesFromItsNameThenItsFolder() {
+        fun icon(name: String, group: String = "") = FeedIcon.suggested(name, group)
+        assertEquals(FeedIcon.MONEY, icon("Transactions", "Home"))
+        assertEquals(FeedIcon.CODE, icon("Conduit Android", "GitHub"))
+        assertEquals(FeedIcon.SERVER, icon("Home server"))
+        assertEquals(FeedIcon.HOME, icon("Home Assistant"))
+        assertEquals(FeedIcon.SERVER, icon("Server checks"))
+        assertEquals(FeedIcon.BACKUP, icon("BACKUPS"))
+        // Whole words: neither "scarf" nor "mailing" is a car or mail.
+        assertEquals(FeedIcon.LETTER, icon("Scarf mailing"))
+        assertEquals(FeedIcon.LETTER, icon("天気"))
+    }
+
+    @Test fun feedsLookDifferentAndAnIconChosenHereWins() {
+        val rows = (1..FeedLooks.SHADES).map { row(it, "Feed $it") }
+        val looks = FeedLooks(rows, mapOf(feedId(2) to FeedIcon.CAR))
+        assertEquals(FeedLooks.SHADES, rows.map { looks.of(it.feed).shade }.distinct().size)
+        assertEquals(FeedIcon.CAR, looks.of(rows[1].feed).icon)
+        assertEquals(FeedLook(FeedIcon.LETTER, "F", looks.of(rows[0].feed).shade), looks.of(rows[0].feed))
+        // One that isn't listed (its feed was just deleted) still has a look.
+        assertTrue(looks.of(feedId(99), "gone").shade in 0 until FeedLooks.SHADES)
+        assertEquals("🚀", looks.of(feedId(99), " 🚀 Space").letter)
+        assertEquals("?", looks.of(feedId(99), " ").letter)
     }
 
     @Test fun aSenderAddressNamesAHostItCanReach() {

@@ -1595,6 +1595,7 @@
     <string name="l_ad8b2150fb08" formatted="false">"Intelligente Freigaben"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"Anmelden"</string>
     <string name="l_adab5090ac6a" formatted="false">"Kalender"</string>
+    <string name="l_adac69379a62" formatted="false">"Code"</string>
     <string name="l_adc32affacf9_one" formatted="false">"Der Text wurde auf sein erstes %s Zeichen gekürzt."</string>
     <string name="l_adc32affacf9_other" formatted="false">"Der Text wurde auf seine ersten %s Zeichen gekürzt."</string>
     <string name="l_adfd86d26444" formatted="false">"Höchstzahl an Datei-Snapshots, die zum Zurücksetzen aufbewahrt werden."</string>

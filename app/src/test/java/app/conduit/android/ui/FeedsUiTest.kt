@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -150,8 +151,41 @@ class FeedsUiTest {
         compose.onNodeWithText("Book shop 21.00").assertIsDisplayed()
         compose.onNodeWithText("Coffee Corner 4.50").assertDoesNotExist()
         // The host's read-all knows nothing of the search, so it isn't offered over one.
-        compose.onNodeWithContentDescription("More").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Severity").assertIsDisplayed()
+        compose.onNodeWithText("Mark All as Read").assertDoesNotExist()
         assertTrue(host.calls.none { it.method == "POST" })
+    }
+
+    @Test fun severityIsPickedInTheMenuAndTakenOffByItsChip() {
+        val feed = host.feed(1, "Checks")
+        host.report(feed, 1, "Disk full", severity = FeedSeverity.CRITICAL)
+        host.report(feed, 2, "All fine")
+        history(feed.id)
+        waitFor("All fine")
+        compose.onNodeWithText("Critical").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Severity").performClick()
+        compose.onNodeWithText("Critical").performClick()
+        compose.waitUntil(5_000) { host.calls.last().query["severity"] == "critical" }
+        compose.waitForIdle()
+        compose.onNodeWithText("All fine").assertDoesNotExist()
+        compose.onNodeWithText("Critical").performClick()
+        waitFor("All fine")
+        compose.onNodeWithText("Critical").assertDoesNotExist()
+    }
+
+    @Test fun aRowShowsOnePlainLineAndAnIconOnlyForTrouble() {
+        val feed = host.feed(1, "Checks")
+        host.report(feed, 1, "Merged", body = "_Merged_ **#424** in `bot_screen`\nSecond line")
+        host.report(feed, 2, "Disk full", severity = FeedSeverity.CRITICAL)
+        host.report(feed, 3, "Disk filling", severity = FeedSeverity.WARNING)
+        history(feed.id)
+        waitFor("Merged #424 in bot_screen")
+        compose.onAllNodesWithText("Second line", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Critical").assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("Warning").assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("Info").assertCountEquals(0)
     }
 
     @Test fun pagesOverProfilesKeepOneOrderWithoutGapsOrRepeats() {

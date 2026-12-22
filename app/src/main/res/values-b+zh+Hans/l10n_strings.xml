@@ -2112,6 +2112,7 @@
     <string name="l_ada1b7255975" formatted="false">"上次检查时间"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"登录"</string>
     <string name="l_adab5090ac6a" formatted="false">"日历"</string>
+    <string name="l_adac69379a62" formatted="false">"代码"</string>
     <string name="l_adc32affacf9_other" formatted="false">"文本已截断为前 %s 个字符。"</string>
     <string name="l_adfd86d26444" formatted="false">"为回滚保留的文件快照最大数量。"</string>
     <string name="l_ae1cb5e2b985" formatted="false">"暂无插件"</string>
