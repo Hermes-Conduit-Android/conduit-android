@@ -392,7 +392,7 @@ fun MessageActionsRow(
 enum class ReadAloudFace { Idle, Preparing, Playing, Paused }
 
 @Composable
-private fun ReadAloudButton(face: ReadAloudFace, onClick: () -> Unit) {
+internal fun ReadAloudButton(face: ReadAloudFace, onClick: () -> Unit) {
     if (face == ReadAloudFace.Preparing) {
         Box(
             modifier = Modifier
