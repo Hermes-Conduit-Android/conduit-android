@@ -14,7 +14,11 @@ import app.conduit.android.ui.FeedRoutes
 import app.conduit.android.ui.FeedTapOutcome
 import app.conduit.android.ui.ROUTE_INBOX
 import app.conduit.android.ui.resolveFeedTap
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -105,6 +109,89 @@ class FeedNotificationTest {
         watcher().pollOnce()
         assertEquals(2, announced.size)
         assertEquals(1, noticed)
+    }
+
+    @Test fun `a new report notifies within a minute between full sweeps`() = runTest {
+        val feed = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        host.feed(2, "Quiet", "work")
+        var ringing = 0
+        val sweeps = mutableListOf<Long>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { method, path, profile, query, body ->
+                if (path == DirectHostPushWatcher.WAITING_PATH && profile == "default") sweeps += testScheduler.currentTime
+                if (path == DirectHostPushWatcher.RINGS_PATH) ringing += 1
+                if (path.startsWith(FeedsApi.PATH)) host.request(method, path, profile, query, body) else JsonObject(emptyMap())
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(store), onAlert = { announced += it },
+            ringProfiles = { listOf("default", "work") }, pollIntervalMs = { 300_000L }, feedsPollIntervalMs = { 60_000L },
+            clock = { now + testScheduler.currentTime }, elapsedClock = { testScheduler.currentTime },
+        )
+        host.report(feed, 1, "Old", at = seconds - 60)
+        watcher.start(backgroundScope)
+        runCurrent()
+        val swept = ringing
+        advanceTimeBy(70_000L)
+        host.report(feed, 2, "New", at = seconds + 70)
+        advanceTimeBy(49_000L)
+        assertTrue(announced.isEmpty())
+        advanceTimeBy(2_000L)
+        assertEquals(listOf("New"), announced.map { it.body })
+        assertEquals(seconds + 70, announced.single().sentAtSeconds!!, 0.0)
+        assertEquals("only feeds were asked for", swept, ringing)
+        assertEquals("a profile without reports waits for the sweep", 1, host.calls.count { it.profile == "work" })
+        advanceTimeBy(178_000L)
+        assertEquals(listOf(0L), sweeps)
+        advanceTimeBy(2_000L)
+        assertEquals(listOf(0L, 300_000L), sweeps)
+        watcher.stop()
+        val calls = host.calls.size
+        advanceTimeBy(600_000L)
+        assertEquals("stopping ends both", calls, host.calls.size)
+        assertEquals(1, announced.size)
+    }
+
+    @Test fun `a feed check that hangs holds up no full sweep`() = runTest {
+        val feed = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        host.report(feed, 1, "Old", at = seconds - 60)
+        val sweeps = mutableListOf<Long>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { method, path, profile, query, body ->
+                if (path == DirectHostPushWatcher.WAITING_PATH) sweeps += testScheduler.currentTime
+                if (path.startsWith(FeedsApi.PATH)) host.request(method, path, profile, query, body) else JsonObject(emptyMap())
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(store), onAlert = { announced += it },
+            pollIntervalMs = { 300_000L }, feedsPollIntervalMs = { 60_000L },
+            clock = { now + testScheduler.currentTime }, elapsedClock = { testScheduler.currentTime },
+        )
+        watcher.start(backgroundScope)
+        runCurrent()
+        host.before = { awaitCancellation() }
+        advanceTimeBy(299_000L)
+        host.before = {}
+        host.report(feed, 2, "New", at = seconds + 90)
+        advanceTimeBy(2_000L)
+        assertEquals(listOf(0L, 300_000L), sweeps)
+        assertEquals(listOf("New"), announced.map { it.body })
+        watcher.stop()
+    }
+
+    @Test fun `a notification says when its report was filed`() {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val notifier = PushNotifier(RuntimeEnvironment.getApplication(), store, MemorySeenStore())
+        fun shownAt(n: Int, filed: Double): Long {
+            notifier.postDirectNotification(
+                DirectAlert(
+                    id = "feedreport:$n", type = "feed.report", profile = "work", sessionId = null, title = "Backups", body = "Report $n",
+                    feed = routing(report = reportId(n)).getValue("feed").jsonObject, sentAtSeconds = filed,
+                ),
+            )
+            return manager.activeNotifications.single().notification.`when`.also { manager.cancelAll() }
+        }
+        val filed = System.currentTimeMillis() / 1000 - 240.0
+        assertEquals((filed * 1000).toLong(), shownAt(1, filed))
+        // A host whose clock runs ahead doesn't put it in the future.
+        assertTrue(shownAt(2, filed + 9_999) <= System.currentTimeMillis())
     }
 
     @Test fun `unreadable settings hold the alert back until they can be read`() = runBlocking {

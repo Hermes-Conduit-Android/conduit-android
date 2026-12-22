@@ -42,6 +42,14 @@ class DirectPollCadenceTest {
     }
 
     @Test
+    fun `feeds are checked every minute off screen and less when it costs more`() {
+        assertEquals(60_000L, directFeedsPollIntervalMs(powerSave = false, metered = false))
+        assertEquals(120_000L, directFeedsPollIntervalMs(powerSave = false, metered = true))
+        assertEquals(180_000L, directFeedsPollIntervalMs(powerSave = true, metered = false))
+        assertEquals(180_000L, directFeedsPollIntervalMs(powerSave = true, metered = true))
+    }
+
+    @Test
     fun `rings cadence stays fast and stretches to 30 s under power save or metered`() {
         assertEquals(20_000L, directRingsPollIntervalMs(powerSave = false, metered = false))
         assertEquals(30_000L, directRingsPollIntervalMs(powerSave = false, metered = true))

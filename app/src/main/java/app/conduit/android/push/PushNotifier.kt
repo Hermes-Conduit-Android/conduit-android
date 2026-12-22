@@ -943,6 +943,8 @@ class PushNotifier(
             val pendingIntent = context.notificationTapIntent(notificationId, tap)
             val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
             val nowMs = System.currentTimeMillis()
+            // A report can wait for the next check; its notification says when it was filed.
+            val filedAtMs = directAlert?.sentAtSeconds?.takeIf { type == "feed.report" }?.let { (it * 1000).toLong() }
             val builder = NotificationCompat.Builder(context, channel)
                 .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
                 .setLargeIcon(senderIcon)
@@ -951,7 +953,7 @@ class PushNotifier(
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .addExtras(trackingExtras)
-                .setWhen(nowMs)
+                .setWhen(filedAtMs?.coerceAtMost(nowMs) ?: nowMs)
             if (groupedKey != null) {
                 val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
                 builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, place.clean(), detail, nowMs))

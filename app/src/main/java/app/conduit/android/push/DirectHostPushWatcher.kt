@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ data class DirectAlert(
     val isPrivatePulse: Boolean = false,
     val decision: JsonObject? = null,
     val call: JsonObject? = null,
-    /** When the host placed the call (epoch seconds, the rings feed's `at`); null for relay/`/waiting` alerts. */
+    /** When the host placed the call or filed the feed report (epoch seconds, its `at`); null for relay/`/waiting` alerts. */
     val sentAtSeconds: Double? = null,
     /** The bot's own name for its profile (the rings feed's `name` or roster display name); null when absent. */
     val profileName: String? = null,
@@ -183,6 +184,8 @@ class DirectHostPushWatcher(
      */
     private val pollIntervalMs: () -> Long = { DEFAULT_POLL_INTERVAL_MS },
     private val ringsPollIntervalMs: (() -> Long)? = null,
+    /** How often Inbox feeds alone are checked while the loop waits longer than this: [directFeedsPollIntervalMs]. */
+    private val feedsPollIntervalMs: (() -> Long)? = null,
     private val maxBackoffMs: Long = MAX_BACKOFF_MS,
     private val unsupportedBackoffMs: Long = UNSUPPORTED_BACKOFF_MS,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -235,6 +238,12 @@ class DirectHostPushWatcher(
     private val onSweepStatus: ((profiles: List<String>, dispatched: Int, anySuccess: Boolean, lastError: String?) -> Unit)? = null,
 ) {
     private val pollMutex = Mutex()
+
+    /** Not [pollMutex]: a slow feed read between sweeps must not hold up an incoming call's ring. */
+    private val feedsMutex = Mutex()
+
+    /** The profiles the last full sweep covered, for the feed checks between sweeps. */
+    @Volatile private var sweptProfiles: List<String> = emptyList()
     private val loopLock = Any()
     private val stateLock = Any()
 
@@ -321,6 +330,14 @@ class DirectHostPushWatcher(
         val nextFullAt = if (fullWaitMs > Long.MAX_VALUE - startElapsed) Long.MAX_VALUE else startElapsed + fullWaitMs
         val generation = replyCursorGeneration
         val refreshing = mutableMapOf<String, Job>()
+        val feeds = feedsPollIntervalMs?.let { interval ->
+            launch {
+                while (true) {
+                    delay(safeIntervalMs(interval))
+                    if (consecutiveFailures == 0) runGuarded(Unit) { pollFeedsOnly(generation) }
+                }
+            }
+        }
         while (currentCoroutineContext().isActive && generation == replyCursorGeneration) {
             val remainingMs = (nextFullAt - elapsedClock()).coerceIn(0L, fullWaitMs)
             if (remainingMs <= 0L) break
@@ -353,6 +370,7 @@ class DirectHostPushWatcher(
         }
         // Blocking HTTP can outlive cancellation. The loop owns these jobs so the sweep needn't join them.
         refreshing.values.forEach { it.cancel() }
+        feeds?.cancel()
     }
 
     /** Stops the periodic polling loop. */
@@ -568,6 +586,7 @@ class DirectHostPushWatcher(
             // 7. Inbox feeds last: every profile keeps its own, and nothing else should wait on them.
             if (feedsAllowed() && replyCursorGeneration == startGeneration) {
                 runPerProfile(FEED_REPORTS_PATH) { profile -> pollFeedReports(profile, nowMs) }
+                if (profileOverride == null) sweptProfiles = profiles
             }
 
             if (replyCursorGeneration == startGeneration) {
@@ -616,6 +635,16 @@ class DirectHostPushWatcher(
         val nowMs = clock()
         enabledCalls(nowMs).filter { it.fresh(nowMs) }.sumOf { (profile) ->
             (runSupported(RINGS_PATH, nowMs, profile) { pollRings(profile) } as? PollOutcome.Ok)?.dispatched ?: 0
+        }
+    }
+
+    /** The feeds of every profile that has had a report; one without any waits for the full sweep. */
+    private suspend fun pollFeedsOnly(generation: Long) {
+        for (profile in sweptProfiles) {
+            if (generation != replyCursorGeneration || !isSignedIn() || !feedsAllowed()) return
+            if ((loadCursor(feedCursorKey(profile)) ?: 0.0) <= 0.0) continue
+            val nowMs = clock()
+            runSupported(FEED_REPORTS_PATH, nowMs, profile) { pollFeedReports(profile, nowMs) }
         }
     }
 
@@ -1077,10 +1106,14 @@ class DirectHostPushWatcher(
      * decide what notifies, are read only when something new was filed. If they can't be, nothing
      * notifies yet and the next sweep asks again. The first look only notes where the reports end.
      */
-    internal suspend fun pollFeedReports(profile: String, nowMs: Long): PollOutcome {
+    internal suspend fun pollFeedReports(profile: String, nowMs: Long): PollOutcome = feedsMutex.withLock {
+        readFeedReports(profile, nowMs)
+    }
+
+    private suspend fun readFeedReports(profile: String, nowMs: Long): PollOutcome {
         val startGeneration = replyCursorGeneration
         val origin = dashboardIdProvider()
-        val cursorKey = "feeds:${cursorKeyFor(profile)}"
+        val cursorKey = feedCursorKey(profile)
         val cursor = loadCursor(cursorKey)
 
         val newest = when (val res = requestEndpoint(FEED_REPORTS_PATH, profile, listOf("limit" to "1"))) {
@@ -1209,6 +1242,8 @@ class DirectHostPushWatcher(
         return count
     }
 
+    private fun feedCursorKey(profile: String): String = "feeds:${cursorKeyFor(profile)}"
+
     private fun cursorKeyFor(profile: String): String {
         val scope = replyCursorScope().trim()
         return if (scope.isEmpty()) profile.lowercase() else "$scope|${profile.lowercase()}"
@@ -1333,6 +1368,8 @@ class DirectHostPushWatcher(
         const val DEFAULT_POLL_INTERVAL_MS = 20_000L
         /** Off screen with the chat socket up: the socket carries waits, the sweep is a backstop (issue #208). */
         const val BACKGROUND_CONNECTED_POLL_INTERVAL_MS = 5L * 60L * 1000L
+        /** Inbox feeds alone, between those sweeps. */
+        const val FEEDS_POLL_INTERVAL_MS = 60_000L
         /** Fast rings-only cadence when off screen on Battery Saver or metered network (< 45 s unanswered timeout). */
         const val BACKGROUND_RINGS_STRETCHED_INTERVAL_MS = 30_000L
         /** How long one [ringProfiles] roster read serves sweeps before the next read. */
@@ -1754,6 +1791,7 @@ class DirectHostPushWatcher(
                 body = report.title,
                 collapseId = "direct-feed-${feed.id}-${report.id}",
                 level = feed.pushLevel(report.severity) ?: return@mapNotNull null,
+                sentAtSeconds = report.at,
                 feed = buildJsonObject {
                     put("id", feed.id)
                     put("report", report.id)

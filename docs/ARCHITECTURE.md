@@ -105,7 +105,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
   `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
-  dashboard it was opened on, and broadcasts read marks), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
+  dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
@@ -282,7 +282,8 @@ The transport in between sees routing fields only.
   Rings ticks pause during failure backoff. Direct refreshes unknown capabilities on cold wakes.
   `/waiting` reads `?profile=` even on hosts advertising `dashboard-profiles`, while `/workstreams`
   uses `?conduit_profile=` on those hosts. Both omit the parameter for `default`.
-  Inbox feeds are polled last, per profile, only when the plugin reports `feeds`: `GET /feeds/reports?limit=1` against a
+  Inbox feeds are polled last, per profile, only when the plugin reports `feeds`, and on their own every minute
+  (`directFeedsPollIntervalMs`) while the full sweep waits 5, for profiles that have had a report: `GET /feeds/reports?limit=1` against a
   persisted per-dashboard, per-profile cursor, then the newest 20 unread (and critical ones past a full page) and the feeds' settings
   only when something new was filed. `DirectPollMemory` keeps the relay and Direct Connection from both announcing a report.
   A `feed.report` tap carries ids (`FeedReportTap`); `ui/FeedTapRouting.kt` resolves the dashboard before the report opens.

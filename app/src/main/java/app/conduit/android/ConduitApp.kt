@@ -72,6 +72,7 @@ import app.conduit.android.push.SeenStore
 import app.conduit.android.push.UnifiedPushConnector
 import app.conduit.android.push.VisibleChat
 import app.conduit.android.push.directPollIntervalMs
+import app.conduit.android.push.directFeedsPollIntervalMs
 import app.conduit.android.push.directRingsPollIntervalMs
 import app.conduit.android.calls.IncomingCalls
 import app.conduit.android.launch.AndroidShortcutInboxStorage
@@ -849,6 +850,7 @@ class ConduitApp : Application() {
             // by battery saver / metered network (iOS PowerPolicy.swift `PollCadence.stretched`).
             pollIntervalMs = { directPollIntervalMs(hasForegroundActivity(), connection.status.value.connected, isPowerSave(), isMetered()) },
             ringsPollIntervalMs = { directRingsPollIntervalMs(isPowerSave(), isMetered()) },
+            feedsPollIntervalMs = { directFeedsPollIntervalMs(isPowerSave(), isMetered()) },
             elapsedClock = SystemClock::elapsedRealtime,
             callsAllowed = {
                 pushStore.notificationPreferences.calls &&
