@@ -465,6 +465,13 @@ class DashboardHttp(
             .newWebSocket(request, listener)
     }
 
+    /** A dashboard route's body as it came, for an answer that isn't JSON; null as the absolute-URL [bytes]. */
+    suspend fun bytes(path: String, query: List<Pair<String, String>>, maxBytes: Long): ByteArray? {
+        val url = DashboardUrl.endpoint(base, path).newBuilder()
+        query.forEach { (name, value) -> url.addQueryParameter(name, value) }
+        return bytes(url.build().toString(), maxBytes)
+    }
+
     /**
      * A picture's bytes from an absolute dashboard URL, bounded like iOS'
      * `BoundedRemoteImage` so a reply can't hand the viewer a 300 MB file.

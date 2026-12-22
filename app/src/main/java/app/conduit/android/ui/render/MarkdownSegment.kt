@@ -119,3 +119,12 @@ data class PreviewSegment(
     val latex: String get() = raw
     val url: String? get() = path
 }
+
+/** A page Hermes published, drawn in place; [version] null is its newest. */
+data class PageSegment(
+    val id: String,
+    val version: Int? = null,
+) : MarkdownSegment {
+    override val raw: String get() = id
+    override val kind: String get() = "page"
+}

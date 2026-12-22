@@ -1,11 +1,13 @@
 package app.conduit.android.ui.render
 
 import app.conduit.android.data.GatewayMediaTags
+import app.conduit.android.data.PagesApi
 import java.util.Locale
 
 /**
  * Splits a Markdown document into renderable segments: plain Markdown text,
- * math, Mermaid diagrams, standalone HTML pages and `::preview` cards.
+ * math, Mermaid diagrams, standalone HTML pages, `::preview` cards and
+ * published `::page`s.
  *
  * Line-oriented and O(n) so a 2 000-line code block or a 200-row table
  * splits in well under 200 ms. Malformed/unterminated constructs are left
@@ -131,6 +133,15 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
         if (preview != null) {
             flushText()
             out.add(preview)
+            i++
+            continue
+        }
+
+        // ::page directive
+        val page = parsePage(line.trim())
+        if (page != null) {
+            flushText()
+            out.add(page)
             i++
             continue
         }
@@ -290,6 +301,17 @@ private val PREVIEW_LINE_REGEX = Regex("""^::preview\{(.*)\}\s*$""")
 private val PREVIEW_FILE_REGEX = Regex("""file\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_HTML_REGEX = Regex("""html\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_PATH_REGEX = Regex("""path\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+private val PAGE_LINE_REGEX = Regex("""^::page\{(.*)\}$""")
+private val PAGE_ID_REGEX = Regex("""\bid\s*=\s*["']([^"']*)["']""")
+private val PAGE_VERSION_REGEX = Regex("""\bv\s*=\s*["'](\d+)["']""")
+
+/** `::page{id="…"}`, or with a version `::page{id="…" v="2"}` (the plugin's `page_store.directive`). */
+private fun parsePage(line: String): PageSegment? {
+    val attrs = PAGE_LINE_REGEX.find(line)?.groupValues?.get(1) ?: return null
+    val id = PAGE_ID_REGEX.find(attrs)?.groupValues?.get(1)?.takeIf(PagesApi::isPageId) ?: return null
+    return PageSegment(id, PAGE_VERSION_REGEX.find(attrs)?.groupValues?.get(1)?.toIntOrNull())
+}
 
 private fun parsePreview(line: String): PreviewSegment? {
     // ::preview{file="..."} or ::preview{html="..."}; attributes are

@@ -383,6 +383,9 @@ interface ConduitConnection {
     /** The Artifacts screen's reads (the notifier plugin's list, `/api/fs/read-data-url`); null when there is no dashboard. */
     fun artifactsApi(): app.conduit.android.data.ArtifactsApi? = null
 
+    /** The pages Hermes published for [profile]; null when there is no dashboard. */
+    fun pagesApi(profile: String): app.conduit.android.data.PagesApi? = null
+
     /** Hosted Group Chat calls; null when there is no connection. */
     fun groupsApi(): app.conduit.android.data.GroupsApi? = null
 
@@ -685,6 +688,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override fun artifactsApi(): app.conduit.android.data.ArtifactsApi? =
         try { inner.artifactsApi() } catch (e: IllegalStateException) { null }
+
+    override fun pagesApi(profile: String): app.conduit.android.data.PagesApi? =
+        try { inner.pagesApi(profile) } catch (e: IllegalStateException) { null }
 
     override fun groupsApi(): app.conduit.android.data.GroupsApi? = inner.groupsApi()
 

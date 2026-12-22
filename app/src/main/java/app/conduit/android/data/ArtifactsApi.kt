@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
  * Hermes' own file route gives an artifact's bytes as a data URL.
  *
  * Not ported: Saved artifacts (`ArtifactPinsClient`), whose pins keep a copy
- * of each file, and Live Pages, which the plugin keeps separately.
+ * of each file. Pages, which the plugin keeps separately, are [PagesApi]'s.
  */
 class ArtifactsApi(private val http: DashboardHttp) {
 

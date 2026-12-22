@@ -996,6 +996,7 @@ fun ChatScreen(
     val readPreview: suspend (String) -> String? = remember(viewModel) {
         { path: String -> viewModel.readPreview(path) }
     }
+    val pagesApi = remember(connection, viewModel.activeProfile) { connection.pagesApi(viewModel.activeProfile) }
     val cardActions = remember(
         viewModel,
         composerText,
@@ -1010,6 +1011,7 @@ fun ChatScreen(
             tap = { body, message -> viewModel.sendReviewTap(body, message) },
             send = { text -> viewModel.send(text) },
             chat = viewModel.cardChat,
+            checklists = viewModel.checklists,
         )
     }
 
@@ -1542,7 +1544,7 @@ fun ChatScreen(
                                             ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) })
                                         }
                                     } else {
-                                        ProvideCardActions(cardActions) {
+                                        ProvideCardActions(cardActions, pagesApi) {
                                             MessageItem(
                                                 message = msg,
                                                 canReact = ChatReducer.canReact(state, msg),

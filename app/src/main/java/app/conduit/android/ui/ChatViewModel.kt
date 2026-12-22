@@ -74,6 +74,7 @@ import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.TapChat
 import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
+import app.conduit.android.ui.cards.ChecklistSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -2646,13 +2647,35 @@ class ChatViewModel(
      * (`RichReviewCardViews.swift:292-321`). True when the host took them.
      */
     suspend fun sendReviewTap(body: JsonObject, message: String): Boolean {
-        // The host files a tap under the chat's ids (`AppState+Boards.swift:84-86`).
-        val sessions = listOfNotNull(ids.stored, ids.live).filter { it.isNotBlank() }.distinct().take(4)
-        val named = JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive))))
+        val named = JsonObject(body + ("sessions" to JsonArray(cardSessions().map(::JsonPrimitive))))
         if (!connection.tapCard(named)) return false
         send(message)
         return true
     }
+
+    /** The chat's ids, which the host files a tap or a tick under (`AppState+Boards.swift:84-86`). */
+    private fun cardSessions(): List<String> =
+        listOfNotNull(ids.stored, ids.live).filter { it.isNotBlank() }.distinct().take(4)
+
+    /** This chat's checklist ticks, kept on the host. */
+    val checklists = ChecklistSync(
+        chat = ::cardChat,
+        scope = viewModelScope,
+        request = { body ->
+            val sessions = cardSessions()
+            val dashboard = connection.dashboardRequest()
+            when {
+                sessions.isEmpty() || dashboard == null -> null
+                body == null ->
+                    dashboard.request("GET", ChecklistSync.PATH, activeProfile, sessions.map { "session" to it }, null)
+                else -> dashboard.request(
+                    "POST", ChecklistSync.PATH, activeProfile, emptyList(),
+                    JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
+                )
+            }
+        },
+        onFailed = { t -> applyImmediate { it.copy(error = dashboardErrorMessage(t)) } },
+    )
 
     /** Clear the current error. */
     fun clearError() = applyImmediate { it.copy(error = null) }

@@ -89,6 +89,21 @@ class MarkdownSplitterTest {
     }
 
     @Test
+    fun aPublishedPageIsItsOwnSegment() {
+        val segs = splitMarkdown("Here:\n\n::page{id=\"habit-tracker-1a2b3c\"}\n\nDone.")
+        assertEquals(PageSegment("habit-tracker-1a2b3c"), segs[1])
+        assertEquals(listOf(PageSegment("habit-1a2b3c", 2)), splitMarkdown("::page{id=\"habit-1a2b3c\" v=\"2\"}"))
+    }
+
+    @Test
+    fun aPageLineWithoutAValidIdStaysText() {
+        for (line in listOf("::page{}", "::page{id=\"../x\"}", "::page{id=\"habit", "see ::page{id=\"habit-1a2b3c\"}")) {
+            assertTrue(line, splitMarkdown(line).none { it is PageSegment })
+        }
+        assertTrue(splitMarkdown("```\n::page{id=\"habit-1a2b3c\"}\n```").none { it is PageSegment })
+    }
+
+    @Test
     fun mediaVideoTagBecomesVideoSegment() {
         val segs = splitMarkdown("Watch this:\n\nMEDIA:/home/redna/clips/demo.mp4\n\nDone.")
         val videos = segs.filterIsInstance<VideoSegment>()

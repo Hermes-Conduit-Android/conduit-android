@@ -134,6 +134,17 @@ class HtmlPreviewDocumentTest {
     }
 
     @Test
+    fun `a published page can save before its own scripts run, and a preview can't at all`() {
+        val html = "<html><head><script>own()</script></head><body></body></html>"
+        val page = HtmlPreviewDocument.framed(html, theme, storage = true)
+        assertTrue(page.indexOf("Content-Security-Policy") < page.indexOf("window.hermes.storage="))
+        assertTrue(page.indexOf("window.hermes.storage=") < page.indexOf("own()"))
+        // Defined once: the scripts at the body's end would replace the one that saves.
+        assertEquals(1, Regex.fromLiteral("window.hermes={").findAll(page).count())
+        assertTrue("hermes.storage" !in HtmlPreviewDocument.framed(html, theme))
+    }
+
+    @Test
     fun `inline heights are clamped to the message`() {
         assertEquals(60f, HtmlPreviewDocument.clampedInlineHeight(4f))
         assertEquals(280f, HtmlPreviewDocument.clampedInlineHeight(279.2f))

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.HtmlPreviewDocument
+import app.conduit.android.data.PageStorage
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
 
@@ -35,7 +38,13 @@ import app.conduit.android.ui.theme.ConduitColors
  * file's own scripts run, its links open in the browser, and Done closes.
  */
 @Composable
-internal fun ArtifactPageViewer(name: String, html: String, onClose: () -> Unit) {
+internal fun ArtifactPageViewer(
+    name: String,
+    html: String,
+    onClose: () -> Unit,
+    /** What a published page saves through; null for a file, which keeps nothing. */
+    storage: PageStorage? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val light = scheme.background.luminance() > 0.5f
     val theme = remember(html, light, scheme.background, scheme.onBackground, scheme.onSurfaceVariant, scheme.primary, scheme.outline, scheme.surface) {
@@ -80,10 +89,20 @@ internal fun ArtifactPageViewer(name: String, html: String, onClose: () -> Unit)
                 Spacer(Modifier.width(40.dp))
             }
             HorizontalDivider(color = ConduitColors.overlay(0.12f))
-            WebRender(
-                html = HtmlPreviewDocument.framed(html, theme),
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (storage != null) {
+                PreviewWebView(
+                    html = HtmlPreviewDocument.framed(html, theme, storage = true),
+                    storage = storage,
+                    onHeight = {},
+                    onFailed = onClose,
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                )
+            } else {
+                WebRender(
+                    html = HtmlPreviewDocument.framed(html, theme),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

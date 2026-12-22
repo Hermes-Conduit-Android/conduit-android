@@ -1,0 +1,156 @@
+package app.conduit.android.data
+
+import app.conduit.android.net.DashboardHttp
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+
+/** An HTML page Hermes published with `conduit_page_publish` (the plugin's `page_store.py`). */
+data class ConduitPage(
+    val id: String,
+    val title: String,
+    val description: String?,
+    val updatedAtMs: Long,
+    /** The newest version's number. */
+    val current: Int,
+) {
+    companion object {
+        fun parse(raw: JsonElement?): ConduitPage? {
+            val obj = raw as? JsonObject ?: return null
+            fun text(name: String) = (obj[name] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val id = text("id")?.takeIf(PagesApi::isPageId) ?: return null
+            return ConduitPage(
+                id = id,
+                title = text("title") ?: id,
+                description = text("description"),
+                updatedAtMs = (((obj["updated_at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) * 1000).toLong(),
+                current = (obj["current"] as? JsonPrimitive)?.intOrNull ?: return null,
+            )
+        }
+    }
+}
+
+/** A page ready to draw: its title, one version's HTML, and what it saved. */
+class OpenPage(val title: String, val html: String, val storage: PageStorage)
+
+/** The notifier plugin's Pages routes (`dashboard/api/pages.py`) for one profile. */
+class PagesApi(
+    private val http: DashboardHttp,
+    private val profileQuery: () -> List<Pair<String, String>>,
+) {
+    /** Every page, the one updated last first. */
+    suspend fun list(): List<ConduitPage> =
+        (http.json("GET", PATH, profileQuery())["pages"] as? JsonArray ?: throw IOException(tr(ArtifactsApi.MALFORMED)))
+            .mapNotNull(ConduitPage::parse)
+
+    /** The page at [version], or its newest one. */
+    suspend fun open(id: String, version: Int? = null): OpenPage {
+        val page = ConduitPage.parse(http.json("GET", path(id), profileQuery())["page"])
+            ?: throw IOException(tr(ArtifactsApi.MALFORMED))
+        val query = listOf("v" to (version ?: page.current).toString()) + profileQuery()
+        val html = http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
+            ?: throw IOException(tr("Couldn't open this page"))
+        return OpenPage(page.title, html.decodeToString(), PageStorage(this, id))
+    }
+
+    suspend fun delete(id: String) {
+        http.json("DELETE", path(id), profileQuery())
+    }
+
+    suspend fun data(id: String): JsonObject =
+        http.json("GET", "${path(id)}/data", profileQuery())["data"] as? JsonObject
+            ?: throw IOException(tr(ArtifactsApi.MALFORMED))
+
+    suspend fun save(id: String, key: String, value: JsonElement) {
+        http.json("PUT", dataPath(id, key), profileQuery(), buildJsonObject { put("value", value) })
+    }
+
+    suspend fun remove(id: String, key: String) {
+        http.json("DELETE", dataPath(id, key), profileQuery())
+    }
+
+    private fun path(id: String): String {
+        require(isPageId(id)) { "Not a page id" }
+        return "$PATH/$id"
+    }
+
+    /** [key] comes from the page's own script, so it is checked before it joins a signed-in request's path. */
+    private fun dataPath(id: String, key: String): String {
+        require(DATA_KEY.matches(key)) { "A storage key is 1 to 128 letters, digits, dots, dashes or underscores" }
+        return "${path(id)}/data/$key"
+    }
+
+    companion object {
+        const val PATH = "/api/plugins/conduit_push/pages"
+
+        // The host's own rules (`page_store.py` PAGE_ID, DATA_KEY).
+        private val PAGE_ID = Regex("[a-z0-9-]{3,64}")
+        private val DATA_KEY = Regex("""(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}""")
+
+        fun isPageId(id: String): Boolean = PAGE_ID.matches(id)
+    }
+}
+
+/**
+ * What a page keeps through `window.hermes.storage`, saved on the host. Calls
+ * run one at a time in the order the page made them. They outlive the page's
+ * view, so a tap just before closing it is still saved.
+ */
+class PageStorage(private val api: PagesApi, private val pageId: String) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val order = Mutex()
+    private var held: JsonObject? = null
+
+    /** Runs one call and answers with its result as JSON text, or the reason it failed as a JSON string. */
+    fun launch(op: String, key: String, value: String?, answer: (ok: Boolean, json: String) -> Unit) {
+        // UNDISPATCHED: the call takes its place in line before the page makes its next one.
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                Result.success(call(op, key, value))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            result.fold(
+                onSuccess = { answer(true, it.toString()) },
+                onFailure = { answer(false, JsonPrimitive(it.message.orEmpty()).toString()) },
+            )
+        }
+    }
+
+    internal suspend fun call(op: String, key: String, value: String?): JsonElement = order.withLock {
+        val data = held ?: api.data(pageId).also { held = it }
+        when (op) {
+            "get" -> data[key] ?: JsonNull
+            "keys" -> JsonArray(data.keys.map(::JsonPrimitive))
+            "set" -> {
+                val json = Json.parseToJsonElement(requireNotNull(value))
+                api.save(pageId, key, json)
+                held = JsonObject(data + (key to json))
+                JsonNull
+            }
+            "remove" -> {
+                api.remove(pageId, key)
+                held = JsonObject(data - key)
+                JsonNull
+            }
+            else -> throw IllegalArgumentException("Unknown storage call")
+        }
+    }
+}

@@ -3109,6 +3109,10 @@ class Connection(
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
+    /** The pages Hermes published for [profile], over the current dashboard. */
+    fun pagesApi(profile: String): PagesApi =
+        PagesApi(restClient()) { BotWorkApi.profileQuery(profile, usesConduitProfileParam) }
+
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
 

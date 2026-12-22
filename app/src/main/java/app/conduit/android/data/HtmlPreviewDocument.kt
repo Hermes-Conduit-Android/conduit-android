@@ -51,6 +51,9 @@ object HtmlPreviewDocument {
     /** The app listens for the inline page's height and nothing else (`HTMLPreviewBlock.swift:644, 660`). */
     const val heightBridgeName = "ConduitBridge"
 
+    /** What a published page's `window.hermes.storage` calls ([storageScript]); a `::preview` file has none. */
+    const val storageBridgeName = "ConduitPageStorage"
+
     private val htmlExpression = Regex("""\.(?:html?|xhtml)$""", RegexOption.IGNORE_CASE)
     private val headTag = Regex("""<head(\s[^>]*)?>""", RegexOption.IGNORE_CASE)
     private val htmlTag = Regex("""<html(\s[^>]*)?>""", RegexOption.IGNORE_CASE)
@@ -123,17 +126,19 @@ object HtmlPreviewDocument {
     /**
      * The page around an agent's HTML: the theme first (so the file's own
      * styles win), then the scripts that report its height and stand in for
-     * Desktop's `window.hermes` (`HTMLPreviewBlock.swift:701-719`).
+     * Desktop's `window.hermes` (`HTMLPreviewBlock.swift:701-719`). With
+     * [storage], `window.hermes` can also save, and is there before the
+     * file's own scripts run, since a page reads what it saved as it loads.
      */
-    fun framed(document: String, theme: HtmlPreviewTheme): String {
-        val prelude = themePrelude(theme)
+    fun framed(document: String, theme: HtmlPreviewTheme, storage: Boolean = false): String {
+        val prelude = themePrelude(theme) + if (storage) storageScript() else ""
         val withPrelude = when {
             headTag.containsMatchIn(document) -> insertAfter(document, headTag.find(document)!!.range.last + 1, prelude)
             htmlTag.containsMatchIn(document) -> insertAfter(document, htmlTag.find(document)!!.range.last + 1, prelude)
             doctype.containsMatchIn(document) -> insertAfter(document, doctype.find(document)!!.range.last + 1, prelude)
             else -> prelude + document
         }
-        val scripts = bridgeScript()
+        val scripts = bridgeScript(if (storage) "" else HERMES_SCRIPT)
         val lastBodyClose = bodyClose.findAll(withPrelude).lastOrNull()
         val page = if (lastBodyClose != null) {
             insertBefore(withPrelude, lastBodyClose.range.first, scripts)
@@ -173,11 +178,20 @@ object HtmlPreviewDocument {
      * ResizeObserver and reports only a changed height, the one message the
      * app takes.
      */
-    private fun bridgeScript(): String {
-        val hermes =
-            "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};"
+    private fun bridgeScript(hermes: String): String {
         return """<script>(function(){$hermes var last=0;function measure(){var b=document.body;if(!b)return 0;var bottom=0;for(var i=0;i<b.children.length;i++){var r=b.children[i].getBoundingClientRect();if(r.width===0&&r.height===0)continue;var s=getComputedStyle(b.children[i]);bottom=Math.max(bottom,r.bottom+window.scrollY+(parseFloat(s.marginBottom)||0));}return Math.ceil(bottom||b.scrollHeight);}function post(){var h=measure();if(h>0&&Math.abs(h-last)>1){last=h;try{window.$heightBridgeName.reportHeight(h)}catch(e){}}}if(typeof ResizeObserver==='function'){var o=new ResizeObserver(post);o.observe(document.documentElement);if(document.body)o.observe(document.body);}addEventListener('load',post);setTimeout(post,250);setTimeout(post,1500);post();})()</script>"""
     }
+
+    /**
+     * `window.hermes.storage` for a published page: get, set, remove and keys,
+     * each a Promise. A call goes to the app with a number, and the app
+     * answers it through `__conduitPage` with JSON text.
+     */
+    private fun storageScript(): String =
+        """<script>(function(){$HERMES_SCRIPT var waiting={},next=0;function call(op,key,value){return new Promise(function(resolve,reject){var id=++next;waiting[id]=[resolve,reject];window.$storageBridgeName.call(id,op,String(key),value)})}window.__conduitPage=function(id,ok,json){var w=waiting[id];delete waiting[id];if(!w)return;if(ok)w[0](JSON.parse(json));else w[1](new Error(JSON.parse(json)))};window.hermes.storage={get:function(k){return call('get',k,null)},set:function(k,v){var s=JSON.stringify(v);return s===undefined?Promise.reject(new TypeError('value must be JSON')):call('set',k,s)},remove:function(k){return call('remove',k,null)},keys:function(){return call('keys','',null)}}})()</script>"""
+
+    private const val HERMES_SCRIPT =
+        "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};"
 
     private fun insertAfter(text: String, index: Int, insertion: String): String =
         text.substring(0, index) + insertion + text.substring(index)
