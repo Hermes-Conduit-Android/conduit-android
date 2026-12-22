@@ -189,6 +189,22 @@ class SessionsViewModelTest {
         assertEquals("conduit-chan", vm.state.value.currentProfile)
     }
 
+    @Test
+    fun `a failed listing after a profile switch does not keep the last profile's chats`() = runTest {
+        val conn = connection()
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.sessions.isNotEmpty())
+
+        conn.sessionsError = DashboardHttpException(503, "")
+        vm.switchProfile("conduit-chan")
+        advanceUntilIdle()
+
+        assertEquals("conduit-chan", vm.state.value.currentProfile)
+        assertEquals(emptyList<SessionSummary>(), vm.state.value.sessions)
+        assertNotNull(vm.state.value.error)
+    }
+
     // --- pin / unpin ---
 
     @Test
@@ -517,6 +533,32 @@ class SessionsViewModelTest {
         advanceUntilIdle()
         assertEquals(chatCount(rows), vm.state.value.sessions.size)
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun `a failed listing keeps the chats and pins and says so`() = runTest {
+        val rows = fixtureSessions()
+        val pinned = rows[1].copy(pinned = true)
+        val conn = connection(listOf(rows[0], pinned))
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        val before = vm.state.value
+
+        conn.sessionsError = DashboardHttpException(503, "")
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(pinned.id), vm.state.value.pinned.map { it.id })
+        assertEquals(before.sessions, vm.state.value.sessions)
+        assertNotNull(vm.state.value.error)
+        assertFalse(vm.state.value.loading)
+
+        // While the socket is still opening, it keeps loading instead: the reconnect lists it.
+        conn.state.value = SocketState.Closed
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.state.value.error)
+        assertTrue(vm.state.value.loading)
     }
 
     // --- Review Focus 2 ---

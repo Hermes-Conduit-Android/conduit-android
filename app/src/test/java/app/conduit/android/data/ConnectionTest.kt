@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
@@ -47,6 +48,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.ByteString
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -603,6 +605,27 @@ class ConnectionTest {
 
         assertEquals(listOf("rpc-1"), rows.map { it.id })
         assertTrue(methods().contains("session.list"))
+    }
+
+    @Test
+    fun `a failed profile listing does not fall back to session list`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"sessions":[{"id":"rpc-1"}]}"""))
+        var listing = MockResponse().setResponseCode(503)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) {
+                    MockResponse().withWebSocketUpgrade(listener)
+                } else {
+                    listing
+                }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals(503, (runCatching { conn.sessions() }.exceptionOrNull() as DashboardHttpException).status)
+        listing = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        assertEquals(0, (runCatching { conn.sessions() }.exceptionOrNull() as DashboardHttpException).status)
+        assertFalse(methods().contains("session.list"))
     }
 
     @Test
