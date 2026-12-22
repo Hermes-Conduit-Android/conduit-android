@@ -1,5 +1,6 @@
 package app.conduit.android.push
 
+import app.conduit.android.data.FeedsApi
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.proto.HermesCallSettings
 import app.conduit.android.proto.HermesCallsStatus
@@ -151,8 +152,8 @@ class DirectHostPushWatcherTest {
         assertEquals(6, firstCount)
         assertEquals(6, announced.size)
 
-        // Waiting, rings, profile sessions, and workstreams are profile-scoped ("work" here);
-        // pulse feed, room invites/approvals, feed reports, and link asks are strictly root-scoped ("default").
+        // Waiting, rings, profile sessions, workstreams, and feed reports are profile-scoped ("work" here);
+        // pulse feed, room invites/approvals, and link asks are strictly root-scoped ("default").
         assertEquals(
             listOf(
                 DirectHostPushWatcher.WAITING_PATH to "work",
@@ -162,8 +163,8 @@ class DirectHostPushWatcherTest {
                 DirectHostPushWatcher.WORKSTREAMS_PATH to "work",
                 DirectHostPushWatcher.ROOM_INVITES_PATH to "default",
                 DirectHostPushWatcher.ROOM_APPROVALS_PATH to "default",
-                DirectHostPushWatcher.FEED_REPORTS_PATH to "default",
                 DirectHostPushWatcher.LINK_ASKS_PATH to "default",
+                DirectHostPushWatcher.FEED_REPORTS_PATH to "work",
             ),
             requests,
         )
@@ -1360,8 +1361,9 @@ class DirectHostPushWatcherTest {
         var workstreamsPayload = json(
             """{"ok":true,"work":[{"ref":"W7","title":"Build release","status":"working","session_id":"ws-7"}]}""",
         )
+        val nowSeconds = System.currentTimeMillis() / 1000.0
         var feedReportsPayload = json(
-            """{"reports":[{"id":"r_0000000000000001","feed_id":"f_000000000001","feed_name":"CI","title":"Old report","severity":"info","read_at":null}]}""",
+            """{"reports":[{"id":"r_0000000000000001","feed":"f_000000000001","feed_name":"CI","at":${nowSeconds - 60},"title":"Old report","body":"","severity":"info","read":false,"links":[]}],"next":null}""",
         )
         val dashboard = DashboardRequest { _, path, profile, _, _ ->
             when (path) {
@@ -1376,7 +1378,8 @@ class DirectHostPushWatcherTest {
                 DirectHostPushWatcher.ROOM_APPROVALS_PATH -> json(
                     """{"approvals":[{"run_id":"run-1","request_id":"req-1","room_id":"room-42","room":"Launch War Room","agent":{"profile":"atlas","display_name":"Atlas"},"description":"Run tests","command":"pytest\n"}]}""",
                 )
-                DirectHostPushWatcher.FEED_REPORTS_PATH -> feedReportsPayload
+                DirectHostPushWatcher.FEED_REPORTS_PATH -> if (profile == "work") feedReportsPayload else json("""{"reports":[],"next":null}""")
+                FeedsApi.PATH -> json("""{"feeds":[{"id":"f_000000000001","name":"CI","push":"time-sensitive","muted":false}]}""")
                 DirectHostPushWatcher.LINK_ASKS_PATH -> json(
                     """{"asks":[{"id":"ask-1","name":"Sam","asked":"Are you free at 3pm?","profile":"default","status":"held"}]}""",
                 )
@@ -1411,13 +1414,13 @@ class DirectHostPushWatcherTest {
             """{"ok":true,"work":[{"ref":"W7","title":"Build release","status":"done","result":"All green","session_id":"ws-7","updated_at":1700000100.0}]}""",
         )
         feedReportsPayload = json(
-            """{"reports":[{"id":"r_0000000000000002","feed_id":"f_000000000001","feed_name":"CI","title":"Production alert","severity":"critical","read_at":null}]}""",
+            """{"reports":[{"id":"r_0000000000000002","feed":"f_000000000001","feed_name":"CI","at":$nowSeconds,"title":"Production alert","body":"","severity":"critical","read":false,"links":[]}],"next":null}""",
         )
         assertEquals(2, watcher.pollOnce())
         val wsAlert = announced.first { it.type == "background_task.finished" && it.workRef == "W7" }
         assertEquals("ws-7", wsAlert.sessionId)
         assertEquals("All green", wsAlert.body)
-        assertTrue(announced.any { it.type == "feed.report" && it.level == "time-sensitive" })
+        assertTrue(announced.any { it.type == "feed.report" && it.level == "time-sensitive" && it.profile == "work" })
     }
 
     @Test
@@ -1569,15 +1572,17 @@ class DirectHostPushWatcherTest {
 
     @Test
     fun `issue 187 - throwing onAlert isolates failures across feeds, stops failing feed, and retries unclaimed alerts`() = runBlocking {
+        val nowSeconds = System.currentTimeMillis() / 1000.0
         val memory = DirectPollMemory(InMemoryPushStore())
         val empty = json("""{"rings":[],"sessions":[],"approvals":[]}""")
         val feeds = mutableMapOf(
-            DirectHostPushWatcher.FEED_REPORTS_PATH to json("""{"reports":[{"id":"r_seed","feed_id":"f_1","feed_name":"CI","title":"Seed","severity":"info","read_at":null}]}"""),
+            DirectHostPushWatcher.FEED_REPORTS_PATH to json("""{"reports":[{"id":"r_0000000000000001","feed":"f_000000000001","feed_name":"CI","at":${nowSeconds - 60},"title":"Seed","severity":"info","read":false}]}"""),
+            FeedsApi.PATH to json("""{"feeds":[{"id":"f_000000000001","name":"CI","push":"notify"}]}"""),
             DirectHostPushWatcher.WORKSTREAMS_PATH to json("""{"ok":true,"work":[{"ref":"W9","title":"Nightly","status":"working","session_id":"ws-9"}]}"""),
         )
         val failingIds = mutableSetOf(
             "wait:default:apr-2", "reply:default:rep-187", "pulse:card-187",
-            "roominvite:lnk-187:room-187", "feedreport:f_1:r_187", "workstream:default:W9:done:1700000200000",
+            "roominvite:lnk-187:room-187", "feedreport:f_000000000001:r_0000000000000187", "workstream:default:W9:done:1700000200000",
         )
         val expectedRetryIds = failingIds + "wait:default:apr-3"
         val attempted = mutableListOf<String>()
@@ -1597,7 +1602,7 @@ class DirectHostPushWatcherTest {
         feeds[DirectHostPushWatcher.WAITING_PATH] = json("""{"waiting":[{"id":"apr-1","kind":"approval","title":"A1","summary":"s1"},{"id":"apr-2","kind":"approval","title":"A2","summary":"s2"},{"id":"apr-3","kind":"approval","title":"A3","summary":"s3"}],"replies":[{"id":"rep-187","kind":"reply","session_id":"s-2","text":"Legacy"}]}""")
         feeds[DirectHostPushWatcher.PULSE_FEED_PATH] = json("""{"cards":[{"id":"card-187","kind":"noticed","level":"push","title":"Pulse","news":"News"}]}""")
         feeds[DirectHostPushWatcher.ROOM_INVITES_PATH] = json("""{"invites":[{"link":"lnk-187","room_id":"room-187","name":"Ops","from":"Alex","status":"waiting"}]}""")
-        feeds[DirectHostPushWatcher.FEED_REPORTS_PATH] = json("""{"reports":[{"id":"r_187","feed_id":"f_1","feed_name":"CI","title":"Alert","severity":"warning","read_at":null}]}""")
+        feeds[DirectHostPushWatcher.FEED_REPORTS_PATH] = json("""{"reports":[{"id":"r_0000000000000187","feed":"f_000000000001","feed_name":"CI","at":$nowSeconds,"title":"Alert","severity":"warning","read":false}]}""")
         feeds[DirectHostPushWatcher.WORKSTREAMS_PATH] = json("""{"ok":true,"work":[{"ref":"W9","title":"Nightly","status":"done","result":"Passed","session_id":"ws-9","updated_at":1700000200.0}]}""")
         feeds[DirectHostPushWatcher.LINK_ASKS_PATH] = json("""{"asks":[{"id":"ask-187","name":"Sam","asked":"Ping?","profile":"default","status":"held"}]}""")
 

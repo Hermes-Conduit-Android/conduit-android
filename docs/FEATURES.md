@@ -735,6 +735,14 @@ scheduled jobs' list.
   links open, and only on a tap. A body too heavy to lay out shows as text.
   **Ask Hermes** starts a new chat on the report's own profile with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
+- **Notifications:** Each feed's own setting decides, as the notifier's pushes
+  do: **Off** and muted feeds never notify, **Badge only** (the default) only
+  for a critical report, **Notify** for every report, **Time-sensitive** on the
+  Approvals channel. A tap opens the report itself on the dashboard and profile
+  that sent it, switching saved dashboards when needed and waiting for a call to
+  end. Direct Connection finds new reports in its full sweeps (every 5 minutes
+  in the background) and looks at the newest 20 in each profile, up to a day
+  old; the rest wait unread in the Inbox.
 
 ### Groups and rooms
 

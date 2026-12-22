@@ -1,0 +1,222 @@
+package app.conduit.android.push
+
+import android.app.Application
+import app.conduit.android.data.Credentials
+import app.conduit.android.data.FakeFeedsHost
+import app.conduit.android.data.FakeFeedsHost.Companion.feedId
+import app.conduit.android.data.FakeFeedsHost.Companion.reportId
+import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedPush
+import app.conduit.android.data.FeedSeverity
+import app.conduit.android.data.SavedDashboardEntry
+import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.ui.FeedRoutes
+import app.conduit.android.ui.FeedTapOutcome
+import app.conduit.android.ui.ROUTE_INBOX
+import app.conduit.android.ui.resolveFeedTap
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What an Inbox feed report notifies over Direct Connection, and where its tap leads. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class FeedNotificationTest {
+    private val host = FakeFeedsHost()
+    private val store = InMemoryPushStore()
+    private val cursors = mutableMapOf<String, Double>()
+    private val announced = mutableListOf<DirectAlert>()
+    private var dashboard = "home"
+    private var now = 1_000_000_000L
+    private var noticed = 0
+
+    private fun watcher(profiles: List<String> = listOf("default"), feedsAllowed: Boolean = true) = DirectHostPushWatcher(
+        dashboard = DashboardRequest { method, path, profile, query, body ->
+            if (path.startsWith("/api/plugins/conduit_push/feeds")) host.request(method, path, profile, query, body)
+            else JsonObject(emptyMap())
+        },
+        activeProfile = { profiles.first() },
+        isSignedIn = { true },
+        memory = DirectPollMemory(store),
+        onAlert = { announced += it },
+        ringProfiles = { profiles },
+        clock = { now },
+        readReplyCursor = { cursors[it] },
+        writeReplyCursor = { key, value -> cursors[key] = value },
+        replyCursorScope = { dashboard },
+        dashboardIdProvider = { "$dashboard-id" },
+        feedsAllowed = { feedsAllowed },
+        onNewFeedReports = { noticed += 1 },
+    )
+
+    private val seconds get() = now / 1000.0
+
+    @Test fun `a feed's push setting decides what notifies and how hard`() {
+        fun level(push: FeedPush, severity: FeedSeverity, muted: Boolean = false) =
+            Feed(feedId(1), "x", push = push, muted = muted).pushLevel(severity)
+        FeedSeverity.entries.forEach { severity ->
+            assertNull(level(FeedPush.OFF, severity))
+            FeedPush.entries.forEach { assertNull(level(it, severity, muted = true)) }
+            assertEquals("active", level(FeedPush.NOTIFY, severity))
+            assertEquals("time-sensitive", level(FeedPush.TIME_SENSITIVE, severity))
+            assertEquals("active".takeIf { severity == FeedSeverity.CRITICAL }, level(FeedPush.BADGE, severity))
+        }
+    }
+
+    @Test fun `reports already there stay quiet and a quiet sweep costs one row per profile`() = runBlocking {
+        host.report(host.feed(1, "Backups"), 1, "Old", severity = FeedSeverity.CRITICAL, at = seconds - 9)
+        val watcher = watcher(listOf("default", "work"))
+        repeat(3) { watcher.pollOnce() }
+        assertTrue(announced.isEmpty())
+        assertEquals(6, host.calls.size)
+        assertTrue(host.calls.all { it.query == mapOf("limit" to "1") })
+        assertEquals(0, noticed)
+    }
+
+    @Test fun `new reports notify once in order across restarts and marking unread again`() = runBlocking {
+        val quiet = host.feed(1, "Backups")
+        val loud = host.feed(2, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        watcher().pollOnce()
+        host.report(quiet, 1, "Backed up", at = seconds + 1)
+        host.report(loud, 2, "Deployed", at = seconds + 2)
+        host.report(quiet, 3, "Backup failed", severity = FeedSeverity.CRITICAL, at = seconds + 3)
+        host.report(loud, 4, "Read elsewhere", at = seconds + 4, read = true)
+        watcher().pollOnce()
+        assertEquals(listOf("Deployed", "Backup failed"), announced.map { it.body })
+        assertEquals(listOf("active", "active"), announced.map { it.level })
+        assertEquals(listOf("home-id"), announced.map { it.dashboardId }.distinct())
+        host.reports.getValue("default").replaceAll { it.copy(read = false) }
+        watcher().pollOnce()
+        assertEquals(2, announced.size)
+        assertEquals(1, noticed)
+    }
+
+    @Test fun `unreadable settings hold the alert back until they can be read`() = runBlocking {
+        val feed = host.feed(1, "Backups") { it.copy(muted = true) }
+        val watcher = watcher()
+        watcher.pollOnce()
+        host.report(feed, 1, "Muted", severity = FeedSeverity.CRITICAL, at = seconds + 1)
+        host.before = { if (it.path.endsWith("/feeds")) throw DashboardHttpException(503, "busy") }
+        watcher.pollOnce()
+        assertTrue(announced.isEmpty())
+        host.before = {}
+        host.feeds.getValue("default").replaceAll { it.copy(muted = false) }
+        watcher.pollOnce()
+        assertEquals(listOf("Muted"), announced.map { it.body })
+    }
+
+    @Test fun `after days away only the newest of the last day notify`() = runBlocking {
+        val feed = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        watcher().pollOnce()
+        repeat(30) { host.report(feed, 100 + it, "Report $it", at = seconds + it) }
+        watcher().pollOnce()
+        assertEquals((10 until 30).map { "Report $it" }, announced.map { it.body })
+        announced.clear()
+        host.report(feed, 200, "Stale", at = seconds + 60)
+        now += 3 * 24 * 60 * 60 * 1000L
+        host.report(feed, 201, "Fresh", at = seconds)
+        watcher().pollOnce()
+        assertEquals(listOf("Fresh"), announced.map { it.body })
+    }
+
+    @Test fun `an answer without reports is not taken for an empty Inbox`() = runBlocking {
+        val feed = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        host.report(feed, 1, "Old", at = seconds - 60)
+        var broken = true
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { method, path, profile, query, body ->
+                if (broken || "/feeds" !in path) JsonObject(emptyMap()) else host.request(method, path, profile, query, body)
+            },
+            activeProfile = { "default" }, isSignedIn = { true }, memory = DirectPollMemory(store), onAlert = { announced += it }, clock = { now },
+        )
+        watcher.pollOnce()
+        broken = false
+        repeat(2) { watcher.pollOnce() }
+        assertTrue(announced.isEmpty())
+    }
+
+    @Test fun `each dashboard and profile keeps its own place`() = runBlocking {
+        val feed = host.feed(1, "Deploys", "work") { it.copy(push = FeedPush.NOTIFY) }
+        host.report(feed, 1, "Seen on home", "work", at = seconds + 1)
+        val watcher = watcher(listOf("default", "work"))
+        watcher.pollOnce()
+        host.report(feed, 2, "New", "work", at = seconds + 2)
+        dashboard = "other"
+        watcher.clearReplyCursors()
+        watcher.pollOnce()
+        assertTrue("another dashboard starts quiet", announced.isEmpty())
+        dashboard = "home"
+        watcher.clearReplyCursors()
+        watcher.pollOnce()
+        assertEquals(listOf("work" to "New"), announced.map { it.profile to it.body })
+    }
+
+    @Test fun `a plugin without feeds is never asked`() = runBlocking {
+        watcher(feedsAllowed = false).pollOnce()
+        assertTrue(host.calls.isEmpty())
+    }
+
+    private fun routing(feed: String = feedId(1), report: String = reportId(2), type: String = "feed.report") = buildJsonObject {
+        put("type", type)
+        put("profile", "work")
+        put("dashboard_id", "home-id")
+        put("summary", "Private words")
+        putJsonObject("feed") { put("id", feed); put("report", report); put("name", "Backups"); put("severity", "critical") }
+    }
+
+    @Test fun `a tap carries ids only and refuses odd ones`() {
+        val tap = NotificationActions.routingTap(routing())!!
+        assertEquals(FeedReportTap(feedId(1), reportId(2), "home-id"), tap.feedReport)
+        assertNull(tap.description)
+        assertNull(NotificationActions.routingTap(routing(report = "../../x"))!!.feedReport)
+        assertNull(NotificationActions.routingTap(routing(feed = ""))!!.feedReport)
+        assertNull(NotificationActions.routingTap(routing(type = "response.ready").let { JsonObject(it + ("session_id" to it.getValue("profile"))) })!!.feedReport)
+        val nested = buildJsonObject {
+            putJsonObject("conduit") { put("type", "feed.report"); put("profile", "work"); put("dashboard_id", "home-id") }
+            putJsonObject("body") { put("conduit", routing()) }
+        }
+        assertEquals(tap, NotificationActions.routingTap(NotificationE2E.plaintextRouting(nested)))
+    }
+
+    private val home = SavedDashboardEntry("a", "https://home.example", username = "ada", modeType = "password", password = "pw")
+    private val other = SavedDashboardEntry("b", "https://other.example", username = "ada", modeType = "password", password = "pw")
+    private val switched = mutableListOf<String>()
+
+    private fun open(
+        tap: PushTap,
+        signedIn: String? = "home-id",
+        saved: List<SavedDashboardEntry> = listOf(home, other),
+        locked: Boolean = false,
+    ) = resolveFeedTap(tap, signedIn, saved, { if (it.id == "a") "home-id" else "other-id" }, { locked }, {}) { entry, _: Credentials -> switched += entry.id }
+
+    private fun tap(dashboard: String?) =
+        PushTap("surface", "work", type = "feed.report", feedReport = FeedReportTap(feedId(1), reportId(2), dashboard))
+
+    @Test fun `a tap opens its report where it came from`() {
+        assertEquals(FeedTapOutcome.Open(FeedRoutes.report("home-id", "work", feedId(1), reportId(2))), open(tap("home-id")))
+        assertTrue(switched.isEmpty())
+        assertEquals(FeedTapOutcome.Open(FeedRoutes.report("other-id", "work", feedId(1), reportId(2)), switched = true), open(tap("other-id")))
+        assertEquals(listOf("b"), switched)
+        assertEquals(FeedTapOutcome.AwaitingUnlock, open(tap("other-id"), locked = true))
+        assertEquals(1, switched.size)
+    }
+
+    @Test fun `a tap from nowhere known is said not guessed`() {
+        assertTrue(open(tap("gone-id")) is FeedTapOutcome.CannotOpen)
+        assertTrue(open(tap("other-id"), saved = listOf(home, other.copy(signedIn = false))) is FeedTapOutcome.CannotOpen)
+        assertTrue(open(tap(null)) is FeedTapOutcome.CannotOpen)
+        assertEquals(FeedTapOutcome.Open(FeedRoutes.report("home-id", "work", feedId(1), reportId(2))), open(tap(null), saved = listOf(home)))
+        assertEquals(FeedTapOutcome.Open(ROUTE_INBOX), open(tap("home-id").copy(feedReport = null)))
+        assertFalse(switched.isNotEmpty())
+    }
+}

@@ -414,6 +414,7 @@
     <string name="l_212da055aa1d" formatted="false">"%s 是公开地址，并通过 http:// 连接，连接本身未加密。如果你已输入用户名、密码、会话令牌或 Cloudflare 密钥，它们将以明文发送，可能在发送途中被读取或篡改。"</string>
     <string name="l_215ce5dfea5c" formatted="false">"全屏打开"</string>
     <string name="l_216fcddff2f9" formatted="false">"等宽字体"</string>
+    <string name="l_217ef4ff8178" formatted="false">"通话结束后会打开此报告。"</string>
     <string name="l_2181f599443f" formatted="false">"失败中"</string>
     <string name="l_21850300fb85" formatted="false">"自动接听"</string>
     <string name="l_218b76b78ede" formatted="false">"技能与扩展"</string>
@@ -1473,6 +1474,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"已安装"</string>
     <string name="l_7bca0e17a735" formatted="false">"使用这部手机的时区（%s）"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"留到今早：%s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"此通知属于此设备无法识别的仪表板。请重新添加该仪表板后继续。"</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes 使用上方设置的语音转文字和助手语音来收听和回复。适用于任何 Hermes 服务器。"</string>
     <string name="l_7bf096dd8b42" formatted="false">"已下载的应用更新可以安装了。"</string>
     <string name="l_7c04482980f3" formatted="false">"无法载入你的机器人。"</string>

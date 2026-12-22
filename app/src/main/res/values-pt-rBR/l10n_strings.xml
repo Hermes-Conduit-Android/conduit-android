@@ -324,6 +324,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Pronto"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Criativo"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Abrir em tela cheia"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Este relatório será aberto quando a chamada terminar."</string>
     <string name="l_2181f599443f" formatted="false">"Falhando"</string>
     <string name="l_21850300fb85" formatted="false">"Atender automaticamente"</string>
     <string name="l_218b76b78ede" formatted="false">"Habilidades e extensões"</string>
@@ -1120,6 +1121,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Nenhuma linha alterada."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Instalado"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Guardados para esta manhã: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Esta notificação pertence a um painel que este aparelho não reconhece. Adicione esse painel de novo para continuar."</string>
     <string name="l_7bed9c48efa7" formatted="false">"O Hermes ouve e responde com a fala para texto e a voz do assistente configuradas acima. Funciona com qualquer servidor Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Perguntar ao Hermes Sobre a Tela"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nada corresponde."</string>

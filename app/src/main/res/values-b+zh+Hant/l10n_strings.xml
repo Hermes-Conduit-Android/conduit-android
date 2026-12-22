@@ -414,6 +414,7 @@
     <string name="l_212da055aa1d" formatted="false">"%s 是公開位址，且透過 http:// 連線，連線本身未加密。若你已輸入使用者名稱、密碼、工作階段權杖或 Cloudflare 密鑰，它們將以明文傳送，可能在傳送途中被讀取或竄改。"</string>
     <string name="l_215ce5dfea5c" formatted="false">"以全螢幕打開"</string>
     <string name="l_216fcddff2f9" formatted="false">"等寬字體"</string>
+    <string name="l_217ef4ff8178" formatted="false">"通話結束後會開啟此報告。"</string>
     <string name="l_2181f599443f" formatted="false">"失敗中"</string>
     <string name="l_21850300fb85" formatted="false">"自動接聽"</string>
     <string name="l_218b76b78ede" formatted="false">"技能與擴充功能"</string>
@@ -1473,6 +1474,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"已安裝"</string>
     <string name="l_7bca0e17a735" formatted="false">"使用這支手機的時區（%s）"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"留到今早：%s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"此通知屬於此裝置無法辨識的儀表板。請重新加入該儀表板以繼續。"</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes 會使用上方設定的語音轉文字和助理聲音來聆聽與回覆。適用於任何 Hermes 伺服器。"</string>
     <string name="l_7bf096dd8b42" formatted="false">"已下載的應用程式更新可以安裝了。"</string>
     <string name="l_7c04482980f3" formatted="false">"無法載入你的機器人。"</string>

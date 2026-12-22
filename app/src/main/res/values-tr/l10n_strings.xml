@@ -317,6 +317,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Hazır"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Yaratıcı"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Tam ekran aç"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Bu rapor arama bitince açılacak."</string>
     <string name="l_2181f599443f" formatted="false">"Başarısız"</string>
     <string name="l_21850300fb85" formatted="false">"Otomatik yanıtla"</string>
     <string name="l_218b76b78ede" formatted="false">"Beceriler ve uzantılar"</string>
@@ -1102,6 +1103,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Hiçbir satır değişmedi."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Yüklü"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Bu sabah için bekletilen: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Bu bildirim, bu cihazın tanımadığı bir panele ait. Devam etmek için o paneli yeniden ekleyin."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes, yukarıda ayarlanan konuşmadan metne ve asistan sesiyle dinler ve yanıt verir. Her Hermes sunucusuyla çalışır."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Hermes'e Ekranı Sor"</string>
     <string name="l_7c2525a1d421" formatted="false">"Eşleşen bir şey yok."</string>

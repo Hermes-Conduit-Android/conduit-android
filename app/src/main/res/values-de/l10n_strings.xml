@@ -317,6 +317,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Bereit"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Kreativ"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Im Vollbild öffnen"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Dieser Bericht öffnet sich, sobald der Anruf endet."</string>
     <string name="l_2181f599443f" formatted="false">"Schlägt fehl"</string>
     <string name="l_21850300fb85" formatted="false">"Automatisch annehmen"</string>
     <string name="l_218b76b78ede" formatted="false">"Skills &amp; Erweiterungen"</string>
@@ -1102,6 +1103,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Keine Zeilen geändert."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Installiert"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Für heute Morgen zurückgehalten: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Diese Mitteilung gehört zu einem Dashboard, das dieses Gerät nicht kennt. Füge das Dashboard erneut hinzu, um fortzufahren."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes hört zu und antwortet mit der oben eingerichteten Spracherkennung und Assistentenstimme. Funktioniert mit jedem Hermes-Server."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Hermes zum Bildschirm fragen"</string>
     <string name="l_7c2525a1d421" formatted="false">"Hier passt nichts."</string>

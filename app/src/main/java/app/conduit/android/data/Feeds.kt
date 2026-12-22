@@ -59,6 +59,14 @@ data class Feed(
     val latestTitle: String? = null,
     val latestAt: Double? = null,
 ) {
+    /** How hard a new report interrupts, as the notifier's own pushes do; null for not at all. */
+    fun pushLevel(severity: FeedSeverity): String? = when {
+        muted || push == FeedPush.OFF -> null
+        push == FeedPush.TIME_SENSITIVE -> "time-sensitive"
+        push == FeedPush.NOTIFY || severity == FeedSeverity.CRITICAL -> "active"
+        else -> null
+    }
+
     companion object {
         private val ID = Regex("f_[0-9a-f]{12}")
 

@@ -331,6 +331,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"W gotowości"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Kreatywna"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Otwórz na pełnym ekranie"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Ten raport otworzy się po zakończeniu połączenia."</string>
     <string name="l_2181f599443f" formatted="false">"Nie działa"</string>
     <string name="l_21850300fb85" formatted="false">"Odbieraj automatycznie"</string>
     <string name="l_218b76b78ede" formatted="false">"Umiejętności i rozszerzenia"</string>
@@ -1138,6 +1139,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Nie zmieniono żadnych wierszy."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Zainstalowane"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Zachowane na dziś rano: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"To powiadomienie należy do panelu, którego to urządzenie nie rozpoznaje. Dodaj ten panel ponownie, aby kontynuować."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes słucha i odpowiada, korzystając ze skonfigurowanej powyżej zamiany mowy na tekst i głosu asystenta. Działa z każdym serwerem Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Zapytaj Hermesa o ekran"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nic nie pasuje."</string>

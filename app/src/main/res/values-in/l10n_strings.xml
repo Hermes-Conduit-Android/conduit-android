@@ -310,6 +310,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Siap"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Kreatif"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Buka layar penuh"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Laporan ini akan terbuka saat panggilan berakhir."</string>
     <string name="l_2181f599443f" formatted="false">"Gagal"</string>
     <string name="l_21850300fb85" formatted="false">"Jawab otomatis"</string>
     <string name="l_218b76b78ede" formatted="false">"Skill &amp; ekstensi"</string>
@@ -1084,6 +1085,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Tidak ada baris yang berubah."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Terpasang"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Ditahan untuk pagi ini: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Pemberitahuan ini milik dasbor yang tidak dikenali perangkat ini. Tambahkan dasbor tersebut lagi untuk melanjutkan."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes mendengarkan dan membalas dengan ucapan ke teks dan suara asisten yang disiapkan di atas. Berfungsi dengan server Hermes apa pun."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Tanya Hermes tentang Layar"</string>
     <string name="l_7c2525a1d421" formatted="false">"Tidak ada yang cocok."</string>

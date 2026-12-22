@@ -189,7 +189,7 @@ object NotificationE2E {
 
     /**
      * A plaintext push's routing, from the copy that carries the most. The
-     * relay keeps a structured decision, a call's details and a turn's room
+     * relay keeps a structured decision, a call's details, a turn's room and a report's feed
      * only in `body.conduit`, with the top-level `conduit` reduced to a routing
      * stub for raw readers, so whichever copy carries one wins, nested first.
      */
@@ -198,7 +198,8 @@ object NotificationE2E {
         val nested = (userInfo["body"] as? JsonObject)?.get("conduit") as? JsonObject
 
         fun carriesMore(copy: JsonObject?): Boolean =
-            copy?.get("decision") is JsonObject || copy?.get("call") is JsonObject || copy?.get("room") is JsonObject
+            copy?.get("decision") is JsonObject || copy?.get("call") is JsonObject || copy?.get("room") is JsonObject ||
+                copy?.get("feed") is JsonObject
 
         fun agreesWithStub(copy: JsonObject): Boolean {
             if (direct == null) return true

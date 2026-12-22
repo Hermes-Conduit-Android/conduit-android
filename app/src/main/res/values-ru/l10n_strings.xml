@@ -331,6 +331,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Готово к работе"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Творческий"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Открыть на весь экран"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Этот отчёт откроется, когда звонок завершится."</string>
     <string name="l_2181f599443f" formatted="false">"Сбоит"</string>
     <string name="l_21850300fb85" formatted="false">"Отвечать автоматически"</string>
     <string name="l_218b76b78ede" formatted="false">"Навыки и расширения"</string>
@@ -1138,6 +1139,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Строки не изменены."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Установлено"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Отложено на это утро: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Это уведомление относится к дашборду, который это устройство не знает. Добавьте этот дашборд снова, чтобы продолжить."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes слушает и отвечает с помощью распознавания речи и голоса ассистента, настроенных выше. Работает с любым сервером Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Спросить Hermes об экране"</string>
     <string name="l_7c2525a1d421" formatted="false">"Ничего не найдено."</string>

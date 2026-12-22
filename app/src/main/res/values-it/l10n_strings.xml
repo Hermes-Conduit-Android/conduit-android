@@ -324,6 +324,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Pronto"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Creativo"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Apri a schermo intero"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Questo report si aprirà al termine della chiamata."</string>
     <string name="l_2181f599443f" formatted="false">"Non funziona"</string>
     <string name="l_21850300fb85" formatted="false">"Rispondi automaticamente"</string>
     <string name="l_218b76b78ede" formatted="false">"Skill ed estensioni"</string>
@@ -1120,6 +1121,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Nessuna riga modificata."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Installato"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Tenute per stamattina: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Questa notifica appartiene a una dashboard che questo dispositivo non riconosce. Aggiungi di nuovo quella dashboard per continuare."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes ascolta e risponde con la trascrizione vocale e la voce dell'assistente configurate sopra. Funziona con qualsiasi server Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Chiedi a Hermes sullo schermo"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nessuna corrispondenza."</string>

@@ -435,6 +435,7 @@
     <string name="l_212da055aa1d" formatted="false">"%s is a public address reached over http://, so this connection is not encrypted. Your username, password, session token or Cloudflare secret, if entered, will be sent in cleartext and could be read or changed along the way."</string>
     <string name="l_215ce5dfea5c" formatted="false">"Open full screen"</string>
     <string name="l_216fcddff2f9" formatted="false">"Monospace"</string>
+    <string name="l_217ef4ff8178" formatted="false">"This report opens when the call ends."</string>
     <string name="l_2181f599443f" formatted="false">"Failing"</string>
     <string name="l_21850300fb85" formatted="false">"Answer automatically"</string>
     <string name="l_218b76b78ede" formatted="false">"Skills &amp; extensions"</string>
@@ -1527,6 +1528,7 @@
     <string name="l_7bb4405cdfc9" formatted="false">"Installed"</string>
     <string name="l_7bca0e17a735" formatted="false">"Use this phone's time zone (%s)"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Held for this morning: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"This notification belongs to a dashboard this device doesn't recognize. Add that dashboard again to continue."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes listens and replies with the speech to text and assistant voice set up above. Works with any Hermes server."</string>
     <string name="l_7bf096dd8b42" formatted="false">"A downloaded app update is ready to install."</string>
     <string name="l_7c04482980f3" formatted="false">"Couldn't load your bots."</string>

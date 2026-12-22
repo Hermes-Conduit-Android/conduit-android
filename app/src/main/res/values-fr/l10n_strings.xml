@@ -324,6 +324,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Prêt"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Créative"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Ouvrir en plein écran"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Ce rapport s'ouvrira à la fin de l'appel."</string>
     <string name="l_2181f599443f" formatted="false">"En échec"</string>
     <string name="l_21850300fb85" formatted="false">"Répondre automatiquement"</string>
     <string name="l_218b76b78ede" formatted="false">"Compétences et extensions"</string>
@@ -1120,6 +1121,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Aucune ligne modifiée."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Installé"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Gardées pour ce matin : %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Cette notification provient d'un tableau de bord que cet appareil ne reconnaît pas. Ajoutez à nouveau ce tableau de bord pour continuer."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes écoute et répond avec la transcription vocale et la voix de l'assistant configurées ci-dessus. Fonctionne avec n'importe quel serveur Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Interroger Hermes sur l'écran"</string>
     <string name="l_7c2525a1d421" formatted="false">"Rien ne correspond."</string>

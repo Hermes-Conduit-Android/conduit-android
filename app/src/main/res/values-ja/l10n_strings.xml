@@ -310,6 +310,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"準備完了"</string>
     <string name="l_20ccbc66c1be" formatted="false">"クリエイティブ"</string>
     <string name="l_215ce5dfea5c" formatted="false">"フルスクリーンで開く"</string>
+    <string name="l_217ef4ff8178" formatted="false">"このレポートは通話が終わると開きます。"</string>
     <string name="l_2181f599443f" formatted="false">"失敗中"</string>
     <string name="l_21850300fb85" formatted="false">"自動で応答"</string>
     <string name="l_218b76b78ede" formatted="false">"スキルと拡張機能"</string>
@@ -1084,6 +1085,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"変更された行はありません。"</string>
     <string name="l_7bb4405cdfc9" formatted="false">"インストール済み"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"今朝のために保留: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"この通知は、このデバイスが認識していないダッシュボードからのものです。続けるには、そのダッシュボードをもう一度追加してください。"</string>
     <string name="l_7bed9c48efa7" formatted="false">"上で設定した音声認識とアシスタントの音声を使って、Hermesが聞き取りと返答を行います。どのHermesサーバでも使えます。"</string>
     <string name="l_7c18bba3cd74" formatted="false">"画面についてHermesに質問"</string>
     <string name="l_7c2525a1d421" formatted="false">"一致するものはありません。"</string>

@@ -310,6 +310,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"준비됨"</string>
     <string name="l_20ccbc66c1be" formatted="false">"창의적"</string>
     <string name="l_215ce5dfea5c" formatted="false">"전체 화면으로 열기"</string>
+    <string name="l_217ef4ff8178" formatted="false">"이 보고서는 통화가 끝나면 열려요."</string>
     <string name="l_2181f599443f" formatted="false">"실패 중"</string>
     <string name="l_21850300fb85" formatted="false">"자동으로 받기"</string>
     <string name="l_218b76b78ede" formatted="false">"스킬 및 확장 기능"</string>
@@ -1084,6 +1085,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"변경된 줄이 없습니다."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"설치됨"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"오늘 아침을 위해 보류: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"이 알림은 이 기기가 인식하지 못하는 대시보드에서 온 거예요. 계속하려면 해당 대시보드를 다시 추가하세요."</string>
     <string name="l_7bed9c48efa7" formatted="false">"위에서 설정한 음성 텍스트 변환과 어시스턴트 목소리로 Hermes가 듣고 답해요. 모든 Hermes 서버에서 작동해요."</string>
     <string name="l_7c18bba3cd74" formatted="false">"화면에 대해 Hermes에게 묻기"</string>
     <string name="l_7c2525a1d421" formatted="false">"일치하는 항목이 없습니다."</string>

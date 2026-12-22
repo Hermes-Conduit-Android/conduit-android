@@ -100,6 +100,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
@@ -653,6 +654,12 @@ class ConduitApp : Application() {
             scope = appScope,
             dashboardId = { pushService.signedInDashboardId() },
             bind = { id ->
+                // Until the plugin says how it takes a profile, a request could reach another one's feeds.
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown &&
+                    connection.refreshPluginCapabilities().state == NotifierPluginCapabilities.State.Unknown
+                ) {
+                    throw IOException("plugin capabilities unknown")
+                }
                 val base = connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl
                 if (base == null || pushService.signedInDashboardId() != id) null
                 else connection.pinnedPluginClient(base, null, FEEDS_REQUEST_TIMEOUT_MS, connection.usesConduitProfileParam)
@@ -874,6 +881,8 @@ class ConduitApp : Application() {
                 }
             },
             workstreamsDashboard = pushDashboard,
+            feedsAllowed = { connection.pluginCapabilities.value.servesFeeds },
+            onNewFeedReports = { if (hasForegroundActivity()) appScope.launch { feedsStore.refresh() } },
             ensureCapabilities = {
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     connection.refreshPluginCapabilities()

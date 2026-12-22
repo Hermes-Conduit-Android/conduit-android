@@ -70,7 +70,7 @@ sealed interface FeedMark {
 class FeedsStore(
     private val scope: CoroutineScope,
     private val dashboardId: () -> String?,
-    private val bind: (dashboardId: String) -> DashboardRequest?,
+    private val bind: suspend (dashboardId: String) -> DashboardRequest?,
     private val isSupported: () -> Boolean,
     private val sources: () -> List<FeedSource>,
     private val isForeground: () -> Boolean,
@@ -94,8 +94,8 @@ class FeedsStore(
     private val markLock = Mutex()
 
     /** The feeds' routes on [dashboard]; throws once that isn't the signed-in one. */
-    fun api(dashboard: String?): FeedsApi =
-        FeedsApi(dashboard?.let(bind) ?: throw BoundDestinationChangedException())
+    suspend fun api(dashboard: String?): FeedsApi =
+        FeedsApi(dashboard?.let { bind(it) } ?: throw BoundDestinationChangedException())
 
     /** The dashboard, its plugin, the profiles or the app's visibility changed. */
     fun sync() {

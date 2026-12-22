@@ -64,6 +64,7 @@ import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatMutesApi
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ProviderInfo
@@ -84,6 +85,7 @@ import app.conduit.android.ui.work.BotWorkSettingsController
 import app.conduit.android.ui.work.BotWorkSettingsScreen
 import app.conduit.android.voice.VOICE_LOG_TAG
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
@@ -192,6 +194,15 @@ fun AppNav(
             answeredCall?.let(ConduitCallManager::closeVoice)
         }
     }
+    val hasActiveCall = { ConduitCallManager.hasActiveCall(app) || VoiceLaunch.active }
+    // Leaves the outgoing dashboard without marking it signed out (matches SessionsViewModel.switchDashboard).
+    fun openSavedDashboard(id: String, credentials: Credentials) {
+        app.dashboardRegistry.setActive(null)
+        app.connection.signOut()
+        app.dashboardRegistry.setActive(id)
+        app.connection.resumeSaved(credentials)
+    }
+    var tapHeldByCall by remember { mutableStateOf<PushTap?>(null) }
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
         val tap = pendingTap ?: return@LaunchedEffect
         if (currentRoute?.destination?.route == null || currentRoute?.destination?.route == ROUTE_SIGNIN) return@LaunchedEffect
@@ -211,8 +222,35 @@ fun AppNav(
             PushTapBus.consume()
             return@LaunchedEffect
         }
-        // Linked Room invite or Inbox feed report opens the home surface.
-        if (tap.type == "room.invite" || tap.type == "feed.report") {
+        // An Inbox feed report opens itself, on the dashboard it came from.
+        if (tap.type == "feed.report") {
+            if (hasActiveCall()) {
+                if (tapHeldByCall != tap) Toast.makeText(app, tr("This report opens when the call ends."), Toast.LENGTH_LONG).show()
+                tapHeldByCall = tap
+                while (hasActiveCall()) delay(1_000)
+            }
+            val outcome = resolveFeedTap(
+                tap = tap,
+                signedInDashboardId = app.pushService.signedInDashboardId(),
+                savedDashboards = app.dashboardRegistry.dashboards(),
+                idOf = { app.pushService.dashboardIdOf(it.baseUrl) },
+                needsUnlock = app.appLock::needsUnlock,
+                requestUnlock = { app.appLock.lockIfNeeded(it) },
+                switchDashboard = { entry, credentials -> openSavedDashboard(entry.id, credentials) },
+            )
+            when (outcome) {
+                FeedTapOutcome.AwaitingUnlock -> return@LaunchedEffect
+                is FeedTapOutcome.CannotOpen -> Toast.makeText(app, outcome.message, Toast.LENGTH_LONG).show()
+                is FeedTapOutcome.Open -> {
+                    if (outcome.switched) nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                    nav.navigate(outcome.route) { launchSingleTop = true }
+                }
+            }
+            PushTapBus.consume()
+            return@LaunchedEffect
+        }
+        // Linked Room invite opens the home surface.
+        if (tap.type == "room.invite") {
             nav.navigate(ROUTE_SESSIONS) { launchSingleTop = true }
             PushTapBus.consume()
             return@LaunchedEffect
@@ -343,13 +381,7 @@ fun AppNav(
                 currentCredentials = { connection.savedCredentials() ?: app.credentialStore.load() },
                 needsUnlock = app.appLock::needsUnlock,
                 requestUnlock = { app.appLock.lockIfNeeded(it) },
-                switchDashboard = { id, creds ->
-                    // Leave the outgoing dashboard without marking it signed out (matches SessionsViewModel.switchDashboard).
-                    app.dashboardRegistry.setActive(null)
-                    app.connection.signOut()
-                    app.dashboardRegistry.setActive(id)
-                    app.connection.resumeSaved(creds)
-                },
+                switchDashboard = ::openSavedDashboard,
                 switchProfile = connection::switchProfile,
                 saveCredentials = app.credentialStore::save,
                 currentChatProfile = when (route) {
@@ -381,7 +413,6 @@ fun AppNav(
     val signedInRoute = currentRoute?.destination?.route.let { it != null && it != ROUTE_SIGNIN }
     var pendingCallBot by remember { mutableStateOf<CallBotPlan?>(null) }
     var startingCallBot by remember { mutableStateOf(false) }
-    val hasActiveCall = { ConduitCallManager.hasActiveCall(app) || VoiceLaunch.active }
     fun showCallBotError(alreadyInCall: Boolean) {
         val msg = if (alreadyInCall) tr("There's already a call on. End it, then call again.")
         else tr("Conduit couldn't start the call. Try again.")
@@ -1913,7 +1944,8 @@ private fun groupChatsRoute(roomId: String? = null): String =
  */
 private fun pushTapSurface(tap: PushTap): String = when {
     tap.type != "room.invite" && !tap.roomId.isNullOrBlank() -> "room"
-    NotificationActions.isPulseType(tap.type) || tap.type == "room.invite" || tap.type == "feed.report" || tap.type == "phone.changes" -> "home"
+    NotificationActions.isPulseType(tap.type) || tap.type == "room.invite" || tap.type == "phone.changes" -> "home"
+    tap.type == "feed.report" -> "inbox"
     tap.sessionId == NotificationActions.SURFACE_SESSION_ID -> "home"
     else -> "session"
 }
@@ -1940,7 +1972,7 @@ private const val ROUTE_SIGNIN = "signin"
 private const val ROUTE_SESSIONS = "sessions"
 private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
-private const val ROUTE_INBOX = "inbox"
+internal const val ROUTE_INBOX = "inbox"
 private const val ROUTE_PHONE_SETTINGS = "phone-settings"
 private const val ARG_WIDGET = "widgetId"
 private const val ROUTE_AGENT_WIDGET = "widget-agent/{$ARG_WIDGET}"
