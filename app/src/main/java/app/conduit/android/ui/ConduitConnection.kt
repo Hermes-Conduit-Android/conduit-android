@@ -21,6 +21,7 @@ import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.ReplySpeeds
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSummary
@@ -233,6 +234,11 @@ interface ConduitConnection {
     ): ClarifyOutcome
 
     suspend fun respondToInputPrompt(requestId: String, value: String) {
+        throw app.conduit.android.net.RpcSocketClosedException("socket is not open")
+    }
+
+    /** Answers the connect card of operation [opId] in the chat [sessionId]. */
+    suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) {
         throw app.conduit.android.net.RpcSocketClosedException("socket is not open")
     }
 
@@ -580,6 +586,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     ): ClarifyOutcome = inner.answerClarify(requestId, questionId, answer, sessionId, executionGeneration)
 
     override suspend fun respondToInputPrompt(requestId: String, value: String) = inner.respondToInputPrompt(requestId, value)
+
+    override suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) =
+        inner.answerConnection(opId, sessionId, answer)
 
     override suspend fun renameSession(sessionId: String, title: String): String =
         inner.renameSession(sessionId, title)

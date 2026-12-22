@@ -52,6 +52,8 @@ import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyOutcome
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
+import app.conduit.android.proto.ConnectionActivity
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ContextReading
 import app.conduit.android.proto.HermesNotice
@@ -1553,6 +1555,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 flushPendingDetaches(target)
+                continueOpenConnection()
                 val outcome = connection.redirect(target, outbound)
                 if (outcome == RedirectOutcome.Rejected) {
                     val submissionId = UUID.randomUUID().toString()
@@ -1822,6 +1825,7 @@ class ChatViewModel(
                 // the main thread's (iOS does the same detached).
                 val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
+                continueOpenConnection()
                 deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths, voiceTurn = voiceTurn)
                 report(true)
             } catch (t: Throwable) {
@@ -2000,6 +2004,7 @@ class ChatViewModel(
         val submissionId = UUID.randomUUID().toString()
         viewModelScope.launch {
             try {
+                continueOpenConnection()
                 deliver(target, mode, outbound, submissionId = submissionId, voiceTurn = voiceTurn)
             } catch (t: Throwable) {
                 if (t is RpcSocketClosedException) {
@@ -3000,6 +3005,41 @@ class ChatViewModel(
         }
     }
 
+    // --- connect cards (connection.request) ---
+
+    /** Sends one connect card answer; its buttons then wait for Hermes' next frame. Never stores or logs typed keys. */
+    fun answerConnection(opId: String, answer: ConnectionAnswer) {
+        fun update(f: (ConnectionActivity) -> ConnectionActivity) = applyImmediate { ChatReducer.updateConnection(it, opId, f) }
+        val card = _source.value.connections.firstOrNull { it.opId == opId }?.takeIf { it.needsUser } ?: return
+        // Shown before a profile switch: the operation is that profile's.
+        if (card.profile.isNotEmpty() && card.profile != activeProfile) return update { it.copy(settled = true) }
+        val pageClosed = answer == ConnectionAnswer.PageClosed
+        if (!pageClosed) update { it.copy(sentAtSeq = card.seq, failed = false) }
+        viewModelScope.launch {
+            try {
+                connection.answerConnection(opId, ids.live ?: ids.stored, answer)
+            } catch (t: Throwable) {
+                if (t is CancellationException && t !is TimeoutCancellationException) throw t
+                // Hermes looks at the account on its own soon anyway.
+                if (pageClosed) return@launch
+                // Hermes may have stopped waiting: the operation is gone.
+                val gone = (t as? RpcError)?.code == UNKNOWN_OPERATION_CODE
+                update {
+                    // A newer frame or a later answer owns the card now.
+                    if (it.sentAtSeq != card.seq) it else it.copy(sentAtSeq = null, settled = gone, failed = !gone)
+                }
+            }
+        }
+    }
+
+    /**
+     * The turn waits inside an open connect card, so a message sent from the chat behind it continues the
+     * card first. A held message or a notification reply doesn't: the user may not have seen the card.
+     */
+    private fun continueOpenConnection() {
+        _source.value.connections.filter { it.needsUser }.forEach { answerConnection(it.opId, ConnectionAnswer.Continue) }
+    }
+
     private fun seedPendingPrompts(
         base: ChatState,
         resumed: Resumed,
@@ -3284,6 +3324,8 @@ class ChatViewModel(
                 } else {
                     ChatReducer.expireInputPrompt(next, released.requestId, released.reason, forceSubmitting = true)
                 }
+                is StreamEvent.Connection ->
+                    ChatReducer.applyConnection(next, released.activity.copy(profile = activeProfile))
                 else -> ChatReducer.reduce(next, ids, released)
             }
             when (released) {
@@ -3430,7 +3472,7 @@ class ChatViewModel(
     private fun settlesTurn(event: StreamEvent): Boolean = when (event) {
         is StreamEvent.MessageComplete, is StreamEvent.Interrupted, is StreamEvent.Error,
         is StreamEvent.Busy, is StreamEvent.Running,
-        is StreamEvent.InputPromptRequest, is StreamEvent.InputPromptExpired -> true
+        is StreamEvent.InputPromptRequest, is StreamEvent.InputPromptExpired, is StreamEvent.Connection -> true
         else -> false
     }
 
@@ -3750,6 +3792,9 @@ class ChatViewModel(
 
         private const val MAX_SLASH_ALIAS_DEPTH = 4
 
+        /** `UNKNOWN_OPERATION`: Hermes no longer waits on that connect card (`tui_gateway/connector_refusals.py`). */
+        private const val UNKNOWN_OPERATION_CODE = 4004
+
         /** Keeps local `slash-*` notes across transcript replacements, interleaved by timestamp. */
         internal fun mergeLocalSlashNotes(
             existing: List<ChatMessage>,
@@ -3817,11 +3862,17 @@ class ChatViewModel(
         ): ChatState {
             val withClarify = resumed.pendingClarify?.let { ChatReducer.upsertClarify(base, it) } ?: base
             val openIds = resumed.pendingInputPrompts.mapTo(mutableSetOf()) { it.requestId }
-            val carried = previousMessages.filter { it.inputPrompt?.requestId in openIds }
+            val connection = resumed.pendingConnection
+            // A carried connect card keeps an answer that is still on its way.
+            val carried = previousMessages.filter {
+                it.inputPrompt?.requestId in openIds ||
+                    (connection != null && it.connection?.opId == connection.opId && it.connection.sentAtSeq != null)
+            }
             val seed = if (carried.isEmpty()) withClarify else withClarify.copy(messages = withClarify.messages + carried)
-            return resumed.pendingInputPrompts.fold(seed) { acc, prompt ->
+            val withPrompts = resumed.pendingInputPrompts.fold(seed) { acc, prompt ->
                 ChatReducer.upsertInputPrompt(acc, prompt.copy(profile = profile), authoritative = true, activeSubmissions)
             }
+            return connection?.let { ChatReducer.applyConnection(withPrompts, it.copy(profile = profile)) } ?: withPrompts
         }
 
         /** New empty chat from freshly created [ChatIds]. */
