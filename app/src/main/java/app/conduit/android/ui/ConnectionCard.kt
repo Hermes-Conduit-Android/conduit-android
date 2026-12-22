@@ -79,7 +79,7 @@ fun ConnectionCard(card: ConnectionActivity, onAnswer: (ConnectionAnswer) -> Uni
 
     val (caption, tint) = cardStatus(card)
     ConduitChatCard(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp), tint = tint.copy(alpha = 0.08f)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val icon = if (card.suggested != null) Icons.Rounded.Apps else Icons.Rounded.Link
