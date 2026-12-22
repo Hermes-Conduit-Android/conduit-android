@@ -770,10 +770,14 @@ class ConduitApp : Application() {
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
             chatShortcuts.updateBots(snapshot.bots)
-            // One pass at a time; connection.onBotAvatarLoaded writes the copy.
+            // One pass at a time; a dashboard change or sign-out cancels it.
             if (notificationAvatarFill?.isActive != true) {
                 notificationAvatarFill = appScope.launch {
-                    notificationAvatarCache.readMissing(snapshot.bots, dashboardUrl) { connection.botAvatar(it) }
+                    notificationAvatarCache.readMissing(
+                        snapshot.bots,
+                        dashboardUrl,
+                        isCurrent = { currentDashboardScope() == dashboardUrl },
+                    ) { connection.botProfilesApi().avatar(it) }
                 }
             }
         }
@@ -1214,6 +1218,7 @@ class ConduitApp : Application() {
     private fun clearDashboardNotificationCaches() {
         pushStore.directKnownProfiles = emptyList()
         chatOnScreenSync.resetForDashboardChange()
+        notificationAvatarFill?.cancel()
         notificationAvatarCache.clear()
         pushNotifier.clearOutboxFailures()
         pushNotifier.tracker.clear()

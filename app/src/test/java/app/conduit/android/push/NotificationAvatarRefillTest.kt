@@ -41,16 +41,18 @@ class NotificationAvatarRefillTest {
         val cache = NotificationAvatarCache(context)
         val store = BotPictureStore(File(context.filesDir, "bot-pictures"))
         val reads = mutableListOf<String>()
-        val read: suspend (String) -> ByteArray? = { name -> png.also { reads += name; cache.put(name, it, "d") } }
-        store.resolve("atlas", { read("atlas") }, this)
+        val read: suspend (String) -> ByteArray? = { name -> png.also { reads += name } }
+        // A screen's read: the app writes the notification copy from every one of those.
+        val screenRead: suspend () -> ByteArray? = { read("atlas")?.also { cache.put("atlas", it, "d") } }
+        store.resolve("atlas", screenRead, this)
 
         cache.clear()
-        store.resolve("atlas", { read("atlas") }, this)
+        store.resolve("atlas", screenRead, this)
         assertNull("the stored picture answers, so no screen refills the copy", cache.get("atlas", "d"))
 
-        cache.readMissing(roster, "d") { read(it) }
+        cache.readMissing(roster, "d", read = read)
         assertNotNull(cache.get("atlas", "d"))
-        cache.readMissing(roster, "d") { read(it) }
+        cache.readMissing(roster, "d", read = read)
         assertEquals(listOf("atlas", "atlas"), reads)
     }
 
@@ -59,18 +61,35 @@ class NotificationAvatarRefillTest {
         val cache = NotificationAvatarCache(context)
         val bots = listOf("atlas", "lyra", "vega").map { BotProfile(name = it, hasAvatar = true) }
         val reads = mutableListOf<String>()
-        val read: suspend (String) -> Unit = { name ->
+        val read: suspend (String) -> ByteArray? = { name ->
             reads += name
             when (name) {
                 "atlas" -> throw IOException("offline")
-                "lyra" -> withTimeout(1) { delay(2) } // the socket's call timeout
-                else -> cache.put(name, png, "d")
+                "lyra" -> withTimeout(1) { delay(2); png } // the socket's call timeout
+                else -> png
             }
         }
 
-        cache.readMissing(bots, "d", read)
-        cache.readMissing(bots, "d", read)
+        cache.readMissing(bots, "d", read = read)
+        cache.readMissing(bots, "d", read = read)
 
         assertEquals(listOf("atlas", "lyra", "vega", "atlas", "lyra"), reads)
+    }
+
+    @Test
+    fun `a picture arriving after the dashboard was left is not kept`() = runTest {
+        val cache = NotificationAvatarCache(context)
+        val bots = listOf("atlas", "vega").map { BotProfile(name = it, hasAvatar = true) }
+        val reads = mutableListOf<String>()
+        var current = true
+
+        cache.readMissing(bots, "d", isCurrent = { current }) { name ->
+            reads += name
+            current = false // the switch lands while the read is out
+            png
+        }
+
+        assertNull(cache.get("atlas", "d"))
+        assertEquals(listOf("atlas"), reads)
     }
 }
