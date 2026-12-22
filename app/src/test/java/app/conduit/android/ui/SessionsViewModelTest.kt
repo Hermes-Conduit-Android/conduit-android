@@ -189,6 +189,22 @@ class SessionsViewModelTest {
         assertEquals("conduit-chan", vm.state.value.currentProfile)
     }
 
+    @Test
+    fun `a failed listing after a profile switch does not keep the last profile's chats`() = runTest {
+        val conn = connection()
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.sessions.isNotEmpty())
+
+        conn.sessionsError = DashboardHttpException(503, "")
+        vm.switchProfile("conduit-chan")
+        advanceUntilIdle()
+
+        assertEquals("conduit-chan", vm.state.value.currentProfile)
+        assertEquals(emptyList<SessionSummary>(), vm.state.value.sessions)
+        assertNotNull(vm.state.value.error)
+    }
+
     // --- pin / unpin ---
 
     @Test

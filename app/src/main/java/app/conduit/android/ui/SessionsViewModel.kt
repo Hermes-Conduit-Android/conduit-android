@@ -674,7 +674,12 @@ class SessionsViewModel(
                 restoreSnapshot(target)
                 _state.update { it.copy(loading = false, reading = false) }
             } else {
-                if (snap == null) seedFromCache(target)
+                if (snap == null && !seedFromCache(target)) {
+                    // Nothing saved for this profile: don't leave the last one's chats up if the read fails.
+                    rows = emptyList()
+                    cronRows = emptyList()
+                    publish()
+                }
                 reloadInternal(
                     includeProfiles = _state.value.profiles.size <= 1,
                     includePulse = !pulseHomeLoaded,
