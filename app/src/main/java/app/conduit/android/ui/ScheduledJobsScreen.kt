@@ -131,6 +131,7 @@ internal class ScheduledController(
     var loaded by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    private var latestRead = 0
 
     /** The job a write is in flight for; while set, other writes are refused (iOS `cronJobActionID`). */
     var actingId by mutableStateOf<String?>(null)
@@ -144,17 +145,21 @@ internal class ScheduledController(
 
     suspend fun load() {
         val api = api ?: run { error = tr("Connect to Hermes to check."); loaded = true; return }
+        // Only the newest read may answer: a slower one can fail after a refresh has loaded.
+        val read = ++latestRead
         loading = true
         try {
-            jobs = api.jobs(profile)
+            val answer = api.jobs(profile)
+            if (read != latestRead) return
+            jobs = answer
+            loaded = true
             error = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = trf("Could not load scheduled jobs: %s", describe(e))
+            if (read == latestRead) error = trf("Could not load scheduled jobs: %s", describe(e))
         } finally {
-            loading = false
-            loaded = true
+            if (read == latestRead) loading = false
         }
     }
 
@@ -376,7 +381,7 @@ fun ScheduledJobsScreen(
                     CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
                 }
             }
-            controller.jobs.isEmpty() -> {
+            controller.loaded && controller.jobs.isEmpty() -> {
                 EmptyScheduledJobs(
                     enabled = api != null,
                     onCreate = { editor = EditorTarget.Create },

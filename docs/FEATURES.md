@@ -534,8 +534,9 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   workspace (Project Default, None / Scratch, or a custom directory) with a
   diff-only save.
 - **Scheduled Jobs (Cron).** Jobs can be created, edited, run on demand,
-  paused, and deleted. **From a blueprint** starts from one of Hermes'
-  ready-made automations (`GET /api/cron/blueprints`): each blueprint
+  paused, and deleted. The list and run history wait up to 35 seconds for
+  Hermes to answer, then offer **Try Again**. **From a blueprint** starts
+  from one of Hermes' ready-made automations (`GET /api/cron/blueprints`): each blueprint
   carries a default schedule in Hermes' own words and a short form whose
   blanks are times (`HH:MM`), choices, free text, or weekday sets; blank
   optional fields stay unset. The editor's **Advanced** card folds away
