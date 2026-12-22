@@ -206,6 +206,24 @@ class FeedSettingsUiTest {
         assertTrue(compose.onAllNodesWithText("Turn it on below", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun noTestCommandGoesToAPortAnotherProgramHas() {
+        host.feed(1, "Backups")
+        host.listener = FeedListener(enabled = true, state = "taken")
+        settings()
+        reveal("Token")
+        compose.onNodeWithText("Copy a Test Command").assertDoesNotExist()
+    }
+
+    @Test fun aFailedReadShowsOverTheFeedReadBefore() {
+        host.feed(1, "Backups")
+        settings()
+        host.before = { if (it.method == "GET") throw DashboardHttpException(502, "bad gateway") }
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.waitUntil(5_000) { store.state.value.failed.isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText(store.state.value.failed.getValue("default")).assertIsDisplayed()
+    }
+
     @Test fun onlyTheOwnerChangesTheListener() {
         host.feed(1, "Backups")
         host.before = { if (it.method == "PUT") throw DashboardHttpException(403, "answers the dashboard's owner only") }

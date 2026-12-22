@@ -140,6 +140,14 @@ internal class FeedReportViewModel(
     }
 
     suspend fun mark(row: FeedReportRow, read: Boolean): Boolean = store.mark(dashboard, row, read)
+
+    /** The report's dashboard is still the one signed in, so a new chat would be on it. */
+    suspend fun onItsDashboard(): Boolean = try {
+        store.api(dashboard)
+        true
+    } catch (_: BoundDestinationChangedException) {
+        false
+    }
 }
 
 @Composable
@@ -191,7 +199,12 @@ internal fun FeedReportScreen(
                         is FeedReportPhase.Failed -> FeedReportFailure(now, viewModel::load)
                         is FeedReportPhase.Shown -> FeedReportCard(
                             report = now.row.report,
-                            onAsk = { onAsk(now.row.profile, feedReportPrompt(now.row.report)) },
+                            onAsk = {
+                                scope.launch {
+                                    if (viewModel.onItsDashboard()) onAsk(now.row.profile, feedReportPrompt(now.row.report))
+                                    else notice = tr("This report is on another dashboard. Open that dashboard in Settings, then try again.")
+                                }
+                            },
                             onToggleRead = { mark(now.row, !now.row.report.read) },
                         )
                     }

@@ -69,6 +69,7 @@ import app.conduit.android.data.FeedReportRow
 import app.conduit.android.data.FeedReportsFilter
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedsApi
+import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.feedErrorText
 import app.conduit.android.data.formattingLocale
@@ -132,6 +133,7 @@ internal class FeedReportsViewModel(
 
     private var reading: Job? = null
     private var paging: Job? = null
+    private var syncing: Job? = null
     private var loadedAt = 0L
 
     /** Marks made while a list is being read, which may answer without them. */
@@ -153,9 +155,46 @@ internal class FeedReportsViewModel(
         // A report that arrives while the list is open joins it, unless the user has paged down.
         viewModelScope.launch {
             store.state.map { feeds ->
-                feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
-                    .mapNotNull { row -> row.feed.latestAt?.let { row.feed.id to it } }.toSet()
+                listed(feeds).mapNotNull { row -> row.feed.latestAt?.let { row.feed.id to it } }.toSet()
             }.distinctUntilChanged().drop(1).collect { if (loadedAt > 0 && !paged) reload() }
+        }
+        // Read or unread on another device changes only the count.
+        viewModelScope.launch {
+            store.state.map { feeds -> listed(feeds).map { it.key to it.feed.unread }.toSet() }
+                .distinctUntilChanged().drop(1).collect { syncReads() }
+        }
+    }
+
+    private fun listed(feeds: FeedsState) =
+        feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
+
+    /** Takes the first page's read states for the rows shown, without adding, dropping or moving any. */
+    private fun syncReads() {
+        if (loadedAt == 0L || reading?.isActive == true) return
+        syncing?.cancel()
+        syncing = viewModelScope.launch {
+            val filter = _state.value.filter
+            val since = marksMeanwhile.size
+            _state.value.loaded.map { it.profile }.distinct().forEach { profile ->
+                val page = try {
+                    store.api(dashboard).reports(profile, filter.copy(unread = false), null)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return@forEach
+                }
+                val read = page.reports.associate { FeedReportRow(profile, it).key to it.read }
+                val marks = store.marksInFlight() + marksMeanwhile.drop(since)
+                _state.update { state ->
+                    if (state.filter != filter) return@update state
+                    state.copy(
+                        loaded = state.loaded.map { row ->
+                            val now = read[row.key] ?: return@map row
+                            marks.fold(row.copy(report = row.report.copy(read = now))) { it, mark -> mark.applyTo(it) }
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -176,6 +215,7 @@ internal class FeedReportsViewModel(
     fun reload(waitMs: Long = 0): Job {
         reading?.cancel()
         paging?.cancel()
+        syncing?.cancel()
         return viewModelScope.launch {
             delay(waitMs)
             _state.update { it.copy(loading = true, moreFailed = false) }
@@ -189,7 +229,11 @@ internal class FeedReportsViewModel(
                 return@launch
             }
             _state.update { state ->
-                state.copy(loaded = state.loaded.filter { it.profile in profiles }, failed = state.failed.filterKeys { it in profiles })
+                state.copy(
+                    loaded = state.loaded.filter { it.profile in profiles },
+                    cursors = state.cursors.filterKeys { it in profiles },
+                    failed = state.failed.filterKeys { it in profiles },
+                )
             }
             profiles.map { launch { readFirstPage(it) } }.forEach { it.join() }
             _state.update { it.copy(loading = false) }

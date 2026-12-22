@@ -747,7 +747,8 @@ scheduled jobs' list.
   the rest, then muted feeds, unread first. Feeds of every profile on the
   signed-in dashboard are listed, and another profile's feeds say whose they
   are. Past eight feeds a search field finds one by name, group or profile. A
-  profile that can't be read is named with **Try Again** while the others stay.
+  profile that can't be read is named with **Try Again** while the others stay,
+  even when no feed has been read yet.
 - **Telling feeds apart:** In the mailbox and in **All unread** each feed has an
   icon and a colour (eight, so more feeds than that share some). The icon is
   suggested by the feed's name, then its folder (in English: Transactions gets a
@@ -762,13 +763,16 @@ scheduled jobs' list.
   Critical) is in the menu, and a chip shows it and takes it off while it's on.
   Search looks through the title and text of every report the host keeps, in one
   feed or in all unmuted ones. Opening a feed marks nothing; opening a report
-  marks it read once it shows. Long-press turns one read or unread. **Mark All
+  marks it read once it shows. A report read or unread on another device
+  shows so on an open list's newest page. Long-press turns one read or unread. **Mark All
   as Read** covers up to the newest report shown, so one that lands meanwhile
   stays unread, and it isn't offered while a severity or search hides reports it
   would mark.
 - **A report:** Markdown from outside Conduit. Pictures are links, only web
-  links open, and only on a tap. A body too heavy to lay out shows as text.
-  **Ask Hermes** starts a new chat on the report's own profile with the report
+  links open, and only on a tap. A body too heavy to lay out, or with a table cell too
+  long to draw whole, shows as text.
+  **Ask Hermes** starts a new chat on the report's own profile (while its
+  dashboard is still the signed-in one) with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
 - **Notifications:** Each feed's own setting decides, as the notifier's pushes
   do: **Off** and muted feeds never notify, **Badge only** (the default) only
@@ -788,7 +792,8 @@ scheduled jobs' list.
   several profiles, which one keeps it. A feed's **Settings** (long-press it, or
   its page's menu) change its name, folder, pin, mute, notifications and how
   many days its reports stay (1 to 365; fewer deletes older ones at once), give
-  its senders' address, token and a test command to copy, make a new token
+  its senders' address, token and (while the listener is listening) a test
+  command to copy, make a new token
   (replacing the old one now or in a day) and delete it with its reports. The
   token is read only to be copied and never shown or kept.
 - **The listener:** One on the Hermes host takes every feed's reports; the first

@@ -128,7 +128,7 @@ private const val CODE_PREVIEW_LINES = 120
 private const val CODE_SLICE_LINES = 120
 private const val CODE_PREVIEW_CHARS = 12_000
 private const val TABLE_PAGE_SIZE = 40
-private const val MAX_TABLE_CELL_CHARS = 2_000
+internal const val MAX_TABLE_CELL_CHARS = 2_000
 
 /** One heading level's type, already multiplied by the user's text-size scale. */
 internal data class MarkdownHeadingType(

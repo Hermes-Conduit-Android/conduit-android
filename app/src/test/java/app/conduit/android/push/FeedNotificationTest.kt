@@ -236,6 +236,22 @@ class FeedNotificationTest {
         assertEquals(listOf("Disk full"), announced.map { it.body })
     }
 
+    @Test fun `a report filed while the critical ones are read is not passed over`() = runBlocking {
+        val deploys = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        watcher().pollOnce()
+        repeat(25) { host.report(deploys, 100 + it, "Report $it", at = seconds + 1 + it) }
+        host.before = {
+            if (it.query["severity"] == "critical") {
+                host.before = {}
+                host.report(deploys, 200, "Between", at = seconds + 100)
+                host.report(deploys, 201, "Late critical", at = seconds + 101, severity = FeedSeverity.CRITICAL)
+            }
+        }
+        repeat(2) { watcher().pollOnce() }
+        assertEquals(1, announced.count { it.body == "Between" })
+        assertEquals(1, announced.count { it.body == "Late critical" })
+    }
+
     @Test fun `history filled in as read neither notifies nor hides a new report`() = runBlocking {
         val money = host.feed(1, "Transactions")
         val deploys = host.feed(2, "Deploys") { it.copy(push = FeedPush.NOTIFY) }

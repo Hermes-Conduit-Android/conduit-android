@@ -150,6 +150,30 @@ class FeedsUiTest {
         compose.onNodeWithText("First night").assertIsDisplayed()
     }
 
+    @Test fun aReportReadElsewhereShowsSoOnTheOpenList() {
+        val feed = host.feed(1, "Backups")
+        host.report(feed, 1, "First night")
+        scope.launch { store.refresh() }
+        shadowOf(Looper.getMainLooper()).idle()
+        val model = history(feed.id)
+        waitFor("First night")
+        host.reports.getValue("default").replaceAll { it.copy(read = true) }
+        scope.launch { store.refresh() }
+        compose.waitUntil(5_000) { model.state.value.rows.single().report.read }
+    }
+
+    @Test fun askHermesStaysOnTheReportsOwnDashboard() {
+        val feed = host.feed(1, "Backups")
+        val filed = host.report(feed, 1, "Nightly backup failed")
+        var asked = 0
+        report(FeedReportViewModel(store, "home", "default", feed.id, filed.id)) { _, _ -> asked += 1 }
+        waitFor("Ask Hermes")
+        dashboard = "other"
+        compose.onNodeWithText("Ask Hermes").performClick()
+        waitFor("This report is on another dashboard.")
+        assertEquals(0, asked)
+    }
+
     @Test fun openingAFeedMarksNothingAndSearchReadsReportText() {
         val feed = host.feed(1, "Transactions")
         host.report(feed, 1, "Card payment", body = "Coffee Corner 4.50")

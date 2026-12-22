@@ -74,6 +74,33 @@ class FeedsStoreTest {
         assertFalse(store.state.value.showsMailbox)
     }
 
+    @Test fun aProfileThatFailsShowsBeforeAnyFeedDoesAndOneWithoutFeedsDoesNot() = runStoreTest {
+        host.before = { if (it.profile == "work") throw DashboardHttpException(502, "bad gateway") }
+        val store = store()
+        store.refresh()
+        assertTrue(store.state.value.showsMailbox)
+        host.before = { if (it.profile == "work") throw DashboardHttpException(404, "no route") }
+        store.refresh()
+        assertFalse(store.state.value.showsMailbox)
+        assertTrue(store.state.value.isEmpty)
+    }
+
+    @Test fun markAllReadWaitsForAMarkStillOnItsWay() = runStoreTest {
+        val feed = host.feed(1, "Backups")
+        val report = host.report(feed, 1, "Failed", read = true)
+        val store = store()
+        store.refresh()
+        val held = CompletableDeferred<Unit>()
+        host.before = { if (it.path.endsWith("/reports/mark")) held.await() }
+        val unread = launch { store.mark("home", FeedReportRow("default", report), false) }
+        val all = launch { store.readAll("home", feed.id, mapOf("default" to 1.0)) }
+        assertTrue(host.calls.none { it.path.endsWith("/reports/read-all") })
+        held.complete(Unit)
+        unread.join()
+        all.join()
+        assertTrue(host.reports.getValue("default").single().read)
+    }
+
     @Test fun anAnswerFromTheDashboardLeftBehindIsDropped() = runStoreTest {
         host.feed(1, "Old dashboard's")
         hosts.getValue("other").feed(2, "New dashboard's")

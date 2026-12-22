@@ -1131,6 +1131,8 @@ class DirectHostPushWatcher(
         val feeds = requestEndpoint(FeedsApi.PATH, profile) as? RequestResult.Ok
         if (page == null || feeds == null) return PollOutcome.TransientError
         var reports = feedReports(page.body)
+        // The cursor stops at what this page covered: the critical one below may see past reports it didn't.
+        val covered = maxOf(newest, reports.maxOfOrNull { it.at } ?: newest)
         // More came than one page holds: a critical one must not be lost behind them.
         if (reports.size >= FEED_REPORTS_LIMIT && reports.last().at > cursor) {
             val critical = requestEndpoint(FEED_REPORTS_PATH, profile, unread + ("severity" to FeedSeverity.CRITICAL.wire)) as? RequestResult.Ok
@@ -1145,7 +1147,7 @@ class DirectHostPushWatcher(
             .map { it.copy(profile = profile, profileName = profileName, dashboardId = origin) }
         val dispatched = dispatchGuarded(alerts, startGeneration)
         // One that failed to post stays ahead of the cursor for the next sweep.
-        if (alerts.all { hasSeenScoped(it.id) }) saveCursor(cursorKey, maxOf(newest, reports.maxOfOrNull { it.at } ?: newest), startGeneration)
+        if (alerts.all { hasSeenScoped(it.id) }) saveCursor(cursorKey, covered, startGeneration)
         return PollOutcome.Ok(dispatched)
     }
 

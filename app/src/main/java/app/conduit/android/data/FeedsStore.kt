@@ -36,9 +36,9 @@ data class FeedsState(
     val unread: Int get() = rows.filterNot { it.feed.muted }.sumOf { it.feed.unread }
     val hasCriticalUnread: Boolean get() = rows.any { !it.feed.muted && it.feed.criticalUnread > 0 }
 
-    /** The Inbox is a mailbox once a feed exists or none could be read; until then, the scheduled runs. */
+    /** The Inbox is a mailbox once a feed exists or a profile couldn't be read; until then, the scheduled runs. */
     val showsMailbox: Boolean
-        get() = supported && (rows.isNotEmpty() || (failed.isNotEmpty() && answered.isEmpty()))
+        get() = supported && (rows.isNotEmpty() || failed.isNotEmpty())
     val isEmpty: Boolean get() = supported && rows.isEmpty() && failed.isEmpty() && answered.isNotEmpty()
 
     fun row(profile: String, feedId: String?): FeedRow? =
@@ -176,7 +176,18 @@ class FeedsStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            update(reading) { it.copy(failed = it.failed + (profile to feedErrorText(e)), answered = it.answered - profile) }
+            update(reading) { state ->
+                // A profile whose plugin has no feeds answers 404: that's none, not a failure.
+                if (e is DashboardHttpException && e.status == 404) {
+                    state.copy(
+                        rows = state.rows.filterNot { it.source.profile == profile },
+                        failed = state.failed - profile,
+                        answered = state.answered + profile,
+                    )
+                } else {
+                    state.copy(failed = state.failed + (profile to feedErrorText(e)), answered = state.answered - profile)
+                }
+            }
         }
     }
 
@@ -223,15 +234,18 @@ class FeedsStore(
 
     /** Marks read what the user saw: each profile's reports up to its own newest one shown. */
     suspend fun readAll(dashboard: String?, feed: String?, newestShown: Map<String, Double>): Boolean {
-        val marked = newestShown.map { (profile, upTo) ->
-            try {
-                api(dashboard).readAll(profile, feed, upTo)
-                _marks.emit(FeedMark.UpTo(profile, feed, upTo))
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
+        // Behind any single mark still being sent, so an older "unread" can't land after this.
+        val marked = markLock.withLock {
+            newestShown.map { (profile, upTo) ->
+                try {
+                    api(dashboard).readAll(profile, feed, upTo)
+                    _marks.emit(FeedMark.UpTo(profile, feed, upTo))
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
         refresh()
@@ -263,7 +277,7 @@ class FeedsStore(
         } catch (e: IOException) {
             if (e is DashboardHttpException && e.status in 400..499) throw e
             val now = try { list(profile).feeds } catch (_: IOException) { throw FeedUncertainException() }
-            now.firstOrNull { it.id !in before && it.name == name } ?: throw FeedUncertainException()
+            now.singleOrNull { it.id !in before && it.name == name } ?: throw FeedUncertainException()
         }
     }
 

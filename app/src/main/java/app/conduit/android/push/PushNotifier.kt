@@ -1011,8 +1011,9 @@ class PushNotifier(
             }
             try {
                 NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-            } catch (_: SecurityException) {
-                // POST_NOTIFICATIONS wasn't granted.
+            } catch (e: SecurityException) {
+                // A feed report found here stays unclaimed, so the next sweep tries it again.
+                if (type == "feed.report" && directAlert != null) throw e
             }
         }
     }

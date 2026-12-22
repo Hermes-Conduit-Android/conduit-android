@@ -181,14 +181,16 @@ internal fun FeedSettingsScreen(
         onPauseOrDispose {}
     }
     val row = feeds.row(profile, feedId).takeIf { feeds.dashboardId == dashboard }
+    // The row may be from before a read that failed: say so, or it passes for current.
+    val stale = feeds.failed[profile].takeIf { row != null }
     SettingsSubpageScaffold(
         title = row?.feed?.name ?: tr("Settings"),
         subtitle = row?.source?.label,
         onBack = onBack,
-        listState = failureListState(state.failure),
+        listState = failureListState(state.failure ?: stale),
         actions = { ConduitControlCapsule { ConduitCapsuleIconButton(Icons.Rounded.Refresh, tr("Refresh"), changes::refresh) } },
     ) {
-        state.failure?.let { item(key = "failure") { SettingsNoticeBanner(it, isError = true) } }
+        (state.failure ?: stale)?.let { item(key = "failure") { SettingsNoticeBanner(it, isError = true) } }
         if (row == null) {
             val why = feeds.failed[profile] ?: tr("This feed is gone from its host.").takeIf { profile in feeds.answered }
             if (why != null) item(key = "gone") { Note(why) }
@@ -310,11 +312,14 @@ private fun SendingSection(
                     copied = tokenTitle
                 }
             }
-            RowDivider()
-            copyRow(commandTitle, Icons.Rounded.Terminal) {
-                changes.token(row) {
-                    context.copyText(commandTitle, feedTestCommand(address, it), secret = true)
-                    copied = commandTitle
+            // It sends the token: only to a port the notifier says is its own.
+            if (listener.enabled && listener.state == "listening") {
+                RowDivider()
+                copyRow(commandTitle, Icons.Rounded.Terminal) {
+                    changes.token(row) {
+                        context.copyText(commandTitle, feedTestCommand(address, it), secret = true)
+                        copied = commandTitle
+                    }
                 }
             }
         }

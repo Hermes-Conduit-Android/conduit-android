@@ -43,6 +43,15 @@ class ReportBodyTest {
         ).forEach { assertEquals(ReportBody.Plain(it), ReportBody.of(it)) }
     }
 
+    @Test fun aTableThatCannotBeDrawnWholeStaysText() {
+        listOf(
+            // A short separator: every row would be padded to the header's sixteen thousand columns.
+            "|" + "a|".repeat(16_000) + "\n|-|\n" + "|x|\n".repeat(1_900),
+            "| a |\n|---|\n| " + "y".repeat(3_000) + " |",
+            "> | " + "h".repeat(3_000) + " |\n> |---|\n> | 1 |",
+        ).forEach { assertEquals(ReportBody.Plain(it), ReportBody.of(it)) }
+    }
+
     @Test fun oddTextNeverThrows() {
         listOf("", "\u0000", "```\nunclosed", "| a |\n|", "[](", "> ".repeat(400), "👩‍👩‍👧 الملف 备份 \uD800", "<details>").forEach { ReportBody.of(it) }
     }
