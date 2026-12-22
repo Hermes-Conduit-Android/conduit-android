@@ -1066,6 +1066,7 @@ private fun AssistantMessage(
                         downloadVideoFile = downloadVideoFile,
                         messageKey = "$widgetScope:${message.id}:prose",
                         allowMiniApps = true,
+                        allowFileCards = true,
                         miniAppProfile = agentProfileName,
                     )
                     if (collapses) {
@@ -1585,6 +1586,7 @@ private fun AssistantCardBoard(
             downloadVideoFile = downloadVideoFile,
             messageKey = widgetKey,
             allowMiniApps = true,
+            allowFileCards = true,
             miniAppProfile = miniAppProfile,
         )
         return
@@ -1667,6 +1669,7 @@ private fun ScheduledReportCard(
                     resolvePicture = resolvePicture,
                     pictureBaseUrl = pictureBaseUrl,
                     onOpenPicture = onOpenPicture,
+                    allowFileCards = true,
                 )
             } else {
                 Text(

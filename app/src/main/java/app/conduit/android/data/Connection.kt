@@ -2783,11 +2783,13 @@ class Connection(
      * (`DashboardFileDownloadLimits.maxBytes`). False when Hermes has no such
      * route, refuses the path, or the file outgrows the bound; no partial
      * file is left behind either way.
+     * The file is read as [profile] (the chat's own), or the signed-in one.
      */
     suspend fun downloadGatewayFile(
         path: String,
         destination: java.io.File,
         maxBytes: Long = MAX_GATEWAY_FILE_DOWNLOAD_BYTES,
+        profile: String? = null,
     ): Boolean {
         val trimmed = path.trim()
         if (trimmed.isEmpty()) return false
@@ -2800,7 +2802,7 @@ class Connection(
         return try {
             http.downloadFile(
                 DOWNLOAD_PATH,
-                listOf("path" to trimmed) + profileQuery(profileName()),
+                listOf("path" to trimmed) + profileQuery(profile ?: profileName()),
                 destination,
                 maxBytes,
             )

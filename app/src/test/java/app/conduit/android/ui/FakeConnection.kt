@@ -550,6 +550,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return readPictureBytes
     }
 
+    val downloadProfiles = mutableListOf<String?>()
+
+    override suspend fun downloadGatewayFile(path: String, destination: java.io.File, profile: String?): Boolean {
+        downloadProfiles += profile
+        return true
+    }
+
     override suspend fun contextBreakdown(id: String): ContextBreakdown {
         contextBreakdownCalls += id
         contextBreakdownError?.let { throw it }

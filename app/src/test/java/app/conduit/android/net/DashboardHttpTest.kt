@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -324,6 +325,33 @@ class DashboardHttpTest {
         )
 
         assertTrue(!ok)
+        assertTrue(!dest.exists())
+    }
+
+    @Test
+    fun `downloadFile past the bound without an announced length fails and leaves no file`() = runBlocking {
+        server.enqueue(MockResponse().setChunkedBody("y".repeat(10_000), 1_000))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempDirectory("clip").resolve("big.mp4").toFile()
+
+        val ok = http.downloadFile("/api/fs/download", listOf("path" to "/tmp/big.mp4"), dest, maxBytes = 1024)
+
+        assertTrue(!ok)
+        assertTrue(!dest.exists())
+    }
+
+    @Test
+    fun `a cancelled downloadFile stops and leaves no partial file`() = runBlocking {
+        server.enqueue(MockResponse().setBody("z".repeat(4_000_000)).throttleBody(300_000, 100, java.util.concurrent.TimeUnit.MILLISECONDS))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempDirectory("clip").resolve("big.mp4").toFile()
+
+        val download = launch(Dispatchers.IO) {
+            http.downloadFile("/api/fs/download", listOf("path" to "/tmp/big.mp4"), dest, maxBytes = 10_000_000)
+        }
+        withTimeout(5_000) { while (dest.length() == 0L) delay(5) }
+        download.cancelAndJoin()
+
         assertTrue(!dest.exists())
     }
 

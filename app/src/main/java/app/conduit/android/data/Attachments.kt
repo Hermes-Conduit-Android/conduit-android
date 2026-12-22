@@ -698,31 +698,17 @@ object ReplyPictures {
     /** The picture destinations in [markdown], in order. */
     fun urls(markdown: String): List<String> = pictures(markdown).map { it.first }
 
-    /** Hermes' explicit file tag on its own line: `MEDIA:/abs/path.png`. */
-    private val MEDIA_TAG = Regex("""(?m)^[ \t]*MEDIA:[ \t]*<?([^\s>]+)>?[ \t]*$""")
-
     /**
      * The pictures [markdown] names: `![alt](destination)` nodes and any
      * `MEDIA:<path>` picture tags (Hermes' own file tag), so the viewer
      * opens tagged pictures full screen like the rest.
      */
-    fun pictures(markdown: String): List<Pair<String, String>> {
-        val withoutCode = stripCode(markdown)
-        val marked = IMAGE.findAll(withoutCode).mapNotNull { match ->
-            val alt = match.groupValues[1]
+    fun pictures(markdown: String): List<Pair<String, String>> =
+        IMAGE.findAll(stripCode(GatewayMediaTags.asMarkdown(markdown, videos = false))).mapNotNull { match ->
             val destination = match.groupValues[2].removeSurrounding("<", ">").trim()
-            if (destination.isEmpty()) null else destination to alt
+            if (destination.isEmpty() || destination.startsWith("MEDIA:")) null
+            else destination to match.groupValues[1]
         }.toList()
-        val tagged = MEDIA_TAG.findAll(withoutCode).mapNotNull { match ->
-            val path = match.groupValues[1]
-            if (!AttachmentTypePolicy.imageExtension(path.substringAfterLast('.', "").lowercase())) {
-                null
-            } else {
-                path to path.substringAfterLast('/').ifEmpty { tr("Attached image") }
-            }
-        }.toList()
-        return marked + tagged
-    }
 
     /** Code fences and inline code are shown as code, never fetched. */
     private fun stripCode(markdown: String): String {
@@ -808,6 +794,9 @@ sealed interface StageResult {
 object AttachmentStaging {
     private const val DIR = "attachments"
     private const val CAMERA_DIR = "camera"
+
+    /** Files reply cards downloaded, each in its own folder. */
+    fun replyFilesDirectory(context: Context): File = File(context.cacheDir, "reply-files")
 
     fun directory(context: Context): File =
         File(context.cacheDir, DIR).apply { mkdirs() }
@@ -1291,9 +1280,9 @@ object AttachmentStaging {
     /** Staged files outlive their drafts (the bubble previews from them), so old ones go at launch. */
     fun sweepStaleFiles(context: Context, ageMs: Long = 3L * 24 * 60 * 60 * 1000) {
         val now = System.currentTimeMillis()
-        for (dir in listOf(directory(context), File(context.cacheDir, CAMERA_DIR))) {
+        for (dir in listOf(directory(context), File(context.cacheDir, CAMERA_DIR), replyFilesDirectory(context))) {
             dir.listFiles()?.forEach { file ->
-                if (now - file.lastModified() > ageMs) file.delete()
+                if (now - file.lastModified() > ageMs) file.deleteRecursively()
             }
         }
     }

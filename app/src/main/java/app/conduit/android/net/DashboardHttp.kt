@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -546,6 +547,7 @@ class DashboardHttp(
                     destination.outputStream().use { output ->
                         val chunk = ByteArray(256 * 1024)
                         while (true) {
+                            ensureActive()
                             val read = input.read(chunk)
                             if (read < 0) break
                             total += read
@@ -554,13 +556,14 @@ class DashboardHttp(
                         }
                     }
                 }
-                complete = total > 0
+                complete = total in 1..maxBytes
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 complete = false
+            } finally {
+                if (!complete) destination.delete()
             }
-            if (!complete) destination.delete()
             complete
         }
     }
