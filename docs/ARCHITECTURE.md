@@ -487,7 +487,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   Conduit takes no prompt from the page and delivers nothing back.
 - **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by
   `ui/BotScreenView.kt`'s `BotScreenWebView` inside `ui/BotScreenZoomContainer.kt` (sharp frame-resizing pinch zoom, pan, and native
-  rounded outline clipping) under an offline `shouldInterceptRequest` sandbox (`https://appassets.androidplatform.net/`). An injected
+  rounded outline clipping) under an offline `shouldInterceptRequest` sandbox (`https://appassets.androidplatform.net/`) that lets only
+  `data:` URLs load, since WebView asks for the page itself that way. An injected
   `<head>` shim defines `window.webkit.messageHandlers.screen.postMessage`, disables Android WebView's `VideoDecoder` H.264 probe so
   noVNC renders reliably via 2D canvas, and normalizes leading whitespace on `data:` Tight/JPEG image URIs via
   `HTMLImageElement.prototype.src`. `data/Connection.kt` routes live `display.*` events and `display.install.sudo` server requests
