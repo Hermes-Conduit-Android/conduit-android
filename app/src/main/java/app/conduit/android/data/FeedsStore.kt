@@ -178,7 +178,7 @@ class FeedsStore(
         } catch (e: Exception) {
             update(reading) { state ->
                 // A profile whose plugin has no feeds answers 404: that's none, not a failure.
-                if (e is DashboardHttpException && e.status == 404) {
+                if (e is FeedGoneException) {
                     state.copy(
                         rows = state.rows.filterNot { it.source.profile == profile },
                         failed = state.failed - profile,

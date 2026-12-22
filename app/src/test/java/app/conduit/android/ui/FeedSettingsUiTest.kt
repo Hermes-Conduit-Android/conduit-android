@@ -1,5 +1,7 @@
 package app.conduit.android.ui
 
+import org.robolectric.Shadows.shadowOf
+import android.os.Looper
 import android.app.Application
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -219,7 +221,7 @@ class FeedSettingsUiTest {
         settings()
         host.before = { if (it.method == "GET") throw DashboardHttpException(502, "bad gateway") }
         compose.onNodeWithContentDescription("Refresh").performClick()
-        compose.waitUntil(5_000) { store.state.value.failed.isNotEmpty() }
+        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); store.state.value.failed.isNotEmpty() }
         compose.waitForIdle()
         compose.onNodeWithText(store.state.value.failed.getValue("default")).assertIsDisplayed()
     }

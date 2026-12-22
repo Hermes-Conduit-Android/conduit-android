@@ -159,7 +159,7 @@ class FeedsUiTest {
         waitFor("First night")
         host.reports.getValue("default").replaceAll { it.copy(read = true) }
         scope.launch { store.refresh() }
-        compose.waitUntil(5_000) { model.state.value.rows.single().report.read }
+        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model.state.value.rows.single().report.read }
     }
 
     @Test fun askHermesStaysOnTheReportsOwnDashboard() {
