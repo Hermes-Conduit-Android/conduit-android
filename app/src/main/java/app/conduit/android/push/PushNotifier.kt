@@ -909,7 +909,8 @@ class PushNotifier(
             )
             val badgeCount = tracker.badgeCount(store.badgeMode)
             val showNames = detail != NotificationDetail.Generic
-            val senderIcon = if (showNames) avatarCache?.get(profile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
+            val avatarProfile = profile ?: effectiveProfile.takeIf { isConversation && roomId == null }
+            val senderIcon = if (showNames) avatarCache?.get(avatarProfile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
             val pendingIntent = context.notificationTapIntent(notificationId, tap)
             val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
             val nowMs = System.currentTimeMillis()
@@ -1190,7 +1191,16 @@ class PushNotifier(
         val prior = if (existing != null && existing.extras.getInt(EXTRA_TRACK_DETAIL, Int.MAX_VALUE) <= detail.ordinal) {
             runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(existing)?.messages.orEmpty() }.getOrDefault(emptyList())
         } else emptyList()
-        (prior + NotificationCompat.MessagingStyle.Message(text, nowMs, person)).takeLast(MAX_CONVERSATION_MESSAGES).forEach { style.addMessage(it) }
+        // Refresh this sender's carried messages so a loaded, updated, or removed portrait replaces the old snapshot.
+        val refreshed = prior.takeLast(MAX_CONVERSATION_MESSAGES - 1).map { msg ->
+            if (msg.person?.key?.equals(person.key, ignoreCase = true) != true) msg
+            else NotificationCompat.MessagingStyle.Message(msg.text, msg.timestamp, person).also { rebuilt ->
+                val mime = msg.dataMimeType
+                val uri = msg.dataUri
+                if (mime != null && uri != null) rebuilt.setData(mime, uri)
+            }
+        }
+        (refreshed + NotificationCompat.MessagingStyle.Message(text, nowMs, person)).forEach(style::addMessage)
         return style
     }
 
