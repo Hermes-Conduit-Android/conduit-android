@@ -9,6 +9,7 @@ import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
@@ -3250,6 +3251,40 @@ class ConnectionTest {
         assertEquals("login.getsling.com", resumed.pendingInputPrompts[0].site)
         assertEquals("srq-v2", resumed.pendingInputPrompts[1].requestId)
         assertEquals(app.conduit.android.proto.InputPromptKind.VaultCode, resumed.pendingInputPrompts[1].kind)
+    }
+
+    @Test
+    fun `a resume brings back an open connect card and its answers name the chat and its profile`() = runBlocking {
+        val resumeResult = """
+            {"session_id":"live-9","resumed":"stored-9","running":true,"messages":[],
+             "pending_connection":{"op_id":"op1","seq":2,"targets":[{"name":"gmail","kind":"connector","action":"connect","state":"pending"}]}}
+        """.trimIndent()
+        val listener = FakeServer(respond = autoRespond(resumeResult))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertEquals("op1", conn.resume("stored-9", "work").pendingConnection?.opId)
+        listOf(
+            ConnectionAnswer.Approve("github", mapOf("TOKEN" to "ghp_x", "HOST" to " ")),
+            ConnectionAnswer.Skip("gmail"),
+            ConnectionAnswer.Continue,
+            ConnectionAnswer.NewPage("gmail"),
+            ConnectionAnswer.PageClosed,
+        ).forEach { conn.answerConnection("op1", "live-9", it) }
+
+        val sent = listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull.orEmpty().startsWith("connect") }
+        val chat = """"owner":{"type":"session","session_id":"live-9"},"profile":"work"}"""
+        assertEquals(
+            listOf(
+                """connection.respond {"op_id":"op1","result":{"targets":[{"name":"github","status":"approved","env":{"TOKEN":"ghp_x"}}]},$chat""",
+                """connection.respond {"op_id":"op1","result":{"targets":[{"name":"gmail","status":"skipped"}]},$chat""",
+                """connection.respond {"op_id":"op1","result":{"settled_by":"continue"},$chat""",
+                """connectors.connect {"connectors":["gmail"],"reconnect":true,$chat""",
+                """connectors.operation.wake {"op_id":"op1",$chat""",
+            ),
+            sent.map { "${it["method"]!!.jsonPrimitive.content} ${it["params"]}" },
+        )
     }
 
     @Test

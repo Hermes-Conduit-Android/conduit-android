@@ -100,6 +100,12 @@ object LiveTurnProgressReducer {
                 state.copy(phase = TurnPhase.INPUT, tool = null)
             is StreamEvent.ApprovalWithdrawn, is StreamEvent.ClarifyExpired, is StreamEvent.InputPromptExpired ->
                 if (state.phase.waitsOnUser) state.copy(phase = TurnPhase.THINKING, tool = null) else state
+            // A connect card waits on the user until it settles.
+            is StreamEvent.Connection -> when {
+                !event.activity.settled -> state.copy(phase = TurnPhase.INPUT, tool = null)
+                state.phase.waitsOnUser -> state.copy(phase = TurnPhase.THINKING, tool = null)
+                else -> state
+            }
             is StreamEvent.ContextUpdated -> clampPercent(event.percent)?.let { state.copy(contextPercent = it) } ?: state
             is StreamEvent.UsageTick -> event.context?.percent?.let(::clampPercent)?.let { state.copy(contextPercent = it) } ?: state
             is StreamEvent.MessageComplete -> return finished(state, TurnPhase.DONE, nowMs)

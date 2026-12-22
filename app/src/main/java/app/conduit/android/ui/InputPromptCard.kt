@@ -214,7 +214,7 @@ fun InputPromptCard(
 }
 
 @Composable
-private fun StatusRow(icon: ImageVector, label: String, color: Color, style: TextStyle) {
+internal fun StatusRow(icon: ImageVector, label: String, color: Color, style: TextStyle) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
         Text(label, color = color, style = style)
@@ -222,7 +222,7 @@ private fun StatusRow(icon: ImageVector, label: String, color: Color, style: Tex
 }
 
 @Composable
-private fun PromptField(
+internal fun PromptField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -231,9 +231,10 @@ private fun PromptField(
     imeAction: ImeAction,
     masked: Boolean = false,
     resetKey: String = "",
+    label: String? = null,
     autofillContentType: ContentType? = null,
     modifier: Modifier = Modifier,
-    onAction: () -> Unit,
+    onAction: () -> Unit = {},
 ) {
     // Re-mask whenever the prompt changes or disables (e.g. while Submitting).
     var revealed by remember(resetKey, enabled) { mutableStateOf(false) }
@@ -243,6 +244,7 @@ private fun PromptField(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = true,
+        label = label?.let { { Text(it) } },
         placeholder = { Text(placeholder) },
         visualTransformation = if (masked && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = if (!masked) null else {

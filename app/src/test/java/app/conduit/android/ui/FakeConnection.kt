@@ -11,6 +11,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSummary
@@ -154,6 +155,8 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     val inputPromptCalls = mutableListOf<Pair<String, String>>()   // (requestId, value)
     var inputPromptError: Throwable? = null
     var inputPromptDuringCall: (suspend () -> Unit)? = null
+    val connectionAnswers = mutableListOf<Pair<String, ConnectionAnswer>>()   // (sessionId, answer)
+    var connectionAnswerDuringCall: (suspend () -> Unit)? = null
 
     // sessions / profiles
     var sessionsResult: List<SessionSummary> = emptyList()
@@ -401,6 +404,11 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         inputPromptCalls += requestId to value
         inputPromptDuringCall?.invoke()
         inputPromptError?.let { throw it }
+    }
+
+    override suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) {
+        connectionAnswers += sessionId to answer
+        connectionAnswerDuringCall?.invoke()
     }
 
     override suspend fun renameSession(sessionId: String, title: String): String {

@@ -458,7 +458,8 @@ internal fun AssistantReadyStage(
     val context = LocalContext.current; val view = LocalView.current
     val motion = LocalAssistantTriggerMotion.current; val reduce = state.reduceMotion
     val needsAttention = (state.lockScreenMode && (state.chatState.approval?.status == ApprovalStatus.Pending || state.phoneChangeBatch.isNotEmpty())) ||
-        state.chatState.clarifies.any { it.needsAnswer } || state.chatState.inputPrompts.any { it.isAnswerable }
+        state.chatState.clarifies.any { it.needsAnswer } || state.chatState.inputPrompts.any { it.isAnswerable } ||
+        state.chatState.connections.any { it.needsUser }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
         ClampedFontScale(maxFontScale = 1.35f) {

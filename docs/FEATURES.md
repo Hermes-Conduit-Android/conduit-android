@@ -607,6 +607,30 @@ renders an inline private-input card in the chat transcript matching iOS
   reopening or reconnecting to a chat, expired on `request.cancel`, and
   reachable via the chat's waiting jump button.
 
+### In-chat connect cards (apps, MCP servers, plugins and skills)
+
+When Hermes connects or installs something from a chat and waits on you, the
+chat shows a connect card, matching iOS `ConnectionCard`, with a row for each
+app, MCP server, plugin or skill.
+
+- **Connect** opens an app's sign-in page in a browser tab, and coming back to
+  Conduit tells Hermes to check the account right away. **Try Again** asks for a
+  new page when the old one failed or expired, and **Skip** leaves that app out
+  while the others go on.
+- An install or a server's setup shows the keys it asks for, what an MCP server
+  runs or contacts, and a catalog item's tier and security scan, with
+  **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and
+  **Skip**.
+- **Continue** lets Hermes carry on without what isn't connected yet. Sending a
+  message while the card is open does the same first.
+- Rows follow Hermes' progress and keep their outcome when the card is done.
+  Leaving the chat and coming back restores an open card, and the chat's waiting
+  jump button and the turn-progress notification treat it as waiting on you.
+- Typed keys live only in the card, go once with the approval, and are never
+  written to the transcript cache or logs.
+- A card that suggests apps lists them, but browsing the app directory isn't on
+  Android yet.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session

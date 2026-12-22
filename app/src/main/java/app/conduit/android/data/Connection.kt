@@ -28,6 +28,8 @@ import app.conduit.android.proto.ReplySpeeds
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyOutcome
+import app.conduit.android.proto.ConnectionActivity
+import app.conduit.android.proto.ConnectionAnswer
 import app.conduit.android.proto.InputPromptActivity
 import app.conduit.android.proto.ContextBreakdown
 import app.conduit.android.proto.ContextParse
@@ -81,7 +83,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -89,6 +94,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -125,6 +131,8 @@ data class Resumed(
     val pendingClarify: ClarifyActivity? = null,
     /** Unanswered `sudo` / `secret` / `vault.*` requests re-announced in `open_requests`. */
     val pendingInputPrompts: List<InputPromptActivity> = emptyList(),
+    /** The connect card Hermes still waits on (`pending_connection`), if any. */
+    val pendingConnection: ConnectionActivity? = null,
     /**
      * The resume snapshot's context window (`info.context_*`, else
      * `info.usage.*`), so the composer's ring is full before the first
@@ -1541,6 +1549,7 @@ class Connection(
             approval = approval,
             pendingClarify = pendingClarify,
             pendingInputPrompts = InputPromptActivity.pendingFromOpenRequests(obj["open_requests"]),
+            pendingConnection = (obj["pending_connection"] as? JsonObject)?.let(ConnectionActivity::from),
             context = context,
             promptCacheWarmUntil = promptCacheWarmUntil,
             cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
@@ -2124,6 +2133,38 @@ class Connection(
         if (!socket.respondToServerRequest(requestId, buildJsonObject { put("value", value) })) {
             throw RpcSocketClosedException("socket is not open")
         }
+    }
+
+    /** Sends a connect card's answer; the next `connection.update` shows what Hermes made of it. Never logs typed keys. */
+    suspend fun answerConnection(opId: String, sessionId: String, answer: ConnectionAnswer) {
+        fun respond(result: JsonObjectBuilder.() -> Unit) = "connection.respond" to buildJsonObject {
+            put("op_id", opId)
+            putJsonObject("result", result)
+        }
+        fun row(name: String, status: String, env: Map<String, String> = emptyMap()) = respond {
+            putJsonArray("targets") {
+                addJsonObject {
+                    put("name", name)
+                    put("status", status)
+                    if (env.isNotEmpty()) putJsonObject("env") { env.forEach { (key, value) -> put(key, value) } }
+                }
+            }
+        }
+        val (method, params) = when (answer) {
+            is ConnectionAnswer.Approve -> row(answer.name, "approved", answer.env.filterValues { it.isNotBlank() })
+            is ConnectionAnswer.Skip -> row(answer.name, "skipped")
+            ConnectionAnswer.Continue -> respond { put("settled_by", "continue") }
+            is ConnectionAnswer.NewPage -> "connectors.connect" to buildJsonObject {
+                putJsonArray("connectors") { add(answer.name) }
+                put("reconnect", true)
+            }
+            ConnectionAnswer.PageClosed -> "connectors.operation.wake" to buildJsonObject { put("op_id", opId) }
+        }
+        val owner = buildJsonObject {
+            put("type", "session")
+            put("session_id", liveIdFor(sessionId))
+        }
+        socket.call(method, JsonObject(params + ("owner" to owner)), timeoutMs = CONNECTION_ANSWER_TIMEOUT_MS)
     }
 
     /** `client.capabilities {server_requests: true}`, once per connection (iOS `HermesClient.swift:2288`). */
@@ -3876,6 +3917,9 @@ class Connection(
 
         /** How long a side socket may take to open before the main one carries the request. */
         private const val SIDE_SOCKET_OPEN_TIMEOUT_MS = 15_000L
+
+        /** Hermes asks Nous Portal before it answers (iOS `hostedAppsTimeout`). */
+        private const val CONNECTION_ANSWER_TIMEOUT_MS = 45_000L
 
         /** One chat's usage on the notifier plugin (iOS `SessionUsage.path`). */
         private const val SESSION_USAGE_PATH = "/api/plugins/conduit_push/sessions/usage"

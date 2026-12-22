@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -161,14 +162,7 @@ fun SignInScreen(
     val browserAuthorizeUrl = state.browserAuthorizeUrl
     LaunchedEffect(browserAuthorizeUrl) {
         if (browserAuthorizeUrl != null) {
-            val launched = runCatching {
-                CustomTabsIntent.Builder().build().launchUrl(signInContext, Uri.parse(browserAuthorizeUrl))
-                true
-            }.getOrDefault(false) || runCatching {
-                signInContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browserAuthorizeUrl)))
-                true
-            }.getOrDefault(false)
-            if (launched) {
+            if (openInBrowserTab(signInContext, browserAuthorizeUrl)) {
                 viewModel.onBrowserLaunched()
             } else {
                 viewModel.onBrowserLaunchFailed()
@@ -1213,3 +1207,10 @@ internal fun BiometricRow(checked: Boolean, onChange: (Boolean) -> Unit) {
         iconTint = ConduitColors.Accent,
     )
 }
+
+/** Opens [url] in a Custom Tab, else the default browser; false when neither takes it. */
+internal fun openInBrowserTab(context: Context, url: String): Boolean = runCatching {
+    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+}.recoverCatching {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}.isSuccess

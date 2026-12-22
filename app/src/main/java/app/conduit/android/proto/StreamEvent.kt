@@ -73,6 +73,9 @@ sealed interface StreamEvent {
 
     data class InputPromptExpired(override val sessionId: String, val requestId: String, val reason: String? = null) : StreamEvent
 
+    /** The connect card Hermes waits on opened, moved on or settled (`connection.request` / `connection.update`). */
+    data class Connection(override val sessionId: String, val activity: ConnectionActivity) : StreamEvent
+
     data class Busy(override val sessionId: String, val busy: Boolean) : StreamEvent
 
     /**
