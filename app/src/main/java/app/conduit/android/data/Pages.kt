@@ -28,6 +28,8 @@ data class ConduitPage(
     val updatedAtMs: Long,
     /** The newest version's number. */
     val current: Int,
+    /** How many versions the host still keeps. */
+    val versionCount: Int = 1,
 ) {
     companion object {
         fun parse(raw: JsonElement?): ConduitPage? {
@@ -40,10 +42,14 @@ data class ConduitPage(
                 description = text("description"),
                 updatedAtMs = (((obj["updated_at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) * 1000).toLong(),
                 current = (obj["current"] as? JsonPrimitive)?.intOrNull ?: return null,
+                versionCount = (obj["version_count"] as? JsonPrimitive)?.intOrNull ?: 1,
             )
         }
     }
 }
+
+/** One version of a page the host keeps. */
+data class PageVersion(val number: Int, val createdAtMs: Long, val note: String?)
 
 /** A page ready to draw: its title, one version's HTML, and what it saved. */
 class OpenPage(val title: String, val html: String, val storage: PageStorage)
@@ -66,6 +72,20 @@ class PagesApi(
         val html = http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
             ?: throw IOException(tr("Couldn't open this page"))
         return OpenPage(page.title, html.decodeToString(), PageStorage(this, id))
+    }
+
+    /** The versions the host keeps of the page, newest first. */
+    suspend fun versions(id: String): List<PageVersion> {
+        val page = http.json("GET", path(id), profileQuery())["page"] as? JsonObject
+        val versions = page?.get("versions") as? JsonArray ?: throw IOException(tr(ArtifactsApi.MALFORMED))
+        return versions.mapNotNull { raw ->
+            val entry = raw as? JsonObject ?: return@mapNotNull null
+            PageVersion(
+                number = (entry["n"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null,
+                createdAtMs = (((entry["created_at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) * 1000).toLong(),
+                note = (entry["note"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
+            )
+        }.sortedByDescending { it.number }
     }
 
     suspend fun delete(id: String) {

@@ -18,9 +18,10 @@ object MarkdownPlainText {
     private val linkOrEmphasis = Regex(
         """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)|(\*\*|__|\*|~~|`)""",
     )
+    private val drawnLine = Regex("""(?m)^[ \t]*::(?:page|preview)\{.*\}[ \t]*$""")
     private val blankRuns = Regex("\n{3,}")
 
-    /** Plain text for speech: Markdown marks and link URLs are dropped. */
+    /** Plain text for speech: Markdown marks, link URLs and the lines that draw a page are dropped. */
     fun forSpeech(text: String): String = strip(text, keepLinkUrls = false)
 
     /** Plain text for clipboard copy: Markdown marks are dropped, link URLs stay as `label (url)`. */
@@ -73,7 +74,8 @@ object MarkdownPlainText {
     }
 
     private fun stripProse(text: String, keepLinkUrls: Boolean): String {
-        var t = quote.replace(text, "")
+        var t = if (keepLinkUrls) text else drawnLine.replace(text, "")
+        t = quote.replace(t, "")
         t = heading.replace(t, "")
         t = bullet.replace(t, "")
         t = linkOrEmphasis.replace(t) { m ->

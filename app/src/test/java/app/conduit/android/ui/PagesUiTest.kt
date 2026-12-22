@@ -68,6 +68,20 @@ class PagesUiTest {
         assertTrue("DELETE /habit-1a2b3c" in requests)
     }
 
+    @Test fun `an older version opens from the page's versions`() {
+        answers["GET "] = MockResponse().setBody("""{"pages":[${meta.dropLast(1)},"version_count":2}]}""")
+        answers["GET /habit-1a2b3c"] = MockResponse()
+            .setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":1,"created_at":1},{"n":2,"created_at":2}]}}""")
+        answers["GET /habit-1a2b3c/html?v=1"] = MockResponse().setBody("<h1>Old</h1>")
+        composeRule.setContent { PagesScreen(api, onBack = {}) }
+        waitFor("Habit tracker")
+        composeRule.onNodeWithContentDescription("Versions").performClick()
+        waitFor("Version 1")
+        composeRule.onNodeWithText("Version 1", substring = true).performClick()
+        waitFor("Done")
+        assertTrue("GET /habit-1a2b3c/html?v=1" in requests)
+    }
+
     @Test fun `a host without the route says to update the plugin`() {
         composeRule.setContent { PagesScreen(api, onBack = {}) }
         waitFor("Update the Conduit plugin")

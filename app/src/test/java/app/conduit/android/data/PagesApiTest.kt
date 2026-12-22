@@ -38,7 +38,7 @@ class PagesApiTest {
             {"id":"habit-1a2b3c","title":"Habits","description":"Daily","updated_at":1797853221.8,"current":2,"version_count":2},
             {"id":"../etc","title":"Bad","current":1}]}""",
         )
-        assertEquals(listOf(ConduitPage("habit-1a2b3c", "Habits", "Daily", 1797853221800, 2)), api.list())
+        assertEquals(listOf(ConduitPage("habit-1a2b3c", "Habits", "Daily", 1797853221800, 2, versionCount = 2)), api.list())
         assertEquals("GET /api/plugins/conduit_push/pages?profile=work", next())
     }
 
@@ -53,6 +53,18 @@ class PagesApiTest {
         api.open("habit-1a2b3c", version = 1)
         next()
         assertEquals("GET /api/plugins/conduit_push/pages/habit-1a2b3c/html?v=1&profile=work", next())
+    }
+
+    @Test fun `versions come newest first, without a row that has no number`() = runBlocking {
+        answer(
+            """{"page":{"id":"habit-1a2b3c","title":"Habits","current":2,"versions":[
+            {"n":1,"created_at":1.5,"size":3,"note":null},{"n":2,"created_at":2,"note":"Added a chart"},{"size":1}]}}""",
+        )
+        assertEquals(
+            listOf(PageVersion(2, 2000, "Added a chart"), PageVersion(1, 1500, null)),
+            api.versions("habit-1a2b3c"),
+        )
+        assertEquals("GET /api/plugins/conduit_push/pages/habit-1a2b3c?profile=work", next())
     }
 
     @Test fun `a deleted page says 404`() {

@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,12 +40,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.ConduitPage
 import app.conduit.android.data.OpenPage
+import app.conduit.android.data.PageVersion
 import app.conduit.android.data.PagesApi
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
@@ -129,6 +133,7 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
     var attempt by remember(api) { mutableIntStateOf(0) }
     var open by remember(api) { mutableStateOf<OpenPage?>(null) }
     var busyId by remember(api) { mutableStateOf<String?>(null) }
+    var versions by remember(api) { mutableStateOf<Pair<String, List<PageVersion>>?>(null) }
     var deleting by remember(api) { mutableStateOf<ConduitPage?>(null) }
 
     LaunchedEffect(api, attempt) {
@@ -200,6 +205,12 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
                         busy = busyId == page.id,
                         onOpen = { run(page) { open = it.open(page.id) } },
                         onDelete = { deleting = page },
+                        versions = versions?.takeIf { it.first == page.id }?.second,
+                        onVersions = { run(page) { versions = page.id to it.versions(page.id) } },
+                        onVersion = { number ->
+                            versions = null
+                            if (number != null) run(page) { open = it.open(page.id, number) }
+                        },
                     )
                 }
             }
@@ -239,7 +250,17 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PageRow(page: ConduitPage, busy: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun PageRow(
+    page: ConduitPage,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    /** The page's versions while its menu shows them. */
+    versions: List<PageVersion>?,
+    onVersions: () -> Unit,
+    /** The version picked from the menu; null closes it. */
+    onVersion: (Int?) -> Unit,
+) {
     ConduitSettingsCard(modifier = Modifier.fillMaxWidth().padding(bottom = ConduitSpacing.SM)) {
         Row(
             modifier = Modifier
@@ -270,6 +291,35 @@ private fun PageRow(page: ConduitPage, busy: Boolean, onOpen: () -> Unit, onDele
                     style = MaterialTheme.typography.labelSmall,
                     color = ConduitColors.TextSecondary,
                 )
+            }
+            if (page.versionCount > 1) {
+                Box {
+                    IconButton(onClick = onVersions, enabled = !busy) {
+                        Icon(Icons.Rounded.History, contentDescription = tr("Versions"), tint = ConduitColors.TextSecondary)
+                    }
+                    ConduitDropdownMenu(expanded = versions != null, onDismissRequest = { onVersion(null) }) {
+                        versions.orEmpty().forEach { version ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(trf("Version %s", version.number.toString()))
+                                        Text(
+                                            text = listOfNotNull(
+                                                DateUtils.getRelativeTimeSpanString(version.createdAtMs).toString(),
+                                                version.note,
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ConduitColors.TextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                onClick = { onVersion(version.number) },
+                            )
+                        }
+                    }
+                }
             }
             IconButton(onClick = onDelete, enabled = !busy) {
                 if (busy) {

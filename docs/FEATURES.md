@@ -781,13 +781,15 @@ Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
 screen. The Pages button on the Artifacts screen lists every page of the
-profile; tap one to open it, or delete it from the host.
+profile; tap one to open its newest version, pick an older one from its
+**Versions** menu, or delete it from the host. Reading a reply aloud skips
+the line that draws a page.
 
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
 runs in the same sandbox as a `::preview` page: no network, no navigation and
-no messages to Hermes; storage is its only extra. Older versions of a page
-can't be browsed here yet. Needs a Conduit plugin with the `pages` capability.
+no messages to Hermes; storage is its only extra. Every version of a page
+shares the same saved data. Needs a Conduit plugin with the `pages` capability.
 
 ### Bots before the connection is up
 
