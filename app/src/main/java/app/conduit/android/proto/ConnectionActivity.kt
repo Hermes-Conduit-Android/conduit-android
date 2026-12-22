@@ -69,6 +69,9 @@ data class ConnectionTarget(
 ) {
     val isInstall: Boolean get() = kind == ConnectionKind.Plugin || kind == ConnectionKind.Skill
 
+    /** Approving turns a server off or removes it, so nothing gets connected. */
+    val takesAway: Boolean get() = action == "disable" || action == "remove"
+
     /** Nothing more for the user to do on this row. */
     val isResolved: Boolean get() = state == ConnectionTargetState.Connected || state == ConnectionTargetState.Skipped
 

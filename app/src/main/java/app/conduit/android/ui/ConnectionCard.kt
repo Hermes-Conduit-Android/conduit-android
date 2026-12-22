@@ -117,10 +117,11 @@ fun ConnectionCard(card: ConnectionActivity, onAnswer: (ConnectionAnswer) -> Uni
                 ConduitAccentButton(
                     tr("Continue"), { onAnswer(ConnectionAnswer.Continue) }, style = AccentButtonStyle.TONAL, enabled = card.needsUser,
                 )
-                Note(
-                    if (card.suggested != null) tr("Browsing apps isn't on Android yet. Continue, then ask Hermes to connect the ones you want.")
-                    else tr("Continue lets Hermes carry on without what isn't connected yet."),
-                )
+                when {
+                    card.suggested != null ->
+                        Note(tr("Browsing apps isn't on Android yet. Continue, then ask Hermes to connect the ones you want."))
+                    card.targets.none { it.takesAway } -> Note(tr("Continue lets Hermes carry on without what isn't connected yet."))
+                }
             }
         }
     }
@@ -202,7 +203,7 @@ private fun TargetRow(
                     label = if (field.required) trf("%s (required)", field.label) else field.label,
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 val removes = target.action == "remove"
                 Action(approveVerb(target), if (removes) AccentButtonStyle.DESTRUCTIVE else AccentButtonStyle.PRIMARY, enabled && target.hasRequired(env)) {
                     onAnswer(ConnectionAnswer.Approve(target.name, env))
@@ -238,7 +239,7 @@ private fun approveVerb(target: ConnectionTarget): String = when (target.action)
 
 internal fun stateWord(target: ConnectionTarget, live: Boolean, pageOpened: Boolean): String {
     val undone = when {
-        target.action == "disable" || target.action == "remove" -> tr("Unchanged")
+        target.takesAway -> tr("Unchanged")
         target.isInstall -> tr("Not installed")
         else -> tr("Not connected")
     }
