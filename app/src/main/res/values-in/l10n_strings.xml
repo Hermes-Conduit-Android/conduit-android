@@ -2125,7 +2125,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultracepat"</string>
     <string name="l_eafb556167bc" formatted="false">"Membacakan"</string>
     <string name="l_eb0c254ec917" formatted="false">"Host ini tidak punya sudo. Jalankan sendiri perintah instalasi di host."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Perbarui plugin Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"ws:// biasa berfungsi untuk alamat jaringan rumah dan Tailscale. Server di internet memerlukan wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Server suara Anda menjawab tanpa bertanya ke Hermes. Pastikan alamat model dan kuncinya sama dengan Pengaturan &gt; Suara &gt; Local Live, lalu mulai ulang server."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Tanggal"</string>

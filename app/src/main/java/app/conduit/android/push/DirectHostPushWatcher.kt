@@ -2,6 +2,7 @@ package app.conduit.android.push
 
 import app.conduit.android.data.Feed
 import app.conduit.android.data.FeedReport
+import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedsApi
 import app.conduit.android.data.NeedsYouWorkWait
 import app.conduit.android.data.tr
@@ -1092,19 +1093,26 @@ class DirectHostPushWatcher(
         if (cursor == null) saveCursor(cursorKey, newest, startGeneration)
         if (cursor == null || newest <= cursor) return PollOutcome.Ok(0)
 
-        val page = requestEndpoint(FEED_REPORTS_PATH, profile, listOf("limit" to "$FEED_REPORTS_LIMIT")) as? RequestResult.Ok
+        val unread = listOf("limit" to "$FEED_REPORTS_LIMIT", "unread" to "true", "unmuted" to "true")
+        val page = requestEndpoint(FEED_REPORTS_PATH, profile, unread) as? RequestResult.Ok
         val feeds = requestEndpoint(FeedsApi.PATH, profile) as? RequestResult.Ok
         if (page == null || feeds == null) return PollOutcome.TransientError
+        var reports = feedReports(page.body)
+        // More came than one page holds: a critical one must not be lost behind them.
+        if (reports.size >= FEED_REPORTS_LIMIT && reports.last().at > cursor) {
+            val critical = requestEndpoint(FEED_REPORTS_PATH, profile, unread + ("severity" to FeedSeverity.CRITICAL.wire)) as? RequestResult.Ok
+                ?: return PollOutcome.TransientError
+            reports = (reports + feedReports(critical.body)).distinctBy { it.id }
+        }
         if (origin != dashboardIdProvider()) return PollOutcome.Ok(0)
         onNewFeedReports()
 
-        val reports = feedReports(page.body)
         val profileName = readProfileName(profile)
         val alerts = feedReportAlerts(reports, feedRows(feeds.body, "feeds").mapNotNull(Feed::parse), cursor, nowMs)
             .map { it.copy(profile = profile, profileName = profileName, dashboardId = origin) }
         val dispatched = dispatchGuarded(alerts, startGeneration)
         // One that failed to post stays ahead of the cursor for the next sweep.
-        if (alerts.all { hasSeenScoped(it.id) }) saveCursor(cursorKey, reports.maxOfOrNull { it.at } ?: newest, startGeneration)
+        if (alerts.all { hasSeenScoped(it.id) }) saveCursor(cursorKey, maxOf(newest, reports.maxOfOrNull { it.at } ?: newest), startGeneration)
         return PollOutcome.Ok(dispatched)
     }
 
@@ -1357,6 +1365,9 @@ class DirectHostPushWatcher(
         private val CALL_ID_PATTERN = Regex("^[A-Za-z0-9_-]{8,64}$")
 
         fun callRingClaimKey(callId: String): String = "callring:$callId"
+
+        /** What Direct Connection and the relay both remember a notified feed report by. */
+        fun feedReportClaimKey(reportId: String): String = "feedpush:$reportId"
 
         fun parseRingRows(response: JsonObject): RingFeedPage {
             val nowSeconds = (response["now"] as? JsonPrimitive)?.doubleOrNull

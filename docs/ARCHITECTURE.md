@@ -279,7 +279,8 @@ The transport in between sees routing fields only.
   `/waiting` reads `?profile=` even on hosts advertising `dashboard-profiles`, while `/workstreams`
   uses `?conduit_profile=` on those hosts. Both omit the parameter for `default`.
   Inbox feeds are polled last, per profile, only when the plugin reports `feeds`: `GET /feeds/reports?limit=1` against a
-  persisted per-dashboard, per-profile cursor, then the newest 20 and the feeds' settings only when something new was filed.
+  persisted per-dashboard, per-profile cursor, then the newest 20 unread (and critical ones past a full page) and the feeds' settings
+  only when something new was filed. `DirectPollMemory` keeps the relay and Direct Connection from both announcing a report.
   A `feed.report` tap carries ids (`FeedReportTap`); `ui/FeedTapRouting.kt` resolves the dashboard before the report opens.
   Full sweep summaries (armed, profiles polled, last sweep time, result, and redacted error) report to `DiagLog` for Diagnostics.
 - **Encrypted chat outbox (`data/ChatOutbox.kt`, `data/OutboxDrainController.kt`, `push/OutboxDrainJobService.kt`, `push/OutboxRetryReceiver.kt`)**:

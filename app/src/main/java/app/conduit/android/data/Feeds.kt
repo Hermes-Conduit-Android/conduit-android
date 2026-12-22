@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import kotlinx.serialization.json.JsonArray
@@ -13,8 +14,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
-import java.net.URI
 
 /*
  * Inbox feeds (notifier capability `feeds`): the streams a user's own scripts and services post
@@ -127,7 +128,7 @@ data class FeedListener(
         val name = when {
             hostOnly -> "127.0.0.1"
             host == "0.0.0.0" || host == "::" ->
-                dashboardUrl?.let { runCatching { URI(it).host }.getOrNull() } ?: "127.0.0.1"
+                dashboardUrl?.toHttpUrlOrNull()?.host ?: "127.0.0.1"
             else -> host
         }.removeSurrounding("[", "]")
         return "http://${if (':' in name) "[$name]" else name}:$port$path"
@@ -154,7 +155,7 @@ data class FeedsListing(val feeds: List<Feed>, val listener: FeedListener?)
 /** A line for a terminal or script that posts one report. */
 fun feedTestCommand(address: String, token: String): String =
     "curl -H \"Authorization: Bearer $token\" -H \"Content-Type: application/json\" " +
-        "-d '{\"title\": \"Hello from my script\", \"severity\": \"info\"}' $address"
+        "-d '{\"title\": \"Hello from my script\", \"severity\": \"info\"}' '$address'"
 
 data class FeedReport(
     val id: String,
@@ -198,10 +199,7 @@ data class FeedReport(
 }
 
 /** Only the web: a sender's link never opens another app's scheme. */
-fun isWebLink(url: String): Boolean = runCatching {
-    val uri = URI(url)
-    uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
-}.getOrDefault(false)
+fun isWebLink(url: String): Boolean = url.toHttpUrlOrNull() != null
 
 /** A page of reports, newest first, and the cursor for the next. */
 data class FeedReportsPage(val reports: List<FeedReport>, val next: String?)
@@ -217,7 +215,10 @@ data class FeedReportsFilter(
 /** The host has no such feed or report, any more or ever (404, 410). */
 class FeedGoneException : IOException("gone")
 
-/** The host may or may not have made the feed: its answer was lost, and so was the look for it. */
+/** An answer this version of the app can't use. */
+class FeedUnreadableException : IOException("unreadable")
+
+/** The host may or may not have made the feed: its answer was lost, and looking didn't settle it. */
 class FeedUncertainException : IOException("uncertain")
 
 /** The notifier's `/feeds` routes. [request] is already bound to one dashboard sign-in. */
@@ -254,10 +255,10 @@ class FeedsApi(private val request: DashboardRequest) {
     }
 
     private fun rows(answer: JsonObject): List<JsonObject> =
-        (answer["feeds"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: throw IOException(tr("Update the Conduit plugin"))
+        (answer["feeds"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: throw FeedUnreadableException()
 
     private fun feed(answer: JsonObject): Feed =
-        (answer["feed"] as? JsonObject)?.let(Feed::parse) ?: throw IOException(tr("Update the Conduit plugin"))
+        (answer["feed"] as? JsonObject)?.let(Feed::parse) ?: throw FeedUnreadableException()
 
     suspend fun reports(
         profile: String,
@@ -276,7 +277,7 @@ class FeedsApi(private val request: DashboardRequest) {
                 before?.let { add("before" to it) }
             },
         )
-        val rows = answer["reports"] as? JsonArray ?: throw IOException(tr("Update the Conduit plugin"))
+        val rows = answer["reports"] as? JsonArray ?: throw FeedUnreadableException()
         return FeedReportsPage(
             reports = rows.mapNotNull { (it as? JsonObject)?.let(FeedReport::parse)?.forList() },
             next = answer.string("next"),
@@ -285,7 +286,7 @@ class FeedsApi(private val request: DashboardRequest) {
 
     suspend fun report(profile: String, id: String): FeedReport =
         (send("GET", profile, "/reports/$id")["report"] as? JsonObject)?.let(FeedReport::parse)
-            ?: throw IOException(tr("Update the Conduit plugin"))
+            ?: throw FeedUnreadableException()
 
     suspend fun mark(profile: String, id: String, read: Boolean) {
         send("POST", profile, "/reports/mark", body = buildJsonObject {
@@ -324,6 +325,8 @@ class FeedsApi(private val request: DashboardRequest) {
 fun feedErrorText(error: Throwable): String = when (error) {
     is FeedGoneException -> tr("This feed is gone from its host.")
     is FeedUncertainException -> tr("Hermes didn't answer, so the feed may exist already. Look in the Inbox before you make it again.")
+    is FeedUnreadableException -> tr("The host's answer couldn't be read. Update the Conduit plugin and try again.")
+    is BoundDestinationChangedException -> tr("These feeds are on another dashboard. Open that dashboard in Settings, then try again.")
     // The plugin's own refusals ("A profile keeps at most 50 feeds") read better than a guess from the status.
     is DashboardHttpException -> if (error.status == 409) error.detail else error.userMessage
     else -> tr(DashboardHttpException.NETWORK_MESSAGE)

@@ -2218,7 +2218,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Сверхбыстро"</string>
     <string name="l_eafb556167bc" formatted="false">"Чтение вслух"</string>
     <string name="l_eb0c254ec917" formatted="false">"На этом хосте нет sudo. Выполните команду установки на хосте сами."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Обновить плагин Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"Обычный ws:// подходит для адресов домашней сети и Tailscale. Серверу в интернете нужен wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Ваш речевой сервер ответил, не спросив Hermes. Проверьте, что адрес модели и ключ совпадают с «Настройки › Голос › Local Live», затем перезапустите его."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Дата"</string>

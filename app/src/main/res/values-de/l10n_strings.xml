@@ -2156,7 +2156,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultraschnell"</string>
     <string name="l_eafb556167bc" formatted="false">"Wird vorgelesen"</string>
     <string name="l_eb0c254ec917" formatted="false">"Dieser Host hat kein sudo. Führe den Installationsbefehl selbst auf dem Host aus."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Conduit-Plugin aktualisieren"</string>
     <string name="l_eb28210f7a63" formatted="false">"Einfaches ws:// funktioniert für Adressen im Heimnetz und in Tailscale. Ein Server im Internet braucht wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Dein Sprachserver hat geantwortet, ohne Hermes zu fragen. Prüfe, ob Modelladresse und Schlüssel mit „Einstellungen“ &gt; „Sprachmodus“ &gt; „Local Live“ übereinstimmen, und starte ihn dann neu."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Termin"</string>

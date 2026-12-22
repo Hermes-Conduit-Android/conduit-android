@@ -4,7 +4,12 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -20,6 +25,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import app.conduit.android.data.FakeFeedsHost
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedSource
@@ -27,12 +36,12 @@ import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.net.DashboardHttpException
+import java.time.Duration
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +49,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /** The Inbox feed pages over an in-memory host. */
 @RunWith(RobolectricTestRunner::class)
@@ -51,11 +59,12 @@ class FeedsUiTest {
     private val host = FakeFeedsHost()
     private val scope = MainScope()
     private var dashboard: String? = "home"
+    private var supported = true
     private val store = FeedsStore(
         scope = scope,
         dashboardId = { dashboard },
         bind = { host.takeIf { _ -> it == dashboard } },
-        isSupported = { true },
+        isSupported = { supported },
         sources = { listOf(FeedSource("default"), FeedSource("work", "Work")) },
         isForeground = { true },
     )
@@ -208,16 +217,68 @@ class FeedsUiTest {
 
     @Test fun aReportsLinksNeverReachTheAppItself() {
         val text = "[open](conduit://session/abc)"
+        val followed = mutableListOf<String>()
+        val uris = object : UriHandler {
+            override fun openUri(uri: String) { followed += uri }
+        }
         show {
-            Column {
-                ReportMarkdown("> $text\n\nafter")
-                MarkdownContent(content = "$text ")
+            CompositionLocalProvider(LocalUriHandler provides uris) {
+                Column {
+                    ReportMarkdown("> $text\n\nafter")
+                    MarkdownContent(content = "$text ")
+                }
             }
         }
         waitFor("after")
-        compose.onAllNodes(hasText("open")).onFirst().performTouchInput { down(centerLeft.copy(x = 8f)); up() }
+        fun tapped(n: Int): Boolean {
+            compose.onAllNodes(hasText("open"))[n].performTouchInput { down(centerLeft.copy(x = 1f)); up() }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            return followed.isNotEmpty() || SessionLinkBus.pending.value != null
+        }
+        assertFalse(tapped(0))
+        assertTrue("the same tap in Hermes' own words is followed", tapped(1))
+        SessionLinkBus.consume()
+    }
+
+    @Test fun aRestoredPageOverEveryFeedFillsOnceTheDashboardIsKnown() {
+        host.report(host.feed(1, "Backups"), 1, "Backup finished")
+        supported = false
+        val page = history(feed = null)
         compose.waitForIdle()
-        assertNull(SessionLinkBus.pending.value)
+        assertTrue(host.calls.isEmpty())
+        compose.mainClock.advanceTimeBy(100)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
+        waitFor("Reports couldn't load")
+        val refresh = page.reload()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
+        assertTrue("a refresh ends", refresh.isCompleted)
+        supported = true
+        store.sync()
+        waitFor("Backup finished")
+        compose.onNodeWithText("Reports couldn't load").assertDoesNotExist()
+        store.reset()
+    }
+
+    @Test fun aSecondReportTappedOpensItsOwnPage() {
+        lateinit var nav: NavHostController
+        show {
+            nav = rememberNavController()
+            NavHost(nav, ROUTE_INBOX) {
+                composable(ROUTE_INBOX) { Text("Inbox") }
+                composable(FeedRoutes.REPORT, FeedRoutes.arguments) { entry ->
+                    val kept = rememberSaveable { entry.arguments?.getString(FeedRoutes.REPORT_ID).orEmpty() }
+                    Text("Report $kept")
+                }
+            }
+        }
+        fun tap(n: Int) = compose.runOnIdle {
+            nav.openFeedTap(FeedTapOutcome.Open(FeedRoutes.report("home", "default", FakeFeedsHost.feedId(1), FakeFeedsHost.reportId(n))))
+        }
+        tap(1)
+        waitFor("Report ${FakeFeedsHost.reportId(1)}")
+        tap(2)
+        waitFor("Report ${FakeFeedsHost.reportId(2)}")
     }
 
     private object FakeState {

@@ -23,6 +23,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import android.app.NotificationManager
+import app.conduit.android.data.FeedsApi
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -127,6 +133,52 @@ class FeedNotificationTest {
         host.report(feed, 201, "Fresh", at = seconds)
         watcher().pollOnce()
         assertEquals(listOf("Fresh"), announced.map { it.body })
+    }
+
+    @Test fun `a critical report behind a burst still notifies`() = runBlocking {
+        val burst = host.feed(1, "Deploys")
+        val checks = host.feed(2, "Checks")
+        watcher().pollOnce()
+        host.report(checks, 1, "Disk full", severity = FeedSeverity.CRITICAL, at = seconds + 1)
+        repeat(40) { host.report(burst, 100 + it, "Report $it", at = seconds + 2 + it) }
+        repeat(2) { watcher().pollOnce() }
+        assertEquals(listOf("Disk full"), announced.map { it.body })
+    }
+
+    @Test fun `history filled in as read neither notifies nor hides a new report`() = runBlocking {
+        val money = host.feed(1, "Transactions")
+        val deploys = host.feed(2, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        host.report(deploys, 1, "Before", at = seconds - 7_200, read = true)
+        watcher().pollOnce()
+        host.report(deploys, 2, "Deployed", at = seconds)
+        repeat(300) { host.report(money, 100 + it, "Purchase $it", at = seconds + 1 - it * 600, read = true) }
+        repeat(2) { watcher().pollOnce() }
+        assertEquals(listOf("Deployed"), announced.map { it.body })
+        assertEquals(0, FeedsApi(host).list("default").feeds.first { it.name == "Transactions" }.unread)
+    }
+
+    @Test fun `the relay and Direct Connection announce a report once between them`() {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val notifier = PushNotifier(RuntimeEnvironment.getApplication(), store, MemorySeenStore())
+        fun direct(n: Int) = DirectAlert(
+            id = "feedreport:$n", type = "feed.report", profile = "work", sessionId = null, title = "Backups", body = "Report $n",
+            feed = routing(report = reportId(n)).getValue("feed").jsonObject,
+        )
+        fun relay(n: Int) = buildJsonObject {
+            putJsonObject("aps") { putJsonObject("alert") { put("title", "Backups"); put("body", "Report $n") } }
+            put("conduit", JsonObject(routing(report = reportId(n)) + ("level" to JsonPrimitive("time-sensitive"))))
+        }
+        notifier.postDirectNotification(direct(1))
+        assertEquals(1, manager.activeNotifications.size)
+        manager.cancelAll()
+        notifier.handle(relay(1), "relay-1")
+        assertEquals(0, manager.activeNotifications.size)
+        notifier.handle(relay(2), "relay-2")
+        assertEquals(listOf("approvals"), manager.activeNotifications.map { it.notification.channelId })
+        manager.cancelAll()
+        notifier.postDirectNotification(direct(2))
+        assertEquals(0, manager.activeNotifications.size)
     }
 
     @Test fun `an answer without reports is not taken for an empty Inbox`() = runBlocking {

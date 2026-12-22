@@ -2125,7 +2125,6 @@
     <string name="l_ead19fb822ee" formatted="false">"초고속"</string>
     <string name="l_eafb556167bc" formatted="false">"소리 내어 읽는 중"</string>
     <string name="l_eb0c254ec917" formatted="false">"이 호스트에는 sudo가 없습니다. 호스트에서 설치 명령을 직접 실행하세요."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Conduit 플러그인 업데이트"</string>
     <string name="l_eb28210f7a63" formatted="false">"일반 ws://는 홈 네트워크와 Tailscale 주소에서 사용할 수 있어요. 인터넷에 있는 서버는 wss://가 필요해요."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"음성 서버가 Hermes에 묻지 않고 답했어요. 모델 주소와 키가 ‘설정’ &gt; ‘음성’ &gt; ‘Local Live’와 같은지 확인한 뒤 서버를 다시 시작하세요."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"날짜"</string>

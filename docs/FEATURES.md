@@ -740,9 +740,12 @@ scheduled jobs' list.
   for a critical report, **Notify** for every report, **Time-sensitive** on the
   Approvals channel. A tap opens the report itself on the dashboard and profile
   that sent it, switching saved dashboards when needed and waiting for a call to
-  end. Direct Connection finds new reports in its full sweeps (every 5 minutes
-  in the background) and looks at the newest 20 in each profile, up to a day
-  old; the rest wait unread in the Inbox.
+  end. Direct Connection finds new reports in its full sweeps: about every 20
+  seconds, or every 5 minutes in the background while the chat connection stays
+  open, and longer on metered data or battery saver. A sweep takes each
+  profile's newest 20 unread reports, and its newest 20 critical ones when more
+  came, up to a day old; the rest wait in the Inbox. A report that a relay push
+  already announced isn't announced again.
 - **Managing feeds:** **New Feed** takes a name, how it notifies and, with
   several profiles, which one keeps it. A feed's **Settings** (long-press it, or
   its page's menu) change its name, folder, pin, mute, notifications and how

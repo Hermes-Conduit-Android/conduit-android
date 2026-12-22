@@ -2860,7 +2860,6 @@
     <string name="l_ead19fb822ee" formatted="false">"超快"</string>
     <string name="l_eafb556167bc" formatted="false">"正在朗讀"</string>
     <string name="l_eb0c254ec917" formatted="false">"此主機沒有 sudo。請自行在主機上執行安裝指令。"</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"更新 Conduit 外掛程式"</string>
     <string name="l_eb28210f7a63" formatted="false">"家用網路和 Tailscale 位址可以直接使用 ws://。網際網路上的伺服器需要 wss://。"</string>
     <string name="l_eb56239e9449" formatted="false">"取消釘選訊息"</string>
     <string name="l_eb5c5fd780b9" formatted="false">"你的語音伺服器沒有詢問 Hermes 就作答了。請確認它的模型位址和密鑰與「設定」&gt;「語音」&gt;「Local Live」一致，然後重新啟動它。"</string>

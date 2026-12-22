@@ -2953,7 +2953,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultrafast"</string>
     <string name="l_eafb556167bc" formatted="false">"Reading aloud"</string>
     <string name="l_eb0c254ec917" formatted="false">"This host has no sudo. Run the install command on the host yourself."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Update the Conduit plugin"</string>
     <string name="l_eb28210f7a63" formatted="false">"Plain ws:// works for home network and Tailscale addresses. A server on the internet needs wss://."</string>
     <string name="l_eb56239e9449" formatted="false">"Unpin message"</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Your speech server answered without asking Hermes. Check that its model address and key match Settings &gt; Voice &gt; Local Live, then restart it."</string>

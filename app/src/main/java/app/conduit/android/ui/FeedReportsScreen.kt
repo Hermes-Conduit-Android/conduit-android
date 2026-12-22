@@ -63,6 +63,7 @@ import app.conduit.android.data.feedErrorText
 import app.conduit.android.data.formattingLocale
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
@@ -80,6 +81,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 
@@ -128,6 +130,11 @@ internal class FeedReportsViewModel(
             }
         }
         reload()
+        // Android may restore this page before the app knows the dashboard's plugin.
+        if (profile == null) viewModelScope.launch {
+            store.state.first { it.sources.isNotEmpty() }
+            if (reading?.isActive != true) reload()
+        }
     }
 
     fun filter(filter: FeedReportsFilter) {
@@ -152,9 +159,15 @@ internal class FeedReportsViewModel(
             marksMeanwhile = store.marksInFlight()
             val profiles = profile?.let(::listOf) ?: run {
                 if (store.state.value.answered.isEmpty()) store.refresh()
-                store.state.first { it.sources.isNotEmpty() || !it.supported }.sources.map { it.profile }
+                withTimeoutOrNull(PROFILES_MS) { store.state.first { it.sources.isNotEmpty() } }?.sources?.map { it.profile }
             }
-            _state.update { state -> state.copy(loaded = state.loaded.filter { it.profile in profiles }) }
+            if (profiles == null) {
+                _state.update { it.copy(loading = false, failed = mapOf("" to tr(DashboardHttpException.NETWORK_MESSAGE))) }
+                return@launch
+            }
+            _state.update { state ->
+                state.copy(loaded = state.loaded.filter { it.profile in profiles }, failed = state.failed.filterKeys { it in profiles })
+            }
             profiles.map { launch { readFirstPage(it) } }.forEach { it.join() }
             _state.update { it.copy(loading = false) }
             loadedAt = System.currentTimeMillis()
@@ -220,6 +233,7 @@ internal class FeedReportsViewModel(
 
     private companion object {
         const val TYPING_MS = 350L
+        const val PROFILES_MS = 10_000L
         const val STALE_MS = 30_000L
     }
 }

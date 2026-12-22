@@ -88,6 +88,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -97,7 +98,12 @@ import java.util.Date
 
 /** One change at a time on a feed page, and why the last one failed. The feeds themselves are the store's. */
 internal class FeedChangesViewModel(private val store: FeedsStore, private val dashboard: String?) : ViewModel() {
-    data class State(val busy: Boolean = false, val failure: String? = null)
+    data class State(
+        val busy: Boolean = false,
+        val failure: String? = null,
+        /** The feed just made, with its profile. Kept here so a rotation meanwhile still leads to it. */
+        val created: Pair<String, Feed>? = null,
+    )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -118,8 +124,8 @@ internal class FeedChangesViewModel(private val store: FeedsStore, private val d
 
     fun <T> change(onDone: (T) -> Unit = {}, work: suspend FeedsApi.() -> T) = run(onDone = onDone) { store.change(dashboard, work) }
 
-    fun create(profile: String, name: String, push: FeedPush, onDone: (Feed) -> Unit) =
-        run(onDone = onDone) { store.create(dashboard, profile, name, push) }
+    fun create(profile: String, name: String, push: FeedPush) =
+        run(onDone = { feed: Feed -> _state.update { it.copy(created = profile to feed) } }) { store.create(dashboard, profile, name, push) }
 
     fun saveListener(profile: String, changes: JsonObject) = run<Unit>(
         why = { if (it is DashboardHttpException && it.status == 403) tr(LISTENER_OWNER) else feedErrorText(it) },
@@ -403,6 +409,7 @@ internal fun FeedCreateScreen(
 ) {
     val feeds by store.state.collectAsStateWithLifecycle()
     val state by changes.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.created) { state.created?.let { (profile, feed) -> onCreated(profile, feed) } }
     var name by rememberSaveable { mutableStateOf("") }
     var push by rememberSaveable { mutableStateOf(FeedPush.BADGE) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -453,7 +460,7 @@ internal fun FeedCreateScreen(
                 enabled = !state.busy && name.isNotBlank() && profile != null,
                 modifier = Modifier.fillMaxWidth(),
                 style = AccentButtonStyle.PRIMARY,
-                onClick = { profile?.let { changes.create(it, name.trim(), push) { feed -> onCreated(it, feed) } } },
+                onClick = { profile?.let { changes.create(it, name.trim(), push) } },
             )
         }
     }

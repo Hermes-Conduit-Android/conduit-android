@@ -250,7 +250,7 @@ private fun RefreshErrorBanner(error: String?) {
 }
 
 @Composable
-internal fun InboxCenteredMessage(
+private fun InboxCenteredMessage(
     icon: ImageVector,
     message: String,
     actionLabel: String? = null,

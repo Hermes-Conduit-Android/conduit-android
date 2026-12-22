@@ -2187,7 +2187,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultraveloce"</string>
     <string name="l_eafb556167bc" formatted="false">"Lettura ad alta voce"</string>
     <string name="l_eb0c254ec917" formatted="false">"Questo host non ha sudo. Esegui tu il comando di installazione sull’host."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Aggiorna il plugin Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"Un semplice ws:// funziona per gli indirizzi della rete di casa e di Tailscale. Un server su Internet richiede wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Il tuo server vocale ha risposto senza chiedere a Hermes. Verifica che indirizzo del modello e chiave corrispondano a Impostazioni &gt; Voce &gt; Local Live, poi riavvialo."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Data"</string>

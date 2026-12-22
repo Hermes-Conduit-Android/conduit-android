@@ -2218,7 +2218,6 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultraszybki"</string>
     <string name="l_eafb556167bc" formatted="false">"Czytanie na głos"</string>
     <string name="l_eb0c254ec917" formatted="false">"Ten host nie ma sudo. Uruchom polecenie instalacji na hoście samodzielnie."</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Zaktualizuj wtyczkę Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"Zwykłe ws:// działa dla adresów w sieci domowej i Tailscale. Serwer w internecie wymaga wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Twój serwer mowy odpowiedział bez pytania Hermesa. Sprawdź, czy adres modelu i klucz zgadzają się z sekcją Ustawienia &gt; Głos &gt; Local Live, a potem uruchom go ponownie."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Data"</string>

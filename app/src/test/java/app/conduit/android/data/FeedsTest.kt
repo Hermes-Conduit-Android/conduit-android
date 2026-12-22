@@ -47,7 +47,7 @@ class FeedsTest {
     }
 
     @Test fun onlyWebLinksSurvive() {
-        listOf("https://example.com/run?id=1", "HTTP://example.com").forEach { assertTrue(it, isWebLink(it)) }
+        listOf("https://example.com/run?id=1", "HTTP://example.com", "http://my_nas:8080/a|b").forEach { assertTrue(it, isWebLink(it)) }
         listOf("javascript:alert(1)", "file:///etc/hosts", "conduit://session/1", "intent://x#Intent;end", "https://", "//example.com", "exa mple", "")
             .forEach { assertFalse(it, isWebLink(it)) }
         val report = FeedReport.parse(
@@ -113,10 +113,11 @@ class FeedsTest {
     }
 
     @Test fun aSenderAddressNamesAHostItCanReach() {
-        val path = "/default/${feedId(1)}"
+        val path = "/p/default/feeds/${feedId(1)}"
         fun address(host: String, dashboard: String?) = FeedListener(host = host, port = 8651).address(path, dashboard)
         assertEquals("http://127.0.0.1:8651$path", address("127.0.0.1", "https://hermes.example"))
         assertEquals("http://hermes.example:8651$path", address("0.0.0.0", "https://hermes.example:9119/base"))
+        assertEquals("http://my_nas:8651$path", address("0.0.0.0", "http://my_nas:9119"))
         assertEquals("http://[fd00::5]:8651$path", address("0.0.0.0", "http://[fd00::5]:9119"))
         assertEquals("http://[fd00::7]:8651$path", address("fd00::7", null))
         assertEquals("http://192.0.2.4:8651$path", address("192.0.2.4", "https://hermes.example"))

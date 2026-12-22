@@ -241,10 +241,7 @@ fun AppNav(
             when (outcome) {
                 FeedTapOutcome.AwaitingUnlock -> return@LaunchedEffect
                 is FeedTapOutcome.CannotOpen -> Toast.makeText(app, outcome.message, Toast.LENGTH_LONG).show()
-                is FeedTapOutcome.Open -> {
-                    if (outcome.switched) nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
-                    nav.navigate(outcome.route) { launchSingleTop = true }
-                }
+                is FeedTapOutcome.Open -> nav.openFeedTap(outcome)
             }
             PushTapBus.consume()
             return@LaunchedEffect
@@ -1969,7 +1966,7 @@ private const val ARG_NAME = "name"
 private const val ARG_ROOM = "room"
 
 private const val ROUTE_SIGNIN = "signin"
-private const val ROUTE_SESSIONS = "sessions"
+internal const val ROUTE_SESSIONS = "sessions"
 private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
 internal const val ROUTE_INBOX = "inbox"

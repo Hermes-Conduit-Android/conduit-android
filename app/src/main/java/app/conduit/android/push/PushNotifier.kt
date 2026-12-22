@@ -457,6 +457,12 @@ class PushNotifier(
         return callId.isEmpty() || pollMemory.claim(DirectHostPushWatcher.callRingClaimKey(callId))
     }
 
+    private fun feedReportKey(routing: JsonObject?): String? =
+        (routing?.get("feed") as? JsonObject)?.string("report")?.let(DirectHostPushWatcher::feedReportClaimKey)
+
+    /** False once Direct Connection has notified the same feed report. */
+    private fun claimFeedReport(routing: JsonObject?): Boolean = feedReportKey(routing)?.let(pollMemory::claim) ?: true
+
     /** One `data` push from FCM or UnifiedPush: `payload` is the APNs-shaped JSON, beside the relay's routing fields. */
     fun handle(payload: JsonObject, collapseId: String?) {
         val storedPrefs = store.notificationPreferences
@@ -483,6 +489,7 @@ class PushNotifier(
                 val alert = alert(payload)
                 val routingPayload = NotificationE2E.plaintextRouting(payload)
                 val routing = routingPayload.takeIf { it.isNotEmpty() }
+                if (!claimFeedReport(routing)) return
                 deliver(
                     type = type,
                     title = alert.first,
@@ -499,6 +506,7 @@ class PushNotifier(
                     ),
                     payload = payload,
                     senderName = resolveSenderName(routingPayload.string("profile"), routingPayload.string("profile_name")),
+                    level = level,
                     place = routingPayload.string("place"),
                     detail = detailFor(preferences),
                 )
@@ -550,6 +558,7 @@ class PushNotifier(
                     names.subtitle?.let { subtitle = it }
                 }
                 val routing = evaluation.routingPayload()
+                if (!claimFeedReport(routing)) return
                 if (evaluation.type == "phone.changes") {
                     onPhoneChangesPush()
                 }
@@ -630,6 +639,9 @@ class PushNotifier(
             alert.command?.let { put("command", it) }
             alert.body?.let { put("summary", it) }
         }
+        // Claimed only once shown: a report that failed to post is tried again on the next sweep.
+        val feedReport = feedReportKey(routing)
+        if (feedReport != null && pollMemory.hasSeen(feedReport)) return
         if (alert.type == "phone.changes") {
             onPhoneChangesPush()
         }
@@ -683,6 +695,7 @@ class PushNotifier(
             place = alert.place,
             detail = detail,
         )
+        feedReport?.let(pollMemory::claim)
     }
 
     /** Posts a silent retry notification when Pulse "Quiet for today" failed offline. */

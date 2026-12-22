@@ -64,10 +64,10 @@ class FakeFeedsHost : DashboardRequest {
                 val made = feed(100 + owned.size, body!!.text("name"), profile) { it.copy(push = FeedPush.of(body.text("push"))) }
                 listener = listener.copy(enabled = true, state = "listening")
                 afterWrite()
-                buildJsonObject { put("feed", json(made, mine)) }
+                buildJsonObject { put("feed", json(made, mine, profile)) }
             } else {
                 buildJsonObject {
-                    putJsonArray("feeds") { owned.forEach { add(json(it, mine)) } }
+                    putJsonArray("feeds") { owned.forEach { add(json(it, mine, profile)) } }
                     put("listener", json(listener))
                 }
             }
@@ -121,7 +121,7 @@ class FakeFeedsHost : DashboardRequest {
             )
         }
         afterWrite()
-        return if (call.method == "DELETE") JsonObject(emptyMap()) else buildJsonObject { put("feed", json(owned[at], mine)) }
+        return if (call.method == "DELETE") JsonObject(emptyMap()) else buildJsonObject { put("feed", json(owned[at], mine, call.profile)) }
     }
 
     private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
@@ -155,7 +155,7 @@ class FakeFeedsHost : DashboardRequest {
         }
     }
 
-    private fun json(feed: Feed, all: List<FeedReport>): JsonObject = buildJsonObject {
+    private fun json(feed: Feed, all: List<FeedReport>, profile: String): JsonObject = buildJsonObject {
         val mine = all.filter { it.feedId == feed.id }
         put("id", feed.id)
         put("name", feed.name)
@@ -165,7 +165,7 @@ class FakeFeedsHost : DashboardRequest {
         put("push", feed.push.wire)
         put("token", token)
         put("keep_days", feed.keepDays)
-        put("path", "/default/${feed.id}")
+        put("path", "/p/$profile/feeds/${feed.id}")
         put("unread", mine.count { !it.read })
         put("critical_unread", mine.count { !it.read && it.severity == FeedSeverity.CRITICAL })
         mine.maxByOrNull { it.at }?.let { putJsonObject("latest") { put("title", it.title); put("at", it.at) } }

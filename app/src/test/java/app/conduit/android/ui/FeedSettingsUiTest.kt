@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
@@ -28,6 +29,7 @@ import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsApi
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.net.DashboardHttpException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -243,6 +245,37 @@ class FeedSettingsUiTest {
         compose.onNodeWithText("the feed may exist already", substring = true).assertIsDisplayed()
         assertEquals(1, changes("POST").size)
         assertTrue(made.isEmpty())
+    }
+
+    @Test fun aFeedMadeUnderAnotherNameIsNotTakenForLost() {
+        create()
+        host.before = {
+            if (it.method == "POST") {
+                host.feed(9, "Deploys (2)")
+                throw IOException("timeout")
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("Deploys")
+        tap("Create")
+        compose.onNodeWithText("the feed may exist already", substring = true).assertIsDisplayed()
+        assertTrue(made.isEmpty())
+    }
+
+    @Test fun aFeedMadeWhileThePageWasRotatedStillOpens() {
+        val answer = CompletableDeferred<Unit>()
+        host.before = { if (it.method == "POST") answer.await() }
+        val page = StateRestorationTester(compose)
+        page.setContent {
+            MaterialTheme { FeedCreateScreen(store, changes, { profile, feed -> made += "$profile ${feed.name} ${feed.push}" }, {}) }
+        }
+        scope.launch { store.refresh() }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("Deploys")
+        tap("Create")
+        page.emulateSavedInstanceStateRestore()
+        answer.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(listOf("default Deploys BADGE"), made)
     }
 
     @Test fun theHostsOwnReasonShowsWhenItRefuses() {

@@ -224,6 +224,7 @@ class ConduitApp : Application() {
 
     /** App-scoped store for Hermes scheduled-job Inbox (`inbox.list` / `inbox.read`). */
     lateinit var hermesInboxStore: HermesInboxStore
+        private set
 
     /** App-scoped store for the Inbox feeds the notifier plugin keeps, over every profile. */
     lateinit var feedsStore: FeedsStore

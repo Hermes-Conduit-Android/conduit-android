@@ -2125,7 +2125,6 @@
     <string name="l_ead19fb822ee" formatted="false">"超高速"</string>
     <string name="l_eafb556167bc" formatted="false">"読み上げ中"</string>
     <string name="l_eb0c254ec917" formatted="false">"このホストにはsudoがありません。ホストで自分でインストールコマンドを実行してください。"</string>
-    <string name="l_eb20ab3bfc04" formatted="false">"Conduitプラグインをアップデート"</string>
     <string name="l_eb28210f7a63" formatted="false">"暗号化なしの ws:// はホームネットワークと Tailscale のアドレスで使えます。インターネット上のサーバーには wss:// が必要です。"</string>
     <string name="l_eb5c5fd780b9" formatted="false">"音声サーバーが Hermes に問い合わせずに応答しました。モデルアドレスとキーが「設定」&gt;「音声」&gt;「Local Live」と一致しているか確認してから、サーバーを再起動してください。"</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"日付"</string>

@@ -10,9 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
 import androidx.navigation.compose.composable
-import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.feedErrorText
@@ -21,6 +19,12 @@ import app.conduit.android.launch.ShareDraft
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.net.SocketState
 import kotlinx.coroutines.launch
+
+/** A report always gets a page of its own: a second one tapped must not land on the first one's. */
+internal fun NavHostController.openFeedTap(tap: FeedTapOutcome.Open) {
+    if (tap.switched) navigate(ROUTE_SESSIONS) { popUpTo(0) }
+    navigate(tap.route) { launchSingleTop = tap.route == ROUTE_INBOX }
+}
 
 /** The Inbox feed pages behind the mailbox: the scheduled runs, a feed's reports and one report. */
 internal fun NavGraphBuilder.feedDestinations(app: ConduitApp, nav: NavHostController) {

@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -344,13 +345,12 @@ internal fun FeedPageNote(title: String, detail: String? = null, action: String?
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MailboxRow(title: String, icon: ImageVector, count: Int, critical: Boolean, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onOpen)
+            .clickable(onClick = onOpen)
             .heightIn(min = 60.dp)
             .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

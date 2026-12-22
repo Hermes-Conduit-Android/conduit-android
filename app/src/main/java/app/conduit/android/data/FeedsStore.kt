@@ -257,7 +257,7 @@ class FeedsStore(
 
     /**
      * Makes a feed once. Names aren't unique, so when the answer is lost this looks for a feed that
-     * wasn't there before instead of asking again.
+     * wasn't there before instead of asking again. One it can't tell is left to the user.
      */
     suspend fun create(dashboard: String?, profile: String, name: String, push: FeedPush): Result<Feed> = change(dashboard) {
         val before = list(profile).feeds.map { it.id }.toSet()
@@ -266,7 +266,7 @@ class FeedsStore(
         } catch (e: IOException) {
             if (e is DashboardHttpException && e.status in 400..499) throw e
             val now = try { list(profile).feeds } catch (_: IOException) { throw FeedUncertainException() }
-            now.firstOrNull { it.id !in before && it.name == name } ?: throw e
+            now.firstOrNull { it.id !in before && it.name == name } ?: throw FeedUncertainException()
         }
     }
 
