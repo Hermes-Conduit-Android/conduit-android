@@ -195,6 +195,19 @@ class ReplyAudioTest {
     }
 
     @Test
+    fun anotherClipCancelsADownloadStillRunning() {
+        gate = CompletableDeferred()
+        show("/a.mp3", "/b.mp3")
+        composeRule.onAllNodesWithContentDescription("Play")[0].performClick()
+        composeRule.waitForIdle()
+        tap("Play")
+        assertEquals(2, downloads)
+        assertEquals(1, copies())
+        onMain { gate.complete(true) }
+        assertTrue(players.single().playWhenReady)
+    }
+
+    @Test
     fun aFailedDownloadSaysSoAndPlayTriesAgain() {
         gate = CompletableDeferred(false)
         show("/a.mp3")

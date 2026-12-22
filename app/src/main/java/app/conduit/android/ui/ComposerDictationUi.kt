@@ -153,7 +153,7 @@ fun rememberComposerDictation(
             service.destroy()
         }
     }
-    if (service.isStarting || service.isCapturing) {
+    if (service.holdsMicrophone) {
         DisposableEffect(Unit) {
             InlineAudio.dictating = true
             onDispose { InlineAudio.dictating = false }

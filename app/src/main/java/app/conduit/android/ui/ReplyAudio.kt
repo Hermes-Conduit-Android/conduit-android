@@ -71,7 +71,8 @@ internal object InlineAudio {
         private set
 
     fun claim(clip: AudioClip) {
-        pause()
+        // A replaced clip that is still downloading would finish for nothing.
+        current?.let { if (it.loading != null) it.release() else pause(it) }
         // Before the claim: stopping Read Aloud pauses the current clip.
         stopReading()
         current = clip

@@ -199,7 +199,13 @@ fun InlineVideoPlayer(
             }
     }
     DisposableEffect(player) {
+        // A clip still downloading holds no audio focus yet, and would cut in once loaded.
+        if (player != null) InlineAudio.pause()
         player?.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) InlineAudio.pause()
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
             }

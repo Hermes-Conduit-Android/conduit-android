@@ -883,16 +883,16 @@ WebView instead, using only bundled assets:
   opens in another app, and Android itself confirms an APK install. A long
   press offers **Open** and **Save to Files**. An audio file (MP3, M4A, WAV,
   AAC, OGG, Opus, FLAC) plays in its card instead: **Play**, or a tap on the
-  card, downloads and plays it, and another tap pauses it. Once it is loaded
-  a slider shows and moves the position (not for a file that doesn't state
-  its length). Opening it in another app is in the long-press menu. A type
-  the phone can't play, such as AIFF or CAF, says so, and a tap then shows
-  that menu. One clip plays at a time;
-  a video, a call, Read Aloud, dictation, a voice conversation, or leaving
-  the app pauses it, and it waits for you to press Play again. Play is off
-  while you dictate. Scrolling the card away or rotating the phone stops the
-  clip and deletes its copy. Leaving the chat cancels the download. Cards appear in chats, the
-  Work side pane, and scheduled reports; group rooms and the assistant sheet
+  card, downloads and plays it, and another tap pauses it, or cancels the
+  download if it is still loading. Once it is loaded a slider shows and
+  moves the position (not for a file that doesn't state its length). Opening
+  it in another app is in the long-press menu. A type the phone can't play,
+  such as AIFF or CAF, says so, and a tap then shows that menu. One clip
+  plays at a time; a video, a call, Read Aloud, dictation, a voice
+  conversation, or leaving the app pauses it, and it waits for you to press
+  Play again. Play is off while you dictate. Scrolling its message off the
+  screen or rotating the phone stops the clip and deletes its copy. Leaving
+  the chat cancels the download. Cards appear in chats, the Work side pane, and scheduled reports; group rooms and the assistant sheet
   still show the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
