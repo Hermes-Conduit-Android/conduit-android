@@ -354,7 +354,8 @@ class RpcSocket(
         // `scopeParams`); otherwise the socket's own profile scopes, when
         // it isn't the default (which needs no naming).
         val owner = if (!base.containsKey(PROFILE_KEY)) {
-            (base["session_id"] as? JsonPrimitive)?.contentOrNull
+            // A connect card's answer names its chat in `owner`.
+            ((base["session_id"] ?: (base["owner"] as? JsonObject)?.get("session_id")) as? JsonPrimitive)?.contentOrNull
                 ?.let { sessionProfileLookup?.invoke(it) }
         } else {
             null

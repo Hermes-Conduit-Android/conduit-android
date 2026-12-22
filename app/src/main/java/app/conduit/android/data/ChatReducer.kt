@@ -7,6 +7,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.ClarifyStatus
+import app.conduit.android.proto.ConnectionActivity
 import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.InputPromptActivity
 import app.conduit.android.proto.InputPromptStatus
@@ -70,6 +71,10 @@ data class ChatState(
     val inputPrompts: List<InputPromptActivity>
         get() = messages.mapNotNull { it.inputPrompt }
 
+    /** Live-only connect cards in this chat, in transcript order. */
+    val connections: List<ConnectionActivity>
+        get() = messages.mapNotNull { it.connection }
+
     companion object {
         val EMPTY = ChatState()
     }
@@ -124,6 +129,7 @@ object ChatReducer {
             is StreamEvent.ClarifyExpired -> expireClarify(s, e.requestId, e.reason)
             is StreamEvent.InputPromptRequest -> upsertInputPrompt(s, e.activity)
             is StreamEvent.InputPromptExpired -> expireInputPrompt(s, e.requestId, e.reason)
+            is StreamEvent.Connection -> applyConnection(s, e.activity)
             is StreamEvent.Notice -> {
                 val chatId = ids.stored.ifBlank { ids.live.orEmpty() }
                 if (chatId.isEmpty()) s else upsertNotice(s, chatId, e.notice).first
@@ -555,6 +561,24 @@ object ChatReducer {
         val current = s.messages.getOrNull(index)?.inputPrompt?.takeIf(whenCurrent) ?: return s
         val next = current.copy(status = status, error = error)
         return replaceMessage(s, index, s.messages[index].copy(text = next.title, inputPrompt = next))
+    }
+
+    // --- connect cards (connection.request) ---
+
+    /** Opens a connect card or moves it on. An operation that settled before this phone showed it opens none. */
+    fun applyConnection(s: ChatState, activity: ConnectionActivity): ChatState {
+        if (s.connections.any { it.opId == activity.opId }) {
+            return updateConnection(s, activity.opId) { activity.over(it) ?: it }
+        }
+        if (activity.settled) return s
+        val row = ChatMessage("connection-${activity.opId}", Role.Connection, activity.title, timestamp = System.currentTimeMillis() / 1000.0, connection = activity)
+        return s.copy(messages = s.messages + row, streaming = false, segmentBase = 0)
+    }
+
+    fun updateConnection(s: ChatState, opId: String, f: (ConnectionActivity) -> ConnectionActivity): ChatState {
+        val index = s.messages.indexOfFirst { it.connection?.opId == opId }
+        val next = s.messages.getOrNull(index)?.connection?.let(f) ?: return s
+        return replaceMessage(s, index, s.messages[index].copy(text = next.title, connection = next))
     }
 
     // --- event matching ---

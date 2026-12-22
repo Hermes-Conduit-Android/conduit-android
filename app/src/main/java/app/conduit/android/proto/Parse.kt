@@ -865,6 +865,9 @@ object Parse {
                 }
             }
 
+            "connection.request", "connection.update" ->
+                ConnectionActivity.from(payload)?.let { StreamEvent.Connection(sessionId, it) }
+
             "notification.show" -> HermesNotice.parsePayload(payload)?.let { StreamEvent.Notice(sessionId, it) }
 
             "notification.clear" -> stringOf(payload["key"])?.trim()?.ifEmpty { null }?.let { key ->
