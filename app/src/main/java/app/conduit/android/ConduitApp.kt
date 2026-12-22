@@ -736,6 +736,7 @@ class ConduitApp : Application() {
         }
         connection.onBotRosterLoaded = { snapshot ->
             val dashboardUrl = currentDashboardScope()
+            notificationAvatarCache.removeWithoutPicture(snapshot.bots, dashboardUrl)
             if (dashboardUrl.isNotEmpty()) {
                 appScope.launch(Dispatchers.IO) {
                     if (currentDashboardScope() == dashboardUrl) chatCache.saveBots(dashboardUrl, snapshot)
