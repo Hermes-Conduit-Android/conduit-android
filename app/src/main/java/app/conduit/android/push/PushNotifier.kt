@@ -924,7 +924,7 @@ class PushNotifier(
                 .setWhen(nowMs)
             if (groupedKey != null) {
                 val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
-                builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, detail, nowMs))
+                builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, place.clean(), detail, nowMs))
             } else {
                 builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 threadId?.let { builder.setGroup(it) }
@@ -1159,6 +1159,7 @@ class PushNotifier(
         roomId: String?,
         isBotConv: Boolean,
         isWorkstream: Boolean,
+        place: String?,
         detail: NotificationDetail,
         nowMs: Long,
     ): NotificationCompat.MessagingStyle {
@@ -1173,10 +1174,13 @@ class PushNotifier(
         }
         val cleanBody = body.trim()
         val cleanTitle = title.trim()
-        val text = if (isWorkstream && showNames && cleanTitle.isNotEmpty() &&
+        // A bot's grouped messages have no conversation title, so each names where it came from.
+        val text = if (isBotConv && (isWorkstream || place != null) && showNames && cleanTitle.isNotEmpty() &&
             !cleanTitle.equals(senderName, ignoreCase = true) && cleanTitle !in GENERIC_CONVERSATION_TITLES
         ) {
-            if (cleanBody.isEmpty()) cleanTitle else if (cleanBody.startsWith(cleanTitle, ignoreCase = true)) cleanBody else "$cleanTitle · $cleanBody"
+            // A headline the bot wrote replaces the title, place included.
+            val heading = if (place == null || cleanTitle.contains(place, ignoreCase = true)) cleanTitle else "$place · $cleanTitle"
+            if (cleanBody.isEmpty()) heading else if (cleanBody.startsWith(heading, ignoreCase = true)) cleanBody else "$heading · $cleanBody"
         } else {
             cleanBody.ifEmpty { cleanTitle.ifEmpty { senderName } }
         }

@@ -49,6 +49,8 @@ class NotificationAutoDismissTest {
         isBotChat: Boolean = false,
         sessionIds: List<String> = emptyList(),
         profileName: String? = null,
+        place: String? = null,
+        headline: String? = null,
     ): Int {
         postDirectNotification(
             DirectAlert(
@@ -69,6 +71,8 @@ class NotificationAutoDismissTest {
                 waitId = waitId,
                 waitKind = waitKind,
                 isBotChat = isBotChat,
+                place = place,
+                headline = headline,
             ),
         )
         val threadId = roomId?.let { "room:$it" } ?: sessionId
@@ -479,6 +483,31 @@ class NotificationAutoDismissTest {
         val workerReplyPending = manager.activeNotifications.first { it.id != NotificationTracker.notificationIdFor("approval.needed", "c-apr-w1", "worker-session-1", null) }
             .notification.actions.first().actionIntent
         assertTrue(mainReplyPending != workerReplyPending)
+    }
+
+    @Test
+    fun botChatMessagesNameWhereTheyCameFrom() {
+        val store = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        val notifier = PushNotifier(
+            context, store, MemorySeenStore(),
+            dashboardIdProvider = { "dash-1" },
+            canonicalBotChatIdsProvider = { setOf("hermes-bot") },
+        )
+        fun post(type: String, id: String, body: String, place: String? = null, headline: String? = null) =
+            notifier.postAlert(type, id, sessionId = "hermes-bot", body = body, isBotChat = true, place = place, headline = headline, dashboardId = "dash-1")
+
+        post("response.ready", "c-1", "All good.", place = "Backup check")
+        post("turn.failed", "c-2", "Timed out.", place = "Morning digest")
+        post("response.ready", "c-3", "Hello.")
+        post("response.ready", "c-4", "Ready to review.", place = "Website", headline = "Draft done")
+        assertEquals(
+            listOf("Backup check · All good.", "Turn failed · Morning digest · Timed out.", "Hello.", "Website · Draft done · Ready to review."),
+            messagingStyleFor().messages.map { it.text.toString() },
+        )
+
+        store.notificationDetail = NotificationDetail.Generic
+        post("response.ready", "c-5", "SECRET", place = "Backup check")
+        assertFalse(messagingStyleFor().messages.any { "Backup check" in it.text.toString() })
     }
 
     @Test

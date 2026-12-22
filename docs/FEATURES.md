@@ -526,7 +526,8 @@ notifications still deliver. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
 Android `MessagingStyle` notification that stacks recent messages instead of
 posting separate notifications (with each bot's workstreams grouped into its
-main Bot Chat and counted as one conversation, while actionable approvals and
+main Bot Chat and counted as one conversation, and each message naming its
+scheduled job, workstream, or project, while actionable approvals and
 questions remain separate so inline actions stay intact). Opening Conduit does
 not sweep earlier notifications already in the shade; those are dismissed only
 when you view or act on the specific thread they belong to:
