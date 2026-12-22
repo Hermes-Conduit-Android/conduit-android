@@ -979,7 +979,8 @@ fun ChatScreen(
     val pendingWaitingIndex = remember(displayMessages) {
         displayMessages.indexOfLast {
             (it.role == Role.Clarify && it.clarify?.needsAnswer == true) ||
-                (it.role == Role.InputPrompt && it.inputPrompt?.isAnswerable == true)
+                (it.role == Role.InputPrompt && it.inputPrompt?.isAnswerable == true) ||
+                it.connection?.needsUser == true
         }
     }
     val waitingPromptVisible by remember(pendingWaitingIndex) {
@@ -1535,6 +1536,10 @@ fun ChatScreen(
                                                 onSubmit = { viewModel.respondToInputPrompt(prompt.requestId, it) },
                                                 onSkip = { viewModel.respondToInputPrompt(prompt.requestId, value = null) },
                                             )
+                                        }
+                                    } else if (msg.role == Role.Connection) {
+                                        msg.connection?.let { card ->
+                                            ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) })
                                         }
                                     } else {
                                         ProvideCardActions(cardActions) {

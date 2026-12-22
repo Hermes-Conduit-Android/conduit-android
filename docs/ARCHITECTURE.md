@@ -222,6 +222,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   the same socket (`Connection.onServerRequest` → `Parse.approval`/`Parse.clarify`/`InputPromptActivity.fromServerRequest`, answered via
   `approval.respond`/`clarify.respond`/`clarify.lock` or the request's `{value}` result frame). Private-input cards are live-only (replayed
   from `session.resume`'s `open_requests`, excluded from `ChatCache`, with typed secrets kept only in `InputPromptCard` view state).
+  Connect cards are ordinary events, not server requests: `connection.request` opens one and each `connection.update` carries the whole
+  operation again (`ConnectionActivity.over` drops older frames by `seq`), answered with `connection.respond`, `connectors.connect
+  {reconnect}` or `connectors.operation.wake` through `Connection.answerConnection`. They are live-only too, restored from
+  `session.resume`'s `pending_connection`.
 - **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
   `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
