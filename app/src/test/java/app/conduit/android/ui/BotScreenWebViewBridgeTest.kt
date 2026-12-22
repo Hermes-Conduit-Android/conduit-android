@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.net.Uri
 import android.view.View
 import android.webkit.WebView
 import app.conduit.android.data.BotScreenApi
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +54,16 @@ class BotScreenWebViewBridgeTest {
         assertTrue(errorHookIndex > dataImageFixIndex)
         assertTrue(rejectionHookIndex > errorHookIndex)
         assertTrue(moduleIndex > rejectionHookIndex)
+    }
+
+    @Test
+    fun `viewer sandbox loads data URLs and blocks everything else`() {
+        // WebView asks for the loadDataWithBaseURL page itself as a data: URL.
+        assertNull(botScreenResponse(Uri.parse("data:text/html;charset=utf-8;base64,")))
+        assertEquals(204, botScreenResponse(Uri.parse("https://appassets.androidplatform.net/favicon.ico"))?.statusCode)
+        listOf("https://appassets.androidplatform.net/", "https://example.com/script.js", "file:///etc/hosts").forEach {
+            assertEquals(403, botScreenResponse(Uri.parse(it))?.statusCode)
+        }
     }
 
     @Test

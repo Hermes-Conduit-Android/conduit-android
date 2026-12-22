@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -1245,12 +1246,7 @@ private fun BotScreenWebView(
                     }
                 }
                 webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                        if (request.url.path == "/favicon.ico") {
-                            WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        } else {
-                            WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        }
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = botScreenResponse(request.url)
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                         onRenderProcessGone()
@@ -1289,6 +1285,16 @@ private fun BotScreenWebView(
             view.destroy()
         },
     )
+}
+
+/**
+ * Keeps the viewer offline: null lets a request load, anything else replaces it. `data:` URLs must
+ * load, because WebView asks for the page itself that way, and they never reach the network.
+ */
+internal fun botScreenResponse(url: Uri): WebResourceResponse? = when {
+    url.scheme == "data" -> null
+    url.path == "/favicon.ico" -> WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    else -> WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 }
 
 /**
