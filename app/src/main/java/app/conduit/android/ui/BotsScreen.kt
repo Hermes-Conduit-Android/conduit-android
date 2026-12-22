@@ -200,6 +200,7 @@ import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.ui.work.BotOverviewSheet
+import app.conduit.android.ui.work.BotWorkTextRender
 import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -2645,7 +2646,7 @@ private fun SoloBotSection(
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
-    val preview = bot.canonicalSession?.preview?.trim().orEmpty()
+    val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview).orEmpty()
     val lastActiveLabel = BotsListTime.label(bot.lastActivity)
 
     Box(
@@ -2872,7 +2873,7 @@ private fun PairBotsSection(
                         menuCallbacks = menuCallbacks,
                         workUi = workUi,
                     )
-                    val preview = bot.canonicalSession?.preview?.trim()?.takeIf { it.isNotEmpty() }
+                    val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview)?.takeIf { it.isNotEmpty() }
                         ?: bot.profileDescription.trim().takeIf { it.isNotEmpty() }
                     val lastActiveLabel = BotsListTime.label(bot.lastActivity)
                     if (preview != null || !lastActiveLabel.isNullOrBlank()) {
@@ -4011,7 +4012,7 @@ private fun BotRow(
                             )
                         }
                     } else {
-                        val preview = bot.canonicalSession?.preview?.trim().orEmpty()
+                        val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview).orEmpty()
                             .ifEmpty { bot.profileDescription.trim() }
                             .ifEmpty { " " }
                         Text(

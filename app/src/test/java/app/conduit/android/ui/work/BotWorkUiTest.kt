@@ -75,6 +75,34 @@ class BotWorkUiTest {
         assertEquals("Done • Updated config and docs", BotWorkTextRender.plainPreview(raw))
     }
 
+    @Test
+    fun plainPreviewKeepsIdentifiersAndLiteralMarks() {
+        assertEquals("Use conduit_pulse_add now", BotWorkTextRender.plainPreview("Use `conduit_pulse_add` now"))
+        assertEquals("Run __init__ on 5 * 3 = 15", BotWorkTextRender.plainPreview("Run `__init__` on 5 * 3 = 15"))
+        assertEquals("Pass **kwargs to src/**/*.kt", BotWorkTextRender.plainPreview("Pass `**kwargs` to `src/**/*.kt`"))
+    }
+
+    /** Hermes cuts a roster preview at 80 characters, often inside a span. */
+    @Test
+    fun plainPreviewDropsMarksLeftOpenByACut() {
+        assertEquals("Good news: two sites left...", BotWorkTextRender.plainPreview("Good news: **two sites left..."))
+        assertEquals("Call conduit_pulse...", BotWorkTextRender.plainPreview("Call `conduit_pulse..."))
+        assertEquals("python print(1)...", BotWorkTextRender.plainPreview("```python print(1)..."))
+        assertEquals("See the docs...", BotWorkTextRender.plainPreview("See [the docs](https://example.com/a..."))
+        assertEquals("See the docs...", BotWorkTextRender.plainPreview("See [the docs](https://example.com/Foo_(bar..."))
+        for (mark in listOf("*", "***", "__", "~~")) {
+            assertEquals("Good news: two sites...", BotWorkTextRender.plainPreview("Good news: ${mark}two sites..."))
+        }
+        assertEquals("Power: 5 ** 3...", BotWorkTextRender.plainPreview("Power: 5 ** 3..."))
+    }
+
+    @Test
+    fun plainPreviewKeepsFinishedCodeInACutPreview() {
+        assertEquals("Pass **kwargs now...", BotWorkTextRender.plainPreview("Pass `**kwargs` now..."))
+        assertEquals("Write [a](b as text...", BotWorkTextRender.plainPreview("Write `[a](b` as text..."))
+        assertEquals("Write [a](b...", BotWorkTextRender.plainPreview("Write `[a](b`..."))
+    }
+
     // --- BotWorkRowLogic ---
 
     @Test

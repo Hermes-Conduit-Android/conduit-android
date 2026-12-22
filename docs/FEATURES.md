@@ -763,6 +763,13 @@ connection is up. Tapping a bot before then opens the chat the roster names
 for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
 
+### Chats before the connection is up
+
+A cold launch shows the profile's last saved chat list, with its Pinned
+section, until Hermes sends the live one. If Hermes answers with an error, the
+saved list and pins stay on screen and the error shows. The next successful load
+replaces them, so a chat unpinned on another device leaves Pinned then.
+
 ### BotWork: workstreams beside the Bot Chat
 
 A bot's Bot Chat can coordinate its own workstreams instead of doing
@@ -1104,7 +1111,8 @@ the bot's current setting when the timer fires. The voice screen opens in
 Conduit after the phone is unlocked, App Lock allows access, and its chat is
 ready. Ring rules: a call whose
 push is more than 90 seconds old lands as "Missed call from Hermes" at
-once; unanswered calls count as missed after 45 seconds; a call that
+once; after 45 seconds an unanswered ring is replaced by that missed-call
+notification, whose tap opens the call's chat; a call that
 arrives mid-call does not ring; with ringing off you get the ordinary
 "Hermes wants to talk" notification. Do Not Disturb follows the
 notification channel.

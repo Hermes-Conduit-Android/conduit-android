@@ -20,6 +20,8 @@ import app.conduit.android.data.HermesAutoAnswer
 import app.conduit.android.data.HermesCallPrefs
 import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.proto.HermesTestCallResult
+import app.conduit.android.push.ChatAlternateIds
+import app.conduit.android.push.PushTapBus
 import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
@@ -37,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -400,6 +403,62 @@ class IncomingCallReliabilityTest {
             val stale = IncomingCalls(app).answerIntent(connection.ring, connection = connection)
             connection.endFromVoice()
             assertNull(consume(stale))
+        }
+    }
+
+    @Test
+    fun `an unanswered ring becomes a missed call after 45 seconds even when its alarm is late`() {
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        for (telecom in listOf(false, true)) {
+            val ring = ring("late-$telecom")
+            val connection = if (telecom) ConduitCallConnection(app, ring) else null
+            try {
+                calls.showRingingUi(ring, telecom, connection)
+                mainLooper.idleFor(Duration.ofMillis(CallPlan.UNANSWERED_AFTER_MILLIS - 1))
+                assertTrue(shadowOf(app).broadcastIntents.isEmpty())
+                assertEquals(Notification.CATEGORY_CALL, notifications.single().category)
+                mainLooper.idleFor(Duration.ofMillis(1))
+                // Robolectric records a broadcast to a receiver with no intent filter, but doesn't deliver it.
+                val timeout = shadowOf(app).broadcastIntents.single()
+                shadowOf(app).clearBroadcastIntents()
+                assertEquals(CallActionReceiver.ACTION_TIMEOUT, timeout.action)
+                receive(timeout)
+                val missed = notifications.single()
+                assertEquals(Notification.CATEGORY_MISSED_CALL, missed.category)
+                connection?.let { assertEquals(DisconnectCause.MISSED, it.disconnectCause?.code) }
+                receive(alarm(CallActionReceiver.ACTION_TIMEOUT))
+                assertEquals(missed, notifications.single())
+            } finally {
+                connection?.endFromVoice()
+                calls.cancelRinging(ring)
+            }
+        }
+    }
+
+    /** A call as the rings feed names it: the chat's runtime id, which can't be resumed, then its stored one. */
+    private fun ringWithTwoIds() =
+        ring(session = "runtime").run { copy(call = call.copy(sessionIds = listOf("runtime", "stored"))) }
+
+    @Test
+    fun `a missed call opens its chat by any of the call's ids`() {
+        calls.postMissed(ringWithTwoIds())
+        val missed = notifications.single()
+        for (tap in listOf(missed.contentIntent) + missed.actions.map { it.actionIntent }) {
+            Robolectric.buildActivity(MainActivity::class.java, Intent(shadowOf(tap).savedIntent)).create()
+            assertEquals("runtime", PushTapBus.pending.value?.sessionId)
+            assertEquals(listOf("stored"), PushTapBus.pending.value?.alternateSessionIds)
+            PushTapBus.consume()
+        }
+    }
+
+    @Test
+    fun `an answered call opens its chat by any of the call's ids`() {
+        val call = AnsweredCall(ringWithTwoIds(), null, null)
+        try {
+            assertTrue(ConduitCallManager.openVoice(call))
+            assertEquals(listOf("stored"), ChatAlternateIds.take("runtime"))
+        } finally {
+            ConduitCallManager.closeVoice(call)
         }
     }
 

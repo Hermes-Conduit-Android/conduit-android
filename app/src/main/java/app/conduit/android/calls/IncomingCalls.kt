@@ -13,6 +13,8 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -229,6 +231,10 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             return // A notification the system won't post must not crash the push.
         }
         schedule(ring, ringKey, CallActionReceiver.ACTION_TIMEOUT, CallPlan.UNANSWERED_AFTER_MILLIS, id + 3)
+        // Android may deliver that alarm half a minute late, so a running app ends the ring on time itself.
+        val timeout = actionIntent(ring, ringKey, CallActionReceiver.ACTION_TIMEOUT)
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ app.sendBroadcast(timeout) }, CallPlan.UNANSWERED_AFTER_MILLIS)
         prefs.autoAnswer(ring.profile).delayMillis?.let { scheduleAutoAnswer(ring, ringKey, it) }
     }
 
@@ -269,7 +275,11 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             context, id + 5,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                ring.sessionId?.takeIf { !ring.isTest }?.let { putExtra(PushNotifier.EXTRA_SESSION_ID, it) }
+                ring.sessionId?.takeIf { !ring.isTest }?.let {
+                    putExtra(PushNotifier.EXTRA_SESSION_ID, it)
+                    // The host may refuse the first id; the chat then opens by another (#394).
+                    putStringArrayListExtra(PushNotifier.EXTRA_ALTERNATE_SESSION_IDS, ArrayList(ring.call.sessionIds))
+                }
                 ring.profile?.let { putExtra(PushNotifier.EXTRA_PROFILE, it) }
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

@@ -122,6 +122,9 @@ class SessionsViewModel(
     /** The listing's scheduled (cron) runs, split off so they list under Scheduled alone (iOS `cronSessions`). */
     private var cronRows: List<SessionSummary> = emptyList()
 
+    /** Pins drawn from the saved list: a live listing drops those the host no longer reports. */
+    private var savedPins: Set<String> = emptySet()
+
     /** Pulse's home chat (iOS `pulseHomeChat`): its row never lists as a chat. */
     private var pulseHomeChatId: String? = null
     private var pulseHomeProfile: String? = null
@@ -243,7 +246,7 @@ class SessionsViewModel(
             val sessions = connection.sessions()
             if (generation != listingGeneration) return
             val fetchedAtMs = nowMs()
-            val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds)
+            val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds, savedPins)
             // iOS fetches cron runs apart from the main list (`source=cron` vs
             // `exclude_sources=cron`, AppState+SessionCatalog.swift:759-823);
             // Connection's one listing carries both, so split them here.
@@ -320,7 +323,8 @@ class SessionsViewModel(
     /**
      * Draws the last saved list for this (dashboard, profile) until the live
      * listing lands. Presentation only: [reloadInternal]'s answer replaces
-     * it, and nothing that decides pins or mutations reads it.
+     * it. Its pins show only while no others are known (iOS `isSessionPinned`),
+     * and [savedPins] lets that answer drop them.
      */
     private fun seedFromCache(profile: String = profileName()): Boolean {
         val cached = cache?.loadList(dashboardKey(), profile) ?: return false
@@ -333,7 +337,10 @@ class SessionsViewModel(
                 currentProfile = profile,
             )
         }
-        publish()
+        val order = _state.value.pinnedIds.ifEmpty {
+            cached.sessions.filter { it.pinned }.map { it.id }.also { savedPins = it.toSet() }
+        }
+        publish(order = order)
         return true
     }
 
@@ -456,6 +463,7 @@ class SessionsViewModel(
         val pinned = session.id !in _state.value.pinnedIds
         val order = SessionManagement.withPin(_state.value.pinnedIds, session.id, pinned)
         profileSnapshots.remove(_state.value.currentProfile)
+        if (pinned) savedPins -= session.id
         publish(order = order)
         viewModelScope.launch {
             try {

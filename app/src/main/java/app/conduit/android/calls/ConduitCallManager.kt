@@ -8,6 +8,7 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
+import app.conduit.android.push.ChatAlternateIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -44,8 +45,11 @@ object ConduitCallManager {
     private val _answeredCall = MutableStateFlow<AnsweredCall?>(null)
     internal val answeredCall = _answeredCall.asStateFlow()
 
-    internal fun openVoice(call: AnsweredCall): Boolean =
-        call.isLive && _answeredCall.compareAndSet(null, call)
+    internal fun openVoice(call: AnsweredCall): Boolean {
+        // The host may refuse the first id; the chat then opens by another (#394).
+        call.sessionId?.let { ChatAlternateIds.put(it, call.ring.call.sessionIds) }
+        return call.isLive && _answeredCall.compareAndSet(null, call)
+    }
 
     internal fun closeVoice(call: AnsweredCall) {
         if (_answeredCall.compareAndSet(call, null)) call.close()
