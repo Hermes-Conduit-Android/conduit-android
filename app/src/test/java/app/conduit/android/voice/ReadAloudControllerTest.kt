@@ -1,10 +1,18 @@
 package app.conduit.android.voice
 
 import android.app.Application
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import app.conduit.android.data.VoiceBackend
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Role
+import app.conduit.android.ui.MessageItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,7 +33,7 @@ class ReadAloudControllerTest {
         override fun cancel() {}
     }
 
-    private fun controller(
+    internal fun controller(
         app: Application,
         appended: MutableList<String>,
         finishes: MutableList<Boolean>,
@@ -294,6 +302,32 @@ class ReadAloudControllerTest {
             assertTrue(controller.state is ReadAloudController.State.Failed)
         } finally {
             gate.complete(true)
+            controller.release()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ScheduledReportSpeechTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun `scheduled report waits for a tap and reads only its body`() {
+        val spoken = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val controller = ReadAloudControllerTest().controller(RuntimeEnvironment.getApplication(), spoken, finishes)
+        try {
+            val note = "[Cron job \"Weekly\" report: shown in the chat, no reply asked for]\n\nThree sessions."
+            val message = ChatMessage("weekly", Role.System, note, displayKind = "internal_notification")
+            compose.setContent { MessageItem(message, reportPlayer = controller) }
+            compose.onNodeWithText("Show all").performClick()
+            compose.waitForIdle()
+            assertEquals(emptyList<String>(), spoken)
+            compose.onNodeWithContentDescription("Read response aloud").performClick()
+            ShadowLooper.idleMainLooper()
+            assertEquals("Three sessions.", spoken.joinToString(""))
+            assertEquals(1, finishes.size)
+        } finally {
             controller.release()
         }
     }

@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +114,8 @@ import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
 import app.conduit.android.data.MarkdownPlainText
+import app.conduit.android.data.ScheduledReport
+import app.conduit.android.data.scheduledReport
 import app.conduit.android.data.WorkstreamBrief
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -139,6 +142,7 @@ import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.ui.work.BotWorkLinkCard
 import app.conduit.android.ui.work.WorkStartStatusLine
 import app.conduit.android.ui.work.WorkstreamBriefCard
+import app.conduit.android.voice.ReadAloudController
 import app.conduit.android.voice.faceOf
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -219,6 +223,9 @@ fun MessageItem(
     /** The chat's stable identity (session id), scoping each widget card's remembered record. */
     widgetScope: String = "",
     modifier: Modifier = Modifier,
+    /** Reads a scheduled report aloud on tap; null hides its speaker. */
+    reportPlayer: ReadAloudController? =
+        (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.readAloud,
 ) {
     when (message.role) {
         Role.User -> {
@@ -304,11 +311,22 @@ fun MessageItem(
         )
         Role.System -> {
             val noticeLevel = HermesNotice.levelFromDisplayKind(message.displayKind)
-            // Only the cron_job kind collapses (display only; the #135
-            // cronReports filter in ChatScreen still hides these rows
-            // entirely when the setting is off). Every other system row
-            // renders exactly as before.
-            if (noticeLevel != null) {
+            val report = remember(message.displayKind, message.text) {
+                scheduledReport(message.displayKind, message.text)
+            }
+            if (report != null) {
+                ScheduledReportCard(
+                    message = message,
+                    report = report,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
+                    onOpenPicture = onOpenPicture,
+                    onQuote = onQuote,
+                    player = reportPlayer,
+                    modifier = modifier,
+                )
+            } else if (noticeLevel != null) {
                 val context = LocalContext.current
                 HermesNoticeRow(
                     message = message,
@@ -319,6 +337,10 @@ fun MessageItem(
                     modifier = modifier,
                 )
             } else if (ChatCronReports.isCronReport(message)) {
+                // Only the cron_job kind collapses (display only; the #135
+                // cronReports filter in ChatScreen still hides these rows
+                // entirely when the setting is off). Every other system row
+                // renders exactly as before.
                 CronJobMessage(message = message, modifier = modifier)
             } else {
                 SystemMessage(message.text, modifier)
@@ -1588,6 +1610,90 @@ private fun SystemMessage(text: String, modifier: Modifier = Modifier) {
         color = ConduitColors.TextSecondary,
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
+}
+
+/** A finished scheduled report: job name, time and a preview that opens to the full Markdown. */
+@Composable
+private fun ScheduledReportCard(
+    message: ChatMessage,
+    report: ScheduledReport,
+    imageLoader: coil3.ImageLoader?,
+    resolvePicture: (String) -> String?,
+    pictureBaseUrl: String?,
+    onOpenPicture: (String) -> Unit,
+    onQuote: (String) -> Unit,
+    player: ReadAloudController?,
+    modifier: Modifier = Modifier,
+) {
+    val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
+    var expandedOverride by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
+    val expanded = expandedOverride ?: device.openReportsInFull
+    val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
+    @Composable
+    fun scaled(style: TextStyle) = style.copy(
+        fontFamily = device.fontStyle.fontFamily(),
+        fontSize = style.fontSize * device.textSize.scale,
+    )
+    ConduitChatCard(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = ConduitColors.Scheduled,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = report.name,
+                    style = scaled(MaterialTheme.typography.titleSmall),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val time = message.timestamp?.let { " · " + formatMessageTime(it) }.orEmpty()
+            Text(
+                text = tr("Scheduled job report") + time,
+                style = scaled(MaterialTheme.typography.bodySmall),
+                color = ConduitColors.TextSecondary,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            if (expanded) {
+                MarkdownContent(
+                    content = report.body,
+                    imageLoader = imageLoader,
+                    resolvePicture = resolvePicture,
+                    pictureBaseUrl = pictureBaseUrl,
+                    onOpenPicture = onOpenPicture,
+                )
+            } else {
+                Text(
+                    text = remember(report) { report.preview },
+                    style = scaled(MaterialTheme.typography.bodyMedium)
+                        .copy(fontWeight = device.fontStyle.bodyFontWeight()),
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { expandedOverride = !expanded },
+                    modifier = Modifier.semantics { stateDescription = expansionState },
+                ) {
+                    Text(tr(if (expanded) "Show less" else "Show all"))
+                }
+                TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                if (player != null) {
+                    ReadAloudButton(player.faceOf(message.id)) {
+                        if (player.isPaused && player.isActive(message.id)) player.togglePause()
+                        else player.toggle(message.id, report.body)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**

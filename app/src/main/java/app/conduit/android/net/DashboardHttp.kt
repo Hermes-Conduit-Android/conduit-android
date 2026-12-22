@@ -171,7 +171,7 @@ class DashboardHttp(
      * for PUT, POST and DELETE when one is given (GET never sends one). A 401
      * on a password sign-in is retried once with fresh cookies (the dashboard
      * session expired). [maxResponseBytes] bounds what is read, as iOS'
-     * `requestJSON(maxResponseBytes:)` does.
+     * `requestJSON(maxResponseBytes:)` does. [readTimeoutMs] bounds each wait for data.
      *
      * @throws DashboardHttpException on a non-2xx answer.
      * @throws DashboardResponseTooLargeException when the answer exceeds [maxResponseBytes].
@@ -184,7 +184,11 @@ class DashboardHttp(
         body: JsonObject? = null,
         maxResponseBytes: Int = MAX_RESPONSE_BYTES,
         callTimeoutMs: Long? = null,
-    ): JsonObject = send(method, path, query, body, maxResponseBytes, retryOn401 = true, retryOn429 = true, callTimeoutMs = callTimeoutMs)
+        readTimeoutMs: Long? = null,
+    ): JsonObject = send(
+        method, path, query, body, maxResponseBytes, retryOn401 = true, retryOn429 = true,
+        callTimeoutMs = callTimeoutMs, readTimeoutMs = readTimeoutMs,
+    )
 
     private suspend fun send(
         method: String,
@@ -195,6 +199,7 @@ class DashboardHttp(
         retryOn401: Boolean,
         retryOn429: Boolean,
         callTimeoutMs: Long? = null,
+        readTimeoutMs: Long? = null,
     ): JsonObject = withContext(Dispatchers.IO) {
         var url = DashboardUrl.endpoint(base, path)
         if (query.isNotEmpty()) {
@@ -233,6 +238,8 @@ class DashboardHttp(
         }
         val requestClient = callTimeoutMs?.let {
             client.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).readTimeout(it, TimeUnit.MILLISECONDS).build()
+        } ?: readTimeoutMs?.let {
+            client.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).build()
         } ?: client
         val call = requestClient.newCall(builder.build())
         val (response, text) = withCancellableCall(call) {
@@ -292,6 +299,7 @@ class DashboardHttp(
                 retryOn401 = false,
                 retryOn429 = retryOn429,
                 callTimeoutMs = callTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
             )
         }
         if (retryAuth) {
@@ -307,6 +315,7 @@ class DashboardHttp(
                 retryOn401 = false,
                 retryOn429 = retryOn429,
                 callTimeoutMs = callTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
             )
         }
         retryRateLimitDelayMs?.let { waitMs ->
@@ -320,6 +329,7 @@ class DashboardHttp(
                 retryOn401 = retryOn401,
                 retryOn429 = false,
                 callTimeoutMs = callTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
             )
         }
         JsonObject(emptyMap())

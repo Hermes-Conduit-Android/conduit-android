@@ -11,8 +11,11 @@ import android.graphics.Rect
 import android.util.Base64
 import android.util.LruCache
 import androidx.core.graphics.createBitmap
+import app.conduit.android.proto.BotProfile
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 
 /**
  * Dashboard-scoped disk + bounded memory cache of circular-cropped bot avatars
@@ -50,6 +53,16 @@ class NotificationAvatarCache(context: Context) {
         }
     }
 
+    /** Drops the copies of bots the roster says have no picture, removed here or on another client. */
+    fun removeWithoutPicture(bots: List<BotProfile>, scope: String = "") {
+        for (bot in bots) {
+            if (bot.hasAvatar) continue
+            val key = normalizeKey(bot.name, scope) ?: continue
+            synchronized(memory) { memory.remove(key) }
+            fileFor(key).delete()
+        }
+    }
+
     /** Returns the cached circular avatar for [profile] (scoped by [scope]), or null when absent. */
     fun get(profile: String?, scope: String = ""): Bitmap? {
         val key = normalizeKey(profile, scope) ?: return null
@@ -71,6 +84,35 @@ class NotificationAvatarCache(context: Context) {
         try {
             dir.listFiles()?.forEach { it.delete() }
         } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Reads and keeps the picture of each bot that has one but no copy here. [clear] runs on
+     * sign-out and dashboard switch while the screens' stored pictures stay, so a screen would
+     * not read them from the host again for up to a day. A failed read waits for the next
+     * roster. The pass stops, writing nothing more, once [isCurrent] says [scope] was left.
+     */
+    suspend fun readMissing(
+        bots: List<BotProfile>,
+        scope: String = "",
+        isCurrent: () -> Boolean = { true },
+        read: suspend (String) -> ByteArray?,
+    ) {
+        for (bot in bots) {
+            if (!bot.hasAvatar) continue
+            val key = normalizeKey(bot.name, scope) ?: continue
+            if (fileFor(key).exists()) continue
+            try {
+                val bytes = read(bot.name)
+                if (!isCurrent()) return
+                if (bytes != null) put(bot.name, bytes, scope)
+            } catch (_: TimeoutCancellationException) {
+                // One slow picture, not a cancelled pass.
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 

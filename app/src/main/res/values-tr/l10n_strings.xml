@@ -70,6 +70,7 @@
     <string name="l_067035591f44" formatted="false">"Hermes'in okuduğu en fazla komut çıktısı baytı."</string>
     <string name="l_06d96d6f189a" formatted="false">"Bağlantı kurduğunuz biri"</string>
     <string name="l_073b7423f6db" formatted="false">"Bu Hermes’in Gelen Kutusu yok."</string>
+    <string name="l_073e1f32be8e" formatted="false">"Zamanlanmış bir görevin Bot Sohbeti'nde gösterdiği rapor, siz açana kadar ilk satırlarına katlanır. Her raporu tam göstermek için bunu açın; Daha az göster yine de birini katlar."</string>
     <string name="l_07573e5791ec" formatted="false">"Hermes'in betik klasöründeki bir dosya. Çıktısı isteme eklenir veya ajan yokken ileti olarak gönderilir."</string>
     <string name="l_075dd030d831" formatted="false">"Lider"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s artık buna sahip olmadığını söyledi"</string>
@@ -1727,6 +1728,7 @@
     <string name="l_c0ae8f6ea841" formatted="false">"Kaydedildi"</string>
     <string name="l_c0c6a202749c" formatted="false">"Görüntü okuma"</string>
     <string name="l_c0c9a525e903" formatted="false">"Ekran okunamadı"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"Zamanlanmış iş raporu"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Takipler"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse bunu gündeme getirdi: %s\n\nŞu an durum ne?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Bu sunucudaki diğer profillerle paylaş"</string>
@@ -2225,6 +2227,7 @@
     <string name="l_f90ae3d712f7" formatted="false">"Conduit şu anda Hermes'e bağlı değil. Kendiliğinden yeniden bağlanır; biraz sonra yeniden deneyin."</string>
     <string name="l_f9197b55df13" formatted="false">"Bu fotoğraf hakkında soruluyor"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit, Tailscale'i asla yüklemez veya yapılandırmaz ve bir adres ya da bağlantı noktası varsaymaz — ne kullanacağınızı Hermes söyler."</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"Raporları tam olarak aç"</string>
     <string name="l_f9312169efb2" formatted="false">"Sabitlenmiş"</string>
     <string name="l_f94225dae379" formatted="false">"Kimlik belgeleri"</string>
     <string name="l_f9442961fd8c" formatted="false">"Bir süredir kimsenin dokunmadığı sohbetleri arşivler. Sabitlenmiş sohbetler kalır ve hiçbir şey silinmez."</string>

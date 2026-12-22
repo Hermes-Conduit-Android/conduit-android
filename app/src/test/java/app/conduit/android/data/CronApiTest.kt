@@ -2,12 +2,16 @@ package app.conduit.android.data
 
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 /** The scheduled-job routes, after iOS AppState+ScheduledJobs.swift. */
 class CronApiTest {
@@ -42,6 +47,24 @@ class CronApiTest {
         val jobs = api().jobs("work")
         assertEquals("/api/cron/jobs?profile=work", server.takeRequest().path)
         assertEquals("j1", jobs.single().id)
+    }
+
+    @Test
+    fun `silent job reads fail and can be retried`() = runBlocking {
+        for (protocol in listOf(Protocol.HTTP_1_1, Protocol.H2_PRIOR_KNOWLEDGE)) {
+            val host = MockWebServer().apply { protocols = listOf(protocol) }
+            // The app's shared client has no read timeout, for its socket.
+            val client = OkHttpClient.Builder().protocols(listOf(protocol)).readTimeout(0, TimeUnit.MILLISECONDS).build()
+            val api = CronApi(DashboardHttp(host.url("/").toString(), AuthMode.Token("tok"), client), readTimeoutMs = 1_000)
+            for (read in listOf<suspend () -> List<Any>>({ api.jobs("work") }, { api.runs("j1", "work") })) {
+                host.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+                host.enqueue(MockResponse().setBody("[]").setHeadersDelay(100, TimeUnit.MILLISECONDS))
+                val failure = withTimeout(5_000) { runCatching { read() }.exceptionOrNull() }
+                assertEquals(0, (failure as DashboardHttpException).status)
+                assertEquals(emptyList<Any>(), withTimeout(5_000) { read() })
+            }
+            host.shutdown()
+        }
     }
 
     @Test

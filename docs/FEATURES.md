@@ -660,8 +660,9 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   workspace (Project Default, None / Scratch, or a custom directory) with a
   diff-only save.
 - **Scheduled Jobs (Cron).** Jobs can be created, edited, run on demand,
-  paused, and deleted. **From a blueprint** starts from one of Hermes'
-  ready-made automations (`GET /api/cron/blueprints`): each blueprint
+  paused, and deleted. The list and run history wait up to 35 seconds for
+  Hermes to answer, then offer **Try Again**. **From a blueprint** starts
+  from one of Hermes' ready-made automations (`GET /api/cron/blueprints`): each blueprint
   carries a default schedule in Hermes' own words and a short form whose
   blanks are times (`HH:MM`), choices, free text, or weekday sets; blank
   optional fields stay unset. The editor's **Advanced** card folds away
@@ -673,6 +674,15 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   supports the scheduled-job Inbox, **Delivery** also offers **Inbox**
   (`deliver: inbox`), which is hidden and stripped automatically if a job is
   switched to **Script only**.
+
+### Scheduled job reports in a Bot Chat
+
+A finished report that a scheduled job shows in its Bot Chat is a card: the
+job's name, the time and a six-line preview. **Show all** opens the full
+Markdown, **Show less** folds it, and **Quote** puts the job name and report
+in the composer. **Settings > Chat > Open reports in full** starts every
+report open (off by default). Files a run delivered are listed by name. The
+speaker reads the report with Read Aloud, folded or open, and only on a tap.
 
 ### Scheduled-job Inbox
 

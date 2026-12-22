@@ -88,6 +88,7 @@
     <string name="l_067035591f44" formatted="false">"Hermes 读取的命令输出最大字节数。"</string>
     <string name="l_06d96d6f189a" formatted="false">"与你关联的人"</string>
     <string name="l_073b7423f6db" formatted="false">"此 Hermes 没有收件箱。"</string>
+    <string name="l_073e1f32be8e" formatted="false">"定时任务在机器人聊天中显示的报告会折叠为前几行，直到你展开。开启后每份报告都完整显示；“收起”仍可折叠单份报告。"</string>
     <string name="l_07573e5791ec" formatted="false">"Hermes 脚本文件夹中的文件。其输出会加入提示词；没有智能体时则作为消息发送。"</string>
     <string name="l_075dd030d831" formatted="false">"负责人"</string>
     <string name="l_078404a9afba" formatted="false">"你会需要"</string>
@@ -2297,6 +2298,7 @@
     <string name="l_c0af632ee42d" formatted="false">"这部手机响应的触控。"</string>
     <string name="l_c0c6a202749c" formatted="false">"读取图片"</string>
     <string name="l_c0c9a525e903" formatted="false">"无法读取屏幕"</string>
+    <string name="l_c0e579cb59ac" formatted="false">"定时任务报告"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"跟进"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse 提到了这件事：%s\n\n现在进展如何？"</string>
     <string name="l_c105cb475068" formatted="false">"正在等待浏览器…"</string>
@@ -2968,6 +2970,7 @@
     <string name="l_f9197b55df13" formatted="false">"正在询问这张照片"</string>
     <string name="l_f92607d1cefd" formatted="false">"Conduit 不会安装或配置 Tailscale，也不会预设地址或端口——Hermes 会告诉你该用什么。"</string>
     <string name="l_f92c73b039e7" formatted="false">"定时任务运行时，其报告会出现在该聊天室中。"</string>
+    <string name="l_f92e7fa78a7e" formatted="false">"完整展开报告"</string>
     <string name="l_f9312169efb2" formatted="false">"已置顶"</string>
     <string name="l_f94225dae379" formatted="false">"身份证件"</string>
     <string name="l_f9442961fd8c" formatted="false">"归档一段时间无人处理的聊天。置顶的聊天会保留，且不会删除任何内容。"</string>

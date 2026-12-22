@@ -15,14 +15,17 @@ import java.io.IOException
  * profile in a `profile` query (iOS `DashboardPath.withExplicitProfile`); the
  * run actions also send it in the body, as iOS does.
  */
-class CronApi(private val http: DashboardHttp) {
+class CronApi(private val http: DashboardHttp, private val readTimeoutMs: Long = READ_TIMEOUT_MS) {
 
     suspend fun jobs(profile: String): List<CronJob> =
-        CronParse.jobs(http.json("GET", "$BASE/jobs", profileQuery(profile)))
+        CronParse.jobs(http.json("GET", "$BASE/jobs", profileQuery(profile), readTimeoutMs = readTimeoutMs))
 
     /** A job's last 20 runs (`GET /jobs/{id}/runs?limit=20`), in this profile. */
     suspend fun runs(jobId: String, profile: String): List<CronRun> {
-        val root = http.json("GET", "$BASE/jobs/${pathId(jobId)}/runs", profileQuery(profile) + ("limit" to "20"))
+        val root = http.json(
+            "GET", "$BASE/jobs/${pathId(jobId)}/runs", profileQuery(profile) + ("limit" to "20"),
+            readTimeoutMs = readTimeoutMs,
+        )
         return CronParse.runs(root).filter { run -> run.profile.isNullOrEmpty() || profilesMatch(run.profile, profile) }
     }
 
@@ -103,5 +106,8 @@ class CronApi(private val http: DashboardHttp) {
 
         /** Hermes' version answer, for [supportsAdvancedRun]. */
         const val HEALTH_PATH = "/api/health"
+
+        /** Hermes can wait 30 s on a cron lock and still answer, so allow a little longer. */
+        const val READ_TIMEOUT_MS = 35_000L
     }
 }
