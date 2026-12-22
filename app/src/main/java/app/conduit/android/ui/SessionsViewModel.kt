@@ -135,6 +135,9 @@ class SessionsViewModel(
     private var reloadJob: Job? = null
     /** [readExtras], apart from the listing so no slow read holds the chats back. */
     private var extrasJob: Job? = null
+    /** Its Done and mutes reads: a mark or mute set here is newer than their answer, so it cancels them. */
+    private var doneRead: Job? = null
+    private var mutesRead: Job? = null
     // Mutation reloads run outside reloadJob. Only the latest listing may publish or save.
     private var listingGeneration = 0L
 
@@ -296,19 +299,13 @@ class SessionsViewModel(
                 }
             }
         }
-        // Hosts without the notifier/mutes/pulse plugins keep prior local state. A mark or mute
-        // set here while its read was out is newer than the answer, so it stays.
-        launch {
-            val before = _state.value.doneIds
-            val done = answerOrNull { connection.doneIds(profile) }
-            if (done != null && _state.value.doneIds == before) publish(done = done)
+        // Hosts without the notifier/mutes/pulse plugins keep prior local state.
+        doneRead = launch {
+            answerOrNull { connection.doneIds(profile) }?.let { publish(done = it) }
         }
-        if (mutesApi != null) launch {
-            val before = _state.value.mutes
-            val mutes = answerOrNull { mutesApi.read(nowMs()) }
-            if (mutes != null && _state.value.mutes == before) _state.update {
-                it.copy(mutes = before.droppingEnded(nowMs()).replacing(mutes, profile, activeDashboardId()))
-            }
+        if (mutesApi != null) mutesRead = launch {
+            val mutes = answerOrNull { mutesApi.read(nowMs()) } ?: return@launch
+            _state.update { it.copy(mutes = it.mutes.droppingEnded(nowMs()).replacing(mutes, profile, activeDashboardId())) }
         }
         // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
         if (includePulse) launch {
@@ -532,6 +529,7 @@ class SessionsViewModel(
         val previous = _state.value.doneIds
         val next = if (done) previous + session.id else previous - session.id
         profileSnapshots.remove(_state.value.currentProfile)
+        doneRead?.cancel()
         publish(done = next)
         viewModelScope.launch {
             try {
@@ -551,7 +549,7 @@ class SessionsViewModel(
     /**
      * Mute the chats for [duration] (null unmutes them): shown at once, then
      * on the host, whose answer replaces what this showed. A failed write puts
-     * back the previous mutes without a notice, as iOS re-reads them silently.
+     * back the previous mutes and re-reads them without a notice, as iOS does.
      */
     fun setChatMute(sessions: List<SessionSummary>, duration: ChatMutes.Duration?) {
         val api = mutesApi ?: return
@@ -560,20 +558,16 @@ class SessionsViewModel(
         val profile = _state.value.currentProfile
         val now = nowMs()
         val previous = _state.value.mutes
+        mutesRead?.cancel()
         _state.update { it.copy(mutes = previous.setting(ids, duration, profile, now)) }
         viewModelScope.launch {
-            try {
-                val answered = api.set(ids, duration, now)
-                if (answered != null) {
-                    val dashboardId = activeDashboardId()
-                    _state.update { it.copy(mutes = it.mutes.replacing(answered, profile, dashboardId)) }
-                } else {
-                    _state.update { it.copy(mutes = previous) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
+            val answered = answerOrNull { api.set(ids, duration, now) }
+            if (answered != null) {
+                val dashboardId = activeDashboardId()
+                _state.update { it.copy(mutes = it.mutes.replacing(answered, profile, dashboardId)) }
+            } else {
                 _state.update { it.copy(mutes = previous) }
+                reloadInternal(clearError = false)
             }
         }
     }

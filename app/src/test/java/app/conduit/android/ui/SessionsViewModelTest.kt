@@ -685,6 +685,52 @@ class SessionsViewModelTest {
     }
 
     @Test
+    fun `a chat marked Done and reopened while the marks are being read stays open`() = runTest {
+        val rows = fixtureSessions()
+        val read = CompletableDeferred<Set<String>>()
+        val base = connection(rows)
+        val conn = object : ConduitConnection by base {
+            override suspend fun doneIds(profile: String): Set<String> = read.await()
+        }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+
+        base.doneWriteResult = setOf(rows[0].id)
+        vm.setDone(rows[0], done = true)
+        advanceUntilIdle()
+        base.doneWriteResult = emptySet()
+        vm.setDone(rows[0], done = false)
+        advanceUntilIdle()
+        read.complete(setOf(rows[0].id))
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), vm.state.value.doneIds)
+    }
+
+    @Test
+    fun `a refused mute while the mutes are being read reads them again`() = runTest {
+        val rows = fixtureSessions()
+        var reads = 0
+        val mutesApi = ChatMutesApi(
+            request = { method, _, _ ->
+                if (method == "PUT") throw DashboardHttpException(503, "")
+                if (++reads == 1) awaitCancellation()
+                Json.parseToJsonElement("""{"chats":[{"session_ids":["${rows[1].id}"]}]}""") as JsonObject
+            },
+            profile = { "default" },
+        )
+        val vm = SessionsViewModel(connection(rows), store, mutesApi = mutesApi)
+        advanceUntilIdle()
+
+        vm.setChatMute(listOf(rows[0]), ChatMutes.Duration.UNTIL_UNMUTED)
+        advanceUntilIdle()
+
+        val mutes = vm.state.value.mutes
+        assertNull(mutes.muteFor(listOf(rows[0].id), "default", nowMs = 0))
+        assertNotNull(mutes.muteFor(listOf(rows[1].id), "default", nowMs = 0))
+    }
+
+    @Test
     fun `switching back before the Done marks landed reads the profile again`() = runTest {
         val rows = fixtureSessions()
         val base = connection(rows)
