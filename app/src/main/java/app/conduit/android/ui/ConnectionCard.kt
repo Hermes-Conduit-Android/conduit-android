@@ -30,8 +30,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -143,6 +145,7 @@ private fun TargetRow(
         verb, onClick, Modifier.semantics { contentDescription = "$verb ${target.title}" }, style = style, enabled = enabled,
     )
     val context = LocalContext.current
+    var noBrowser by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             val icon = when (target.kind) {
@@ -161,7 +164,8 @@ private fun TargetRow(
             when {
                 !live -> Unit
                 target.opensPage && url != null -> Action(tr("Connect"), AccentButtonStyle.PRIMARY, enabled) {
-                    if (openInBrowserTab(context, url)) onPageOpened()
+                    noBrowser = !openInBrowserTab(context, url)
+                    if (!noBrowser) onPageOpened()
                 }
                 target.needsNewPage -> Action(tr("Try Again"), AccentButtonStyle.TONAL, enabled) {
                     onAnswer(ConnectionAnswer.NewPage(target.name))
@@ -192,6 +196,7 @@ private fun TargetRow(
         }
         val detail = target.detail?.takeIf { !target.isResolved } ?: target.discoveryError
         detail?.let { Note(it) }
+        if (live && noBrowser) Note(tr("No browser is available to sign in with."), ConduitColors.Destructive)
 
         if (live && target.asksApproval) {
             if (target.fields.isNotEmpty()) target.instructions?.let { Note(it) }
@@ -203,10 +208,14 @@ private fun TargetRow(
                     label = if (field.required) trf("%s (required)", field.label) else field.label,
                 )
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                val removes = target.action == "remove"
-                Action(approveVerb(target), if (removes) AccentButtonStyle.DESTRUCTIVE else AccentButtonStyle.PRIMARY, enabled && target.hasRequired(env)) {
-                    onAnswer(ConnectionAnswer.Approve(target.name, env))
+        }
+        if (live && target.canSkip) {
+            Row(Modifier.fillMaxWidth(), if (target.asksApproval) Arrangement.SpaceBetween else Arrangement.End, Alignment.CenterVertically) {
+                if (target.asksApproval) {
+                    val style = if (target.action == "remove") AccentButtonStyle.DESTRUCTIVE else AccentButtonStyle.PRIMARY
+                    Action(approveVerb(target), style, enabled && target.hasRequired(env)) {
+                        onAnswer(ConnectionAnswer.Approve(target.name, env))
+                    }
                 }
                 Action(tr("Skip"), AccentButtonStyle.TONAL, enabled) { onAnswer(ConnectionAnswer.Skip(target.name)) }
             }

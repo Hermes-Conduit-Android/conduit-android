@@ -615,7 +615,8 @@ app, MCP server, plugin or skill.
 
 - **Connect** opens an app's sign-in page in a browser tab, and coming back to
   Conduit tells Hermes to check the account right away. **Try Again** asks for a
-  new page when the old one failed or expired.
+  new page when the old one failed or expired, and **Skip** leaves that app out
+  while the others go on.
 - An install or a server's setup shows the keys it asks for, what an MCP server
   runs or contacts, and a catalog item's tier and security scan, with
   **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and

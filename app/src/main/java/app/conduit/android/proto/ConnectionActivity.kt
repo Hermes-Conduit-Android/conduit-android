@@ -93,9 +93,12 @@ data class ConnectionTarget(
             else -> false
         }
 
+    /** The row waits on the user, who can also skip it and keep the others. */
+    val canSkip: Boolean get() = opensPage || needsNewPage || asksApproval
+
     /** Hermes is on it (making the sign-in page, installing): nothing to press yet. */
     val isWorking: Boolean
-        get() = !opensPage && !asksApproval &&
+        get() = !canSkip &&
             (state == ConnectionTargetState.Pending || state == ConnectionTargetState.Initiated)
 
     fun hasRequired(env: Map<String, String>): Boolean = fields.none { it.required && env[it.name].isNullOrBlank() }

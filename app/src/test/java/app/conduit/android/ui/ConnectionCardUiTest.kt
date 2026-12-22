@@ -74,6 +74,15 @@ class ConnectionCardUiTest {
     }
 
     @Test
+    fun `one app can be skipped while the other still signs in`() {
+        fun app(name: String) = """{"name":"$name","kind":"connector","action":"connect","state":"initiated","connect_url":"https://portal.example.com/$name"}"""
+        show("${app("gmail")},${app("google_calendar")}")
+        composeRule.onNodeWithContentDescription("Skip Gmail").performClick()
+        assertEquals(listOf(ConnectionAnswer.Skip("gmail")), answers)
+        composeRule.onNodeWithContentDescription("Connect Google Calendar").assertIsEnabled()
+    }
+
+    @Test
     fun `removing a server never reads as connecting it`() {
         show("""{"name":"github","kind":"mcp","action":"remove","state":"pending"}""")
         composeRule.onNodeWithText("Remove from Hermes").assertExists()

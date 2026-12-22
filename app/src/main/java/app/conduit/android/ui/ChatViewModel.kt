@@ -2004,6 +2004,7 @@ class ChatViewModel(
         val submissionId = UUID.randomUUID().toString()
         viewModelScope.launch {
             try {
+                flushPendingDetaches(target)   // a message this stops must not continue the card
                 continueOpenConnection()
                 deliver(target, mode, outbound, submissionId = submissionId, voiceTurn = voiceTurn)
             } catch (t: Throwable) {
