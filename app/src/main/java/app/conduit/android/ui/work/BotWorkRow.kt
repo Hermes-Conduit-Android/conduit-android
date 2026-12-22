@@ -277,16 +277,19 @@ object BotWorkTextRender {
             .trim()
     }
 
-    /** Plain-text single-line preview for status lines (`WorkStartStatusLine`). */
+    // Hermes cuts a long preview with "...", which can leave its last link or marks open.
+    private val CUT_OPEN = Regex("""(?<!\S)(?:\*{1,3}|__|~~|`)++(?=\S)|\[([^\[\]]+)]\(\S*$""")
+    private val PLAIN = Color.Unspecified.let { InlineMarkdownPalette(it, it, it, it, it) }
+
+    /** Plain-text single-line preview: Markdown marks dropped, code and identifiers kept (iOS `PreviewText.plain`). */
     fun plainPreview(text: String): String {
-        val tidy = tidyMarkdown(text)
-        if (tidy.isEmpty()) return ""
-        return tidy
-            .replace(Regex("""\[([^\]\n]+)\]\([^)\n]+\)"""), "$1")
-            .replace(Regex("""[*_`~]+"""), "")
-            .replace('\n', ' ')
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        val line = tidyMarkdown(text).replace(Regex("""\s+"""), " ")
+        val code = mutableListOf<IntRange>()
+        val plain = InlineMarkdownParser.parse(line, PLAIN, code).text.replace('\n', ' ')
+        if (!plain.endsWith("...")) return plain.trim()
+        return CUT_OPEN.replace(plain) { cut ->
+            if (code.any { cut.range.first in it }) cut.value else cut.groups[1]?.let { "${it.value}..." }.orEmpty()
+        }
     }
 }
 
