@@ -43,6 +43,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,13 +97,16 @@ import app.conduit.android.ui.render.MiniAppSegment
 import app.conduit.android.data.MiniAppSpec
 import app.conduit.android.ui.cards.MiniAppCard
 import app.conduit.android.ui.cards.AgentWidgetCard
+import app.conduit.android.ui.render.ReportBody
 import app.conduit.android.ui.render.TableAlignment
 import app.conduit.android.ui.render.TextSegment
 import app.conduit.android.ui.render.splitMarkdown
 import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ConduitColors
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import android.content.Intent
 import android.net.Uri
@@ -523,6 +527,56 @@ private fun RenderSegment(
     }
 }
 
+/**
+ * An Inbox feed report's body. Its sender is outside Conduit, so drawing it fetches and runs
+ * nothing: no pictures, web views, file reads or `conduit://` links, and only web links open, on a
+ * tap (iOS `FeedReport.drawnBody`). A body too heavy to draw shows as its text.
+ */
+@Composable
+internal fun ReportMarkdown(body: String, modifier: Modifier = Modifier) {
+    val drawn by produceState<ReportBody?>(null, body) {
+        value = withContext(Dispatchers.Default) { ReportBody.of(body) }
+    }
+    val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
+    val scale = device.textSize.scale
+    val ramp = markdownTypeRamp(compact = false, scale = scale)
+    val bodyFamily = device.fontStyle.fontFamily()
+    val textColor = ConduitColors.TextPrimary
+    val bodyStyle = TextStyle(
+        color = textColor,
+        fontFamily = bodyFamily,
+        fontWeight = device.fontStyle.bodyFontWeight(),
+        fontSize = ramp.bodySize,
+        lineHeight = ramp.bodyLineHeight,
+    )
+    Box(modifier) {
+        when (val shown = drawn) {
+            null -> Unit
+            is ReportBody.Plain -> SelectionContainer { Text(shown.text, style = bodyStyle) }
+            is ReportBody.Blocks -> RenderMarkdownBlocks(
+                blocks = shown.blocks,
+                bodyStyle = bodyStyle,
+                textColor = textColor,
+                scale = scale,
+                bodyFamily = bodyFamily,
+                palette = InlineMarkdownPalette.create(
+                    textColor = textColor,
+                    accentColor = ConduitColors.Accent,
+                    attentionColor = ConduitColors.Attention,
+                    isDark = AppearanceSettings.isDark,
+                    usesAccentSurface = false,
+                    inlineCodeFontSize = ramp.inlineCodeSize,
+                ).copy(webLinksOnly = true),
+                usesAccentSurface = false,
+                imageLoader = null,
+                resolvePicture = null,
+                onOpenPicture = null,
+                ramp = ramp,
+            )
+        }
+    }
+}
+
 /** Wraps a block in its own selection box unless an enclosing bubble selects across blocks. */
 @Composable
 private fun SelectableBlock(
@@ -619,6 +673,7 @@ private fun RenderMarkdownBlocks(
                         bodyStyle = bodyStyle,
                         scale = scale,
                         bodyFamily = bodyFamily,
+                        webLinksOnly = palette.webLinksOnly,
                         usesAccentSurface = usesAccentSurface,
                         imageLoader = imageLoader,
                         resolvePicture = resolvePicture,
@@ -865,6 +920,7 @@ private fun ConduitBlockQuoteCard(
     bodyStyle: TextStyle,
     scale: Float,
     bodyFamily: FontFamily,
+    webLinksOnly: Boolean,
     usesAccentSurface: Boolean,
     imageLoader: coil3.ImageLoader?,
     resolvePicture: ((String) -> String?)?,
@@ -891,7 +947,7 @@ private fun ConduitBlockQuoteCard(
         isDark = isDark,
         usesAccentSurface = usesAccentSurface,
         inlineCodeFontSize = ramp.inlineCodeSize,
-    )
+    ).copy(webLinksOnly = webLinksOnly)
     val shape = RoundedCornerShape(12.dp)
     val fill = if (usesAccentSurface) Color.White.copy(alpha = 0.12f) else ConduitColors.CardFill
     val stroke = if (usesAccentSurface) Color.White.copy(alpha = 0.22f) else ConduitColors.CardStroke

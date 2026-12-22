@@ -11,6 +11,8 @@ data class ShareDraft(
     val attachments: List<Attachment>,
     /** Files left out (over the limit, unreadable, too large), said once in the chat. */
     val problems: List<String> = emptyList(),
+    /** The profile its new chat must be on; null for the one in use. */
+    val profile: String? = null,
 )
 
 /** The share the app was opened with, until a new chat takes it (iOS `ShareDraftInbox`, one at a time). */

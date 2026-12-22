@@ -246,7 +246,7 @@ private fun RefreshErrorBanner(error: String?) {
 }
 
 @Composable
-private fun InboxCenteredMessage(
+internal fun InboxCenteredMessage(
     icon: ImageVector,
     message: String,
     actionLabel: String? = null,
@@ -412,4 +412,4 @@ internal fun formatInboxRelativeTime(
     }
 }
 
-private const val NOTICE_DURATION_MS = 3_500L
+internal const val NOTICE_DURATION_MS = 3_500L

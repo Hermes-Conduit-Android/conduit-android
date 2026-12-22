@@ -162,8 +162,10 @@ import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.FeedsState
 import app.conduit.android.data.HermesInboxState
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
@@ -238,6 +240,7 @@ import java.util.Date
 import java.util.Locale
 
 private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
+private val EMPTY_FEEDS_STATE_FLOW = MutableStateFlow(FeedsState())
 
 /** Local UI refinement over [SessionsFilter] for Pinned and Unread slices without altering the ViewModel. */
 private enum class LocalChatFilter(private val labelEn: String) {
@@ -266,6 +269,8 @@ fun SessionsScreen(
     onPulse: () -> Unit = {},
     onPulseSettings: () -> Unit = onPulse,
     onOpenInbox: () -> Unit = {},
+    /** Opens one of the Inbox feeds' pages by its [FeedRoutes] route. */
+    onOpenInboxPage: (route: String) -> Unit = {},
     socketState: SocketState = SocketState.Open,
     dashboardUrl: String = "",
     pushClient: PushPairingClient? = null,
@@ -364,12 +369,18 @@ fun SessionsScreen(
         hermesInboxStore ?: appInstance?.let { app -> runCatching { app.hermesInboxStore }.getOrNull() }
     }
     val inboxState by (effectiveInboxStore?.state ?: EMPTY_INBOX_STATE_FLOW).collectAsStateWithLifecycle()
-    LaunchedEffect(selectedTab, inboxState.unsupported) {
-        if (selectedTab == V2Tab.INBOX && inboxState.unsupported) {
+    val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
+    val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
+    val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
+    val inboxUnread = inboxState.unreadCount + feedsState.unread
+    val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
+        pluginCaps.state != NotifierPluginCapabilities.State.Unknown
+    LaunchedEffect(selectedTab, inboxUnsupported) {
+        if (selectedTab == V2Tab.INBOX && inboxUnsupported) {
             selectedTabToken = V2Tab.BOTS.token
         }
     }
-    val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val shortcutInbox = remember(appInstance) {
         appInstance?.let { app -> runCatching { app.shortcutInbox }.getOrNull() }
     }
@@ -871,7 +882,7 @@ fun SessionsScreen(
                                 tabs = V2Tab.standardOrder,
                                 selected = selectedTab,
                                 actionMode = actionMode,
-                                inboxHasUnread = inboxState.unreadCount > 0,
+                                inboxHasUnread = inboxUnread > 0,
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
@@ -908,8 +919,8 @@ fun SessionsScreen(
                                             artifactsProfile = null
                                             openArtifacts = true
                                         },
-                                        onOpenInbox = if (inboxState.available) onOpenInbox else null,
-                                        inboxUnreadCount = inboxState.unreadCount,
+                                        onOpenInbox = if (inboxAvailable) onOpenInbox else null,
+                                        inboxUnreadCount = inboxUnread,
                                         onOpenRoom = onOpenGroupRoom,
                                         connection = connection,
                                         botWorkStore = effectiveWorkStore,
@@ -959,8 +970,8 @@ fun SessionsScreen(
                                             searchExpanded = searchExpanded,
                                             localFilter = localFilter,
                                             needsYouCount = totalNeedsYou,
-                                            inboxAvailable = inboxState.available,
-                                            inboxUnreadCount = inboxState.unreadCount,
+                                            inboxAvailable = inboxAvailable,
+                                            inboxUnreadCount = inboxUnread,
                                             collapsedSections = collapsedSections.value,
                                             onPickProfile = { profile ->
                                                 if (profile == state.currentProfile) {
@@ -1036,11 +1047,13 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.INBOX -> {
-                                    effectiveInboxStore?.let { store ->
-                                        InboxScreen(
-                                            store = store,
+                                    if (effectiveInboxStore != null && feedsStore != null) {
+                                        InboxHome(
+                                            scheduled = effectiveInboxStore,
+                                            feeds = feedsStore,
                                             connected = socketState == SocketState.Open,
                                             onOpenChat = onOpenChat,
+                                            onNavigate = onOpenInboxPage,
                                             onBack = { selectedTabToken = V2Tab.BOTS.token },
                                             showBackButton = false,
                                         )

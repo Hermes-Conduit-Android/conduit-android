@@ -1,0 +1,123 @@
+package app.conduit.android.data
+
+import app.conduit.android.data.FakeFeedsHost.Companion.feedId
+import app.conduit.android.data.FakeFeedsHost.Companion.reportId
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedsTest {
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private fun row(n: Int, name: String, profile: String = "default", label: String? = null, change: (Feed) -> Feed = { it }) =
+        FeedRow(FeedSource(profile, label), change(Feed(feedId(n), name)))
+
+    private fun report(n: Int, at: Double, profile: String = "default") =
+        FeedReportRow(profile, FeedReport(reportId(n), feedId(1), "Backups", at, "Report $n", "", FeedSeverity.INFO, emptyList(), false))
+
+    @Test fun aFeedNeverKeepsItsSenderToken() {
+        val feed = Feed.parse(
+            json(
+                """{"id":"${feedId(1)}","name":"Backups","group":" Home ","pinned":true,"push":"time-sensitive","token":"secret-token",
+                "old_token":"older-token","unread":3,"critical_unread":1,"latest":{"title":"Nightly failed","at":12.5}}""",
+            ),
+        )!!
+        assertEquals(
+            Feed(feedId(1), "Backups", "Home", pinned = true, push = FeedPush.TIME_SENSITIVE, unread = 3, criticalUnread = 1, latestTitle = "Nightly failed", latestAt = 12.5),
+            feed,
+        )
+        assertFalse(feed.toString().contains("token"))
+    }
+
+    @Test fun rowsWithoutAUsableIdAreLeftOut() {
+        assertNull(Feed.parse(json("""{"id":"../reports","name":"x"}""")))
+        assertNull(Feed.parse(json("""{"id":"${feedId(1)}"}""")))
+        assertNull(FeedReport.parse(json("""{"id":"r_1","feed":"${feedId(1)}","title":"x"}""")))
+        assertNull(FeedReport.parse(json("""{"id":"${reportId(1)}","feed":7,"title":"x"}""")))
+        val odd = FeedReport.parse(json("""{"id":"${reportId(1)}","feed":"${feedId(1)}","title":"x","severity":"doom","at":"soon","links":"no"}"""))!!
+        assertEquals(FeedSeverity.INFO, odd.severity)
+        assertEquals(emptyList<FeedLink>(), odd.links)
+    }
+
+    @Test fun onlyWebLinksSurvive() {
+        listOf("https://example.com/run?id=1", "HTTP://example.com").forEach { assertTrue(it, isWebLink(it)) }
+        listOf("javascript:alert(1)", "file:///etc/hosts", "conduit://session/1", "intent://x#Intent;end", "https://", "//example.com", "exa mple", "")
+            .forEach { assertFalse(it, isWebLink(it)) }
+        val report = FeedReport.parse(
+            json(
+                """{"id":"${reportId(1)}","feed":"${feedId(1)}","title":"x","links":[{"title":"Run","url":"https://example.com"},
+                {"title":"Bad","url":"file:///x"},{"url":"https://example.com/2"},3]}""",
+            ),
+        )!!
+        assertEquals(listOf(FeedLink("Run", "https://example.com"), FeedLink("https://example.com/2", "https://example.com/2")), report.links)
+    }
+
+    @Test fun sectionsPutPinnedFirstThenGroupsInAnyCasingThenLooseThenMuted() {
+        val sections = FeedLists.sections(
+            listOf(
+                row(1, "zeta"),
+                row(2, "Alpha"),
+                row(3, "Unread") { it.copy(unread = 1) },
+                row(4, "Pinned") { it.copy(pinned = true, group = "Home") },
+                row(5, "Boiler") { it.copy(group = "home") },
+                row(6, "Backups", "work", "Work") { it.copy(group = "Home", unread = 2) },
+                row(7, "Noise") { it.copy(muted = true, pinned = true, unread = 9) },
+            ),
+        )
+        assertEquals(listOf("Pinned"), sections.pinned.map { it.feed.name })
+        assertEquals(listOf("Home" to listOf("Backups", "Boiler")), sections.groups.map { (name, rows) -> name to rows.map { it.feed.name } })
+        assertEquals(listOf("Unread", "Alpha", "zeta"), sections.loose.map { it.feed.name })
+        assertEquals(listOf("Noise"), sections.muted.map { it.feed.name })
+    }
+
+    @Test fun feedSearchLooksAtNamesGroupsAndProfiles() {
+        val rows = listOf(row(1, "Backups"), row(2, "Boiler") { it.copy(group = "Home") }, row(3, "Deploys", "work", "Work"))
+        assertEquals(listOf("Backups"), FeedLists.matching(rows, " back ").map { it.feed.name })
+        assertEquals(listOf("Boiler"), FeedLists.matching(rows, "home").map { it.feed.name })
+        assertEquals(listOf("Deploys"), FeedLists.matching(rows, "WORK").map { it.feed.name })
+    }
+
+    @Test fun aListOverProfilesNeverShowsPastWhatAPagingProfileHasRead() {
+        val loaded = FeedLists.merged(
+            listOf(report(1, 100.0), report(2, 90.0), report(3, 95.0, "work"), report(4, 10.0, "work"), report(1, 100.0)),
+        )
+        val cursors = mapOf("default" to "90:x")
+        assertEquals(listOf(100.0, 95.0, 90.0), FeedLists.shown(loaded, cursors).map { it.report.at })
+        assertEquals(listOf("default"), FeedLists.profilesToPage(loaded, cursors))
+        assertEquals(4, FeedLists.shown(loaded, emptyMap()).size)
+        assertEquals(listOf("default", "new"), FeedLists.profilesToPage(loaded, cursors + ("new" to "5:x") + ("work" to "10:x")))
+    }
+
+    @Test fun theApiAsksForWhatAFilterNames() = runTest {
+        val host = FakeFeedsHost()
+        val backups = host.feed(1, "Backups")
+        host.report(backups, 1, "Nightly failed", severity = FeedSeverity.CRITICAL, body = "disk **full** on nas")
+        val api = FeedsApi(host)
+        val page = api.reports("default", FeedReportsFilter(backups.id, unread = true, FeedSeverity.CRITICAL, " disk nas "), before = "9.0:z")
+        assertEquals("disk full on nas", page.reports.single().body)
+        assertEquals(
+            mapOf("limit" to "50", "feed" to backups.id, "unread" to "true", "severity" to "critical", "q" to "disk nas", "before" to "9.0:z"),
+            host.calls.last().query,
+        )
+        api.reports("default", FeedReportsFilter())
+        assertEquals(mapOf("limit" to "50", "unmuted" to "true"), host.calls.last().query)
+        assertEquals("disk **full** on nas", api.report("default", reportId(1)).body)
+        assertThrows(FeedGoneException::class.java) { kotlinx.coroutines.runBlocking { api.report("default", reportId(2)) } }
+    }
+
+    @Test fun askHermesCarriesTheReportAndCutsALongBody() {
+        val prompt = feedReportPrompt(
+            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~".repeat(5_000), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
+        )
+        assertTrue(prompt.startsWith("About this report from my Backups feed:\n\nNightly failed (Critical)\n\n"))
+        assertEquals(4_000, prompt.count { it == '~' })
+        assertTrue(prompt.contains("Run: https://example.com/1"))
+    }
+}

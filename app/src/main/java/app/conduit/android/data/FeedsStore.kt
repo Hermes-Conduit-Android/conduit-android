@@ -1,0 +1,241 @@
+package app.conduit.android.data
+
+import app.conduit.android.net.BoundDestinationChangedException
+import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
+
+data class FeedsState(
+    /** The dashboard the rows were read from; every change goes back to it or nowhere. */
+    val dashboardId: String? = null,
+    val supported: Boolean = false,
+    val sources: List<FeedSource> = emptyList(),
+    val rows: List<FeedRow> = emptyList(),
+    /** Profiles whose last read failed, with why. Their earlier rows stay. */
+    val failed: Map<String, String> = emptyMap(),
+    val answered: Set<String> = emptySet(),
+    val loading: Boolean = false,
+) {
+    /** What All unread counts: every feed's unread but a muted one's. */
+    val unread: Int get() = rows.filterNot { it.feed.muted }.sumOf { it.feed.unread }
+    val hasCriticalUnread: Boolean get() = rows.any { !it.feed.muted && it.feed.criticalUnread > 0 }
+
+    /** The Inbox is a mailbox once a feed exists or none could be read; until then, the scheduled runs. */
+    val showsMailbox: Boolean
+        get() = supported && (rows.isNotEmpty() || (failed.isNotEmpty() && answered.isEmpty()))
+    val isEmpty: Boolean get() = supported && rows.isEmpty() && failed.isEmpty() && answered.isNotEmpty()
+
+    fun row(profile: String, feedId: String?): FeedRow? =
+        rows.firstOrNull { it.source.profile == profile && it.feed.id == feedId }
+}
+
+/** Reports that turned read or unread here, for every list and page showing them. */
+sealed interface FeedMark {
+    fun applyTo(row: FeedReportRow): FeedReportRow
+
+    data class One(val key: String, val read: Boolean) : FeedMark {
+        override fun applyTo(row: FeedReportRow) =
+            if (row.key == key) row.copy(report = row.report.copy(read = read)) else row
+    }
+
+    /** Everything a profile filed up to [upTo], in one [feed] or (null) in all. */
+    data class UpTo(val profile: String, val feed: String?, val upTo: Double) : FeedMark {
+        override fun applyTo(row: FeedReportRow) =
+            if (row.profile == profile && row.report.at <= upTo && (feed == null || feed == row.report.feedId)) {
+                row.copy(report = row.report.copy(read = true))
+            } else {
+                row
+            }
+    }
+}
+
+/**
+ * App-scoped list of the signed-in dashboard's Inbox feeds, over every profile in [sources]
+ * (iOS `FeedsListModel` and `AppState+Feeds`). [bind] pins requests to a dashboard's sign-in and
+ * answers null once another one is signed in, so nothing reads or changes the wrong host.
+ */
+class FeedsStore(
+    private val scope: CoroutineScope,
+    private val dashboardId: () -> String?,
+    private val bind: (dashboardId: String) -> DashboardRequest?,
+    private val isSupported: () -> Boolean,
+    private val sources: () -> List<FeedSource>,
+    private val isForeground: () -> Boolean,
+    private val pollIntervalMs: Long = POLL_MS,
+) {
+    private val lock = Any()
+    private val _state = MutableStateFlow(FeedsState())
+    val state: StateFlow<FeedsState> = _state.asStateFlow()
+
+    private val _marks = MutableSharedFlow<FeedMark>(extraBufferCapacity = 64)
+    val marks: SharedFlow<FeedMark> = _marks.asSharedFlow()
+
+    private var generation = 0
+    private var pollJob: Job? = null
+
+    /** A report's latest wanted read state, and what the host last had. */
+    private data class PendingMark(val token: Int, val hostHas: Boolean, val wanted: Boolean)
+
+    private val pendingMarks = mutableMapOf<String, PendingMark>()
+    private val markTokens = AtomicInteger()
+    private val markLock = Mutex()
+
+    /** The feeds' routes on [dashboard]; throws once that isn't the signed-in one. */
+    fun api(dashboard: String?): FeedsApi =
+        FeedsApi(dashboard?.let(bind) ?: throw BoundDestinationChangedException())
+
+    /** The dashboard, its plugin, the profiles or the app's visibility changed. */
+    fun sync() {
+        synchronized(lock) {
+            pollJob?.cancel()
+            pollJob = null
+            val id = dashboardId()
+            if (_state.value.dashboardId != id || !isSupported()) clearLocked(id)
+            if (id == null || !isSupported() || !isForeground()) return
+            pollJob = scope.launch {
+                while (true) {
+                    refresh()
+                    delay(pollIntervalMs)
+                }
+            }
+        }
+    }
+
+    /** [sync], only when the profiles read here changed. */
+    fun onSourcesChanged() {
+        if (isSupported() && sources() != _state.value.sources) sync()
+    }
+
+    /** Signed out, or leaving for another dashboard: nothing of this one stays. */
+    fun reset() = synchronized(lock) {
+        pollJob?.cancel()
+        pollJob = null
+        clearLocked(null)
+    }
+
+    private fun clearLocked(id: String?) {
+        generation++
+        pendingMarks.clear()
+        _state.value = FeedsState(dashboardId = id)
+    }
+
+    /** Reads every profile's feeds at once; each shows as it answers, and one that fails keeps its rows. */
+    suspend fun refresh() {
+        val id = dashboardId() ?: return
+        if (!isSupported()) return
+        val wanted = sources()
+        val profiles = wanted.map { it.profile }.toSet()
+        val reading = synchronized(lock) {
+            if (_state.value.dashboardId != id) clearLocked(id)
+            _state.value = _state.value.let { old ->
+                old.copy(
+                    supported = true,
+                    sources = wanted,
+                    rows = old.rows.filter { it.source.profile in profiles }
+                        .map { row -> row.copy(source = wanted.first { it.profile == row.source.profile }) },
+                    failed = old.failed.filterKeys { it in profiles },
+                    answered = old.answered.intersect(profiles),
+                    loading = true,
+                )
+            }
+            ++generation
+        }
+        scope.launch {
+            wanted.forEach { source -> launch { readSource(id, source, reading) } }
+        }.join()
+        update(reading) { it.copy(loading = false) }
+    }
+
+    private suspend fun readSource(id: String, source: FeedSource, reading: Int) {
+        val profile = source.profile
+        try {
+            val feeds = api(id).list(profile).map { FeedRow(source, it) }
+            update(reading) { state ->
+                state.copy(
+                    rows = state.rows.filterNot { it.source.profile == profile } + feeds,
+                    failed = state.failed - profile,
+                    answered = state.answered + profile,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            update(reading) { it.copy(failed = it.failed + (profile to feedErrorText(e)), answered = it.answered - profile) }
+        }
+    }
+
+    private inline fun update(reading: Int, change: (FeedsState) -> FeedsState) = synchronized(lock) {
+        if (reading == generation) _state.value = change(_state.value)
+    }
+
+    /** Marks still on their way, for a list read meanwhile that may answer without them. */
+    fun marksInFlight(): List<FeedMark> = synchronized(lock) {
+        pendingMarks.map { (key, mark) -> FeedMark.One(key, mark.wanted) }
+    }
+
+    /** Shows a report's new read state at once, tells the host, and puts it back if that fails. */
+    suspend fun mark(dashboard: String?, row: FeedReportRow, read: Boolean): Boolean {
+        val token = markTokens.incrementAndGet()
+        synchronized(lock) {
+            pendingMarks[row.key] = PendingMark(token, pendingMarks[row.key]?.hostHas ?: row.report.read, read)
+        }
+        _marks.emit(FeedMark.One(row.key, read))
+        // In the store's scope: leaving the page doesn't leave the mark half done.
+        return scope.async { sendMark(dashboard, row, read, token) }.await().also { scope.launch { refresh() } }
+    }
+
+    /** One at a time, so the host ends on the newest wish; a mark a newer one replaced isn't sent. */
+    private suspend fun sendMark(dashboard: String?, row: FeedReportRow, read: Boolean, token: Int): Boolean = markLock.withLock {
+        if (synchronized(lock) { pendingMarks[row.key]?.token } != token) return true
+        val sent = try {
+            api(dashboard).mark(row.profile, row.report.id, read)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        val hostHas = synchronized(lock) {
+            val pending = pendingMarks[row.key] ?: return sent
+            val now = if (sent) read else pending.hostHas
+            if (pending.token == token) pendingMarks.remove(row.key) else pendingMarks[row.key] = pending.copy(hostHas = now)
+            now.takeIf { !sent && pending.token == token }
+        }
+        if (hostHas != null) _marks.emit(FeedMark.One(row.key, hostHas))
+        return sent
+    }
+
+    /** Marks read what the user saw: each profile's reports up to its own newest one shown. */
+    suspend fun readAll(dashboard: String?, feed: String?, newestShown: Map<String, Double>): Boolean {
+        val marked = newestShown.map { (profile, upTo) ->
+            try {
+                api(dashboard).readAll(profile, feed, upTo)
+                _marks.emit(FeedMark.UpTo(profile, feed, upTo))
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+        refresh()
+        return marked.all { it }
+    }
+
+    companion object {
+        const val POLL_MS = 300_000L
+    }
+}

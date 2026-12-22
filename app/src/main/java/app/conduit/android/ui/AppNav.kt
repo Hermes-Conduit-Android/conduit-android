@@ -501,10 +501,11 @@ fun AppNav(
     // is sent (iOS puts a Chat-about-it share in the composer).
     val shareWaiting by ShareDraftBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(shareWaiting, currentRoute?.destination?.route) {
-        if (shareWaiting == null) return@LaunchedEffect
+        val share = shareWaiting ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
-        if (route == null || route == ROUTE_SIGNIN || route == ROUTE_CHAT_NEW) return@LaunchedEffect
-        nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
+        val target = if (share.profile == null) ROUTE_CHAT_NEW else ROUTE_CHAT_NEW_PROFILED
+        if (route == null || route == ROUTE_SIGNIN || route == target) return@LaunchedEffect
+        nav.navigate(share.profile?.let(::chatNewRoute) ?: ROUTE_CHAT_NEW) { launchSingleTop = true }
     }
 
     // Assistant GET_THING fallback when launched with thingName extra and no shortcut URI.
@@ -907,6 +908,7 @@ fun AppNav(
                 onPulse = { nav.navigate(pulseRoute(showSettings = false)) },
                 onPulseSettings = { nav.navigate(pulseRoute(showSettings = true)) },
                 onOpenInbox = { nav.navigate(ROUTE_INBOX) },
+                onOpenInboxPage = { nav.navigate(it) },
                 hermesInboxStore = app.hermesInboxStore,
                 // A saved dashboard opened: a fresh Chats list loads from its own sign-in.
                 onSwitched = { nav.navigate(ROUTE_SESSIONS) { popUpTo(0) } },
@@ -999,15 +1001,18 @@ fun AppNav(
             )
         }
 
-        // --- Scheduled-job Inbox (iOS `V2InboxPage`) ---
+        // --- Inbox: scheduled-job runs and feeds (iOS `V2InboxFeedsGate`) ---
+        feedDestinations(app, nav)
         composable(ROUTE_INBOX) {
             val socketState by connection.state.collectAsStateWithLifecycle()
-            InboxScreen(
-                store = app.hermesInboxStore,
+            InboxHome(
+                scheduled = app.hermesInboxStore,
+                feeds = app.feedsStore,
                 connected = socketState == SocketState.Open,
                 onOpenChat = { stored, chatProfile ->
                     nav.navigate(ChatStoredRoute.build(stored, chatProfile))
                 },
+                onNavigate = { nav.navigate(it) },
                 onBack = { nav.popBackStack() },
             )
         }
@@ -1510,10 +1515,10 @@ private fun ChatRoute(
     LaunchedEffect(shared, loading, takesShare) {
         if (!takesShare || loading || shared == null) return@LaunchedEffect
         val draft = ShareDraftBus.take() ?: return@LaunchedEffect
-        if (draft.text.isNotEmpty()) viewModel.onComposerChange(draft.text)
+        if (draft.text.isNotEmpty()) viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, draft.text))
         draft.attachments.forEach { viewModel.addAttachment(it) }
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
-        ShareActionsBus.show()
+        if (draft.profile == null) ShareActionsBus.show()
     }
     var readyCall by remember(answeredCall) { mutableStateOf<AnsweredCall?>(null) }
     LaunchedEffect(answeredCall, viewModel) {

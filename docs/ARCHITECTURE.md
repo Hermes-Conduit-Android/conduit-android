@@ -70,7 +70,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`launch/ShareIntentReader.kt` copies the files into a composer draft at once while the sender's read permission lasts),
   push-notification taps (`PushTapBus`, including answered-call extras that open the chat's voice), and answered-call notification
   dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
-  `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `inbox`, `chat/new`,
+  `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `inbox`, `inbox/scheduled`,
+  `inbox/reports?…` and `inbox/report?…` (`ui/FeedsNav.kt`), `chat/new`,
   `chat/{stored}?profile={profile}`, `project-chat?cwd={cwd}&profile={profile}`, `workspace?path={path}&profile={profile}`,
   `artifacts?sessions={sessions}&folder={folder}&profile={profile}`, `bot-editor/{profile}`,
   `bot-work-settings/{profile}?name={name}`, `bot-work-watch-model/{profile}`, `bot-screen/{profile}`, `groups?room={room}`.
@@ -102,7 +103,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
   `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
-  `sessions.changed` coalescing), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
+  `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
+  `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
+  dashboard it was opened on, and broadcasts read marks), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
@@ -184,7 +187,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
-  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `TasksScreen`, `WorkspaceScreen`,
+  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `TasksScreen`, `WorkspaceScreen`,
   `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).

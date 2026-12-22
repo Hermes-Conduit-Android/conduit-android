@@ -711,6 +711,31 @@ Hermes Desktop and Web:
   run a backstop poll (60 s normally, 300 s when `gateway.ready` advertises
   `change_events: true`).
 
+### Inbox feeds
+
+A feed is a stream your own scripts and services post reports to. When the
+notifier plugin serves feeds (capability `feeds`) and at least one exists, the
+Inbox becomes a mailbox; without feeds, or on an older plugin, it stays the
+scheduled jobs' list.
+
+- **Mailbox:** **All unread** counts every feed but the muted ones.
+  **Scheduled jobs** keeps its own count. Below are pinned feeds, your groups,
+  the rest, then muted feeds, unread first. Feeds of every profile on the
+  signed-in dashboard are listed, and another profile's feeds say whose they
+  are. Past eight feeds a search field finds one by name, group or profile. A
+  profile that can't be read is named with **Try Again** while the others stay.
+- **Reports:** Newest first by day, 50 at a time, filtered by unread and by
+  severity (Info, Warning, Critical). Search looks through the title and text
+  of every report the host keeps, in one feed or in all unmuted ones. Opening a
+  feed marks nothing; opening a report marks it read once it shows. Long-press
+  turns one read or unread. **Mark All as Read** covers up to the newest report
+  shown, so one that lands meanwhile stays unread, and it isn't offered while a
+  severity or search hides reports it would mark.
+- **A report:** Markdown from outside Conduit. Pictures are links, only web
+  links open, and only on a tap. A body too heavy to lay out shows as text.
+  **Ask Hermes** starts a new chat on the report's own profile with the report
+  in the composer (up to 4,000 characters); nothing is sent until you send it.
+
 ### Groups and rooms
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded

@@ -1,0 +1,309 @@
+package app.conduit.android.data
+
+import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.push.DashboardRequest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+import java.io.IOException
+import java.net.URI
+
+/*
+ * Inbox feeds (notifier capability `feeds`): the streams a user's own scripts and services post
+ * reports to. Port of iOS `Feeds.swift`. A feed's sender token never enters these models.
+ */
+
+enum class FeedSeverity(val wire: String) {
+    INFO("info"), WARNING("warning"), CRITICAL("critical");
+
+    val title: String
+        get() = when (this) {
+            INFO -> tr("Info")
+            WARNING -> tr("Warning")
+            CRITICAL -> tr("Critical")
+        }
+
+    companion object {
+        fun of(wire: String?): FeedSeverity? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** How a feed's new reports reach the phone. A critical one notifies on a [BADGE] feed too. */
+enum class FeedPush(val wire: String) {
+    OFF("off"), BADGE("badge"), NOTIFY("notify"), TIME_SENSITIVE("time-sensitive");
+
+    companion object {
+        fun of(wire: String?): FeedPush = entries.firstOrNull { it.wire == wire } ?: BADGE
+    }
+}
+
+data class FeedLink(val title: String, val url: String)
+
+data class Feed(
+    val id: String,
+    val name: String,
+    val group: String = "",
+    val pinned: Boolean = false,
+    val muted: Boolean = false,
+    val push: FeedPush = FeedPush.BADGE,
+    val unread: Int = 0,
+    val criticalUnread: Int = 0,
+    val latestTitle: String? = null,
+    val latestAt: Double? = null,
+) {
+    companion object {
+        private val ID = Regex("f_[0-9a-f]{12}")
+
+        fun isId(id: String?): Boolean = id != null && ID.matches(id)
+
+        fun parse(raw: JsonObject): Feed? {
+            val id = raw.string("id")?.takeIf(::isId) ?: return null
+            val latest = raw["latest"] as? JsonObject
+            return Feed(
+                id = id,
+                name = raw.string("name") ?: return null,
+                group = raw.string("group").orEmpty().trim(),
+                pinned = raw.flag("pinned"),
+                muted = raw.flag("muted"),
+                push = FeedPush.of(raw.string("push")),
+                unread = raw.int("unread") ?: 0,
+                criticalUnread = raw.int("critical_unread") ?: 0,
+                latestTitle = latest?.string("title"),
+                latestAt = latest?.number("at"),
+            )
+        }
+    }
+}
+
+data class FeedReport(
+    val id: String,
+    val feedId: String,
+    val feedName: String,
+    /** Epoch seconds, as the host files it. */
+    val at: Double,
+    val title: String,
+    /** Markdown from outside Conduit; draw it with `ReportMarkdown` only. */
+    val body: String,
+    val severity: FeedSeverity,
+    val links: List<FeedLink>,
+    val read: Boolean,
+) {
+    /** A list keeps an excerpt, not up to 64K of body for every row. */
+    fun forList(): FeedReport = copy(body = body.take(EXCERPT_SOURCE).replace(MARKUP, " ").trim().take(EXCERPT))
+
+    companion object {
+        private val ID = Regex("r_[0-9a-f]{16}")
+        private val MARKUP = Regex("""[\s*#`>|]+""")
+        private const val EXCERPT = 200
+        private const val EXCERPT_SOURCE = 600
+
+        fun isId(id: String?): Boolean = id != null && ID.matches(id)
+
+        fun parse(raw: JsonObject): FeedReport? = FeedReport(
+            id = raw.string("id")?.takeIf(::isId) ?: return null,
+            feedId = raw.string("feed")?.takeIf(Feed::isId) ?: return null,
+            feedName = raw.string("feed_name").orEmpty(),
+            at = raw.number("at") ?: 0.0,
+            title = raw.string("title") ?: return null,
+            body = raw.string("body").orEmpty(),
+            severity = FeedSeverity.of(raw.string("severity")) ?: FeedSeverity.INFO,
+            links = (raw["links"] as? JsonArray).orEmpty().mapNotNull { link ->
+                val url = (link as? JsonObject)?.string("url")?.takeIf(::isWebLink) ?: return@mapNotNull null
+                FeedLink(link.string("title")?.ifBlank { null } ?: url, url)
+            },
+            read = raw.flag("read"),
+        )
+    }
+}
+
+/** Only the web: a sender's link never opens another app's scheme. */
+fun isWebLink(url: String): Boolean = runCatching {
+    val uri = URI(url)
+    uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
+}.getOrDefault(false)
+
+/** A page of reports, newest first, and the cursor for the next. */
+data class FeedReportsPage(val reports: List<FeedReport>, val next: String?)
+
+/** What a report list asks for; [feed] null reads every feed of the profile but its muted ones. */
+data class FeedReportsFilter(
+    val feed: String? = null,
+    val unread: Boolean = false,
+    val severity: FeedSeverity? = null,
+    val query: String = "",
+)
+
+/** The host has no such feed or report, any more or ever (404, 410). */
+class FeedGoneException : IOException("gone")
+
+/** The notifier's `/feeds` routes. [request] is already bound to one dashboard sign-in. */
+class FeedsApi(private val request: DashboardRequest) {
+
+    suspend fun list(profile: String): List<Feed> {
+        val rows = send("GET", profile)["feeds"] as? JsonArray ?: throw IOException(tr("Update the Conduit plugin"))
+        return rows.mapNotNull { (it as? JsonObject)?.let(Feed::parse) }
+    }
+
+    suspend fun reports(
+        profile: String,
+        filter: FeedReportsFilter,
+        before: String? = null,
+        limit: Int = PAGE,
+    ): FeedReportsPage {
+        val answer = send(
+            "GET", profile, "/reports",
+            query = buildList {
+                add("limit" to "$limit")
+                if (filter.feed != null) add("feed" to filter.feed) else add("unmuted" to "true")
+                if (filter.unread) add("unread" to "true")
+                filter.severity?.let { add("severity" to it.wire) }
+                if (filter.query.isNotBlank()) add("q" to filter.query.trim())
+                before?.let { add("before" to it) }
+            },
+        )
+        val rows = answer["reports"] as? JsonArray ?: throw IOException(tr("Update the Conduit plugin"))
+        return FeedReportsPage(
+            reports = rows.mapNotNull { (it as? JsonObject)?.let(FeedReport::parse)?.forList() },
+            next = answer.string("next"),
+        )
+    }
+
+    suspend fun report(profile: String, id: String): FeedReport =
+        (send("GET", profile, "/reports/$id")["report"] as? JsonObject)?.let(FeedReport::parse)
+            ?: throw IOException(tr("Update the Conduit plugin"))
+
+    suspend fun mark(profile: String, id: String, read: Boolean) {
+        send("POST", profile, "/reports/mark", body = buildJsonObject {
+            putJsonArray("ids") { add(id) }
+            put("read", read)
+        })
+    }
+
+    /** Marks read what was filed up to [upTo]; [feed] null covers every feed but the muted ones. */
+    suspend fun readAll(profile: String, feed: String?, upTo: Double) {
+        send("POST", profile, "/reports/read-all", body = buildJsonObject {
+            put("up_to", upTo)
+            if (feed != null) put("feed", feed) else put("unmuted", true)
+        })
+    }
+
+    private suspend fun send(
+        method: String,
+        profile: String,
+        path: String = "",
+        query: List<Pair<String, String>> = emptyList(),
+        body: JsonObject? = null,
+    ): JsonObject = try {
+        request.request(method, PATH + path, profile, query, body)
+    } catch (e: DashboardHttpException) {
+        throw if (e.status == 404 || e.status == 410) FeedGoneException() else e
+    }
+
+    companion object {
+        const val PATH = "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}feeds"
+        const val PAGE = 50
+    }
+}
+
+/** What went wrong, in words for the screen. */
+fun feedErrorText(error: Throwable): String = when (error) {
+    is FeedGoneException -> tr("This feed is gone from its host.")
+    is DashboardHttpException -> error.userMessage
+    else -> tr(DashboardHttpException.NETWORK_MESSAGE)
+}
+
+/** One profile's feeds. [label] names the profile, and is null for the one in use. */
+data class FeedSource(val profile: String, val label: String? = null)
+
+/** A feed with the profile that keeps it: two profiles may each have a "Backups". */
+data class FeedRow(val source: FeedSource, val feed: Feed) {
+    val key: String get() = "${source.profile}|${feed.id}"
+}
+
+/** A report in a list, with its profile. */
+data class FeedReportRow(val profile: String, val report: FeedReport) {
+    val key: String get() = "$profile|${report.id}"
+}
+
+data class FeedSections(
+    val pinned: List<FeedRow>,
+    val groups: List<Pair<String, List<FeedRow>>>,
+    val loose: List<FeedRow>,
+    val muted: List<FeedRow>,
+)
+
+object FeedLists {
+    private val order = compareByDescending<FeedRow> { it.feed.unread > 0 }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.feed.name }
+        .thenBy { it.key }
+
+    /** Pinned feeds, each group (any casing, any profile), the ungrouped, then the muted. */
+    fun sections(rows: List<FeedRow>): FeedSections {
+        val (muted, active) = rows.sortedWith(order).partition { it.feed.muted }
+        val (pinned, rest) = active.partition { it.feed.pinned }
+        val (loose, grouped) = rest.partition { it.feed.group.isEmpty() }
+        val groups = grouped.groupBy { it.feed.group.lowercase() }.values
+            .map { it.first().feed.group to it }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
+        return FeedSections(pinned, groups, loose, muted)
+    }
+
+    /** The search over feed names, their groups and their profile's name. */
+    fun matching(rows: List<FeedRow>, query: String): List<FeedRow> {
+        val words = query.trim()
+        return rows.filter { row ->
+            listOfNotNull(row.feed.name, row.feed.group, row.source.label).any { it.contains(words, ignoreCase = true) }
+        }
+    }
+
+    private fun oldest(rows: List<FeedReportRow>, profile: String): Double? =
+        rows.filter { it.profile == profile }.minOfOrNull { it.report.at }
+
+    /**
+     * What a list over several profiles may show: a profile with more pages hides nothing older
+     * than its oldest report read, so another profile's older ones wait for its next page.
+     */
+    fun shown(loaded: List<FeedReportRow>, cursors: Map<String, String>): List<FeedReportRow> {
+        val floor = cursors.keys.mapNotNull { oldest(loaded, it) }.maxOrNull() ?: return loaded
+        return loaded.filter { it.report.at >= floor }
+    }
+
+    /** The profiles to page next: those holding the list at its floor, and any with no row yet. */
+    fun profilesToPage(loaded: List<FeedReportRow>, cursors: Map<String, String>): List<String> {
+        val floors = cursors.keys.associateWith { oldest(loaded, it) }
+        val floor = floors.values.filterNotNull().maxOrNull()
+        return cursors.keys.filter { floors[it] == null || floors[it] == floor }
+    }
+
+    fun merged(rows: List<FeedReportRow>): List<FeedReportRow> = rows.distinctBy { it.key }
+        .sortedWith(compareByDescending<FeedReportRow> { it.report.at }.thenByDescending { it.report.id })
+}
+
+/**
+ * The words Ask Hermes puts in a new chat's composer (iOS `feedReportPrompt`): which feed, then the
+ * report as its sender wrote it. The user adds to them and sends them.
+ */
+fun feedReportPrompt(report: FeedReport): String = buildString {
+    appendLine(trf("About this report from my %s feed:", report.feedName))
+    appendLine()
+    appendLine("${report.title} (${report.severity.title})")
+    val body = report.body.trim()
+    if (body.isNotEmpty()) appendLine().appendLine(body.take(PROMPT_BODY_CHARS))
+    report.links.forEach { appendLine(if (it.title == it.url) it.url else "${it.title}: ${it.url}") }
+}
+
+private const val PROMPT_BODY_CHARS = 4_000
+
+private fun JsonObject.primitive(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
+private fun JsonObject.string(key: String): String? = primitive(key)?.takeIf { it.isString }?.contentOrNull
+private fun JsonObject.flag(key: String): Boolean = primitive(key)?.booleanOrNull == true
+private fun JsonObject.int(key: String): Int? = primitive(key)?.intOrNull
+private fun JsonObject.number(key: String): Double? = primitive(key)?.doubleOrNull

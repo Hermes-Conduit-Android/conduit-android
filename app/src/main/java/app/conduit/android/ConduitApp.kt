@@ -24,6 +24,8 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
+import app.conduit.android.data.FeedSource
+import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -221,6 +223,9 @@ class ConduitApp : Application() {
 
     /** App-scoped store for Hermes scheduled-job Inbox (`inbox.list` / `inbox.read`). */
     lateinit var hermesInboxStore: HermesInboxStore
+
+    /** App-scoped store for the Inbox feeds the notifier plugin keeps, over every profile. */
+    lateinit var feedsStore: FeedsStore
         private set
 
     @Volatile
@@ -644,6 +649,23 @@ class ConduitApp : Application() {
                 ?: emptySet()
         }
         val isSignedIn = { connection.savedCredentials() != null || credentialStore.load() != null }
+        feedsStore = FeedsStore(
+            scope = appScope,
+            dashboardId = { pushService.signedInDashboardId() },
+            bind = { id ->
+                val base = connection.savedCredentials()?.baseUrl ?: credentialStore.load()?.baseUrl
+                if (base == null || pushService.signedInDashboardId() != id) null
+                else connection.pinnedPluginClient(base, null, FEEDS_REQUEST_TIMEOUT_MS, connection.usesConduitProfileParam)
+            },
+            isSupported = { connection.pluginCapabilities.value.servesFeeds },
+            sources = {
+                val active = activeProfile()
+                (listOf(active) + lastKnownBotProfiles.ifEmpty { pushStore.directKnownProfiles })
+                    .distinctBy { it.trim().lowercase() }
+                    .map { FeedSource(it, if (it == active) null else readProfileName(it) ?: it) }
+            },
+            isForeground = { hasForegroundActivity() },
+        )
         val directPollMemory = DirectPollMemory(pushStore)
         pushNotifier = PushNotifier(
             context = this,
@@ -761,6 +783,7 @@ class ConduitApp : Application() {
                 }
             }
             if (displayNames.isNotEmpty()) pushStore.directProfileNames = displayNames
+            feedsStore.onSourcesChanged()
             val canonicalChats = buildMap {
                 putAll(pushStore.directCanonicalBotChats)
                 for (bot in snapshot.bots) {
@@ -802,6 +825,7 @@ class ConduitApp : Application() {
                 readUnreadBotsWork(profiles)
             }
             if (caps.servesShortcutInbox) appScope.launch { shortcutInbox.drainShortcutInbox() }
+            if (prev != caps) feedsStore.sync()
         }
         connection.onBotAvatarLoaded = { name, bytes ->
             notificationAvatarCache.put(name, bytes, scope = currentDashboardScope())
@@ -921,6 +945,7 @@ class ConduitApp : Application() {
             botWorkCache.wipeAll()
             needsYouStore.reset()
             hermesInboxStore.resetForSignOut()
+            feedsStore.reset()
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
@@ -956,6 +981,7 @@ class ConduitApp : Application() {
             botWorkStore.switchDashboard()
             needsYouStore.reset(dashboardId = activeWorkDashboardScope())
             hermesInboxStore.resetForDashboardSwitch(activeWorkDashboardScope())
+            feedsStore.reset()
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
@@ -978,6 +1004,7 @@ class ConduitApp : Application() {
         }
         connection.onProfileChanged = { profile ->
             hermesInboxStore.onProfileChanged(profile)
+            feedsStore.onSourcesChanged()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
             healthController.onDestinationChanged()
@@ -1140,6 +1167,7 @@ class ConduitApp : Application() {
                     appUpdater.setAppInForeground(true)
                     appUpdater.onAppOpened()
                     hermesInboxStore.onForegroundChanged(true)
+                    feedsStore.sync()
                     // A config change recreates the sole activity (stop to
                     // 0, start to 1) without the phone leaving foreground:
                     // its token already reconciled, so skip the relaunch.
@@ -1184,6 +1212,7 @@ class ConduitApp : Application() {
                 if (startedActivities == 0) {
                     appUpdater.setAppInForeground(false)
                     hermesInboxStore.onForegroundChanged(false)
+                    feedsStore.sync()
                     chatOnScreenSync.clear()
                     syncDirectNotificationRuntime()
                 }
@@ -1301,5 +1330,6 @@ class ConduitApp : Application() {
 
     private companion object {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
+        const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }

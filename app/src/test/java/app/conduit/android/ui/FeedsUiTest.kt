@@ -1,0 +1,228 @@
+package app.conduit.android.ui
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import app.conduit.android.data.FakeFeedsHost
+import app.conduit.android.data.FeedSeverity
+import app.conduit.android.data.FeedSource
+import app.conduit.android.data.FeedsState
+import app.conduit.android.data.FeedsStore
+import app.conduit.android.launch.SessionLinkBus
+import app.conduit.android.net.DashboardHttpException
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** The Inbox feed pages over an in-memory host. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w400dp-h1400dp")
+class FeedsUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val host = FakeFeedsHost()
+    private val scope = MainScope()
+    private var dashboard: String? = "home"
+    private val store = FeedsStore(
+        scope = scope,
+        dashboardId = { dashboard },
+        bind = { host.takeIf { _ -> it == dashboard } },
+        isSupported = { true },
+        sources = { listOf(FeedSource("default"), FeedSource("work", "Work")) },
+        isForeground = { true },
+    )
+    private val opened = mutableListOf<String>()
+
+    @After fun tearDown() {
+        scope.cancel()
+        SessionLinkBus.consume()
+    }
+
+    private fun show(content: @Composable () -> Unit) = compose.setContent { MaterialTheme { content() } }
+
+    private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun mailbox(state: FeedsState, scheduledUnread: Int? = 1) = show {
+        FeedsMailbox(state, scheduledUnread, null, {}, {}, { opened += it }, {}, onBack = null)
+    }
+
+    private fun history(feed: String?, profile: String? = "default".takeIf { feed != null }) =
+        FeedReportsViewModel(store, "home", profile, feed).also { model ->
+            show {
+                FeedReportsScreen(model, "Reports page", null, null, { it.report.feedName }, { opened += it.report.id }, {})
+            }
+        }
+
+    private fun report(viewModel: FeedReportViewModel, onAsk: (String, String) -> Unit = { _, _ -> }) =
+        show { FeedReportScreen(viewModel, connected = true, onAsk = onAsk, onBack = {}) }
+
+    @Test fun theMailboxCountsUnmutedFeedsAndKeepsScheduledJobsApart() {
+        val backups = host.feed(1, "Backups") { it.copy(pinned = true) }
+        host.report(backups, 1, "Nightly backup failed", severity = FeedSeverity.CRITICAL)
+        repeat(4) { host.report(host.feed(10 + it, "Feed $it", "work"), 10 + it, "Quiet", "work") }
+        host.report(host.feed(3, "Noise") { it.copy(muted = true) }, 30, "Ignored")
+        mailbox(kotlinx.coroutines.runBlocking { FakeState.of(host) })
+        compose.onNodeWithContentDescription("5 unread").assertIsDisplayed()
+        compose.onNodeWithText("Pinned").assertIsDisplayed()
+        compose.onNodeWithText("Muted").assertIsDisplayed()
+        compose.onNodeWithText("Nightly backup failed").assertIsDisplayed()
+        compose.onAllNodesWithText("Work").assertCountEquals(4)
+        compose.onNodeWithText("Scheduled jobs").performClick()
+        compose.onNodeWithTag("inbox.feed.default|${backups.id}").performClick()
+        assertEquals(listOf(FeedRoutes.SCHEDULED, "inbox/reports?dashboard=home&profile=default&feed=${backups.id}"), opened)
+    }
+
+    @Test fun aSourceThatFailsIsNamedAndHidesNothingElse() {
+        host.feed(1, "Backups")
+        val state = kotlinx.coroutines.runBlocking { FakeState.of(host) }
+        mailbox(state.copy(failed = mapOf("work" to "bad gateway")), scheduledUnread = null)
+        compose.onNodeWithText("Feeds couldn't load\nWork").assertIsDisplayed()
+        compose.onNodeWithText("Backups").assertIsDisplayed()
+        compose.onNodeWithText("Scheduled jobs").assertDoesNotExist()
+    }
+
+    @Test fun aLongListOfFeedsCanBeSearched() {
+        repeat(9) { host.feed(it, "Feed $it") }
+        mailbox(kotlinx.coroutines.runBlocking { FakeState.of(host) })
+        compose.onNode(hasSetTextAction()).performTextInput("feed 7")
+        compose.onNodeWithText("Feed 7").assertIsDisplayed()
+        compose.onNodeWithText("Feed 6").assertDoesNotExist()
+        compose.onNodeWithText("All unread").assertDoesNotExist()
+    }
+
+    @Test fun openingAFeedMarksNothingAndSearchReadsReportText() {
+        val feed = host.feed(1, "Transactions")
+        host.report(feed, 1, "Card payment", body = "Coffee Corner 4.50")
+        host.report(feed, 2, "Card payment", body = "Book shop 21.00", read = true)
+        history(feed.id)
+        waitFor("Coffee Corner")
+        compose.onNodeWithContentDescription("Search reports").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("book SHOP")
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        compose.waitUntil(5_000) { host.calls.any { it.query["q"] == "book SHOP" } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Book shop 21.00").assertIsDisplayed()
+        compose.onNodeWithText("Coffee Corner 4.50").assertDoesNotExist()
+        // The host's read-all knows nothing of the search, so it isn't offered over one.
+        compose.onNodeWithContentDescription("More").assertDoesNotExist()
+        assertTrue(host.calls.none { it.method == "POST" })
+    }
+
+    @Test fun pagesOverProfilesKeepOneOrderWithoutGapsOrRepeats() {
+        val home = host.feed(1, "Deploys")
+        val work = host.feed(2, "Builds", "work")
+        repeat(130) { host.report(home, it, "home $it", at = it * 2.0) }
+        repeat(3) { host.report(work, 1_000 + it, "work $it", "work", at = it * 100.0 + 1) }
+        val model = FeedReportsViewModel(store, "home", null, null)
+        // The page asks for more whenever its end shows.
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            model.loadMore()
+            model.state.value.run { answered && !loading && cursors.isEmpty() && rows.size == 133 }
+        }
+        val rows = model.state.value.rows
+        assertEquals(rows.map { it.report.at }.sortedDescending(), rows.map { it.report.at })
+        assertEquals(133, rows.distinctBy { it.key }.size)
+    }
+
+    @Test fun aReadToggleComesBackWhenTheHostRefuses() {
+        val feed = host.feed(1, "Backups")
+        val report = host.report(feed, 1, "Nightly failed")
+        history(feed.id)
+        waitFor("Nightly failed")
+        host.before = { if (it.method == "POST") throw DashboardHttpException(500, "no") }
+        compose.onNodeWithTag("inbox.report.${report.id}").performTouchInput { longClick() }
+        compose.onNodeWithText("Mark as Read").performClick()
+        waitFor("Couldn't update the read state.")
+        compose.onNodeWithTag("inbox.report.${report.id}").performTouchInput { longClick() }
+        compose.onNodeWithText("Mark as Read").assertIsDisplayed()
+    }
+
+    @Test fun aReportShownIsReadOnceAndCanBeAskedAbout() {
+        val feed = host.feed(1, "Backups", "work")
+        val report = host.report(feed, 1, "Nightly failed", "work", body = "Disk full")
+        var asked: Pair<String, String>? = null
+        report(FeedReportViewModel(store, "home", "work", feed.id, report.id)) { profile, words -> asked = profile to words }
+        waitFor("Disk full")
+        compose.waitUntil(5_000) { host.reports.getValue("work").single().read }
+        compose.onNodeWithText("Mark as Unread").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertFalse(host.reports.getValue("work").single().read)
+        compose.onNodeWithText("Ask Hermes").performScrollTo().performClick()
+        assertEquals("work", asked!!.first)
+        assertTrue(asked!!.second.contains("Disk full"))
+    }
+
+    @Test fun aReportThatIsGoneOrFromAnotherFeedOrDashboardNeverOpensOrMarks() {
+        val feed = host.feed(1, "Backups")
+        val report = host.report(feed, 1, "Private title")
+        val cases = listOf(
+            FeedReportViewModel(store, "home", "default", feed.id, FakeFeedsHost.reportId(9)),
+            FeedReportViewModel(store, "home", "default", FakeFeedsHost.feedId(9), report.id),
+            FeedReportViewModel(store, "elsewhere", "default", feed.id, report.id),
+        )
+        compose.waitForIdle()
+        assertEquals(
+            listOf(false, false, true),
+            cases.map { (it.phase.value as FeedReportPhase.Failed).canRetry },
+        )
+        assertTrue(host.calls.none { it.method == "POST" })
+    }
+
+    @Test fun aReportsLinksNeverReachTheAppItself() {
+        val text = "[open](conduit://session/abc)"
+        show {
+            Column {
+                ReportMarkdown("> $text\n\nafter")
+                MarkdownContent(content = "$text ")
+            }
+        }
+        waitFor("after")
+        compose.onAllNodes(hasText("open")).onFirst().performTouchInput { down(centerLeft.copy(x = 8f)); up() }
+        compose.waitForIdle()
+        assertNull(SessionLinkBus.pending.value)
+    }
+
+    private object FakeState {
+        suspend fun of(host: FakeFeedsHost): FeedsState {
+            val sources = listOf(FeedSource("default"), FeedSource("work", "Work"))
+            val api = app.conduit.android.data.FeedsApi(host)
+            return FeedsState(
+                dashboardId = "home",
+                supported = true,
+                sources = sources,
+                rows = sources.flatMap { source -> api.list(source.profile).map { app.conduit.android.data.FeedRow(source, it) } },
+                answered = sources.map { it.profile }.toSet(),
+            )
+        }
+    }
+}

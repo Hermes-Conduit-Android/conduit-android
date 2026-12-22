@@ -246,6 +246,7 @@
     <string name="l_192f0e0c6036" formatted="false">"Bertanya tentang jepretan layar ini"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Besok"</string>
     <string name="l_1993488e3b46" formatted="false">"Lebih menonjol"</string>
+    <string name="l_199ab32ec2b9" formatted="false">"Tentang laporan ini dari feed %s saya:"</string>
     <string name="l_19adc47be34b" formatted="false">"Folder"</string>
     <string name="l_19b941598861" formatted="false">"Setiap jam pada menit ke-%s"</string>
     <string name="l_19c9afeb4907" formatted="false">"Menggunakan Conduit di rumah, di jaringan yang sama dengan mesin Hermes? Pilih “Saya berada di jaringan yang sama dengan Hermes”."</string>
@@ -510,6 +511,7 @@
     <string name="l_37faf9463be9" formatted="false">"Agen delegasi tidak bisa bertanya kepada Anda. Aktif: mereka menyetujui perintah sekali; nonaktif: mereka menolaknya."</string>
     <string name="l_383818da27be" formatted="false">"Saat saya membukanya"</string>
     <string name="l_3847a79fb670" formatted="false">"Membaca %s"</string>
+    <string name="l_387777621f01" formatted="false">"Cari feed"</string>
     <string name="l_387f7ce0894d" formatted="false">"Jepretan layar terbuka di mode suara Anda. Tutup mode suara untuk mengetik; jepretan layar tetap terlampir."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
     <string name="l_38cbef4f71fa" formatted="false">"Pemberitahuan menyebut obrolan, proyek, tugas terjadwal, atau alur kerja asalnya, serta bot-nya, tanpa isi ucapan Hermes."</string>
@@ -633,6 +635,7 @@
     <string name="l_47b272ad976d" formatted="false">"Konfirmasi muat ulang konektor"</string>
     <string name="l_47c02b9fe19b" formatted="false">"“%s” berakhir."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Perlu diketahui"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Semua sudah dibaca"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"Setelah jempol ke bawah"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Ketat"</string>
     <string name="l_47fc107139cd" formatted="false">"Hermes mengalami masalah dengan itu."</string>
@@ -664,6 +667,7 @@
     <string name="l_4b27b5ba416f" formatted="false">"Edit tugas"</string>
     <string name="l_4b32d990747e" formatted="false">"Hermes ingin melihat foto"</string>
     <string name="l_4b5e84be0e45" formatted="false">"Periksa"</string>
+    <string name="l_4b631f698425" formatted="false">"Info"</string>
     <string name="l_4b70ecba5015" formatted="false">"Tidak cocok dengan jenis kartu mana pun"</string>
     <string name="l_4b857b1dfe4d" formatted="false">"Default Sistem"</string>
     <string name="l_4b892fe0c040" formatted="false">"Direktori"</string>
@@ -727,6 +731,7 @@
     <string name="l_50eafeb0d9d8" formatted="false">"Dijeda: host menolak data kesehatan (%s)."</string>
     <string name="l_50f86c8849d2" formatted="false">"Sudah ada panggilan yang berlangsung. Akhiri dulu, lalu panggil lagi."</string>
     <string name="l_50fbacc038cd" formatted="false">"Nilai rahasia"</string>
+    <string name="l_510268f9459f" formatted="false">"Semua Tingkat"</string>
     <string name="l_511a6780b180" formatted="false">"Peristiwa Qwen Live tidak valid."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: Tanpa notifikasi di pagi hari"</string>
     <string name="l_513e5c5423b6" formatted="false">"Sematkan balasan ini"</string>
@@ -863,6 +868,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Tidak dipakai saat Tekan untuk bicara aktif: setiap giliran dimulai saat Anda menahan tombol."</string>
     <string name="l_61cc55aa0453" formatted="false">"Tambah"</string>
     <string name="l_61d58b1e4892" formatted="false">"Perubahan berlaku untuk sesi baru."</string>
+    <string name="l_61de355c9599" formatted="false">"Semua belum dibaca"</string>
     <string name="l_61e05da2a472" formatted="false">"Buka lagi"</string>
     <string name="l_61e97a395dc0" formatted="false">"Server Hermes Anda belum mendukung ini. Perbarui Hermes, lalu coba lagi."</string>
     <string name="l_62009bc1fa92" formatted="false">"Semua riwayat"</string>
@@ -1056,6 +1062,7 @@
     <string name="l_781961bc81c2" formatted="false">"Jeda"</string>
     <string name="l_7843a4e77a63" formatted="false">"Lokasi untuk Hermes"</string>
     <string name="l_784bef0f509d" formatted="false">"Hapus aturan"</string>
+    <string name="l_784e67f33aff" formatted="false">"Tanya Hermes"</string>
     <string name="l_7860d7b827dd" formatted="false">"Perintah Hermes"</string>
     <string name="l_78755bc618b6" formatted="false">"Memuat folder…"</string>
     <string name="l_78a141951624" formatted="false">"Kode verifikasi untuk %s"</string>
@@ -1404,6 +1411,7 @@
     <string name="l_9fbffbe87246" formatted="false">"%s mengundang Anda ke %s"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Gagal mengirim: %s"</string>
     <string name="l_a05f5364e1a7" formatted="false">"Tidak dapat membuka aliran ucapan."</string>
+    <string name="l_a08c4b7e7f9b" formatted="false">"Feed tidak dapat dimuat"</string>
     <string name="l_a0cd77418402" formatted="false">"Batas keluaran terminal"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Tujuan"</string>
     <string name="l_a0fe89f445e4" formatted="false">"PERLU INPUT"</string>
@@ -1501,6 +1509,7 @@
     <string name="l_aae59f9dbbc0" formatted="false">"Kebugaran"</string>
     <string name="l_aafb854cab98" formatted="false">"Layar mati"</string>
     <string name="l_ab22b8aef18e" formatted="false">"Periksa dulu"</string>
+    <string name="l_ab23fbe6eeaf" formatted="false">"Tandai Semua Sudah Dibaca"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugin"</string>
     <string name="l_ab45ae5b415e" formatted="false">"Masukkan kode"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s selesai menjawab."</string>
@@ -1658,6 +1667,7 @@
     <string name="l_ba164282ffe9" formatted="false">"Tidak dapat menjangkau server suara Anda."</string>
     <string name="l_ba20f294bc39" formatted="false">"Beri reaksi pada respons ini"</string>
     <string name="l_ba36b00ab3d0" formatted="false">"Hanya callback GET yang diterima."</string>
+    <string name="l_ba37f21be357_other" formatted="false">"%s belum dibaca"</string>
     <string name="l_ba9081f084ad" formatted="false">"Dipindahkan ke Selesai dan dibereskan. Pulse tidak belajar apa pun darinya."</string>
     <string name="l_bad3509736ea" formatted="false">"Hermes mengembalikan token Qwen Live yang tidak valid."</string>
     <string name="l_bae15ef895e9" formatted="false">"Kabut"</string>
@@ -1974,6 +1984,7 @@
     <string name="l_de00d27f4bc5" formatted="false">"Kredensial Qwen Live tidak valid."</string>
     <string name="l_de1ac042ae63" formatted="false">"Memeriksa dengan Hermes…"</string>
     <string name="l_de2ab6b6f68d" formatted="false">"Hanya Perlu kamu"</string>
+    <string name="l_de314fa0c9d9" formatted="false">"Tingkat"</string>
     <string name="l_de4c4faf8aac" formatted="false">"Dicatat di papan"</string>
     <string name="l_de69d54d09d5_other" formatted="false">"%s berkas diubah"</string>
     <string name="l_de6b911b8e27" formatted="false">"Batas waktu agen delegasi"</string>
@@ -2011,6 +2022,7 @@
     <string name="l_e214b8a29923" formatted="false">"Dokumen"</string>
     <string name="l_e21602583ad0" formatted="false">"Peringatan perintah delegasi"</string>
     <string name="l_e235cb45b663" formatted="false">"Conduit tidak dapat membuka kembali obrolan itu, jadi tidak ada yang terkirim. Buka obrolan itu di Conduit dan coba lagi."</string>
+    <string name="l_e245c1092721" formatted="false">"Laporan tidak dapat dimuat"</string>
     <string name="l_e25d89fd0695" formatted="false">"Antrekan prompt untuk giliran berikutnya"</string>
     <string name="l_e272c597fd1f" formatted="false">"Penalaran"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Tinjauan"</string>
@@ -2048,6 +2060,7 @@
     <string name="l_e5ad1c6b966b" formatted="false">"Diganti nama"</string>
     <string name="l_e5f3631e9509" formatted="false">"Naik dari %s, lebih buruk"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” berhenti sebelum selesai."</string>
+    <string name="l_e60d9222de3d" formatted="false">"Laporan yang dikirim skrip dan layanan Anda ke feed ini muncul di sini. Alamat dan tokennya ada di Pengaturan."</string>
     <string name="l_e61584f55604" formatted="false">"Tidak ada perubahan papan untuk disimpan."</string>
     <string name="l_e668e01df93f" formatted="false">"Hubungkan ke Hermes untuk mengubah pengaturan obrolan grup ini."</string>
     <string name="l_e71d09f6e038" formatted="false">"Lanjut kecuali Anda bilang tidak"</string>
@@ -2077,6 +2090,7 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultracepat"</string>
     <string name="l_eafb556167bc" formatted="false">"Membacakan"</string>
     <string name="l_eb0c254ec917" formatted="false">"Host ini tidak punya sudo. Jalankan sendiri perintah instalasi di host."</string>
+    <string name="l_eb20ab3bfc04" formatted="false">"Perbarui plugin Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"ws:// biasa berfungsi untuk alamat jaringan rumah dan Tailscale. Server di internet memerlukan wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Server suara Anda menjawab tanpa bertanya ke Hermes. Pastikan alamat model dan kuncinya sama dengan Pengaturan &gt; Suara &gt; Local Live, lalu mulai ulang server."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Tanggal"</string>
@@ -2098,8 +2112,10 @@
     <string name="l_ed06b9794711" formatted="false">"Abaikan pertanyaan"</string>
     <string name="l_ed28e0686e12" formatted="false">"Putuskan"</string>
     <string name="l_ed2a02e0c5a8" formatted="false">"Hermes sedang memulai timer"</string>
+    <string name="l_ed2e0608debc" formatted="false">"Belum ada laporan"</string>
     <string name="l_ed3dc45ada47" formatted="false">"Nama kategori"</string>
     <string name="l_ed577018a6e0" formatted="false">"Yang membantu"</string>
+    <string name="l_ed7acbbe5b24" formatted="false">"Feed ini sudah tidak ada di host-nya."</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit mengirim data kesehatan yang Anda pilih ke profil %1$s di %2$s, terenkripsi end-to-end. Data tidak pernah melewati relai pemberitahuan Conduit, dan developer Conduit tidak dapat melihatnya."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Setelah Mulai Ulang"</string>
     <string name="l_eda498e89212_other" formatted="false">"Tampilkan semua %s baris"</string>
@@ -2112,6 +2128,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Tolong periksa apakah aplikasi web Hermes sedang berjalan: aplikasi web gateway (webapp.enabled di config.yaml) atau `hermes dashboard` mandiri. Jika salah satunya berjalan, tetap gunakan itu dan beri tahu saya port yang digunakannya. Jika tidak ada yang berjalan, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah. Pastikan autentikasi dasbor tetap aktif."</string>
     <string name="l_edfb4c56600a" formatted="false">"Buka pengaturan model dan eksekusi"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Hanya Mengoordinasikan"</string>
+    <string name="l_ee45c30326b7" formatted="false">"Laporan"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Pekerjaan yang terputus saat langkah yang bisa mengubah sesuatu selalu menunggu Anda. Ini untuk sisanya."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Skrip"</string>
     <string name="l_ee87a4049b65" formatted="false">"Hermes tidak menerima jawaban itu."</string>
@@ -2264,4 +2281,5 @@
     <string name="l_ffb4a1c8efa3" formatted="false">"Profil lain"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Pemadatan"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"Tidak dapat mengodekan permintaan ucapan."</string>
+    <string name="l_ffe8e99492ee" formatted="false">"Feed"</string>
 </resources>
