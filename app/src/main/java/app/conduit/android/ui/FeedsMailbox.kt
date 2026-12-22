@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AllInbox
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -67,6 +68,7 @@ import app.conduit.android.data.FeedRow
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.feedErrorText
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.ConduitBackdrop
@@ -87,6 +89,7 @@ import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /** The Inbox feed pages' nav routes. Each names the dashboard it was opened on, so no other answers it. */
 internal object FeedRoutes {
@@ -99,6 +102,8 @@ internal object FeedRoutes {
     const val SCHEDULED = "inbox/scheduled"
     const val REPORTS = "inbox/reports?$SCOPE"
     const val REPORT = "inbox/report?$SCOPE&$REPORT_ID={$REPORT_ID}"
+    const val NEW = "inbox/feed/new?$SCOPE"
+    const val SETTINGS = "inbox/feed/settings?$SCOPE"
 
     val arguments = listOf(DASHBOARD, PROFILE, FEED, REPORT_ID).map {
         navArgument(it) { type = NavType.StringType; defaultValue = "" }
@@ -113,6 +118,10 @@ internal object FeedRoutes {
 
     fun report(dashboard: String?, profile: String, feed: String, report: String) =
         "inbox/report?${scope(dashboard, profile, feed)}&$REPORT_ID=${Uri.encode(report)}"
+
+    fun newFeed(dashboard: String?) = "inbox/feed/new?${scope(dashboard, "", "")}"
+
+    fun settings(dashboard: String?, profile: String, feed: String) = "inbox/feed/settings?${scope(dashboard, profile, feed)}"
 }
 
 /** The Inbox: a mailbox once feeds exist, else the scheduled jobs' runs as before (iOS `V2InboxFeedsGate`). */
@@ -136,11 +145,13 @@ fun InboxHome(
             }
         }
     }
-    if (!state.showsMailbox) {
-        InboxScreen(scheduled, connected, onOpenChat, onBack, showBackButton)
+    val inbox by scheduled.state.collectAsStateWithLifecycle()
+    val newFeed = { onNavigate(FeedRoutes.newFeed(state.dashboardId)) }
+    // A Hermes that takes feeds but has none keeps this list as it was, plus the way to make one.
+    if (!state.showsMailbox && !(state.isEmpty && inbox.unsupported)) {
+        InboxScreen(scheduled, connected, onOpenChat, onBack, showBackButton, onNewFeed = newFeed.takeIf { state.isEmpty })
         return
     }
-    val inbox by scheduled.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<String?>(null) }
     FeedsMailbox(
@@ -158,6 +169,12 @@ fun InboxHome(
                 }
             }
         },
+        onChange = { row, change ->
+            scope.launch {
+                feeds.change(state.dashboardId) { update(row.source.profile, row.feed.id, change) }
+                    .onFailure { notice = feedErrorText(it) }
+            }
+        },
         onBack = onBack.takeIf { showBackButton },
     )
 }
@@ -173,6 +190,7 @@ internal fun FeedsMailbox(
     onRefresh: suspend () -> Unit,
     onNavigate: (route: String) -> Unit,
     onMarkAllRead: (FeedRow) -> Unit,
+    onChange: (FeedRow, JsonObject) -> Unit,
     onBack: (() -> Unit)?,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -187,6 +205,8 @@ internal fun FeedsMailbox(
                 row = row,
                 onOpen = { onNavigate(FeedRoutes.reports(state.dashboardId, row)) },
                 onMarkAllRead = { onMarkAllRead(row) },
+                onChange = { onChange(row, it) },
+                onSettings = { onNavigate(FeedRoutes.settings(state.dashboardId, row.source.profile, row.feed.id)) },
             )
             ConduitHairlineDivider(insetStart = 66.dp, insetEnd = ConduitSpacing.ScreenHorizontal)
         }
@@ -198,6 +218,9 @@ internal fun FeedsMailbox(
         notice = notice,
         onNoticeShown = onNoticeShown,
         onRefresh = onRefresh,
+        actions = {
+            ConduitCapsuleIconButton(Icons.Rounded.Add, tr("New Feed"), { onNavigate(FeedRoutes.newFeed(state.dashboardId)) })
+        },
     ) {
         if (searches) item(key = "search") {
             Box(Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp)) {
@@ -357,7 +380,13 @@ internal fun FeedUnreadBadge(count: Int, critical: Boolean) = ConduitCountBadge(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeedListRow(row: FeedRow, onOpen: () -> Unit, onMarkAllRead: () -> Unit) {
+private fun FeedListRow(
+    row: FeedRow,
+    onOpen: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onChange: (JsonObject) -> Unit,
+    onSettings: () -> Unit,
+) {
     val feed = row.feed
     val unread = feed.unread > 0
     var menuOpen by remember { mutableStateOf(false) }
@@ -410,6 +439,7 @@ private fun FeedListRow(row: FeedRow, onOpen: () -> Unit, onMarkAllRead: () -> U
         }
         ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (unread) FeedMenuItem(tr("Mark All as Read"), Icons.Rounded.MarkEmailRead) { menuOpen = false; onMarkAllRead() }
+            FeedManageMenuItems(feed, { menuOpen = false }, onChange, onSettings)
         }
     }
 }

@@ -743,6 +743,17 @@ scheduled jobs' list.
   end. Direct Connection finds new reports in its full sweeps (every 5 minutes
   in the background) and looks at the newest 20 in each profile, up to a day
   old; the rest wait unread in the Inbox.
+- **Managing feeds:** **New Feed** takes a name, how it notifies and, with
+  several profiles, which one keeps it. A feed's **Settings** (long-press it, or
+  its page's menu) change its name, folder, pin, mute, notifications and how
+  many days its reports stay (1 to 365; fewer deletes older ones at once), give
+  its senders' address, token and a test command to copy, make a new token
+  (replacing the old one now or in a day) and delete it with its reports. The
+  token is read only to be copied and never shown or kept.
+- **The listener:** One on the Hermes host takes every feed's reports; the first
+  feed turns it on. Its owner can turn it off, choose who reaches it and, unlike
+  on iOS, change its port (1024 to 65535) when another program has it. Each
+  change says what it does to the whole host and asks first.
 
 ### Groups and rooms
 

@@ -71,7 +71,7 @@ class FeedsUiTest {
     private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun mailbox(state: FeedsState, scheduledUnread: Int? = 1) = show {
-        FeedsMailbox(state, scheduledUnread, null, {}, {}, { opened += it }, {}, onBack = null)
+        FeedsMailbox(state, scheduledUnread, null, {}, {}, { opened += it }, {}, { _, _ -> }, onBack = null)
     }
 
     private fun history(feed: String?, profile: String? = "default".takeIf { feed != null }) =
@@ -116,6 +116,14 @@ class FeedsUiTest {
         compose.onNodeWithText("Feed 7").assertIsDisplayed()
         compose.onNodeWithText("Feed 6").assertDoesNotExist()
         compose.onNodeWithText("All unread").assertDoesNotExist()
+    }
+
+    @Test fun aDeletedFeedIsNotAnEmptyOne() {
+        // The host answers an empty page for a feed it no longer has.
+        val model = FeedReportsViewModel(store, "home", "default", FakeFeedsHost.feedId(1))
+        show { FeedReportsScreen(model, "Reports", null, null, { null }, {}, {}, gone = true) }
+        waitFor("This feed is gone from its host.")
+        compose.onNodeWithText("No reports yet").assertDoesNotExist()
     }
 
     @Test fun openingAFeedMarksNothingAndSearchReadsReportText() {
@@ -220,7 +228,7 @@ class FeedsUiTest {
                 dashboardId = "home",
                 supported = true,
                 sources = sources,
-                rows = sources.flatMap { source -> api.list(source.profile).map { app.conduit.android.data.FeedRow(source, it) } },
+                rows = sources.flatMap { source -> api.list(source.profile).feeds.map { app.conduit.android.data.FeedRow(source, it) } },
                 answered = sources.map { it.profile }.toSet(),
             )
         }

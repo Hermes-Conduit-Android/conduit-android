@@ -235,7 +235,10 @@ internal fun FeedReportsScreen(
     sourceOf: (FeedReportRow) -> String?,
     onOpen: (FeedReportRow) -> Unit,
     onBack: () -> Unit,
-    menu: @Composable ((close: () -> Unit) -> Unit)? = null,
+    /** The feed was deleted: the host lists nothing for it rather than refusing. */
+    gone: Boolean = false,
+    /** What else can be done with the feed; a failure goes to the page's notice. */
+    menu: (@Composable (close: () -> Unit, onFailure: (String) -> Unit) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -269,7 +272,7 @@ internal fun FeedReportsScreen(
                         menuOpen = false
                         marking(viewModel::markAllRead)
                     }
-                    menu?.invoke { menuOpen = false }
+                    menu?.invoke({ menuOpen = false }, { notice = it })
                 }
             }
         },
@@ -292,6 +295,7 @@ internal fun FeedReportsScreen(
                     CircularProgressIndicator(color = ConduitColors.Accent)
                 }
                 !state.answered -> Unit
+                gone -> FeedPageNote(tr("This feed is gone from its host."))
                 state.filter.query.isNotBlank() || state.filter.severity != null -> FeedPageNote(tr("Nothing here matches."))
                 state.filter.unread -> ConduitEmptyState(Icons.Rounded.MarkEmailRead, tr("All caught up"), "")
                 else -> ConduitEmptyState(

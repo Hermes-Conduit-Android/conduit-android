@@ -40,6 +40,14 @@ enum class FeedSeverity(val wire: String) {
 enum class FeedPush(val wire: String) {
     OFF("off"), BADGE("badge"), NOTIFY("notify"), TIME_SENSITIVE("time-sensitive");
 
+    val title: String
+        get() = when (this) {
+            OFF -> tr("Off")
+            BADGE -> tr("Badge only")
+            NOTIFY -> tr("Notify")
+            TIME_SENSITIVE -> tr("Time-sensitive")
+        }
+
     companion object {
         fun of(wire: String?): FeedPush = entries.firstOrNull { it.wire == wire } ?: BADGE
     }
@@ -54,6 +62,12 @@ data class Feed(
     val pinned: Boolean = false,
     val muted: Boolean = false,
     val push: FeedPush = FeedPush.BADGE,
+    /** How many days the host keeps a report. */
+    val keepDays: Int = 30,
+    /** Where senders post, below the listener's address; null when the listener can't reach this profile. */
+    val path: String? = null,
+    /** After a rotate that kept the old token: when it stops working. */
+    val oldTokenUntil: Double? = null,
     val unread: Int = 0,
     val criticalUnread: Int = 0,
     val latestTitle: String? = null,
@@ -82,6 +96,9 @@ data class Feed(
                 pinned = raw.flag("pinned"),
                 muted = raw.flag("muted"),
                 push = FeedPush.of(raw.string("push")),
+                keepDays = raw.int("keep_days") ?: 30,
+                path = raw.string("path"),
+                oldTokenUntil = raw.number("old_token_until"),
                 unread = raw.int("unread") ?: 0,
                 criticalUnread = raw.int("critical_unread") ?: 0,
                 latestTitle = latest?.string("title"),
@@ -90,6 +107,54 @@ data class Feed(
         }
     }
 }
+
+/** The one listener on the Hermes host that takes every feed's reports. */
+data class FeedListener(
+    val enabled: Boolean = false,
+    val port: Int = 8650,
+    /** auto, local or network. */
+    val bind: String = "auto",
+    /** The address it binds. */
+    val host: String = "127.0.0.1",
+    /** listening, taken (another program has the port) or off. */
+    val state: String = "off",
+) {
+    /** Only programs on the Hermes host itself can reach it. */
+    val hostOnly: Boolean get() = host in setOf("127.0.0.1", "localhost", "::1")
+
+    /** Where a sender posts: this host's loopback, or the dashboard's host when every interface listens. */
+    fun address(path: String, dashboardUrl: String?): String {
+        val name = when {
+            hostOnly -> "127.0.0.1"
+            host == "0.0.0.0" || host == "::" ->
+                dashboardUrl?.let { runCatching { URI(it).host }.getOrNull() } ?: "127.0.0.1"
+            else -> host
+        }.removeSurrounding("[", "]")
+        return "http://${if (':' in name) "[$name]" else name}:$port$path"
+    }
+
+    companion object {
+        val PORTS = 1024..65535
+
+        fun parse(raw: JsonObject?): FeedListener? = raw?.let {
+            FeedListener(
+                enabled = it.flag("enabled"),
+                port = it.int("port") ?: return null,
+                bind = it.string("bind") ?: "auto",
+                host = it.string("host") ?: "127.0.0.1",
+                state = it.string("state") ?: "off",
+            )
+        }
+    }
+}
+
+/** What one profile's `GET /feeds` answers. */
+data class FeedsListing(val feeds: List<Feed>, val listener: FeedListener?)
+
+/** A line for a terminal or script that posts one report. */
+fun feedTestCommand(address: String, token: String): String =
+    "curl -H \"Authorization: Bearer $token\" -H \"Content-Type: application/json\" " +
+        "-d '{\"title\": \"Hello from my script\", \"severity\": \"info\"}' $address"
 
 data class FeedReport(
     val id: String,
@@ -152,13 +217,47 @@ data class FeedReportsFilter(
 /** The host has no such feed or report, any more or ever (404, 410). */
 class FeedGoneException : IOException("gone")
 
+/** The host may or may not have made the feed: its answer was lost, and so was the look for it. */
+class FeedUncertainException : IOException("uncertain")
+
 /** The notifier's `/feeds` routes. [request] is already bound to one dashboard sign-in. */
 class FeedsApi(private val request: DashboardRequest) {
 
-    suspend fun list(profile: String): List<Feed> {
-        val rows = send("GET", profile)["feeds"] as? JsonArray ?: throw IOException(tr("Update the Conduit plugin"))
-        return rows.mapNotNull { (it as? JsonObject)?.let(Feed::parse) }
+    suspend fun list(profile: String): FeedsListing {
+        val answer = send("GET", profile)
+        return FeedsListing(rows(answer).mapNotNull(Feed::parse), FeedListener.parse(answer["listener"] as? JsonObject))
     }
+
+    /** The feed's sender token, read when the user copies it and kept nowhere else. */
+    suspend fun token(profile: String, id: String): String =
+        rows(send("GET", profile)).firstOrNull { it.string("id") == id }?.string("token") ?: throw FeedGoneException()
+
+    suspend fun create(profile: String, name: String, push: FeedPush): Feed =
+        feed(send("POST", profile, body = buildJsonObject { put("name", name); put("push", push.wire) }))
+
+    /** Changes only the fields named: name, group, pinned, muted, push, keep_days. */
+    suspend fun update(profile: String, id: String, changes: JsonObject): Feed =
+        feed(send("PATCH", profile, "/$id", body = changes))
+
+    /** A new sender token. The old one stops at once, or with [keepOld] a day later. */
+    suspend fun rotate(profile: String, id: String, keepOld: Boolean): Feed =
+        feed(send("POST", profile, "/$id/rotate", body = buildJsonObject { put("keep_old", keepOld) }))
+
+    /** The feed and all its reports. One already gone is as good as deleted. */
+    suspend fun delete(profile: String, id: String) {
+        try { send("DELETE", profile, "/$id") } catch (_: FeedGoneException) {}
+    }
+
+    /** enabled, bind or port, for every feed on the host; the plugin takes it from the host's owner only. */
+    suspend fun saveListener(profile: String, changes: JsonObject) {
+        send("PUT", profile, "/listener", body = changes)
+    }
+
+    private fun rows(answer: JsonObject): List<JsonObject> =
+        (answer["feeds"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: throw IOException(tr("Update the Conduit plugin"))
+
+    private fun feed(answer: JsonObject): Feed =
+        (answer["feed"] as? JsonObject)?.let(Feed::parse) ?: throw IOException(tr("Update the Conduit plugin"))
 
     suspend fun reports(
         profile: String,
@@ -224,7 +323,9 @@ class FeedsApi(private val request: DashboardRequest) {
 /** What went wrong, in words for the screen. */
 fun feedErrorText(error: Throwable): String = when (error) {
     is FeedGoneException -> tr("This feed is gone from its host.")
-    is DashboardHttpException -> error.userMessage
+    is FeedUncertainException -> tr("Hermes didn't answer, so the feed may exist already. Look in the Inbox before you make it again.")
+    // The plugin's own refusals ("A profile keeps at most 50 feeds") read better than a guess from the status.
+    is DashboardHttpException -> if (error.status == 409) error.detail else error.userMessage
     else -> tr(DashboardHttpException.NETWORK_MESSAGE)
 }
 

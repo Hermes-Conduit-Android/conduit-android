@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.net.BoundDestinationChangedException
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 data class FeedsState(
@@ -24,6 +26,8 @@ data class FeedsState(
     val supported: Boolean = false,
     val sources: List<FeedSource> = emptyList(),
     val rows: List<FeedRow> = emptyList(),
+    /** Each profile's word on the host's listener. */
+    val listeners: Map<String, FeedListener> = emptyMap(),
     /** Profiles whose last read failed, with why. Their earlier rows stay. */
     val failed: Map<String, String> = emptyMap(),
     val answered: Set<String> = emptySet(),
@@ -162,10 +166,12 @@ class FeedsStore(
     private suspend fun readSource(id: String, source: FeedSource, reading: Int) {
         val profile = source.profile
         try {
-            val feeds = api(id).list(profile).map { FeedRow(source, it) }
+            val listing = api(id).list(profile)
+            val feeds = listing.feeds.map { FeedRow(source, it) }
             update(reading) { state ->
                 state.copy(
                     rows = state.rows.filterNot { it.source.profile == profile } + feeds,
+                    listeners = if (listing.listener == null) state.listeners - profile else state.listeners + (profile to listing.listener),
                     failed = state.failed - profile,
                     answered = state.answered + profile,
                 )
@@ -233,6 +239,35 @@ class FeedsStore(
         }
         refresh()
         return marked.all { it }
+    }
+
+    /**
+     * A change to a feed or the listener, in the store's scope so leaving the page doesn't drop its
+     * answer. Either way the feeds are read again: a change that failed on the way back shows if it took.
+     */
+    suspend fun <T> change(dashboard: String?, work: suspend FeedsApi.() -> T): Result<T> = scope.async {
+        try {
+            Result.success(api(dashboard).work())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }.also { refresh() }
+    }.await()
+
+    /**
+     * Makes a feed once. Names aren't unique, so when the answer is lost this looks for a feed that
+     * wasn't there before instead of asking again.
+     */
+    suspend fun create(dashboard: String?, profile: String, name: String, push: FeedPush): Result<Feed> = change(dashboard) {
+        val before = list(profile).feeds.map { it.id }.toSet()
+        try {
+            create(profile, name, push)
+        } catch (e: IOException) {
+            if (e is DashboardHttpException && e.status in 400..499) throw e
+            val now = try { list(profile).feeds } catch (_: IOException) { throw FeedUncertainException() }
+            now.firstOrNull { it.id !in before && it.name == name } ?: throw e
+        }
     }
 
     companion object {

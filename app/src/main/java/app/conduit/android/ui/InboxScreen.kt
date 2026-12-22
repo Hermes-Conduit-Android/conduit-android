@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MarkEmailRead
@@ -102,6 +103,8 @@ fun InboxScreen(
     onOpenChat: (storedId: String, profile: String?) -> Unit,
     onBack: (() -> Unit)? = null,
     showBackButton: Boolean = true,
+    /** Makes the first Inbox feed; null when this Hermes takes none. */
+    onNewFeed: (() -> Unit)? = null,
 ) {
     val inboxState by store.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -150,6 +153,7 @@ fun InboxScreen(
                     onBack = if (showBackButton) onBack else null,
                     actions = {
                         ConduitControlCapsule {
+                            onNewFeed?.let { ConduitCapsuleIconButton(Icons.Rounded.Add, tr("New Feed"), it) }
                             if (refreshing) {
                                 Box(Modifier.size(44.dp), Alignment.Center) {
                                     CircularProgressIndicator(Modifier.size(16.dp), ConduitColors.Accent, strokeWidth = 2.dp)

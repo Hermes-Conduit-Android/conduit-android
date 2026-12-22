@@ -71,7 +71,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   push-notification taps (`PushTapBus`, including answered-call extras that open the chat's voice), and answered-call notification
   dismissal. `AppNav` routes (patterns in `ui/AppNav.kt` and
   `ui/ChatStoredRoute.kt`): `signin`, `sessions`, `projects`, `pulse?settings={settings}`, `inbox`, `inbox/scheduled`,
-  `inbox/reports?…` and `inbox/report?…` (`ui/FeedsNav.kt`), `chat/new`,
+  `inbox/reports?…`, `inbox/report?…`, `inbox/feed/new?…` and `inbox/feed/settings?…` (`ui/FeedsNav.kt`), `chat/new`,
   `chat/{stored}?profile={profile}`, `project-chat?cwd={cwd}&profile={profile}`, `workspace?path={path}&profile={profile}`,
   `artifacts?sessions={sessions}&folder={folder}&profile={profile}`, `bot-editor/{profile}`,
   `bot-work-settings/{profile}?name={name}`, `bot-work-watch-model/{profile}`, `bot-screen/{profile}`, `groups?room={room}`.
@@ -187,7 +187,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
-  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `TasksScreen`, `WorkspaceScreen`,
+  (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `FeedSettingsScreen`, `TasksScreen`, `WorkspaceScreen`,
   `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).

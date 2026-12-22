@@ -112,6 +112,17 @@ class FeedsTest {
         assertThrows(FeedGoneException::class.java) { kotlinx.coroutines.runBlocking { api.report("default", reportId(2)) } }
     }
 
+    @Test fun aSenderAddressNamesAHostItCanReach() {
+        val path = "/default/${feedId(1)}"
+        fun address(host: String, dashboard: String?) = FeedListener(host = host, port = 8651).address(path, dashboard)
+        assertEquals("http://127.0.0.1:8651$path", address("127.0.0.1", "https://hermes.example"))
+        assertEquals("http://hermes.example:8651$path", address("0.0.0.0", "https://hermes.example:9119/base"))
+        assertEquals("http://[fd00::5]:8651$path", address("0.0.0.0", "http://[fd00::5]:9119"))
+        assertEquals("http://[fd00::7]:8651$path", address("fd00::7", null))
+        assertEquals("http://192.0.2.4:8651$path", address("192.0.2.4", "https://hermes.example"))
+        assertEquals("http://127.0.0.1:8651$path", address("0.0.0.0", null))
+    }
+
     @Test fun askHermesCarriesTheReportAndCutsALongBody() {
         val prompt = feedReportPrompt(
             FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~".repeat(5_000), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),

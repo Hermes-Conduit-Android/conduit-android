@@ -9,6 +9,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -22,6 +23,8 @@ class FakeFeedsHost : DashboardRequest {
     val feeds = mutableMapOf<String, MutableList<Feed>>()
     val reports = mutableMapOf<String, MutableList<FeedReport>>()
     val calls = mutableListOf<Call>()
+    var listener = FeedListener(enabled = true, state = "listening")
+    var token = TOKEN
 
     /** Runs before each answer: suspend to hold it, throw to fail it. */
     var before: suspend (Call) -> Unit = {}
@@ -57,7 +60,23 @@ class FakeFeedsHost : DashboardRequest {
         val mine = reports.getOrPut(profile) { mutableListOf() }
         val owned = feeds[profile].orEmpty()
         return when (val route = path.removePrefix(FeedsApi.PATH)) {
-            "" -> buildJsonObject { putJsonArray("feeds") { owned.forEach { add(json(it, mine)) } } }
+            "" -> if (method == "POST") {
+                val made = feed(100 + owned.size, body!!.text("name"), profile) { it.copy(push = FeedPush.of(body.text("push"))) }
+                listener = listener.copy(enabled = true, state = "listening")
+                afterWrite()
+                buildJsonObject { put("feed", json(made, mine)) }
+            } else {
+                buildJsonObject {
+                    putJsonArray("feeds") { owned.forEach { add(json(it, mine)) } }
+                    put("listener", json(listener))
+                }
+            }
+            "/listener" -> {
+                body!!["enabled"]?.let { listener = listener.copy(enabled = it.jsonPrimitive.boolean) }
+                body["bind"]?.let { listener = listener.copy(bind = it.jsonPrimitive.content) }
+                body["port"]?.let { listener = listener.copy(port = it.jsonPrimitive.int) }
+                JsonObject(emptyMap())
+            }
             "/reports" -> page(call, owned, mine)
             "/reports/mark" -> {
                 val ids = body!!.getValue("ids").jsonArray.map { it.jsonPrimitive.content }
@@ -75,15 +94,48 @@ class FakeFeedsHost : DashboardRequest {
                 }
                 JsonObject(emptyMap())
             }
-            else -> mine.firstOrNull { "/reports/${it.id}" == route }
+            else -> if (route.startsWith("/f_")) manage(call, route.drop(1), mine) else mine.firstOrNull { "/reports/${it.id}" == route }
                 ?.let { report -> buildJsonObject { put("report", json(report)) } }
                 ?: throw DashboardHttpException(404, "gone")
         }
     }
 
+    /** Runs once a write has taken, before its answer: throw to lose the answer. */
+    var afterWrite: () -> Unit = {}
+
+    private fun manage(call: Call, route: String, mine: MutableList<FeedReport>): JsonObject {
+        val owned = feeds[call.profile].orEmpty() as MutableList<Feed>
+        val at = owned.indexOfFirst { it.id == route.substringBefore('/') }
+        if (at < 0) throw DashboardHttpException(404, "No such feed")
+        val body = call.body
+        when {
+            call.method == "DELETE" -> { val gone = owned.removeAt(at); mine.removeAll { it.feedId == gone.id } }
+            route.endsWith("/rotate") -> token = "cf_fictional_new_token"
+            else -> owned[at] = owned[at].copy(
+                name = body!!["name"]?.jsonPrimitive?.content ?: owned[at].name,
+                group = body["group"]?.jsonPrimitive?.content ?: owned[at].group,
+                pinned = body["pinned"]?.jsonPrimitive?.boolean ?: owned[at].pinned,
+                muted = body["muted"]?.jsonPrimitive?.boolean ?: owned[at].muted,
+                push = body["push"]?.jsonPrimitive?.content?.let(FeedPush::of) ?: owned[at].push,
+                keepDays = body["keep_days"]?.jsonPrimitive?.int ?: owned[at].keepDays,
+            )
+        }
+        afterWrite()
+        return if (call.method == "DELETE") JsonObject(emptyMap()) else buildJsonObject { put("feed", json(owned[at], mine)) }
+    }
+
+    private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+    private fun json(listener: FeedListener) = buildJsonObject {
+        put("enabled", listener.enabled)
+        put("port", listener.port)
+        put("bind", listener.bind)
+        put("host", listener.host)
+        put("state", listener.state)
+    }
+
     private fun page(call: Call, owned: List<Feed>, mine: List<FeedReport>): JsonObject {
         val feed = call.query["feed"]
-        if (feed != null && owned.none { it.id == feed }) throw DashboardHttpException(404, "gone")
         val muted = owned.filter { it.muted }.map { it.id }
         val words = call.query["q"]?.lowercase()?.split(' ').orEmpty()
         val limit = call.query.getValue("limit").toInt()
@@ -111,7 +163,9 @@ class FakeFeedsHost : DashboardRequest {
         put("pinned", feed.pinned)
         put("muted", feed.muted)
         put("push", feed.push.wire)
-        put("token", TOKEN)
+        put("token", token)
+        put("keep_days", feed.keepDays)
+        put("path", "/default/${feed.id}")
         put("unread", mine.count { !it.read })
         put("critical_unread", mine.count { !it.read && it.severity == FeedSeverity.CRITICAL })
         mine.maxByOrNull { it.at }?.let { putJsonObject("latest") { put("title", it.title); put("at", it.at) } }
