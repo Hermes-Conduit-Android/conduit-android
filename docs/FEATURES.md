@@ -877,8 +877,9 @@ WebView instead, using only bundled assets:
   press offers **Open** and **Save to Files**. Leaving the chat cancels the
   download. Cards appear in chats, the Work side pane, and scheduled
   reports; group rooms and the assistant sheet still show the tag as text,
-  as do tags in code, quotes, and tables. Downloaded copies are cleaned up
-  after three days.
+  as do tags in code, quotes, and tables. In a scheduled report, a tag alone
+  on its line shows only the file's name. Downloaded copies older than three
+  days are deleted when the app starts.
 
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub

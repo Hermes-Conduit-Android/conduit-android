@@ -94,7 +94,7 @@ class ReplyFileCardTest {
     @Test
     fun aHostileNameStaysInItsFolderAndKeepsItsRealExtension() {
         for ((path, name) in mapOf(
-            "/tmp/out/result.png?v=3" to "result.png",
+            "/tmp/report?draft.pdf" to "report?draft.pdf",
             "../../x" to "x",
             "a\\..\\b.apk" to "b.apk",
             "/tmp/.." to "file",

@@ -87,7 +87,12 @@ class GatewayMediaTagsTest {
     }
 
     @Test
-    fun aPictureNamedAfterAnotherFileKeepsItsWholePath() {
+    fun aFileNamedAfterAnotherKeepsItsWholePath() {
+        val backup = "MEDIA:/tmp/report.pdf_backup.zip"
+        for (line in listOf(backup, "- $backup", "**$backup**", "_${backup}_")) {
+            assertEquals(line, card("/tmp/report.pdf_backup.zip"), GatewayMediaTags.asMarkdown(line))
+        }
+        assertEquals("${card("/a.pdf")}\n,/b.pdf", GatewayMediaTags.asMarkdown("MEDIA:/a.pdf,/b.pdf"))
         for (name in listOf("report.pdf_page1.png", "clip.mp4_thumb.jpg")) {
             assertEquals("![$name](</tmp/$name>)", GatewayMediaTags.asMarkdown("MEDIA:/tmp/$name"))
         }
@@ -105,6 +110,7 @@ class GatewayMediaTagsTest {
         for (text in listOf(
             "```\nMEDIA:/a.pdf\nMEDIA:/a.png\n```",
             "Write `MEDIA:/a.pdf` to send it",
+            "Write ``MEDIA:/a.pdf`` or `` `MEDIA:/a.pdf` `` to send it",
             "> MEDIA:/a.pdf",
             "| File | Size |\n| --- | --- |\n| MEDIA:/a.pdf | 3 |\n| MEDIA:/b.png | 4 |",
             "MEDIA:https://example.com/a.pdf",

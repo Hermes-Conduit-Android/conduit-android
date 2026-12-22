@@ -109,7 +109,7 @@ internal suspend fun saveReplyFile(context: Context, source: File?, target: Uri)
  * extension (control and bidi characters) or outgrow the file system.
  */
 internal fun replyFileName(path: String): String {
-    val name = path.substringAfterLast('/').substringAfterLast('\\').substringBefore('?')
+    val name = path.substringAfterLast('/').substringAfterLast('\\')
         .filterNot { it.isISOControl() || it.category in setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR) }
         .trim().trimEnd('.', ' ')
     if (name.isEmpty()) return "file"

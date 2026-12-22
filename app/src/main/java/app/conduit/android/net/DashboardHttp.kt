@@ -530,41 +530,39 @@ class DashboardHttp(
         } catch (_: Throwable) {
             return@withContext false
         }
-        val response = try {
-            client.newCall(builder.get().build()).execute()
-        } catch (_: IOException) {
-            return@withContext false
-        }
-        response.use {
-            if (!it.isSuccessful) return@use false
-            val body = it.body ?: return@use false
-            if (body.contentLength() > maxBytes) return@use false
-            destination.parentFile?.mkdirs()
-            var total = 0L
-            var complete = false
-            try {
-                body.byteStream().use { input ->
-                    destination.outputStream().use { output ->
-                        val chunk = ByteArray(256 * 1024)
-                        while (true) {
-                            ensureActive()
-                            val read = input.read(chunk)
-                            if (read < 0) break
-                            total += read
-                            if (total > maxBytes) return@use false
-                            output.write(chunk, 0, read)
+        val call = client.newCall(builder.get().build())
+        try {
+            // The app's client has no read timeout: only cancelling the call ends a stalled read.
+            withCancellableCall(call) {
+                call.execute().use {
+                    if (!it.isSuccessful) return@use false
+                    val body = it.body ?: return@use false
+                    if (body.contentLength() > maxBytes) return@use false
+                    destination.parentFile?.mkdirs()
+                    var total = 0L
+                    var complete = false
+                    try {
+                        body.byteStream().use { input ->
+                            destination.outputStream().use { output ->
+                                val chunk = ByteArray(256 * 1024)
+                                while (total <= maxBytes) {
+                                    ensureActive()
+                                    val read = input.read(chunk)
+                                    if (read < 0) break
+                                    total += read
+                                    output.write(chunk, 0, read)
+                                }
+                            }
                         }
+                        complete = total <= maxBytes
+                    } finally {
+                        if (!complete) destination.delete()
                     }
+                    complete
                 }
-                complete = total in 1..maxBytes
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                complete = false
-            } finally {
-                if (!complete) destination.delete()
             }
-            complete
+        } catch (_: IOException) {
+            false
         }
     }
 

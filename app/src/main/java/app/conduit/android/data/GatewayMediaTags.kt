@@ -55,7 +55,8 @@ internal object GatewayMediaTags {
         """[`"'*_]{0,3}MEDIA:[^\S\n]*""" +
             "(" + quoted("`") + "|" + quoted("\"") + "|" + quoted("'") + "|" +
             """(?:~/|/|[A-Za-z]:[/\\])\S+?(?:[^\S\n]+\S+?)*?\.(?:""" + extensionAlternation + "))" +
-            """(?=[\s`"'*_,;:)\]}\[""" + CJK_TERMINATORS + """]|MEDIA:|\.(?:\s|\z)|\z)[`"'*_]{0,3}\.?""",
+            // Unlike iOS, `_` before a letter or digit is part of the name: `/a.pdf_backup.zip`.
+            """(?=[\s`"'*,;:)\]}\[""" + CJK_TERMINATORS + """]|_(?![A-Za-z0-9])|MEDIA:|\.(?:\s|\z)|\z)[`"'*_]{0,3}\.?""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -216,7 +217,7 @@ internal object GatewayMediaTags {
     private fun pictureLines(line: String, files: Boolean, unfinished: Boolean, videos: Boolean): List<String>? {
         if (line.length > MAX_LINE) return null
         val plain = plainTagExpression.matchEntire(line.trim())?.groupValues?.get(1)
-        // First, a whole picture or video path: the grammar would split `/a.pdf_page1.png` at `.pdf`.
+        // First, a whole picture or video path: the grammar would split `/a.pdf,1.png` at `.pdf`.
         val segments = plain?.takeIf { isInline(it, files = false) && !it.contains("MEDIA:", ignoreCase = true) }
             ?.let { listOf(Segment.Media(it)) }
             ?: (if (files) segments(line) else null)
@@ -298,21 +299,11 @@ internal object GatewayMediaTags {
         result.add(Segment.Text(text))
     }
 
-    /** Ranges of single-backtick inline code, so a tag shown as an example stays text. */
-    private fun inlineCodeSpans(line: String): List<IntRange> {
-        val spans = mutableListOf<IntRange>()
-        var open = -1
-        for (index in line.indices) {
-            if (line[index] != '`') continue
-            if (open >= 0) {
-                spans += open until index + 1
-                open = -1
-            } else {
-                open = index
-            }
-        }
-        return spans
-    }
+    /** Inline code opens and closes with the same number of backticks. */
+    private val inlineCode = Regex("""(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)""")
+
+    /** Ranges of inline code, so a tag shown as an example stays text. */
+    private fun inlineCodeSpans(line: String): List<IntRange> = inlineCode.findAll(line).map { it.range }.toList()
 }
 
 /**

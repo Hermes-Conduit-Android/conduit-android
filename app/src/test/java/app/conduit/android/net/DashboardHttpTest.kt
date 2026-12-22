@@ -356,6 +356,35 @@ class DashboardHttpTest {
     }
 
     @Test
+    fun `cancelling a stalled downloadFile ends it at once`() = runBlocking {
+        // Announces more than it sends, then keeps the connection open.
+        server.enqueue(MockResponse().setBody("z".repeat(300_000)).setHeader("Content-Length", 400_000))
+        val patient = client.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), patient)
+        val dest = java.nio.file.Files.createTempDirectory("clip").resolve("big.mp4").toFile()
+
+        val download = launch(Dispatchers.IO) {
+            http.downloadFile("/api/fs/download", listOf("path" to "/tmp/big.mp4"), dest, maxBytes = 10_000_000)
+        }
+        withTimeout(5_000) { while (dest.length() < 300_000L) delay(5) }
+        val started = System.nanoTime()
+        download.cancelAndJoin()
+
+        assertTrue(System.nanoTime() - started < 5_000_000_000)
+        assertTrue(!dest.exists())
+    }
+
+    @Test
+    fun `downloadFile keeps an empty file`() = runBlocking {
+        server.enqueue(MockResponse().setBody(""))
+        val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
+        val dest = java.nio.file.Files.createTempDirectory("doc").resolve("empty.txt").toFile()
+
+        assertTrue(http.downloadFile("/api/fs/download", listOf("path" to "/tmp/empty.txt"), dest, maxBytes = 1024))
+        assertTrue(dest.exists() && dest.length() == 0L)
+    }
+
+    @Test
     fun `downloadFile is false when the route refuses`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404).setBody("nope"))
         val http = DashboardHttp(baseUrl(), AuthMode.Token("tok"), client)
