@@ -20,6 +20,9 @@ media3 = "1.9.0"
 firebaseBom = "35.2.0"
 cameraX = "1.4.2"
 mlkitBarcode = "17.3.0"
+mlkitImageLabeling = "16.0.8"
+mlkitTextRecognition = "19.0.1"
+exifinterface = "1.4.1"
 guava = "32.1.2-android"
 playServicesLocation = "21.3.0"
 googleServices = "4.6.0"
@@ -58,6 +61,9 @@ camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.r
 camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "cameraX" }
 camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "cameraX" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
+play-services-mlkit-image-labeling = { group = "com.google.android.gms", name = "play-services-mlkit-image-labeling", version.ref = "mlkitImageLabeling" }
+play-services-mlkit-text-recognition = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
+exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

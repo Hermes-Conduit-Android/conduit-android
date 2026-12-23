@@ -193,6 +193,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"没有与“%s”匹配的内容。"</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"没有可用于 %s 副本的名称。"</string>
     <string name="l_0e25be38a5f9" formatted="false">"应用版本"</string>
+    <string name="l_0e426b34551a" formatted="false">"存储到 Hermes 相簿"</string>
     <string name="l_0e5ae727ba97" formatted="false">"对话标题"</string>
     <string name="l_0e806ddf6580" formatted="false">"你的回应未保存。%s"</string>
     <string name="l_0e8731308d72" formatted="false">"Conduit 打开时，你的指纹、面部或屏幕锁定会解锁已保存的登录。"</string>
@@ -449,6 +450,7 @@
     <string name="l_23a46c5b1293" formatted="false">"无法在此播放此格式，请改为全屏打开。"</string>
     <string name="l_23afb2647972" formatted="false">"主机上的历史记录"</string>
     <string name="l_23b0ea1316aa" formatted="false">"已配置：%s"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"让 Hermes 搜索你的照片"</string>
     <string name="l_240010734199" formatted="false">"%s / %s。每件值得一通电话的事写一行；Hermes 会在决定拨打前先检查这些内容。"</string>
     <string name="l_2407a569bae3" formatted="false">"自动校正与句首大写"</string>
     <string name="l_24345a14377f" formatted="false">"今天"</string>
@@ -1120,6 +1122,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"每次调用等待压缩模型的秒数。本地模型较慢时请调高。"</string>
     <string name="l_59368de46d4a" formatted="false">"连接 Hermes 才能向这个群聊发送文件。"</string>
     <string name="l_596ab555f333" formatted="false">"发送 JSON，包含标题，以及可选的 Markdown 正文、严重程度（info、warning 或 critical）和链接，并将令牌作为 Bearer 令牌。"</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit 无法查看你的照片。请在“设置”中允许 Conduit 访问照片，以便与 Hermes 共享。"</string>
     <string name="l_59953fcbbe8d" formatted="false">"API 调用"</string>
     <string name="l_59acfe5899da" formatted="false">"铃声"</string>
     <string name="l_59c6a6426f30" formatted="false">"隐藏令牌"</string>
@@ -1808,6 +1811,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"其他数据"</string>
     <string name="l_94ac9a58b609" formatted="false">"重命名…"</string>
     <string name="l_94b582c544b7" formatted="false">"作用（可选）"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit 只能看到你为它选择的照片。要让 Hermes 搜索所有照片，请在“设置”中允许 Conduit 完全访问。"</string>
     <string name="l_952f375412e8" formatted="false">"开始"</string>
     <string name="l_95403628d5a5" formatted="false">"Firebase API 密钥"</string>
     <string name="l_954a37b644eb" formatted="false">"展开 %s"</string>
@@ -2211,6 +2215,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"持有"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"%s确认"</string>
     <string name="l_b1e29a81c80a" formatted="false">"文件与输出"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"当 Hermes 想看一张照片时，它会显示在卡片上，只有你轻点“发送”后才会发送到你的主机。"</string>
     <string name="l_b21a4909358d" formatted="false">"暂缓 Hermes 的来电"</string>
     <string name="l_b21f254623d7" formatted="false">"允许 Hermes 维护用户偏好。"</string>
     <string name="l_b2330a872603" formatted="false">"%s token/秒"</string>
@@ -2373,6 +2378,7 @@
     <string name="l_c009b194a095" formatted="false">"请重启 Hermes 的网关，让这项变更生效。"</string>
     <string name="l_c03ff7f33a9f" formatted="false">"控制台没有接受这部手机的加密密钥。"</string>
     <string name="l_c04921f8d946" formatted="false">"尚无消息"</string>
+    <string name="l_c0495247dc41" formatted="false">"Hermes 请求的照片"</string>
     <string name="l_c0508fdb76b2" formatted="false">"已回答"</string>
     <string name="l_c07ba259a5fd" formatted="false">"从不显示"</string>
     <string name="l_c08e62f17f18" formatted="false">"聊天操作"</string>
@@ -2486,6 +2492,7 @@
     <string name="l_c7ffd34c8f69" formatted="false">"无法加载遗漏的项"</string>
     <string name="l_c836979b73e0" formatted="false">"10 秒后"</string>
     <string name="l_c8a103c73005" formatted="false">"回复"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"照片"</string>
     <string name="l_c8d7677e1949" formatted="false">"反馈"</string>
     <string name="l_c8e804c29164" formatted="false">"· 正在回复…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"按住说话，松开发送。“关闭”会结束语音会话。"</string>
@@ -2959,6 +2966,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"请检查 Hermes 的网页应用当前是否在运行：网关的网页应用（config.yaml 中的 webapp.enabled）或独立运行的 `hermes dashboard`。如果其中一个在运行，就继续用它，并告诉我它使用的端口；如果都没在运行，请在网关上开启网页应用，而不要另外启动一个 `hermes dashboard`。确保仪表盘身份验证保持启用。"</string>
     <string name="l_edfb4c56600a" formatted="false">"打开模型与运行设置"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"只负责协调"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"已描述的照片：%s"</string>
     <string name="l_ee40ac7be9d8" formatted="false">"在会话列表显示聊天预览"</string>
     <string name="l_ee45c30326b7" formatted="false">"报告"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"在可能改变内容的步骤中途被打断的工作总会等你决定。此设置适用于其余工作。"</string>

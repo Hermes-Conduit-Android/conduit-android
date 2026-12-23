@@ -135,6 +135,7 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_PHONE_CONTACT_EDITS = "phone-contact-edits"
         const val CAPABILITY_PHONE_SHORTCUTS = "phone-shortcuts"
         const val CAPABILITY_PHONE_TURN_STATUS = "phone-turn-status"
+        const val CAPABILITY_PHONE_PHOTOS = "phone-photos"
         const val CAPABILITY_PHONE_HEALTH_PROFILES = "phone-health-profiles"
         const val CAPABILITY_CRON_PUSH_OUTCOMES = "cron-push-outcomes"
 

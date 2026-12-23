@@ -142,6 +142,10 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mlkit.barcode.scanning)
+    // Photos for Hermes: labels and words in a picture, from models Play services keeps on the phone.
+    implementation(libs.play.services.mlkit.image.labeling)
+    implementation(libs.play.services.mlkit.text.recognition)
+    implementation(libs.exifinterface)
     implementation(libs.guava)
 
     testImplementation(libs.junit)

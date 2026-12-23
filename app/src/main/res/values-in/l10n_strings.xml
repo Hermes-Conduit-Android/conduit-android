@@ -142,6 +142,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"Hari kerja pukul %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"Tidak ada yang cocok dengan “%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Tidak ada nama yang tersedia untuk salinan %s."</string>
+    <string name="l_0e426b34551a" formatted="false">"Simpan ke Album Hermes"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Judul percakapan"</string>
     <string name="l_0e806ddf6580" formatted="false">"Reaksi Anda tidak disimpan. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Image yang dipakai saat backend terminal adalah Docker."</string>
@@ -342,6 +343,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"Pribadi"</string>
     <string name="l_23a46c5b1293" formatted="false">"Format ini tidak dapat diputar di sini. Buka di layar penuh."</string>
     <string name="l_23afb2647972" formatted="false">"Riwayat di host"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Izinkan Hermes mencari di foto Anda"</string>
     <string name="l_24345a14377f" formatted="false">"Hari ini"</string>
     <string name="l_244c710f7abf" formatted="false">"Yang cepat di sini"</string>
     <string name="l_24544bebed36" formatted="false">"Balasan tersemat"</string>
@@ -843,6 +845,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Detik menunggu model pemadatan di setiap panggilan. Naikkan untuk model lokal yang lambat."</string>
     <string name="l_59368de46d4a" formatted="false">"Hubungkan ke Hermes untuk mengirim file ke ruang ini."</string>
     <string name="l_596ab555f333" formatted="false">"Kirim JSON berisi judul, dan opsional isi dalam Markdown, tingkat (info, warning, atau critical) dan tautan, dengan token sebagai token Bearer."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit tidak dapat melihat foto Anda. Izinkan Foto untuk Conduit di Pengaturan agar dapat membagikannya dengan Hermes."</string>
     <string name="l_59953fcbbe8d" formatted="false">"Panggilan API"</string>
     <string name="l_59acfe5899da" formatted="false">"Nada dering"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Dilewati"</string>
@@ -1363,6 +1366,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Data Lainnya"</string>
     <string name="l_94ac9a58b609" formatted="false">"Ganti Nama…"</string>
     <string name="l_94b582c544b7" formatted="false">"Fungsinya (opsional)"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit hanya melihat foto yang Anda pilih untuknya. Agar Hermes dapat mencari semuanya, izinkan akses penuh untuk Conduit di Pengaturan."</string>
     <string name="l_952f375412e8" formatted="false">"Mulai"</string>
     <string name="l_956bfe263fad" formatted="false">"Model yang digunakan Hermes untuk menjawab Anda dalam percakapan suara. Penalaran mati secara default agar balasan dimulai lebih cepat; pesan yang diketik tetap menggunakan model obrolan. Hermes Desktop juga menggunakan pengaturan ini."</string>
     <string name="l_9586ee780fc2" formatted="false">"Perbarui plugin Conduit di host Hermes Anda untuk memakai Local Live."</string>
@@ -1660,6 +1664,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Dimiliki"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Dikonfirmasi %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"File &amp; keluaran"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Saat Hermes ingin melihat foto, foto itu muncul di kartu dan hanya dikirim ke host Anda jika Anda mengetuk Kirim."</string>
     <string name="l_b21a4909358d" formatted="false">"Tahan panggilan dari Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Izinkan Hermes mengelola preferensi pengguna."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -1780,6 +1785,7 @@
     <string name="l_bfc697181043" formatted="false">"Kalender &amp; iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"Komunitas"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Bacakan"</string>
+    <string name="l_c0495247dc41" formatted="false">"Foto yang diminta Hermes"</string>
     <string name="l_c0508fdb76b2" formatted="false">"DIJAWAB"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Jangan tampilkan"</string>
     <string name="l_c0a945924c39" formatted="false">"Tidak dapat mengganti nama percakapan ini: %s"</string>
@@ -1862,6 +1868,7 @@
     <string name="l_c7f10b704994" formatted="false">"Manual bertanya sebelum setiap tindakan yang perlu persetujuan, Cerdas membiarkan Hermes menilai setiap tindakan dan bertanya jika berisiko, dan Mati berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini, dan bisa diubah juga dari lembar Model."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Pengaturan"</string>
     <string name="l_c836979b73e0" formatted="false">"Setelah 10 detik"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Foto"</string>
     <string name="l_c8e804c29164" formatted="false">"· menjawab…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Tahan untuk bicara, lepas untuk mengirim. Tutup mengakhiri sesi suara."</string>
     <string name="l_c90074bdc851" formatted="false">"Itu bukan nama zona waktu. Gunakan nama seperti America/Toronto atau Europe/Paris, atau kosongkan untuk memakai waktu lokal server."</string>
@@ -2215,6 +2222,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Tolong periksa apakah aplikasi web Hermes sedang berjalan: aplikasi web gateway (webapp.enabled di config.yaml) atau `hermes dashboard` mandiri. Jika salah satunya berjalan, tetap gunakan itu dan beri tahu saya port yang digunakannya. Jika tidak ada yang berjalan, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah. Pastikan autentikasi dasbor tetap aktif."</string>
     <string name="l_edfb4c56600a" formatted="false">"Buka pengaturan model dan eksekusi"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Hanya Mengoordinasikan"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Foto yang sudah dideskripsikan: %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"Laporan"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Pekerjaan yang terputus saat langkah yang bisa mengubah sesuatu selalu menunggu Anda. Ini untuk sisanya."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Skrip"</string>

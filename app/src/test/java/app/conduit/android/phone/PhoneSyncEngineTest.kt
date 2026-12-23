@@ -37,7 +37,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private class FakePhoneHost {
+internal class FakePhoneHost {
     val hostPriv = X25519.generatePrivateKey()
     val hostPub = X25519.publicFromPrivate(hostPriv)
     var sessionKey: SealingScheme.SessionKey? = null
@@ -47,6 +47,10 @@ private class FakePhoneHost {
     var pendingChanges: List<JsonObject> = emptyList()
     var clearReported: Boolean = true
     var ingestError: DashboardHttpException? = null
+
+    /** Pictures by change id, kept only while Hermes still waits for them, as the plugin does. */
+    val photoFiles = mutableMapOf<String, String>()
+    var photoFileError: Exception? = null
     var wipeError: DashboardHttpException? = null
     var wiped = false
 
@@ -94,8 +98,16 @@ private class FakePhoneHost {
                 ingestError?.let { throw it }
                 val plain = PhoneCrypto.scheme.open(body!!, sessionKey!!)
                     ?: throw DashboardHttpException(409, "bad_seal")
-                batches += Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject
-                buildJsonObject { put("pending", pendingChanges.size) }
+                val batch = Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject
+                val files = batch["photo_files"]?.jsonArray.orEmpty().map { it.jsonObject }
+                if (files.isNotEmpty()) photoFileError?.let { throw it }
+                batches += batch
+                val taken = files.filter { f -> pendingChanges.any { it["id"] == f["change_id"] } }
+                taken.forEach { photoFiles[it["change_id"]!!.jsonPrimitive.content] = it["data"]!!.jsonPrimitive.content }
+                buildJsonObject {
+                    put("pending", pendingChanges.size)
+                    if (files.isNotEmpty()) put("photos_sent", JsonArray(taken.map { it["change_id"]!! }))
+                }
             }
 
             path.endsWith("/exchange") -> {
@@ -135,7 +147,7 @@ private class FakePhoneHost {
     }
 }
 
-private class InMemoryKeyStore : SealedKeyStore {
+internal class InMemoryKeyStore : SealedKeyStore {
     var key: SealingScheme.SessionKey? = null
     override fun load() = key
     override fun save(key: SealingScheme.SessionKey): Boolean {
@@ -148,7 +160,7 @@ private class InMemoryKeyStore : SealedKeyStore {
     }
 }
 
-private class FakeCalendarSource(
+internal class FakeCalendarSource(
     override var eventAccess: PhoneCalendarAccess = PhoneCalendarAccess.FULL,
     override var remindersAuthorized: Boolean = true,
 ) : PhoneCalendarSource {

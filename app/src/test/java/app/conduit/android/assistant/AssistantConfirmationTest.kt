@@ -60,6 +60,13 @@ class AssistantConfirmationTest {
         assertEquals(false, parsePhoneConfirmation("Not now", cancelAlarmChange))
     }
 
+    @Test fun `a photo goes only from its card, never by a spoken or typed answer`() {
+        val photo = PhoneChange(id = "chg-photo", kind = PhoneChange.Kind.SEND_PHOTO, photoId = "ph_1")
+        for (phrase in listOf("yes", "ok", "Send", "Send it", "no", "Not now", "cancel")) {
+            assertNull("expected null for '$phrase'", parsePhoneConfirmation(phrase, photo))
+        }
+    }
+
     @Test fun `approval card parses once session always deny and respects offered choices`() {
         val full = approval()
         assertEquals("once", parseApprovalConfirmation("Yes.", full))

@@ -146,6 +146,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"En semaine à %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"Aucun résultat pour « %s »."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Aucun nom libre pour la copie de %s."</string>
+    <string name="l_0e426b34551a" formatted="false">"Enregistrer dans l’album Hermes"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Titre de la conversation"</string>
     <string name="l_0e806ddf6580" formatted="false">"Votre réaction n'a pas été enregistrée. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Image utilisée quand le backend du terminal est Docker."</string>
@@ -356,6 +357,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"Privé"</string>
     <string name="l_23a46c5b1293" formatted="false">"Impossible de lire ce format ici. Ouvrez-le plutôt en plein écran."</string>
     <string name="l_23afb2647972" formatted="false">"Historique sur l'hôte"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Laisser Hermes chercher dans vos photos"</string>
     <string name="l_24345a14377f" formatted="false">"Aujourd’hui"</string>
     <string name="l_244c710f7abf" formatted="false">"Le rapide ici"</string>
     <string name="l_24544bebed36" formatted="false">"Réponse épinglée"</string>
@@ -875,6 +877,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Secondes d'attente du modèle de compression à chaque appel. Augmentez-le pour les modèles locaux lents."</string>
     <string name="l_59368de46d4a" formatted="false">"Connecte-toi à Hermes pour envoyer des fichiers dans ce salon."</string>
     <string name="l_596ab555f333" formatted="false">"Envoyez du JSON avec un titre et, en option, un corps en Markdown, une gravité (info, warning ou critical) et des liens, avec le jeton comme jeton Bearer."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit ne peut pas voir vos photos. Autorisez Photos pour Conduit dans Réglages pour les partager avec Hermes."</string>
     <string name="l_59953fcbbe8d" formatted="false">"Appels API"</string>
     <string name="l_59acfe5899da" formatted="false">"Sonnerie"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Ignoré"</string>
@@ -1407,6 +1410,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Autres données"</string>
     <string name="l_94ac9a58b609" formatted="false">"Renommer…"</string>
     <string name="l_94b582c544b7" formatted="false">"Ce qu'il fait (facultatif)"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit ne voit que les photos que vous avez choisies pour lui. Pour que Hermes puisse toutes les chercher, autorisez l’accès complet pour Conduit dans Réglages."</string>
     <string name="l_952f375412e8" formatted="false">"Lancer"</string>
     <string name="l_956bfe263fad" formatted="false">"Le modèle avec lequel Hermes vous répond dans une conversation vocale. Le raisonnement est désactivé par défaut pour que les réponses commencent plus tôt ; les messages saisis conservent le modèle de la discussion. Hermes Desktop utilise aussi ce réglage."</string>
     <string name="l_9586ee780fc2" formatted="false">"Mettez à jour le plugin Conduit sur votre hôte Hermes pour utiliser Local Live."</string>
@@ -1714,6 +1718,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Détient"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Confirmé %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Fichiers et sortie"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Quand Hermes veut voir une photo, elle s’affiche sur une carte et n’est envoyée à votre hôte que si vous touchez Envoyer."</string>
     <string name="l_b21a4909358d" formatted="false">"Retenir les appels de Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Permet à Hermes de conserver les préférences de l'utilisateur."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -1836,6 +1841,7 @@
     <string name="l_bfc697181043" formatted="false">"Calendrier et iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"Communauté"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Lecture à voix haute"</string>
+    <string name="l_c0495247dc41" formatted="false">"La photo demandée par Hermes"</string>
     <string name="l_c0508fdb76b2" formatted="false">"RÉPONDU"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Ne jamais afficher"</string>
     <string name="l_c0a945924c39" formatted="false">"Impossible de renommer cette conversation : %s"</string>
@@ -1918,6 +1924,7 @@
     <string name="l_c7f10b704994" formatted="false">"Manuel demande avant chaque action qui nécessite une approbation, Intelligent laisse Hermes évaluer chaque action et demander quand elle est risquée, et Désactivé s’exécute sans demander. S’applique à toutes les discussions de ce profil et se change aussi depuis la feuille Modèle."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Réglages"</string>
     <string name="l_c836979b73e0" formatted="false">"Après 10 secondes"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Photos"</string>
     <string name="l_c8e804c29164" formatted="false">"· répond…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Maintenez pour parler, relâchez pour envoyer. Fermer met fin à la session vocale."</string>
     <string name="l_c90074bdc851" formatted="false">"Ce n'est pas un nom de fuseau horaire. Utilisez-en un comme America/Toronto ou Europe/Paris, ou laissez le champ vide pour l'heure locale du serveur."</string>
@@ -2279,6 +2286,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Veuillez vérifier si l’application web de Hermes est en cours d'exécution : celle de la passerelle (webapp.enabled dans config.yaml) ou un `hermes dashboard` autonome. Si l’une tourne, continuez à l’utiliser et indiquez-moi le port qu’elle utilise. Si aucune ne tourne, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé. Assurez-vous que l'authentification du tableau de bord reste activée."</string>
     <string name="l_edfb4c56600a" formatted="false">"Ouvrir les réglages du modèle et de l'exécution"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Coordonne seulement"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Photos décrites jusqu’ici : %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"Rapport"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Un travail interrompu pendant une étape qui peut changer des choses vous attend toujours. Ce réglage vaut pour le reste."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Script"</string>

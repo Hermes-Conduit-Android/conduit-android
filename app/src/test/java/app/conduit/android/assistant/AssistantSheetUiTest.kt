@@ -1,10 +1,12 @@
 package app.conduit.android.assistant
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -506,6 +508,28 @@ class AssistantSheetUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Stop").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Send").assertDoesNotExist()
+    }
+
+    @Test fun `a photo card asks for a tap and shows the photo`() {
+        val state = AssistantStageState(
+            headerTitle = "Hermes", dictationPhase = AssistantDictationPhase.Listening, isListeningReady = true, reduceMotion = true,
+            phoneChangeBatch = listOf(PhoneChangePrompt(change = PhoneChange(id = "photo", kind = PhoneChange.Kind.SEND_PHOTO, photoId = "ph_1"))),
+        )
+        assertFalse(state.hasPendingConfirmation)
+        assertFalse(state.hasMultipleConfirmations)
+        assertFalse(state.copy(lockScreenMode = true).waitsForTap)
+        var answers = 0
+        val picture = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).asImageBitmap()
+        setOverlay {
+            AssistantReadyStage(
+                state = state,
+                actions = AssistantStageActions(onAnswerPhoneChange = { _, ok -> if (ok) answers++ }, photo = { picture }),
+            )
+        }
+        composeRule.onNodeWithText("Listening · Tap a card to confirm").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("The photo Hermes asks for").assertExists()
+        composeRule.onNodeWithText("Send").assertIsDisplayed().performClick()
+        assertEquals(1, answers)
     }
 
     @Test fun `long approval card keeps all choice buttons and controls displayed on 360x640`() {

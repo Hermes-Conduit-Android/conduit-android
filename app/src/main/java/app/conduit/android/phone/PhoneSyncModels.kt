@@ -488,6 +488,16 @@ object PhoneSyncLimits {
     const val BATCH_BYTES = 3_000_000
     const val CARD_APPROVAL_WINDOW_MS = 15L * 60_000L
     const val KEEPALIVE_MS = 3L * 3_600_000L
+
+    /** The newest photos described for Hermes (phone_store MAX_PHOTOS). */
+    const val MAX_PHOTOS = 5_000
+
+    /** Photos described in one go, so a pass stays short; the rest follow on later ones. */
+    const val PHOTOS_PER_PASS = 60
+    const val PHOTO_PASS_MS = 20_000L
+
+    /** A picture the user said yes to, as a JPEG (phone_store MAX_PHOTO_FILE_BYTES is 1,500,000). */
+    const val PHOTO_FILE_BYTES = 1_400_000
 }
 
 object PhoneDates {

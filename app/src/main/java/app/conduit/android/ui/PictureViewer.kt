@@ -1,12 +1,15 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.tr
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,6 +28,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
@@ -38,13 +42,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import app.conduit.android.phone.PhonePhotoAlbum
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -72,7 +81,8 @@ data class Picture(val url: String, val title: String)
  * The full-screen picture viewer, copied from iOS `ImageGalleryViewer`
  * (ImageGalleryViewer.swift): a chat's pictures paged left and right, closed
  * with a swipe down. Pinch and a double tap zoom; Done closes; Share offers
- * the system share sheet, Save writes the picture where the user picks.
+ * the system share sheet, Save writes the picture where the user picks, and
+ * Save to Hermes Album (in iOS's share sheet) puts it in the phone's gallery.
  *
  * @param onBytes the picture's bounded bytes, for Share and Save.
  */
@@ -103,6 +113,21 @@ fun PictureViewer(
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             }
         }
+    }
+
+    val view = LocalView.current
+    fun saveToAlbum(picture: Picture) {
+        scope.launch {
+            val saved = onBytes(picture.url)?.let { PhonePhotoAlbum.save(context, it, PictureSharing.fileName(picture.title, picture.url)) } != null
+            if (saved) Haptics.success(view) else Haptics.error(view)
+            val note = if (saved) tr("Saved") else tr("Couldn't save the file. Try again.")
+            Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+        }
+    }
+    var pendingAlbum by remember { mutableStateOf<Picture?>(null) }
+    val askStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        pendingAlbum?.takeIf { granted }?.let(::saveToAlbum)
+        pendingAlbum = null
     }
 
     Dialog(
@@ -149,7 +174,7 @@ fun PictureViewer(
                         )
                     }
                 }
-                ViewerIconButton(contentDescription = tr("Share")) {
+                ViewerIconButton(Icons.Filled.Share, tr("Share")) {
                     scope.launch {
                         val bytes = onBytes(current.url) ?: return@launch
                         val uri = PictureSharing.stage(
@@ -165,7 +190,13 @@ fun PictureViewer(
                         context.startActivity(Intent.createChooser(send, tr("Share")))
                     }
                 }
-                ViewerIconButton(contentDescription = tr("Save")) {
+                ViewerIconButton(Icons.Filled.AddPhotoAlternate, tr("Save to Hermes Album")) {
+                    if (PhonePhotoAlbum.needsPermission(context)) {
+                        pendingAlbum = current
+                        askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else saveToAlbum(current)
+                }
+                ViewerIconButton(Icons.Filled.Download, tr("Save")) {
                     pendingSave = null
                     scope.launch {
                         val bytes = onBytes(current.url) ?: return@launch
@@ -285,15 +316,16 @@ private fun ViewerTextButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ViewerIconButton(contentDescription: String, onClick: () -> Unit) {
+private fun ViewerIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(40.dp)
-            .pointerInput(contentDescription) { detectTapGestures { onClick() } },
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = if (contentDescription == "Share") Icons.Filled.Share else Icons.Filled.Download,
+            imageVector = icon,
             contentDescription = contentDescription,
             tint = Color.White,
             modifier = Modifier.size(20.dp),

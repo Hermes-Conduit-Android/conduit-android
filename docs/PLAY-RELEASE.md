@@ -264,7 +264,7 @@ locks are ignored). Also keep Android Gradle Plugin new enough for API 36
 | App updates | The in-app update checker (`app/src/main/java/app/conduit/android/update/`) sends HTTPS requests to GitHub (`api.github.com` for the release lookup, `github.com` and `*.githubusercontent.com` hosts for the APK download, for `Hermes-Conduit-Android/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata such as IP address and app version. Disclosed in `docs/PRIVACY.md` under "App updates (GitHub Releases)"; note the Play build will need to strip this updater before upload (section 3; not yet implemented). |
 | Way to request data deletion | In-app "Delete Saved Chats", sign out removes credentials; uninstall removes everything. Provide the privacy-policy URL as the deletion info. |
 | Credentials | Stored on-device in Android Keystore-encrypted storage |
-| Permissions | Internet/network state; microphone (dictation, voice); notifications; location including background (`ACCESS_COARSE`/`FINE`/`BACKGROUND_LOCATION`, §5.1); Health Connect read-only (24 `READ_*` permissions including `READ_HEALTH_DATA_IN_BACKGROUND`, per-group opt-in, §5.1); camera (QR sign-in on-device; composer uses the system camera app); foreground service (`FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_REMOTE_MESSAGING`) for Direct Connection; `RECEIVE_BOOT_COMPLETED` (restores Direct Connection after reboot/update); self-managed calls (`MANAGE_OWN_CALLS`) + full-screen intent (`USE_FULL_SCREEN_INTENT`, §3); `REQUEST_INSTALL_PACKAGES` on GitHub builds only (strip for Play, §3) |
+| Permissions | Internet/network state; microphone (dictation, voice); notifications; location including background (`ACCESS_COARSE`/`FINE`/`BACKGROUND_LOCATION`, §5.1); Health Connect read-only (24 `READ_*` permissions including `READ_HEALTH_DATA_IN_BACKGROUND`, per-group opt-in, §5.1); photos (`READ_MEDIA_IMAGES`, partial access, `ACCESS_MEDIA_LOCATION`, opt-in, §5.1); camera (QR sign-in on-device; composer uses the system camera app); foreground service (`FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_REMOTE_MESSAGING`) for Direct Connection; `RECEIVE_BOOT_COMPLETED` (restores Direct Connection after reboot/update); self-managed calls (`MANAGE_OWN_CALLS`) + full-screen intent (`USE_FULL_SCREEN_INTENT`, §3); `REQUEST_INSTALL_PACKAGES` on GitHub builds only (strip for Play, §3) |
 
 ### 5.1 Location and health: Play's sensitive-permission rules (read before the first upload)
 
@@ -297,7 +297,13 @@ Data safety, content rating, reviewer access) lives in
   it backs Settings > Health > History, so name that in the declaration.
   `READ_HEALTH_DATA_IN_BACKGROUND` backs the optional periodic background sync in Settings >
   Health so new readings reach the user's host while Conduit is closed; name it as well.
-- Both are **opt-in with a consent dialog** before anything is requested, which is what
+- **Photos.** `READ_MEDIA_IMAGES` backs Settings > Calendar & phone > Photos, which describes the
+  user's library on the phone so their own Hermes server can search it. Play's Photo and Video
+  Permissions policy allows broad access only to apps whose core purpose needs it, and asks for a
+  declaration: **file it before submitting**, or remove `READ_MEDIA_IMAGES` and the feature from the
+  Play build. The photo picker can't replace it, because a search has to know the library. In Data
+  safety, declare photos (sent only on the user's tap) and the descriptions like location above.
+- Location and health are **opt-in with a consent dialog** before anything is requested, which is what
   Play's "prominent disclosure" wants. Keep the dialog wording
   (`HealthSettingsText.consent`, `LocationSettingsText.consent`) when you change the screens.
 - Testers: Play's closed test (section 2) must be able to turn these on; a Hermes host with

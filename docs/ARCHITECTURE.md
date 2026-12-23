@@ -22,7 +22,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt`, `HealthSyncJobService.kt` |
-| `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, and shortcuts | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
+| `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, shortcuts, and photos | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt`, `PhonePhotoLibrary.kt`, `MediaStorePhotos.kt` |
 | `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `AgentWidgetProvider.kt`, `AgentWidgetJobService.kt`, `AgentWidgetRefresh.kt`, `MiniAppActivity.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
@@ -153,7 +153,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `AndroidPhoneStatusSource` + `PhoneFocusStore` + `FocusStateReceiver` (live DND, manual Focus, `IncomingCalls` call holding,
   and token-gated `SET_FOCUS` broadcast), `PhonePeopleStore` + `AndroidContactsPhoneSource` (`PickContact` + `ContactsContract.applyBatch`),
   and `AndroidShortcutRunner` (foreground-guarded allowlisted URI/intent runner with `conduit://shortcut-result/*` callback handling in
-  `MainActivity`). `PhoneSyncEngine` performs incremental hash diffing, 5,000-item / 3 MB chunked uploads, idempotent receipt tracking,
+  `MainActivity`). Photos: `PhonePhotoLibrary` keeps the descriptions (`noBackupFilesDir/phone-photos`), with `MediaStorePhotoCatalog`,
+  `MlKitPhotoLooker` (Play services models) and `GeocoderPhotoPlaces` behind small interfaces; `PhoneSyncController.describePhotos` runs it
+  beside the passes while Conduit is in front, and an approved photo waits as a JPEG in `uploads/` until `uploadPhotos` delivers it.
+  `PhonePhotoAlbum` saves viewer pictures to `Pictures/Hermes`. `PhoneSyncEngine` performs incremental hash diffing, 5,000-item / 3 MB chunked uploads, idempotent receipt tracking,
   auto-add + Undo, change-failure reporting, and Pulse proposal pre-approval (`approveFromCard`); `PhoneSyncController` binds sync lifecycle, `phone.changes` push
   wakes, debounced `ContentObserver`, DND receiver, dashboard removal cleanup, and offline wipe retries. `ui/PhoneSettingsScreen.kt`
   and `ui/PhoneChangeOverlay.kt` render Settings > Calendar & phone and the app-wide confirmation/Undo/error overlay.

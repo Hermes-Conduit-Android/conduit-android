@@ -148,6 +148,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"W dni robocze o %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"Nic nie pasuje do „%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Brak wolnej nazwy dla kopii %s."</string>
+    <string name="l_0e426b34551a" formatted="false">"Zapisz w albumie Hermes"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Tytuł rozmowy"</string>
     <string name="l_0e806ddf6580" formatted="false">"Twoja reakcja nie została zapisana. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Obraz używany, gdy backendem terminala jest Docker."</string>
@@ -363,6 +364,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"Prywatne"</string>
     <string name="l_23a46c5b1293" formatted="false">"Nie można tutaj odtworzyć tego formatu. Otwórz go na pełnym ekranie."</string>
     <string name="l_23afb2647972" formatted="false">"Historia na hoście"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Pozwól Hermesowi przeszukiwać zdjęcia"</string>
     <string name="l_24345a14377f" formatted="false">"Dzisiaj"</string>
     <string name="l_244c710f7abf" formatted="false">"Szybkie sprawy tutaj"</string>
     <string name="l_24544bebed36" formatted="false">"Przypięta odpowiedź"</string>
@@ -891,6 +893,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Liczba sekund oczekiwania na model kompresji przy każdym wywołaniu. Zwiększ dla wolnych modeli lokalnych."</string>
     <string name="l_59368de46d4a" formatted="false">"Połącz się z Hermes, aby wysyłać pliki do tego pokoju."</string>
     <string name="l_596ab555f333" formatted="false">"Wyślij JSON z tytułem oraz opcjonalnie treścią w Markdown, poziomem (info, warning lub critical) i linkami, z tokenem jako tokenem Bearer."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit nie widzi Twoich zdjęć. Zezwól Conduit na dostęp do Zdjęć w Ustawieniach, aby udostępniać je Hermesowi."</string>
     <string name="l_59953fcbbe8d" formatted="false">"Wywołania API"</string>
     <string name="l_59acfe5899da" formatted="false">"Dzwonek"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Pominięto"</string>
@@ -1429,6 +1432,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Inne dane"</string>
     <string name="l_94ac9a58b609" formatted="false">"Zmień nazwę…"</string>
     <string name="l_94b582c544b7" formatted="false">"Co robi (opcjonalnie)"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit widzi tylko zdjęcia wybrane dla niego. Aby Hermes mógł przeszukiwać wszystkie, zezwól Conduit na pełny dostęp w Ustawieniach."</string>
     <string name="l_952f375412e8" formatted="false">"Włącz"</string>
     <string name="l_956bfe263fad" formatted="false">"Model, którym Hermes odpowiada w rozmowie głosowej. Rozumowanie jest domyślnie wyłączone, aby odpowiedzi zaczynały się szybciej; wpisywane wiadomości używają modelu czatu. Hermes Desktop również używa tego ustawienia."</string>
     <string name="l_9586ee780fc2" formatted="false">"Zaktualizuj wtyczkę Conduit na hoście Hermes, aby używać Local Live."</string>
@@ -1741,6 +1745,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Posiada"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Potwierdzono %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Pliki i wyniki"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Gdy Hermes chce zobaczyć zdjęcie, pojawia się ono na karcie i trafia do hosta tylko po stuknięciu Wyślij."</string>
     <string name="l_b21a4909358d" formatted="false">"Wstrzymuj połączenia od Hermesa"</string>
     <string name="l_b21f254623d7" formatted="false">"Zezwól Hermesowi na zachowywanie preferencji użytkownika."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -1864,6 +1869,7 @@
     <string name="l_bfc697181043" formatted="false">"Kalendarz i iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"Społeczność"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Czytanie na głos"</string>
+    <string name="l_c0495247dc41" formatted="false">"Zdjęcie, o które prosi Hermes"</string>
     <string name="l_c0508fdb76b2" formatted="false">"ODPOWIEDZIANO"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Nigdy nie pokazuj"</string>
     <string name="l_c0a945924c39" formatted="false">"Nie udało się zmienić nazwy tej rozmowy: %s"</string>
@@ -1946,6 +1952,7 @@
     <string name="l_c7f10b704994" formatted="false">"Ręczny pyta przed każdą czynnością wymagającą zgody, Inteligentny pozwala Hermesowi ocenić każdą czynność i zapytać, gdy jest ryzykowna, a Wyłączony działa bez pytania. Dotyczy każdego czatu w tym profilu i można go też zmienić w arkuszu Model."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Ustawienia"</string>
     <string name="l_c836979b73e0" formatted="false">"Po 10 sekundach"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Zdjęcia"</string>
     <string name="l_c8e804c29164" formatted="false">"· odpowiada…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Przytrzymaj, aby mówić, puść, aby wysłać. Zamknij kończy sesję głosową."</string>
     <string name="l_c90074bdc851" formatted="false">"To nie jest nazwa strefy czasowej. Użyj nazwy takiej jak America/Toronto lub Europe/Paris albo zostaw puste pole, aby użyć czasu lokalnego serwera."</string>
@@ -2311,6 +2318,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Sprawdź, czy aplikacja webowa Hermesa jest obecnie uruchomiona: aplikacja webowa bramy (webapp.enabled w config.yaml) albo samodzielny `hermes dashboard`. Jeśli jedna z nich działa, korzystaj z niej dalej i powiedz mi, jakiego portu używa. Jeśli żadna nie działa, włącz aplikację webową w bramie zamiast uruchamiać osobny `hermes dashboard`. Upewnij się, że uwierzytelnianie panelu pozostaje włączone."</string>
     <string name="l_edfb4c56600a" formatted="false">"Otwórz ustawienia modelu i uruchamiania"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Tylko koordynuje"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Opisane dotąd zdjęcia: %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"Raport"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Praca przerwana w kroku, który może coś zmienić, zawsze czeka na Ciebie. To ustawienie dotyczy reszty."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Skrypt"</string>

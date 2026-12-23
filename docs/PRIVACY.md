@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-20. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
+*DRAFT, last updated: 2026-12-23. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -28,14 +28,15 @@ or crash-reporting service.
 
 - **Location (only if you turn it on in Settings > Location).** While you talk to Hermes, or when you open the app, Conduit can send your phone's position, at the detail you choose (saved places only, your area, or precise), to the Hermes profile you picked. It is encrypted on your phone before it is sent and goes only to your Hermes server (never to the developer or the notification relay). If you also turn on background sharing at Precise, or Walking past in Pulse, the app asks Android for background location so it can notice when you walk past a kind of shop Pulse asked it to watch while the app is closed; those entries are reported to your Hermes server the same way. You can pause it, choose how long the server keeps it, and delete it from the server in the same screen. Saved places' coordinates stay on your phone.
 - **Health data (only if you turn it on in Settings > Health).** Conduit reads the groups you choose (such as steps, heart rate, sleep, workouts, weight — including older history when you choose a history window in that screen) from Health Connect, with your permission in Health Connect, and sends them, encrypted on your phone, to your bound Hermes profile and server only. If you also grant Health Connect's background-read permission (`READ_HEALTH_DATA_IN_BACKGROUND`), a periodic background job syncs new readings for your selected groups roughly every 15 minutes while Conduit is closed (when signed in, unlocked, and all required category read permissions are still granted). It is never sent to the developer, never used for advertising and never sold. Turn it off in the same screen, optionally deleting what the server holds.
+- **Photos (only if you turn on Settings > Calendar & phone > Let Hermes search your photos).** Conduit describes your newest 5,000 photos on your phone: what is in the picture, words in it, the town or area, when it was taken, its size, and whether it is a favorite or a screenshot. That description, never the photo, is encrypted on your phone and sent only to the Hermes profile you picked. A photo itself is sent only when Hermes asks for it and you tap **Send** on a card that shows it. Google's ML Kit makes the labels and reads the words on the phone; Google Play services downloads its models and, as Google's ML Kit terms describe, may send Google usage and performance data about ML Kit, but not your photos. To name the town or area, the photo's coordinates go to your phone's map service (usually Google's). Turning Photos off makes your server delete the descriptions the next time Conduit syncs; the phone keeps its copy so it needn't describe them again. Stopping all sharing deletes them from the phone, and from the server unless you choose **Turn off, keep it**.
 - **App updates (GitHub Releases).** To check for newer Android releases, Conduit sends HTTPS requests to GitHub (`api.github.com`, `github.com`, and `*.githubusercontent.com` asset hosts, for `Hermes-Conduit-Android/conduit-android`). No personal account or conversation data is sent — only standard HTTP request metadata (such as your IP address and app version). You can configure auto-updates, Wi-Fi-only downloads, and the Stable / Pre-release channel in **Settings > Updates**.
 
 ## Stored on your device
 
 Your sign-in credentials (in Android Keystore-protected storage), saved chat
 lists and copies of recent conversations, your settings (including the
-device-local default-assistant choices), and pictures you chose
-for bots. This is kept so the app opens quickly and is excluded from cloud
+device-local default-assistant choices), pictures you chose
+for bots, and, while Photos is on, the descriptions of your photos (with where each was taken) and any photo you agreed to send that hasn't reached your server yet. This is kept so the app opens quickly and is excluded from cloud
 backup. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything.
@@ -62,6 +63,7 @@ The default, **Automatic**, uses FCM only when Firebase is present on the phone 
 - **Location (approximate and precise):** only after you turn on Settings > Location. The background-location permission is asked for only when background sharing at Precise (or Pulse Walking past) is on, so geofences can report shops you walk past; nothing is tracked while those are off.
 - **Health Connect (read only, per group, plus optional history and background read):** only after you turn on Settings > Health and allow each in Health Connect. `READ_HEALTH_DATA_HISTORY` backs history windows older than 30 days, and `READ_HEALTH_DATA_IN_BACKGROUND` backs optional periodic background sync while Conduit is closed.
 - **Camera:** the app opens your phone's camera app to take a picture; it does not access the camera itself. The sign-in screen's QR scanner uses the camera on-device to read a pairing code you point it at; images never leave the phone.
+- **Photos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `ACCESS_MEDIA_LOCATION`, and `READ_EXTERNAL_STORAGE` up to Android 12):** only after you turn on **Let Hermes search your photos**, to describe your photos and the place they were taken. You can allow only some photos on Android 14 and later. `WRITE_EXTERNAL_STORAGE` is used on Android 8 and 9 only, when you tap **Save to Hermes Album**.
 - **Install unknown apps (`REQUEST_INSTALL_PACKAGES`):** used only when you install a verified GitHub Release update downloaded by Conduit (Settings > Updates).
 
 ## Children

@@ -72,7 +72,7 @@ by their BOMs):
   1.10.1, Navigation Compose 2.9.8, Lifecycle ViewModel Compose and
   Lifecycle Runtime Compose 2.10.0, Security Crypto 1.1.0, Biometric 1.1.0,
   Health Connect (`androidx.health.connect:connect-client`) 1.1.0, WebKit
-  1.12.1, Browser (Custom Tabs) 1.8.0, and CameraX 1.4.2 (`camera-core`,
+  1.12.1, Browser (Custom Tabs) 1.8.0, ExifInterface 1.4.1, and CameraX 1.4.2 (`camera-core`,
   `camera-camera2`, `camera-lifecycle`, `camera-view`).
 - **Kotlin and kotlinx** — Kotlin 2.4.21, kotlinx-coroutines-android 1.11.0,
   kotlinx-serialization-json 1.13.0.
@@ -80,8 +80,11 @@ by their BOMs):
   **Tink** 1.8.0 (`tink-android`), **multiplatform-markdown-renderer-m3**
   0.39.0 (mikepenz), and **Guava** 32.1.2-android.
 - **Google SDKs** — Firebase BOM 35.2.0 and Firebase Cloud Messaging,
-  Google Play Services Location 21.3.0 (`play-services-location`), and
-  ML Kit barcode scanning 17.3.0 (`com.google.mlkit:barcode-scanning`).
+  Google Play Services Location 21.3.0 (`play-services-location`),
+  ML Kit barcode scanning 17.3.0 (`com.google.mlkit:barcode-scanning`), and
+  ML Kit image labeling 16.0.8 and text recognition 19.0.1 through Google Play
+  services (`play-services-mlkit-image-labeling`,
+  `play-services-mlkit-text-recognition`).
 
 Most of these libraries are under the Apache License 2.0; Google's Firebase,
 Play services and ML Kit SDKs are under Google's terms for those SDKs. Their

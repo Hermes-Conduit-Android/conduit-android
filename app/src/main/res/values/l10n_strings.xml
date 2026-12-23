@@ -199,6 +199,7 @@
     <string name="l_0e12c1f5e0ce" formatted="false">"Nothing matches “%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"No free name for the copy of %s."</string>
     <string name="l_0e25be38a5f9" formatted="false">"App version"</string>
+    <string name="l_0e426b34551a" formatted="false">"Save to Hermes Album"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Conversation title"</string>
     <string name="l_0e806ddf6580" formatted="false">"Your reaction wasn't saved. %s"</string>
     <string name="l_0e8731308d72" formatted="false">"Your fingerprint, face or screen lock unlocks the saved sign-in when Conduit opens."</string>
@@ -470,6 +471,7 @@
     <string name="l_23a46c5b1293" formatted="false">"Can't play this format here. Open it full screen instead."</string>
     <string name="l_23afb2647972" formatted="false">"History on the host"</string>
     <string name="l_23b0ea1316aa" formatted="false">"Provisioned: %s"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Let Hermes search your photos"</string>
     <string name="l_240010734199" formatted="false">"%s / %s. One line per thing worth a call; Hermes checks it before each call it decides to make."</string>
     <string name="l_2407a569bae3" formatted="false">"Autocorrect and capitalise sentences"</string>
     <string name="l_24345a14377f" formatted="false">"Today"</string>
@@ -1168,6 +1170,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Seconds to wait for the compression model on each call. Raise it for slow local models."</string>
     <string name="l_59368de46d4a" formatted="false">"Connect to Hermes to send files to this room."</string>
     <string name="l_596ab555f333" formatted="false">"Post JSON with a title, and optionally a body in Markdown, a severity (info, warning or critical) and links, with the token as a Bearer token."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit can't see your photos. Allow Photos for Conduit in Settings to share them with Hermes."</string>
     <string name="l_59953fcbbe8d" formatted="false">"API calls"</string>
     <string name="l_59acfe5899da" formatted="false">"Ringtone"</string>
     <string name="l_59c6a6426f30" formatted="false">"Hide token"</string>
@@ -1874,6 +1877,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Other data"</string>
     <string name="l_94ac9a58b609" formatted="false">"Rename…"</string>
     <string name="l_94b582c544b7" formatted="false">"What it does (optional)"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit sees only the photos you chose for it. To let Hermes search them all, allow full access for Conduit in Settings."</string>
     <string name="l_952f375412e8" formatted="false">"Start"</string>
     <string name="l_95403628d5a5" formatted="false">"Firebase API key"</string>
     <string name="l_954a37b644eb" formatted="false">"Expand %s"</string>
@@ -2292,6 +2296,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Holds"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Confirmed %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Files &amp; output"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"When Hermes wants to see a photo, it shows on a card and goes to your host only if you tap Send."</string>
     <string name="l_b21a4909358d" formatted="false">"Hold calls from Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Allow Hermes to maintain user preferences."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -2457,6 +2462,7 @@
     <string name="l_c009b194a095" formatted="false">"Restart Hermes' gateway for this change to take effect."</string>
     <string name="l_c03ff7f33a9f" formatted="false">"The dashboard didn't take this phone's encryption key."</string>
     <string name="l_c04921f8d946" formatted="false">"No messages yet"</string>
+    <string name="l_c0495247dc41" formatted="false">"The photo Hermes asks for"</string>
     <string name="l_c0508fdb76b2" formatted="false">"ANSWERED"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Never show"</string>
     <string name="l_c08e62f17f18" formatted="false">"Chat actions"</string>
@@ -2570,6 +2576,7 @@
     <string name="l_c7ffd34c8f69" formatted="false">"Couldn't load left-out items"</string>
     <string name="l_c836979b73e0" formatted="false">"After 10 seconds"</string>
     <string name="l_c8a103c73005" formatted="false">"Replies"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Photos"</string>
     <string name="l_c8d7677e1949" formatted="false">"Feedback"</string>
     <string name="l_c8e804c29164" formatted="false">"· responding…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Hold to talk, let go to send. Close ends the voice session."</string>
@@ -3055,6 +3062,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Please check whether Hermes' web app is currently running: the gateway's web app (webapp.enabled in config.yaml) or a standalone `hermes dashboard`. If one is, keep using it and tell me which port it uses. If neither is, turn the web app on in the gateway rather than starting a separate `hermes dashboard`. Make sure dashboard authentication remains enabled."</string>
     <string name="l_edfb4c56600a" formatted="false">"Open the model and run settings"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Only Coordinates"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Photos described so far: %s"</string>
     <string name="l_ee40ac7be9d8" formatted="false">"Show chat preview in session list"</string>
     <string name="l_ee45c30326b7" formatted="false">"Report"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Work cut off during a step that can change things always waits for you. This is for the rest."</string>
