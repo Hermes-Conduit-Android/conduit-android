@@ -711,6 +711,7 @@
     <string name="l_4f1f3de08d10" formatted="false">"Pulseからのお知らせ：%s\n\n何が問題なのか調べて、直してください。"</string>
     <string name="l_4fa8cc860c52" formatted="false">"ツール"</string>
     <string name="l_4fb49ebf7155" formatted="false">"圧縮のしきい値"</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"現在"</string>
     <string name="l_4ffc67b62aae" formatted="false">"平日"</string>
     <string name="l_50050d5b621c" formatted="false">"ウルトラ"</string>
     <string name="l_5005f7557ce2" formatted="false">"毎分"</string>

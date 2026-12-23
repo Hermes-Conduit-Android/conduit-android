@@ -308,7 +308,7 @@ private fun PageRow(
                                 text = {
                                     Column {
                                         val name = trf("Version %s", version.number.toString())
-                                        Text(if (version.number == page.current) "$name · ${tr("Current")}" else name)
+                                        Text(if (version.number == page.current) name + " · " + tr("Current") else name)
                                         Text(
                                             text = listOfNotNull(
                                                 DateUtils.getRelativeTimeSpanString(version.createdAtMs).toString(),
