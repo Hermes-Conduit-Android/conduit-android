@@ -438,11 +438,6 @@ private fun dayStartMillis(atSeconds: Double): Long = ZoneId.systemDefault().let
     Instant.ofEpochMilli((atSeconds * 1000).toLong()).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 }
 
-/**
- * A row's slice of its day's card: the rows of one day draw a single rounded card between them,
- * while each stays a list item of its own.
- */
-@Composable
 @Composable
 private fun FeedReportFilters(filter: FeedReportsFilter, feedUnread: Int?, onFilter: (FeedReportsFilter) -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ConduitSpacing.ScreenHorizontal),
