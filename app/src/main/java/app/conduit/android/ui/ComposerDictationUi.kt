@@ -153,6 +153,12 @@ fun rememberComposerDictation(
             service.destroy()
         }
     }
+    if (service.holdsMicrophone) {
+        DisposableEffect(Unit) {
+            InlineAudio.dictating = true
+            onDispose { InlineAudio.dictating = false }
+        }
+    }
     val view = LocalView.current
     // Tactile cue once an async recognizer opens the mic (skip when capture starts synchronously on tap).
     var awaitedMicReady by remember { mutableStateOf(false) }

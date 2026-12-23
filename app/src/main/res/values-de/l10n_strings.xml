@@ -334,6 +334,7 @@
     <string name="l_233840374b17" formatted="false">"Der Tag hat sich geändert"</string>
     <string name="l_236a2cabd072" formatted="false">"Meine Dashboards"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privat"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Dieses Format kann hier nicht abgespielt werden. Öffne es stattdessen im Vollbild."</string>
     <string name="l_23afb2647972" formatted="false">"Verlauf auf dem Host"</string>
     <string name="l_24345a14377f" formatted="false">"Heute"</string>
     <string name="l_244c710f7abf" formatted="false">"Schnelles hier"</string>
@@ -885,6 +886,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Wird bei Push-to-Talk nicht verwendet: Jeder Beitrag beginnt, wenn du die Taste gedrückt hältst."</string>
     <string name="l_61cc55aa0453" formatted="false">"Hinzufügen"</string>
     <string name="l_61d58b1e4892" formatted="false">"Änderungen gelten für neue Sitzungen."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Wiedergabeposition"</string>
     <string name="l_61e05da2a472" formatted="false">"Wieder öffnen"</string>
     <string name="l_61e97a395dc0" formatted="false">"Dein Hermes-Server unterstützt das noch nicht. Aktualisiere Hermes und versuche es dann erneut."</string>
     <string name="l_62009bc1fa92" formatted="false">"Gesamter Verlauf"</string>

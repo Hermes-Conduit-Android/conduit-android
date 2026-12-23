@@ -341,6 +341,7 @@
     <string name="l_233840374b17" formatted="false">"Le jour a changé"</string>
     <string name="l_236a2cabd072" formatted="false">"Mes tableaux de bord"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privé"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Impossible de lire ce format ici. Ouvrez-le plutôt en plein écran."</string>
     <string name="l_23afb2647972" formatted="false">"Historique sur l'hôte"</string>
     <string name="l_24345a14377f" formatted="false">"Aujourd’hui"</string>
     <string name="l_244c710f7abf" formatted="false">"Le rapide ici"</string>
@@ -901,6 +902,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Inutilisé quand Appuyer pour parler est activé : chaque tour commence quand vous maintenez le bouton."</string>
     <string name="l_61cc55aa0453" formatted="false">"Ajouter"</string>
     <string name="l_61d58b1e4892" formatted="false">"Les modifications s'appliquent aux nouvelles sessions."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Position de lecture"</string>
     <string name="l_61e05da2a472" formatted="false">"Rouvrir"</string>
     <string name="l_61e97a395dc0" formatted="false">"Votre serveur Hermes ne prend pas encore cela en charge. Mettez à jour Hermes, puis réessayez."</string>
     <string name="l_62009bc1fa92" formatted="false">"Tout l'historique"</string>

@@ -327,6 +327,7 @@
     <string name="l_233840374b17" formatted="false">"日付が変わりました"</string>
     <string name="l_236a2cabd072" formatted="false">"保存済みのダッシュボード"</string>
     <string name="l_237dfa0a21c8" formatted="false">"プライベート"</string>
+    <string name="l_23a46c5b1293" formatted="false">"この形式はここでは再生できません。フルスクリーンで開いてください。"</string>
     <string name="l_23afb2647972" formatted="false">"ホスト上の履歴"</string>
     <string name="l_24345a14377f" formatted="false">"今日"</string>
     <string name="l_244c710f7abf" formatted="false">"簡単なことはここで"</string>
@@ -869,6 +870,7 @@
     <string name="l_61b85e533cbe" formatted="false">"プッシュ・トゥ・トークがオンの間は使われません：ボタンを押し続けると各ターンが始まります。"</string>
     <string name="l_61cc55aa0453" formatted="false">"追加"</string>
     <string name="l_61d58b1e4892" formatted="false">"変更は新しいセッションから適用されます。"</string>
+    <string name="l_61d5ff756ed6" formatted="false">"再生位置"</string>
     <string name="l_61e05da2a472" formatted="false">"再開"</string>
     <string name="l_61e97a395dc0" formatted="false">"Hermesサーバはまだこの機能に対応していません。Hermesをアップデートしてから、もう一度お試しください。"</string>
     <string name="l_62009bc1fa92" formatted="false">"すべての履歴"</string>

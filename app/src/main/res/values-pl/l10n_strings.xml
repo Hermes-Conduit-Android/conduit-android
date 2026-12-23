@@ -348,6 +348,7 @@
     <string name="l_233840374b17" formatted="false">"Dzień się zmienił"</string>
     <string name="l_236a2cabd072" formatted="false">"Zapisane panele"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Prywatne"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Nie można tutaj odtworzyć tego formatu. Otwórz go na pełnym ekranie."</string>
     <string name="l_23afb2647972" formatted="false">"Historia na hoście"</string>
     <string name="l_24345a14377f" formatted="false">"Dzisiaj"</string>
     <string name="l_244c710f7abf" formatted="false">"Szybkie sprawy tutaj"</string>
@@ -917,6 +918,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Nieużywane przy włączonym Naciśnij i mów: każda tura zaczyna się, gdy przytrzymasz przycisk."</string>
     <string name="l_61cc55aa0453" formatted="false">"Dodaj"</string>
     <string name="l_61d58b1e4892" formatted="false">"Zmiany obowiązują w nowych sesjach."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Pozycja odtwarzania"</string>
     <string name="l_61e05da2a472" formatted="false">"Otwórz ponownie"</string>
     <string name="l_61e97a395dc0" formatted="false">"Twój serwer Hermes jeszcze tego nie obsługuje. Zaktualizuj Hermesa i spróbuj ponownie."</string>
     <string name="l_62009bc1fa92" formatted="false">"Cała historia"</string>

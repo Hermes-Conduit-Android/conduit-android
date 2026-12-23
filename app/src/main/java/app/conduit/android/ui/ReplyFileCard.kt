@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -29,7 +31,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.Player
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.ArtifactLogic
 import app.conduit.android.data.AttachmentStaging
@@ -38,6 +42,8 @@ import app.conduit.android.ui.theme.ConduitDropdownMenu
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -131,10 +137,16 @@ internal fun replyFileMimeType(name: String): String {
  * A file a reply names with a `MEDIA:` tag. Nothing is fetched until a tap, which downloads it and
  * hands it to another app; a long press also offers Save to Files (iOS `GatewayMediaFileCard`).
  * It shows the file's own name, never the link's label as iOS does: `[bill.pdf](MEDIA:/x.apk)` would
- * open the installer under another name.
+ * open the installer under another name. A tap on an audio file plays it in the card instead (iOS
+ * `InlineAudioClipView`), and opening it moves to the menu, which the tap shows if it can't be played.
  */
 @Composable
-internal fun ReplyFileCard(path: String, files: ReplyFiles, modifier: Modifier = Modifier) {
+internal fun ReplyFileCard(
+    path: String,
+    files: ReplyFiles,
+    modifier: Modifier = Modifier,
+    newPlayer: (Context) -> Player = ::newAudioPlayer,
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -149,6 +161,26 @@ internal fun ReplyFileCard(path: String, files: ReplyFiles, modifier: Modifier =
     // again: bots rewrite a file under the same path.
     var waiting by remember { mutableStateOf<File?>(null) }
 
+    suspend fun download(): File? {
+        val file = File(AttachmentStaging.replyFilesDirectory(context), "${UUID.randomUUID()}/$name")
+        var downloaded = false
+        try {
+            downloaded = files.download(path, file).also { currentCoroutineContext().ensureActive() }
+        } finally {
+            if (!downloaded) file.parentFile?.deleteRecursively()
+        }
+        return file.takeIf { downloaded }
+    }
+
+    // Its copy is its own: the one Open hands over must outlive the card.
+    val clip = if (name.substringAfterLast('.', "").lowercase() !in audioExtensions) null else {
+        remember(path, files) { AudioClip(scope, { download() }, { newPlayer(context) }) { failure = it } }
+    }
+    if (clip != null) {
+        DisposableEffect(clip) { onDispose { clip.release() } }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { InlineAudio.pause(clip) }
+    }
+
     fun fetch(problem: String, use: (File) -> Unit) {
         if (busy) return
         failure = null
@@ -157,16 +189,13 @@ internal fun ReplyFileCard(path: String, files: ReplyFiles, modifier: Modifier =
         if (ready != null) return use(ready)
         busy = true
         scope.launch {
-            val file = File(AttachmentStaging.replyFilesDirectory(context), "${UUID.randomUUID()}/$name")
-            var downloaded = false
-            try {
-                downloaded = files.download(path, file)
+            val file = try {
+                download()
             } finally {
-                if (!downloaded) file.parentFile?.deleteRecursively()
                 busy = false
             }
             when {
-                !downloaded -> failure = problem
+                file == null -> failure = problem
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> use(file)
                 else -> waiting = file
             }
@@ -179,6 +208,7 @@ internal fun ReplyFileCard(path: String, files: ReplyFiles, modifier: Modifier =
     }
 
     val open = {
+        InlineAudio.pause(clip)
         fetch(tr("Couldn't open this file")) { file ->
             // Counts the cleanup's days from the moment another app may read it.
             file.parentFile?.setLastModified(System.currentTimeMillis())
@@ -196,22 +226,35 @@ internal fun ReplyFileCard(path: String, files: ReplyFiles, modifier: Modifier =
     }
     val save = { fetch(tr("Couldn't save the file. Try again."), files.save) }
 
+    // A failed Open or Save leaves a loaded clip playable.
+    val broken = failure != null && clip?.player == null && clip?.loading == null
+
     Box(modifier) {
         PreviewFileCard(
             name = name,
-            label = failure ?: if (type.startsWith("audio/")) tr("Audio") else tr("File"),
+            label = failure ?: if (clip != null || type.startsWith("audio/")) tr("Audio") else tr("File"),
             failed = failure != null,
             busy = busy,
-            modifier = Modifier
+            leading = if (clip == null) null else {
+                { AudioButton(clip, name) }
+            },
+            detail = if (clip == null || clip.duration == 0L || failure != null) null else {
+                { AudioPosition(clip) }
+            },
+            modifier = (if (clip?.playing == true) Modifier.keepScreenOn() else Modifier)
                 .combinedClickable(
-                    onClick = open,
+                    onClickLabel = if (broken) null else clip?.action,
+                    onClick = { if (clip == null) open() else if (broken) menuOpen = true else clip.toggle() },
                     onLongClick = {
                         Haptics.longPress(view)
                         menuOpen = true
                     },
                 )
                 .semantics {
-                    customActions = listOf(CustomAccessibilityAction(tr("Save to Files")) { save(); true })
+                    customActions = listOfNotNull(
+                        clip?.let { CustomAccessibilityAction(tr("Open")) { open(); true } },
+                        CustomAccessibilityAction(tr("Save to Files")) { save(); true },
+                    )
                 },
         )
         ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
