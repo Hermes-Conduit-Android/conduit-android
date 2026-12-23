@@ -108,12 +108,12 @@ class ChatModelPickerSheetUiTest {
     fun `pinning only pins, and tapping the row switches`() {
         mount(provider("Alpha", 2), provider("Beta", 2))
 
-        scrollTo(hasContentDescription("Pin Beta 2, Beta")).performClick()
+        scrollTo(hasContentDescription("Pin beta-2, Beta")).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(ModelQuickPick("beta", "beta-2")), loadPicks().pinned)
         assertTrue(conn.setSessionModelCalls.isEmpty())
         scrollTo(hasText("Pinned")).assertExists()
-        scrollTo(hasContentDescription("Unpin Beta 2, Beta")).assertExists()
+        scrollTo(hasContentDescription("Unpin beta-2, Beta")).assertExists()
 
         scrollTo(hasText("Beta 2")).performClick()
         composeRule.waitForIdle()
@@ -178,8 +178,8 @@ class ChatModelPickerSheetUiTest {
         assertTrue(open)
         scrollTo(hasText("Recent")).assertExists()
         // The model switched to is in use, so only the one left is listed, naming its provider.
-        scrollTo(hasText("Alpha 1") and hasText("Alpha")).assertExists()
-        composeRule.onAllNodes(hasText("Beta 2") and hasText("Beta")).assertCountEquals(0)
+        scrollTo(hasText("Alpha 1") and hasText("Alpha · alpha-1")).assertExists()
+        composeRule.onAllNodes(hasText("Beta 2") and hasText("Beta · beta-2")).assertCountEquals(0)
     }
 
     @Test
@@ -190,9 +190,9 @@ class ChatModelPickerSheetUiTest {
         mount(provider("Alpha", 6), provider("Beta", 3))
 
         // Only pinned and recent rows name their provider next to the model.
-        fun listed(title: String) = composeRule.onAllNodes(hasText(title) and hasText("Alpha")).fetchSemanticsNodes().size
+        fun listed(n: Int) = composeRule.onAllNodesWithText("Alpha · alpha-$n").fetchSemanticsNodes().size
         scrollTo(hasText("Alpha 5"))
-        assertEquals(listOf(0, 1, 1, 1, 1, 0), (1..6).map { listed("Alpha $it") })
+        assertEquals(listOf(0, 1, 1, 1, 1, 0), (1..6).map { listed(it) })
     }
 
     @Test

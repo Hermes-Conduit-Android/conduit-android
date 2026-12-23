@@ -2861,7 +2861,8 @@ private fun ChatModelCard(
                 val active = isActive(row)
                 val pinned = isPinned(row)
                 val primaryLabel = row.model.label?.trim()?.takeIf { it.isNotEmpty() } ?: row.model.id
-                val secondaryLabel = if (namesProvider) row.provider.title else row.model.id.takeIf { it != primaryLabel }
+                val id = row.model.id.takeIf { it != primaryLabel }
+                val secondaryLabel = if (namesProvider) listOfNotNull(row.provider.title, id).joinToString(" · ") else id
 
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
@@ -2890,7 +2891,7 @@ private fun ChatModelCard(
                                 Text(
                                     text = secondaryLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ConduitColors.TextTertiary,
+                                    color = ConduitColors.TextSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -2907,7 +2908,7 @@ private fun ChatModelCard(
                         if (active) ActiveModelCheck()
                     }
                     IconButton(onClick = { onTogglePin(row) }, modifier = Modifier.size(48.dp)) {
-                        val name = "$primaryLabel, ${row.provider.title}"
+                        val name = "${row.model.id}, ${row.provider.title}"
                         Icon(
                             imageVector = if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
                             contentDescription = if (pinned) trf("Unpin %s", name) else trf("Pin %s", name),

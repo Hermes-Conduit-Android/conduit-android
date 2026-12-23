@@ -2107,6 +2107,16 @@ class ChatViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = sonnet, from = opus)), events.toList())
 
+        // A typed alias is saved under the id Hermes resolved it to.
+        events.clear()
+        conn.setSessionModelHandler = { _, _, _, _ -> ModelSwitchOutcome("claude-opus-4") }
+        vm.selectModel("anthropic", "opus")
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = opus, from = sonnet)), events.toList())
+        conn.setSessionModelHandler = null
+        vm.selectModel("anthropic", "claude-sonnet-4")
+        advanceUntilIdle()
+
         // Deferred until the reply finishes.
         events.clear()
         conn.setSessionModelHandler = { _, _, model, _ -> ModelSwitchOutcome(model, deferred = true) }

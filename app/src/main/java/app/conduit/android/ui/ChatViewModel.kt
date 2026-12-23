@@ -1180,12 +1180,12 @@ class ChatViewModel(
             }
             pendingSessionModel = null
             sessionModelKnown = true
+            val resolvedModel = outcome.model.trim().ifEmpty { model }
             // Before the state update, which makes an open picker read the saved picks again.
             onNotificationEvent(
-                ChatNotificationEvent.ModelSwitched(dashboardId, to = ModelQuickPick(provider.orEmpty(), model), from = from),
+                ChatNotificationEvent.ModelSwitched(dashboardId, to = ModelQuickPick(provider.orEmpty(), resolvedModel), from = from),
             )
             deferred = outcome.deferred
-            val resolvedModel = outcome.model.trim().ifEmpty { model }
             val note = if (deferred) trf("Switches to %s when this reply finishes.", resolvedModel) else null
             _modelState.update { state ->
                 val resolvedProvider = resolveProvider(state.providers, provider, resolvedModel, state.provider)
