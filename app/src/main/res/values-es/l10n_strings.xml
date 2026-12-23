@@ -172,6 +172,7 @@
     <string name="l_10e0ab4c7b68" formatted="false">"· necesita aprobación"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Esto surgió en mi chat «%1$s» (sesión %2$s). Búscalo allí si necesitas más de lo que se dijo."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit no pudo confirmar ese chat en Hermes, así que no se envió nada. Inténtalo de nuevo."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Otros paneles"</string>
     <string name="l_114f63780c16" formatted="false">"En espera (no se ejecutará)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes quiere añadir un evento"</string>
     <string name="l_117df3eb57c3" formatted="false">"Mensaje para %s…"</string>
@@ -524,6 +525,7 @@
     <string name="l_3587fb25480c" formatted="false">"Eliminar feed…"</string>
     <string name="l_35c56cb4c1ee" formatted="false">"%s te invitó; responde hasta %s"</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Enviado"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Inicio de sesión necesario"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes quiere añadir un recordatorio"</string>
     <string name="l_364e701f18f5" formatted="false">"Nuevo chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Actualizaciones disponibles: %s"</string>
@@ -722,6 +724,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Predeterminado del sistema"</string>
     <string name="l_4b892fe0c040" formatted="false">"Directorio"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Más"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Conectado en segundo plano"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Abrir pantalla"</string>
     <string name="l_4bed336194a9" formatted="false">"Salida"</string>
     <string name="l_4bf18e376494" formatted="false">"ENVIANDO RESPUESTA"</string>
@@ -1220,6 +1223,7 @@
     <string name="l_82b34a3a0241" formatted="false">"La instalación añade un pequeño escritorio y sus paquetes al host de Hermes (alrededor de 1 GB de disco). Hermes pide la contraseña del host si la necesita."</string>
     <string name="l_82bd72a326cc" formatted="false">"Aún no comprobado"</string>
     <string name="l_82e4590b852c" formatted="false">"Espera al inicio de delegados"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"No se puede conectar. Se volverá a intentar."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Actualizado"</string>
     <string name="l_83024eb858bf" formatted="false">"Detectado"</string>
     <string name="l_8324f3399655" formatted="false">"Dijiste que era mal momento"</string>
@@ -1549,6 +1553,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Igual que en los chats"</string>
     <string name="l_a4e29452eacd" formatted="false">"No sonó nada: algo delante del relé de notificaciones, como un cortafuegos o una lista de bloqueo, rechazó tu servidor de Hermes."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Nuevo token…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Los paneles combinados se conectan al abrir Conduit, hasta cuatro a la vez, y siguen conectados mientras usas otro, así que cambiar entre ellos es rápido. Uno en el que tengas que iniciar sesión espera hasta que lo abras. Activa dos o más."</string>
     <string name="l_a56516589a39" formatted="false">"No se añadió"</string>
     <string name="l_a56961d6ca74" formatted="false">"· detenido"</string>
     <string name="l_a56ac0171b8c" formatted="false">"Navegar con una copia del perfil predeterminado del navegador Chromium del host, incluidos sus inicios de sesión."</string>
@@ -1614,6 +1619,7 @@
     <string name="l_ab22b8aef18e" formatted="false">"Comprobar primero"</string>
     <string name="l_ab23fbe6eeaf" formatted="false">"Marcar todo como leído"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
+    <string name="l_ab45a568cb42" formatted="false">"No se pudo leer %s."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Introducir código"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s ha terminado de responder."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Identificador: %s"</string>
@@ -1932,6 +1938,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Mostrar el uso de tokens de esta sesión"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Pantalla completa"</string>
     <string name="l_cb79cdf92800" formatted="false">"Omitido antes"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Combinar paneles"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Contexto"</string>
     <string name="l_cc22d984c3b1_many" formatted="false">"%s de herramientas"</string>
     <string name="l_cc22d984c3b1_one" formatted="false">"%s herramienta"</string>

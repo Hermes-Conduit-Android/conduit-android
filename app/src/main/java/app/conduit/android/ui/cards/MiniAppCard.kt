@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.ConduitApp
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppSpec
@@ -54,7 +55,7 @@ import app.conduit.android.ui.theme.ConduitColors
 fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    val dashboard = app?.dashboardRegistry?.activeId().orEmpty()
+    val dashboard = LocalFarDashboard.current?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
     // The app asks the bot whose chat wrote it; the active profile only when that's unknown.
     val profile = authorProfile?.trim()?.takeIf { it.isNotEmpty() }
         ?: app?.connection?.savedCredentials()?.profile

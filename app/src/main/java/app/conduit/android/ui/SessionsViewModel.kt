@@ -809,12 +809,12 @@ class SessionsViewModel(
     fun switchDashboard(id: String): Boolean {
         val registry = registry ?: return false
         val entry = registry.entry(id) ?: return false
-        val credentials = entry.credentials()
         resetLocalSessionState()
         // Nothing active while the outgoing dashboard is closed: its sign-in
         // is not Signed Out, only left.
         registry.setActive(null)
         connection.signOut()
+        val credentials = registry.takeSignIn(id)
         if (credentials == null) {
             credentialStore.remember(app.conduit.android.data.RememberedDashboard(entry.baseUrl, entry.username))
             return false
@@ -835,6 +835,11 @@ class SessionsViewModel(
      * on failure.
      */
     fun addDashboard() = Unit
+
+    /** Saved Dashboards > Combine Dashboards: switches [id] in or out of the group. */
+    fun setDashboardCombined(id: String, on: Boolean) {
+        registry?.setCombined(id, on)
+    }
 
     fun renameDashboard(id: String, name: String) {
         registry?.rename(id, name)

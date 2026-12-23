@@ -3,6 +3,7 @@ package app.conduit.android.data
 import android.content.Context
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
 import app.conduit.android.net.DashboardAuth
@@ -182,6 +183,8 @@ class Connection(
      * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
      */
     private val autoRefreshPluginCapabilities: Boolean = false,
+    /** Where this connection's Cloudflare Access token goes, for the client it sends through. */
+    private val access: CloudflareAccessCell = CloudflareAccessHolder,
 ) {
 
     private val socket = RpcSocket(http, scope, log = log)
@@ -671,6 +674,17 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        close(endsSignIn = true)
+        onSignedOut?.invoke()
+    }
+
+    /** Lets a kept combined dashboard's connection go for good. Its saved sign-in stays. */
+    fun release() {
+        log("release")
+        close(endsSignIn = false)
+    }
+
+    private fun close(endsSignIn: Boolean) {
         synchronized(lifecycleLock) {
             ++lifecycleGen
             manualClose = true
@@ -689,21 +703,20 @@ class Connection(
             }
             socket.close()
             sendsChangeEvents = false
-            store.clear()
+            if (endsSignIn) store.clear()
             _dashboardProfile.value = null
             // The token goes with the sign-in; the client must not carry it.
-            CloudflareAccessHolder.current = null
+            access.current = null
             clearPasswordAuthCache()
             rest = null
             configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
             _lastError.value = null
             pendingDisplaySudo.clear()
-            BotScreenModel.clearAllForSignOut()
+            if (endsSignIn) BotScreenModel.clearAllForSignOut()
         }
         endQuietReturn()
         publishStatus()
-        onSignedOut?.invoke()
     }
 
     /**
@@ -893,7 +906,7 @@ class Connection(
      * dashboard's own origin (iOS binds them to the gateway's origin).
      */
     private fun applyCloudflareAccess(c: Credentials?) {
-        CloudflareAccessHolder.current = c?.let {
+        access.current = c?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
             )
@@ -938,6 +951,17 @@ class Connection(
         // Any other failure keeps the list on screen: these rows have no pins and stop at the newest 200.
         if (e.status != 404) throw e
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
+    }
+
+    /** The newest [limit] chats of [profile], whichever profile this connection runs as: Chats > All. */
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> {
+        val answer = dashboardPluginRequest(
+            method = "GET",
+            path = PROFILE_SESSIONS_PATH,
+            profile = profile,
+            query = SESSION_LIST_CHAT_QUERY + listingProfileQuery(profile) + ("limit" to limit.toString()),
+        )
+        return Parse.dashboardSessions(answer, profile)
     }
 
     // Like iOS ChatReadState, check whether anything visible arrived after the read.

@@ -422,7 +422,10 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     var voiceOpen by remember { mutableStateOf(false) }
+    val far = LocalFarDashboard.current
     LaunchedEffect(Unit) {
+        // Calls and Talk are the dashboard on screen's.
+        if (far != null) return@LaunchedEffect
         val dashboardId = (context.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId()
         // Subscribed before the waiting request is read, so none falls between the two.
         launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
@@ -551,7 +554,7 @@ fun ChatScreen(
     val screenQuestions = conduitApp?.screenQuestions
     val allPendingScreenshots = screenQuestions?.pendingScreenshots?.collectAsStateWithLifecycle()?.value.orEmpty()
     val activeDashboardId = remember(conduitApp, connectionStatus.connected, allPendingScreenshots, resolvedIds) {
-        runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+        far?.id ?: runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
     }
     val pendingScreenshotEntry = remember(allPendingScreenshots, resolvedIds, activeDashboardId) {
         val ids = viewModel.trackedSessionIds()
@@ -1822,7 +1825,10 @@ fun ChatScreen(
                             },
                             contextPercent = contextMeter.percent,
                             onOpenContext = { contextSheetOpen = true },
-                            onVoice = { voiceOpen = true },
+                            onVoice = {
+                                if (far == null) voiceOpen = true
+                                else Toast.makeText(context, tr("Open this dashboard to talk to its bots."), Toast.LENGTH_LONG).show()
+                            },
                             modelName = activeModel ?: if (connectionStatus.connected) tr("Model") else null,
                             onOpenModelPicker = { modelPickerOpen = true },
                             pendingScreenshot = pendingScreenshot,

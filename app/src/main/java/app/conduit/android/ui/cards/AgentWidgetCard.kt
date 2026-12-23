@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.ConduitApp
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
@@ -53,7 +54,7 @@ import app.conduit.android.ui.theme.ConduitColors
 fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    val activeDashboard = dashboardId ?: app?.dashboardRegistry?.activeId().orEmpty()
+    val activeDashboard = dashboardId ?: LocalFarDashboard.current?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
     val profile = app?.connection?.savedCredentials()?.profile
         ?: app?.credentialStore?.load()?.profile
         ?: "default"

@@ -15,6 +15,7 @@ import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkManageAction
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.CombinedDashboards
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
@@ -28,11 +29,14 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
@@ -45,6 +49,7 @@ import app.conduit.android.launch.ChatIndexContext
 import app.conduit.android.launch.ChatShortcutIndexer
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.ThingLookupBus
+import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.SocketState
@@ -131,6 +136,43 @@ class ConduitApp : Application() {
     /** [ConduitConnection] adapter over [connection]. */
     lateinit var conduitConnection: ConduitConnection
         private set
+
+    /** The combined dashboards kept connected beside the one on screen (Settings > Saved Dashboards). */
+    lateinit var combinedDashboards: CombinedDashboards
+        private set
+
+    private fun openKeptDashboard(
+        entry: SavedDashboardEntry,
+        clientFor: (CloudflareAccessCell) -> OkHttpClient,
+    ): KeptDashboard {
+        val access = CloudflareAccessCell()
+        val store = KeptCredentialStore(dashboardRegistry, entry.id)
+        val scope = CoroutineScope(SupervisorJob(appScope.coroutineContext[Job]) + Dispatchers.Default)
+        val connection = Connection(
+            store = store,
+            http = clientFor(access),
+            scope = scope,
+            log = { android.util.Log.i("Conduit", "kept: $it") },
+            installationId = InstallationId.of(this),
+            deviceName = android.os.Build.MODEL.orEmpty(),
+            appVersion = appVersionName(),
+            autoRefreshPluginCapabilities = true,
+            access = access,
+        )
+        return KeptDashboard(
+            id = entry.id,
+            baseUrl = entry.baseUrl,
+            connection = connection,
+            botWork = BotWorkStore(
+                api = connection::botWorkApi,
+                isConnected = { connection.state.value == SocketState.Open },
+                servesWorkstreams = { connection.servesBotWorkstreams },
+                backgroundScope = scope,
+            ),
+            store = store,
+            scope = scope,
+        )
+    }
 
     /** Debounced (2 s) index of pinned, recent and bot chats as long-lived launcher shortcuts. */
     lateinit var chatShortcuts: ChatShortcutIndexer
@@ -509,13 +551,15 @@ class ConduitApp : Application() {
         app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
 
-        httpClient = OkHttpClient.Builder()
+        val baseClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
             .readTimeout(0, TimeUnit.MILLISECONDS)    // no read timeout for the socket
-            // A dashboard behind Cloudflare Access hears its service token on
-            // every request: probe, login, ticket, REST and the socket handshake.
-            .addInterceptor(CloudflareAccessInterceptor { CloudflareAccessHolder.current })
             .build()
+        // A dashboard behind Cloudflare Access hears its service token on
+        // every request: probe, login, ticket, REST and the socket handshake.
+        fun clientFor(access: CloudflareAccessCell) =
+            baseClient.newBuilder().addInterceptor(CloudflareAccessInterceptor { access.current }).build()
+        httpClient = clientFor(CloudflareAccessHolder)
 
         dashboardRegistry = DashboardRegistry(EncryptedRegistryStorage(this))
         credentialStore = RegistryCredentialStore(EncryptedCredentialStore(this), dashboardRegistry)
@@ -556,6 +600,13 @@ class ConduitApp : Application() {
         )
 
         conduitConnection = ConnectionAdapter(connection)
+        combinedDashboards = CombinedDashboards(
+            registry = dashboardRegistry,
+            onScreen = conduitConnection,
+            scope = appScope,
+            locked = appLock.locked,
+            needsUnlock = appLock::needsUnlock,
+        ) { entry -> openKeptDashboard(entry, ::clientFor) }
         screenQuestions = ScreenQuestionStore.create(this)
         hermesInboxStore = HermesInboxStore(
             connection = conduitConnection,
@@ -1043,6 +1094,7 @@ class ConduitApp : Application() {
         // Whether a path exists now, so the status doesn't claim a reconnect
         // nobody can make (iOS `networkPathUsable`, AppState.swift:257).
         connection.networkChanged(available = connectivityManager?.activeNetwork != null)
+        combinedDashboards.networkChanged(available = connectivityManager?.activeNetwork != null)
 
         // Resume saved credentials once per process (not per Activity/onCreate):
         // marks signed in + starts reconnect; offline at launch still retries.
@@ -1095,6 +1147,7 @@ class ConduitApp : Application() {
             override fun onAvailable(network: Network) {
                 if (skipInitialAvailable.compareAndSet(true, false)) return
                 connection.networkChanged(available = true)
+                combinedDashboards.networkChanged(available = true)
                 appUpdater.refreshNetworkState()
                 outboxDrainController.drainNow()
                 if (pushService.shouldRunDirectWatcher()) {
@@ -1112,6 +1165,7 @@ class ConduitApp : Application() {
             override fun onLost(network: Network) {
                 skipInitialAvailable.set(false)
                 connection.networkChanged(available = false)
+                combinedDashboards.networkChanged(available = false)
                 appUpdater.refreshNetworkState()
             }
         }
@@ -1191,6 +1245,7 @@ class ConduitApp : Application() {
                 if (startedActivities == 1) {
                     appUpdater.setAppInForeground(true)
                     appUpdater.onAppOpened()
+                    combinedDashboards.onForegroundChanged(true)
                     hermesInboxStore.onForegroundChanged(true)
                     feedsStore.sync()
                     // A config change recreates the sole activity (stop to
@@ -1236,6 +1291,7 @@ class ConduitApp : Application() {
                 }
                 if (startedActivities == 0) {
                     appUpdater.setAppInForeground(false)
+                    combinedDashboards.onForegroundChanged(false)
                     hermesInboxStore.onForegroundChanged(false)
                     feedsStore.sync()
                     chatOnScreenSync.clear()

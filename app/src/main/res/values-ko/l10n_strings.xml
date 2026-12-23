@@ -168,6 +168,7 @@
     <string name="l_10e0ab4c7b68" formatted="false">"· 승인 필요"</string>
     <string name="l_10eeedd1ae22" formatted="false">"이건 제 채팅 “%1$s”에서 나온 거예요 (세션 %2$s). 오간 이야기가 더 필요하면 그쪽을 찾아보세요."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit이 Hermes에서 해당 채팅을 확인하지 못해 아무것도 보내지 않았습니다. 다시 시도하세요."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"다른 대시보드"</string>
     <string name="l_114f63780c16" formatted="false">"보류(실행 안 함)"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes가 이벤트를 추가하려고 해요"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s에게 메시지…"</string>
@@ -506,6 +507,7 @@
     <string name="l_3587fb25480c" formatted="false">"피드 삭제…"</string>
     <string name="l_35c56cb4c1ee" formatted="false">"%1$s이(가) 초대했어요 · %2$s까지 답하기"</string>
     <string name="l_35f49dcfbfb2" formatted="false">"보냄"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"로그인 필요"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes가 미리 알림을 추가하려고 해요"</string>
     <string name="l_364e701f18f5" formatted="false">"새 채팅"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"업데이트 가능: %s"</string>
@@ -694,6 +696,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"시스템 기본값"</string>
     <string name="l_4b892fe0c040" formatted="false">"디렉터리"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"더 보기"</string>
+    <string name="l_4bb69fc60139" formatted="false">"백그라운드에서 연결됨"</string>
     <string name="l_4bb80e0eb189" formatted="false">"화면 열기"</string>
     <string name="l_4bed336194a9" formatted="false">"출력"</string>
     <string name="l_4bf18e376494" formatted="false">"답변 보내는 중"</string>
@@ -1184,6 +1187,7 @@
     <string name="l_82b34a3a0241" formatted="false">"설치하면 Hermes 호스트에 작은 데스크톱과 패키지가 추가됩니다(디스크 약 1GB). 필요하면 Hermes가 호스트 암호를 묻습니다."</string>
     <string name="l_82bd72a326cc" formatted="false">"아직 확인 안 됨"</string>
     <string name="l_82e4590b852c" formatted="false">"위임 에이전트 시작 대기"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"연결할 수 없습니다. 다시 시도합니다."</string>
     <string name="l_82fb1d5144a8" formatted="false">"최신 상태"</string>
     <string name="l_83024eb858bf" formatted="false">"발견"</string>
     <string name="l_8324f3399655" formatted="false">"타이밍이 안 맞다고 답함"</string>
@@ -1501,6 +1505,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"채팅과 동일"</string>
     <string name="l_a4e29452eacd" formatted="false">"아무것도 울리지 않았습니다: 방화벽이나 차단 목록 같은 푸시 릴레이 앞단의 무언가가 Hermes 호스트를 거부했습니다."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"새 토큰…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"합친 대시보드는 Conduit을 열면 한 번에 최대 네 개까지 연결되고 다른 대시보드를 쓰는 동안에도 연결된 채로 있어 빠르게 전환할 수 있습니다. 로그인이 필요한 대시보드는 열 때까지 기다립니다. 두 개 이상 켜세요."</string>
     <string name="l_a56516589a39" formatted="false">"추가 안 됨"</string>
     <string name="l_a56961d6ca74" formatted="false">"· 중지됨"</string>
     <string name="l_a56ac0171b8c" formatted="false">"호스트의 기본 Chromium 브라우저 프로필 사본(로그인 포함)으로 탐색합니다."</string>
@@ -1564,6 +1569,7 @@
     <string name="l_ab22b8aef18e" formatted="false">"먼저 확인"</string>
     <string name="l_ab23fbe6eeaf" formatted="false">"모두 읽음으로 표시"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"플러그인"</string>
+    <string name="l_ab45a568cb42" formatted="false">"%s을(를) 읽을 수 없습니다."</string>
     <string name="l_ab45ae5b415e" formatted="false">"코드 입력"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s이(가) 응답을 마쳤어요."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"슬러그: %s"</string>
@@ -1876,6 +1882,7 @@
     <string name="l_cb68e3136f65" formatted="false">"이 세션의 토큰 사용량 보기"</string>
     <string name="l_cb715b87a2a7" formatted="false">"전체 화면"</string>
     <string name="l_cb79cdf92800" formatted="false">"이전에 건너뜀"</string>
+    <string name="l_cba5b48143ab" formatted="false">"대시보드 합치기"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"컨텍스트"</string>
     <string name="l_cc22d984c3b1_other" formatted="false">"도구 %s개"</string>
     <string name="l_cc4a2be2ff96" formatted="false">"모든 멤버가 메시지마다 목적과 메모를 읽어요. 변경 사항은 다음 메시지부터 적용돼요."</string>

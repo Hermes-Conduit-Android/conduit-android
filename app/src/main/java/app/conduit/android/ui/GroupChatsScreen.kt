@@ -266,7 +266,8 @@ fun GroupChatsScreen(
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val pushNotifier = (LocalContext.current.applicationContext as? ConduitApp)?.pushNotifier
+    val far = LocalFarDashboard.current
+    val pushNotifier = (LocalContext.current.applicationContext as? ConduitApp)?.takeIf { far == null }?.pushNotifier
 
     LaunchedEffect(controller) { controller.load() }
     LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId, openRoomId) {
@@ -655,7 +656,8 @@ private fun GroupRoomScreen(
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val app = LocalContext.current.applicationContext as? ConduitApp
+    val far = LocalFarDashboard.current
+    val app = (LocalContext.current.applicationContext as? ConduitApp)?.takeIf { far == null }
     val pushNotifier = app?.pushNotifier
     val listState = rememberLazyListState()
     var roomStarted by remember { mutableStateOf(false) }

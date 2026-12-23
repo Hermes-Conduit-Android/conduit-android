@@ -372,13 +372,15 @@ fun WorkspaceScreen(
         }
     }
 
+    // The saved texts are the dashboard on screen's.
+    val far = LocalFarDashboard.current
     viewing?.let { entry ->
         WorkspaceFileViewer(
             api = api,
             profile = profile,
             entry = entry,
             onClose = { viewing = null },
-            cache = (context.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache,
+            cache = (context.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache.takeIf { far == null },
         )
     }
 
