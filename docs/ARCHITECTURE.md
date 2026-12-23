@@ -92,7 +92,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
   reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
-  keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `DiagLog` (`data/DiagLog.kt`) keeps the
+  keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `SessionSource` names the app a chat
+  came from, and `HiddenChatSources` keeps the ones the list leaves out per dashboard and profile, in step with the profile's
+  `conduit-prefs` on the host through `BotOrderSync`; `DiagLog` (`data/DiagLog.kt`) keeps the
   in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in

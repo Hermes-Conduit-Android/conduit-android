@@ -158,6 +158,7 @@
     <string name="l_0f53911eaa4e" formatted="false">"もう知っていた"</string>
     <string name="l_0f6afd173e88" formatted="false">"新しいKanbanタスクの詳細を補います。"</string>
     <string name="l_0f729c8a388f" formatted="false">"集中モードとiPhoneの状態"</string>
+    <string name="l_0f90fc62a582" formatted="false">"チャットに表示"</string>
     <string name="l_10038ecb1efc" formatted="false">"カード、地図、通知、記憶、あなたへの質問以外はすべてバックグラウンドで行うので、ボットチャットはいつでも話せる状態のままです。"</string>
     <string name="l_101f5a419317" formatted="false">"モニターが先に実行され、出力が変わったときだけボットが実行されます。"</string>
     <string name="l_1020f7cd1339" formatted="false">"新しい写真を選択済み"</string>
@@ -174,6 +175,7 @@
     <string name="l_10eeedd1ae22" formatted="false">"これは私のチャット「%1$s」で出てきたものです（セッション %2$s）。話の内容がもっと必要なら、そちらを見てください。"</string>
     <string name="l_10f19ca8e968" formatted="false">"ConduitはHermesでそのチャットを確認できなかったため、何も送信されませんでした。もう一度お試しください。"</string>
     <string name="l_114f63780c16" formatted="false">"保留（実行しない）"</string>
+    <string name="l_1153a58d5762" formatted="false">"ここのチャットはフィルタ &gt; ソース &gt; チャットに表示で非表示になっています。もう一度チェックすると表示されます。"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermesがイベントの追加を求めています"</string>
     <string name="l_117df3eb57c3" formatted="false">"%sにメッセージを送信…"</string>
     <string name="l_11817d484e51" formatted="false">"Hermes はホストのデフォルトプロファイルにプラグインをインストールします。変更するにはそのプロファイルに切り替えてください。"</string>
@@ -453,6 +455,7 @@
     <string name="l_2e6e1054179a" formatted="false">"このHermesには設定できる補助モデルがありません。"</string>
     <string name="l_2e80cb89b697" formatted="false">"推論レベルは保存されませんでした。"</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Webサイト"</string>
+    <string name="l_2eb56be3c2d9" formatted="false">"ソース"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"朝は通知しない"</string>
     <string name="l_2eba6a03b89a" formatted="false">"ピンを外す"</string>
     <string name="l_2f077421dd1f" formatted="false">"ライブページ"</string>
@@ -570,6 +573,7 @@
     <string name="l_3ab0d73100de" formatted="false">"更新中…"</string>
     <string name="l_3ab0feb707a1" formatted="false">"Windows、Mac、Linux で同じチャットとボットが使えます。インストールしたら、「設定」から数秒でペアリングできます。"</string>
     <string name="l_3ab70534d0b7" formatted="false">"Hermesが話しています"</string>
+    <string name="l_3ac2826f1733" formatted="false">"Webhook"</string>
     <string name="l_3ac4be0003a4" formatted="false">"安全な作業は続ける"</string>
     <string name="l_3acfb188fd91" formatted="false">"補助モデルを保存できませんでした: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"許可"</string>
@@ -1084,6 +1088,7 @@
     <string name="l_70f8bb9a8a53" formatted="false">"自宅"</string>
     <string name="l_710ea31c1844" formatted="false">"委任"</string>
     <string name="l_7121a7a21079" formatted="false">"チャットを削除しますか？"</string>
+    <string name="l_7124cac63f51" formatted="false">"Cron"</string>
     <string name="l_7139e91de654" formatted="false">"音声サーバーが通話を拒否しました：%s"</string>
     <string name="l_7143b3c206b7" formatted="false">"ハブでアップデートを確認中…"</string>
     <string name="l_7165203eda3e" formatted="false">"Hermes の質問があなたの回答を待つ秒数。過ぎると Hermes は回答なしで進みます。0 は無制限です。"</string>
@@ -1843,6 +1848,7 @@
     <string name="l_c0c9a525e903" formatted="false">"画面を読み込めませんでした"</string>
     <string name="l_c0e579cb59ac" formatted="false">"スケジュールジョブのレポート"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"フォローアップ"</string>
+    <string name="l_c0f75daaffbe" formatted="false">"表示するチャットはありません"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulseからのお知らせ：%s\n\n今はどうなっていますか？"</string>
     <string name="l_c10e240d6ee6" formatted="false">"このホストのほかのプロファイルとも共有"</string>
     <string name="l_c131e8726b86" formatted="false">"Hermesと同じネットワーク"</string>
@@ -2052,6 +2058,7 @@
     <string name="l_d6afa8f12c23" formatted="false">"skills.sh、GitHub、ClawHub など Hermes のソースを検索します。"</string>
     <string name="l_d6b15c609236" formatted="false">"コンテキストエンジン"</string>
     <string name="l_d6d8324e1a87" formatted="false">"これは私の別のチャットで出てきたものです（セッション %s）。話の内容がもっと必要なら、そちらを見てください。"</string>
+    <string name="l_d6d90612adfe" formatted="false">"%sのチャットは非表示"</string>
     <string name="l_d70be9c32802" formatted="false">"ショートカットがエラーで停止しました。"</string>
     <string name="l_d70f93df5e8f" formatted="false">"アドレス"</string>
     <string name="l_d7234dbb4108" formatted="false">"%sに戻ります"</string>
@@ -2195,6 +2202,7 @@
     <string name="l_e45714907316" formatted="false">"後で"</string>
     <string name="l_e466a281d2be" formatted="false">"新しいプロファイルは Hermes の同梱スキルと既定のツールで始まります。変更するには、あとでボットを編集してください。"</string>
     <string name="l_e468861bf786" formatted="false">"ハブのスキルのアップデートに失敗しました：%s"</string>
+    <string name="l_e4728d1733fc" formatted="false">"すべてのソースを表示"</string>
     <string name="l_e47658bc69c6" formatted="false">"このチャットを変更するには、Hermesに再接続してください。"</string>
     <string name="l_e49000cd16ad" formatted="false">"プレビューなし"</string>
     <string name="l_e49578edcffe" formatted="false">"アクセントカラー"</string>
@@ -2240,6 +2248,7 @@
     <string name="l_e9fad003b2ad" formatted="false">"ダッシュボードを削除しますか？"</string>
     <string name="l_ea3d46e45f32" formatted="false">"聞き取り待機中"</string>
     <string name="l_ea757c97489c" formatted="false">"デバイスの設定"</string>
+    <string name="l_eaaaa5062f44_other" formatted="false">"%s件のソースが非表示"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes がインストールを開始しませんでした。"</string>
     <string name="l_eac92ee93f10" formatted="false">"証明書には、入力したアドレスそのものが、Subject Alternative Nameのホスト名またはIPアドレスとして含まれている必要があります。"</string>
     <string name="l_ead19fb822ee" formatted="false">"超高速"</string>

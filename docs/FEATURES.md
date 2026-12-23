@@ -1031,10 +1031,10 @@ and your own messages are passed over. It shows once connected, and not at all
 when there is no reply. Under them, **Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
-Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
-shows only while Chats is on that bot's profile and has a chat to list. Done
-marks come from Hermes, so a chat marked Done can show there until the
-connection is up.
+Done. Chats from sources that Show in Chats hides are left out. A tap opens the
+chat, and **Show All** opens the Chats tab. The section shows only while Chats
+is on that bot's profile and has a chat to list. Done marks come from Hermes,
+so a chat marked Done can show there until the connection is up.
 
 While Chats shows and the page is at least 600dp wide inside its margins, as on
 an unfolded foldable, the bot's work and chats sit beside its portrait instead
@@ -1061,6 +1061,32 @@ A cold launch shows the profile's last saved chat list, with its Pinned
 section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
+
+### Chats from other apps: Sources and Show in Chats
+
+Once a profile has chats from another app (Telegram, Discord, Slack and the
+other platforms Hermes connects to, or the API and webhooks), the Chats
+filter menu has a **Sources** part:
+
+- **Sources** lists the chats of one or more sources alone. It adds to the
+  other choice, so **In progress** with **Telegram** lists the open Telegram
+  chats. **All** clears it. The choice isn't kept when the app closes.
+- **Show in Chats** has every source ticked. An unticked one leaves the list,
+  its unread dots and the chats on Bots Home. Its pinned chats stay, a search
+  still finds the others, and picking it under **Sources** lists them.
+
+While sources are hidden, the filter button has a crossed-out eye and the
+menu names them. A list with nothing else to show says so and offers **Show
+all sources**.
+
+What is hidden is kept for each dashboard and profile. With a Conduit plugin
+that has the `conduit-prefs` capability it is the same on the person's other
+devices, iPhones and iPads included. The later change wins.
+
+A chat handed off to a platform counts as that platform's. Chats started in
+Conduit, Hermes Desktop, the dashboard or a terminal are **Chat**, which can't
+be hidden, and scheduled runs stay under **Scheduled**. A platform this version
+doesn't know is under **Other**.
 
 ### BotWork: workstreams beside the Bot Chat
 
