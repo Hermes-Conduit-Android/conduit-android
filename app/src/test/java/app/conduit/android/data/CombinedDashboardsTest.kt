@@ -195,8 +195,8 @@ class CombinedDashboardsTest {
     @Test fun `a token renewed while the dashboard comes on screen reaches the connection that took over`() {
         lateinit var onScreen: Connection
         val r = renewedAfter { r, connection, store ->
-            store.released = true
             connection.release()
+            store.released = true
             onScreen = Connection(KeptCredentialStore(r, "id1"), OkHttpClient(), scope, access = CloudflareAccessCell())
             r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
             onScreen.resumeSaved(r.entry("id1")!!.credentials()!!)

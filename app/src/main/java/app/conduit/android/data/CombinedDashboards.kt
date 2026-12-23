@@ -173,8 +173,9 @@ class KeptDashboard(
     }
 
     fun release() {
-        store.released = true
+        // The connection first: from then on it hands a renewed token to `saveLate`, so none is lost in between.
         connection.release()
+        store.released = true
         scope.cancel()
     }
 

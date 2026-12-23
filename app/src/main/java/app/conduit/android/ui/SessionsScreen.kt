@@ -1728,7 +1728,7 @@ private fun AllChatsContent(
             )
         }
         CombinedChatList(
-            chats = remember(state.chats, filter, localFilter, query, dashboardId) {
+            chats = remember(state, filter, localFilter, query, dashboardId) {
                 state.shown(filter, localFilter, query, dashboardId)
             },
             state = state,

@@ -3129,17 +3129,18 @@ class Connection(
             http,
             onTokensRotated = { rotated ->
                 val from = grant.also { grant = rotated }
-                // Outside the lock: a kept dashboard's store tells the connection that has taken over.
-                if (synchronized(lifecycleLock) { manualClose || rest !== client }) store.saveLate(from, c.copy(mode = rotated))
-                synchronized(lifecycleLock) {
+                val late = synchronized(lifecycleLock) {
                     // A late refresh must not restore a previous sign-in or profile.
-                    if (manualClose || rest !== client) return@synchronized
-                    val current = credentials ?: store.load() ?: return@synchronized
-                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized
+                    if (manualClose || rest !== client) return@synchronized true
+                    val current = credentials ?: store.load() ?: return@synchronized false
+                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized false
                     val updated = current.copy(mode = rotated)
                     credentials = updated
                     store.save(updated)
+                    false
                 }
+                // Outside the lock: a kept dashboard's store tells the connection that has taken over.
+                if (late) store.saveLate(from, c.copy(mode = rotated))
             },
             onCookiesRotated = { rotated ->
                 onCookieSessionRotated(c, rotated, resetClient = false)
@@ -3440,15 +3441,16 @@ class Connection(
         var grant = c.mode
         auth.onTokensRotated = { rotated ->
             val from = grant.also { grant = rotated }
-            if (manualClose) store.saveLate(from, c.copy(mode = rotated))
-            synchronized(lifecycleLock) {
-                if (manualClose) return@synchronized
+            val late = synchronized(lifecycleLock) {
+                if (manualClose) return@synchronized true
                 val current = credentials
                 val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
                 val updated = base.copy(mode = rotated)
                 credentials = updated
                 store.save(updated)
+                false
             }
+            if (late) store.saveLate(from, c.copy(mode = rotated))
             onAttemptModeRotated?.invoke(rotated)
             rest = null
             configApi = null
