@@ -4034,6 +4034,7 @@ class Connection(
         val PRESENTED_FEATURES = listOf(
             "chat-cards", "info-cards", "media-cards", "live-cards",
             "board-cards", "diff-cards", "review-cards", "composed-cards",
+            "card-code",
         )
 
         /** The profile the dashboard runs as; its routes take no `profile` parameter. */

@@ -116,12 +116,12 @@ class ComposedCardsTest {
     }
 
     @Test
-    fun `limits are the schema's - eight sections of six elements and long text is cut`() {
+    fun `limits are the schema's - sixteen sections of six elements and long text is cut`() {
         val long = "a".repeat(600)
         val items = (1..8).joinToString(",") { """{"kind":"text","text":"$it"}""" }
-        val sections = (1..10).joinToString(",") { """{"items":[$items]}""" }
+        val sections = (1..20).joinToString(",") { """{"items":[$items]}""" }
         val card = composed("""{"type":"composed","sections":[$sections]}""")!!
-        assertEquals(8, card.sections.size)
+        assertEquals(16, card.sections.size)
         assertEquals(6, card.sections[0].elements.size)
         val cut = composed(withItems("""{"kind":"text","text":"$long"}"""))!!
         assertEquals(500, elements(cut).single().text!!.length)

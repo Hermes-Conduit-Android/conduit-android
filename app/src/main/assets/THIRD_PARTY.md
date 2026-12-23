@@ -23,6 +23,12 @@
   (`app/src/main/java/app/conduit/android/ui/BotScreenView.kt`), so the file stays as it is.
 - Used for watching and taking over a bot's screen.
 
+## Card runtime
+- Source: https://github.com/kaishi00/hermes-conduit (`Conduit/Cards/card-runtime.js`, commit 4837b0b)
+- License: MIT (© 2026 kaishi00)
+- Files: cards/runtime.js, unchanged
+- Used for running the code of interactive cards.
+
 ## iOS reference app
 - Conduit for iOS is MIT-licensed (© 2026 kaishi00). Strings and behavior copied from a `<hermes-conduit checkout>` (upstream: https://github.com/kaishi00/hermes-conduit).
 - See [`NOTICE.md`](../../../../NOTICE.md) at the repository root.

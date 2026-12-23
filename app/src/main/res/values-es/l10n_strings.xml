@@ -257,6 +257,7 @@
     <string name="l_1993488e3b46" formatted="false">"Más visible"</string>
     <string name="l_19adc47be34b" formatted="false">"Carpetas"</string>
     <string name="l_19b941598861" formatted="false">"Cada hora, en el minuto %s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"El código de esta tarjeta se detuvo, así que se muestra tal como llegó."</string>
     <string name="l_19c9afeb4907" formatted="false">"¿Usas Conduit en casa, en la misma red que el equipo de Hermes? Elige «Estoy en la misma red que Hermes»."</string>
     <string name="l_19d568426860" formatted="false">"%s: Sin notificaciones por la tarde"</string>
     <string name="l_19da0059b988" formatted="false">"Eliminar los datos de ubicación en %s"</string>

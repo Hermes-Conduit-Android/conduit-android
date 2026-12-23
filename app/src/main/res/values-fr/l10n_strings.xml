@@ -257,6 +257,7 @@
     <string name="l_1993488e3b46" formatted="false">"Plus présent"</string>
     <string name="l_19adc47be34b" formatted="false">"Dossiers"</string>
     <string name="l_19b941598861" formatted="false">"Toutes les heures, à la minute %s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"Le code de cette carte s’est arrêté, elle s’affiche donc telle qu’elle est arrivée."</string>
     <string name="l_19c9afeb4907" formatted="false">"Vous utilisez Conduit chez vous, sur le même réseau que la machine Hermes ? Choisissez « Je suis sur le même réseau qu'Hermes »."</string>
     <string name="l_19d568426860" formatted="false">"%s : Aucune notification le soir"</string>
     <string name="l_19da0059b988" formatted="false">"Supprimer les données de position sur %s"</string>

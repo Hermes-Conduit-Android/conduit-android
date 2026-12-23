@@ -41,10 +41,6 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 
 - **Bot Screen extras.** Built (in-app install with sudo prompt, sandbox image switch, "Who is using it", pinch zoom, rotatable full screen, and owed hand-back retry).
 
-### Cards
-
-- **Interactive cards.** A composed card with `state` and `code` needs the plugin's card runtime (`cards/runtime.js`) and `/boards/card-state`. Not ported, and not advertised in `PRESENTED_FEATURES`, so Hermes doesn't send them.
-
 ### Skills, tools, models and plugins
 
 - **Installed-skill detail pages and bulk switches.** Installed-skill/toolset detail pages and bulk Turn All On/Off are not ported (hub skill detail is built; see [FEATURES](../FEATURES.md)).

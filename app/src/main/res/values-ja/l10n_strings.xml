@@ -249,6 +249,7 @@
     <string name="l_1993488e3b46" formatted="false">"目立たせる"</string>
     <string name="l_19adc47be34b" formatted="false">"フォルダ"</string>
     <string name="l_19b941598861" formatted="false">"毎時%s分"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"このカードのコードが停止したため、届いたままの状態で表示しています。"</string>
     <string name="l_19c9afeb4907" formatted="false">"自宅で、Hermesマシンと同じネットワーク上からConduitを使いますか？「Hermesと同じネットワークに接続している」を選択してください。"</string>
     <string name="l_19d568426860" formatted="false">"%s：夕方は通知しない"</string>
     <string name="l_19da0059b988" formatted="false">"%s の位置情報データを削除"</string>

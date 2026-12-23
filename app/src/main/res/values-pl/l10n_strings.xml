@@ -261,6 +261,7 @@
     <string name="l_1993488e3b46" formatted="false">"Głośniej"</string>
     <string name="l_19adc47be34b" formatted="false">"Foldery"</string>
     <string name="l_19b941598861" formatted="false">"Co godzinę, w minucie %s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"Kod tej karty się zatrzymał, więc jest pokazana tak, jak przyszła."</string>
     <string name="l_19c9afeb4907" formatted="false">"Używasz Conduit w domu, w tej samej sieci co komputer z Hermesem? Wybierz „Jestem w tej samej sieci co Hermes”."</string>
     <string name="l_19d568426860" formatted="false">"%s: Bez powiadomień wieczorem"</string>
     <string name="l_19da0059b988" formatted="false">"Usuń dane lokalizacji na %s"</string>

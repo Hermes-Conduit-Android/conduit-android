@@ -71,7 +71,7 @@ class PresentedExchangeTest {
         assertEquals("0.1.0", body["app_version"]?.jsonPrimitive?.content)
         assertEquals(emptyList<String>(), strings(body["results"]))
         // Only the cards this app draws: no show-cards (no call screen), no
-        // composed-cards (no buttons or fields Hermes builds), no maps-navigate,
+        // maps-navigate,
         // room-*, link-asks, pc-asks, placed-boards, reply-html or pulse-*.
         // text-drafts is left out on purpose: this build advertises only the
         // card shapes it draws.
@@ -79,6 +79,7 @@ class PresentedExchangeTest {
             listOf(
                 "chat-cards", "info-cards", "media-cards", "live-cards",
                 "board-cards", "diff-cards", "review-cards", "composed-cards",
+                "card-code",
             ),
             strings(body["features"]),
         )

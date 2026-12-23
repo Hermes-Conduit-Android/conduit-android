@@ -261,6 +261,7 @@
     <string name="l_1993488e3b46" formatted="false">"Заметнее"</string>
     <string name="l_19adc47be34b" formatted="false">"Папки"</string>
     <string name="l_19b941598861" formatted="false">"Каждый час в :%s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"Код этой карточки остановлен, поэтому она показана такой, какой пришла."</string>
     <string name="l_19c9afeb4907" formatted="false">"Пользуетесь Conduit дома, в одной сети с компьютером Hermes? Выберите «Я в одной сети с Hermes»."</string>
     <string name="l_19d568426860" formatted="false">"%s: Без уведомлений вечером"</string>
     <string name="l_19da0059b988" formatted="false">"Удалить данные геопозиции на %s"</string>
