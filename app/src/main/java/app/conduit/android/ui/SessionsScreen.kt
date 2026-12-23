@@ -631,7 +631,7 @@ fun SessionsScreen(
     }
 
     // Bots Home reads the bots' statuses when it shows; when another tab opens first, read them for the Chats strip.
-    LaunchedEffect(botsState.roster, socketState) {
+    LaunchedEffect(botsState.roster, socketState, effectiveServesBotWorkstreams, pluginCaps.servesWaitingList) {
         if (firstTab != V2Tab.BOTS && socketState == SocketState.Open && botsState.roster.isNotEmpty()) {
             botsVm.refreshStatuses()
         }
@@ -1093,6 +1093,7 @@ fun SessionsScreen(
                                             openWorkspace = true
                                         },
                                         chatScoped = false,
+                                        showBackButton = false,
                                     )
                                 }
 

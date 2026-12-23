@@ -279,8 +279,8 @@ fun V2CapsuleTabBar(
                             // Colour is never the only signal: the Inbox's dot is spoken too.
                             val spoken = when {
                                 tab != V2Tab.INBOX -> null
-                                inboxHasCritical -> tr("Inbox, critical report unread")
-                                inboxHasUnread -> tr("Inbox, unread reports")
+                                inboxHasCritical -> "${tab.title}, ${tr("critical report unread")}"
+                                inboxHasUnread -> "${tab.title}, ${tr("unread reports")}"
                                 else -> null
                             }
                             Column(
