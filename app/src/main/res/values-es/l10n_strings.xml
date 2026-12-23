@@ -839,6 +839,7 @@
     <string name="l_5837eea18d69" formatted="false">"El micrófono no está disponible ahora."</string>
     <string name="l_584fc827a51f" formatted="false">"Su sandbox usa %s. La pantalla necesita %s. Al cambiar se conservan sus archivos; los paquetes instalados dentro vuelven al usarse."</string>
     <string name="l_5853af6a915c" formatted="false">"La previsión lo pasó por alto"</string>
+    <string name="l_5876266fb23f" formatted="false">"Escucha con"</string>
     <string name="l_58bd096fdfee" formatted="false">"Ya no está activo"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Tailscale está instalado en el equipo de Hermes."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes está pensando"</string>
@@ -2310,6 +2311,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"Tableta"</string>
     <string name="l_facfb88e8b43" formatted="false">"Eliminar todo"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Suscripción de Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Página"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"No hay trabajos programados"</string>
     <string name="l_fb710f5e7493" formatted="false">"Hablar de ello"</string>

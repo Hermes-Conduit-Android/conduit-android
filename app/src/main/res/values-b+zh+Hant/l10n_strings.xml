@@ -1084,6 +1084,7 @@
     <string name="l_5837eea18d69" formatted="false">"麥克風目前無法使用。"</string>
     <string name="l_584fc827a51f" formatted="false">"它的沙盒執行 %s。螢幕需要 %s。切換會保留檔案；沙盒內安裝的套件會在使用時恢復。"</string>
     <string name="l_5853af6a915c" formatted="false">"前瞻沒有提到它"</string>
+    <string name="l_5876266fb23f" formatted="false">"語音辨識"</string>
     <string name="l_58bd096fdfee" formatted="false">"已失效"</string>
     <string name="l_58c3c8f2bc0b" formatted="false">"顯示更多（還剩約 %s KB）"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Hermes 電腦上已安裝 Tailscale。"</string>
@@ -3027,6 +3028,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"平板"</string>
     <string name="l_facfb88e8b43" formatted="false">"全部刪除"</string>
     <string name="l_fad0554cb2ea" formatted="false">"工作樹"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Nous 訂閱"</string>
     <string name="l_fb06270f7c21" formatted="false">"頁面"</string>
     <string name="l_fb28d6b441d1" formatted="false">"無法讀取畫面。"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"沒有排程工作"</string>
