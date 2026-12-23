@@ -73,6 +73,8 @@ When the user says goodbye to you, even at the end of a longer sentence (not a g
 
     const val WAITING_FOR_USER = "The request waits for the user's approval or an answer. They can give it in this chat in Conduit, and then the work goes on."
 
+    const val NOT_STARTED = "The request hasn't started: Conduit may be offline, or the message couldn't be sent. The chat in Conduit shows which."
+
     /** Something to tell the user now, in a sentence. */
     fun relay(notice: String): String =
         "[Background job update. Tell the user this in one short sentence, in the language we have been speaking, then stop: $notice]"

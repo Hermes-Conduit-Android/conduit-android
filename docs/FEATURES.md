@@ -1167,7 +1167,9 @@ chat uses the same choice):
   chat the call is attached to, one request at a time, and the reply is told
   to you when nobody is speaking. When Hermes needs your approval or an
   answer, the call tells you to open the chat. Say goodbye to end the call; a
-  call left alone in the background ends after five minutes of silence. A lost
+  call left alone in the background ends after five minutes of silence, except
+  one Hermes placed that you answered as a phone call: Android shows that one,
+  and it runs until someone hangs up. A lost
   connection is replaced by a new session that knows the call so far. The
   call plays through a headset when one is connected, else the loudspeaker.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server

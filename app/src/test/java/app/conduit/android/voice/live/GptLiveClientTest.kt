@@ -120,5 +120,8 @@ class GptLiveClientTest {
             assertEquals(detail, terminal, error.isTerminal)
         }
         assertThrows(DashboardHttpException::class.java) { refusing(0, "offline").create() }
+        // A lapsed sign-in comes without the host's words, and trying again doesn't help either.
+        assertTrue(assertThrows(GptLiveException::class.java) { refusing(401, "").create() }.isTerminal)
+        assertThrows(DashboardHttpException::class.java) { refusing(502, "").create() }
     }
 }

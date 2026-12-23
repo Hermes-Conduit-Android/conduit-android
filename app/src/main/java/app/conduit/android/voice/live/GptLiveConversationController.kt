@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -117,6 +118,12 @@ class GptLiveConversationController(
     /** What waits until nobody speaks: Hermes' replies, and quiet notes. */
     private val notices = ArrayDeque<Notice>()
     private var awaitingSpeechUntil = NEVER
+
+    /** The result handed to the model that it hasn't begun to tell: a lost connection takes it along. */
+    private var untold: Notice? = null
+
+    /** A request is taken, and its last words may still come. */
+    private var isSettling = false
 
     /** Hermes can't go on with the request before the user answers in the chat. */
     private var waitsForUser = false
@@ -228,6 +235,8 @@ class GptLiveConversationController(
     private fun rejoin(attempt: Int) {
         rejoinAttempt = attempt
         isConnecting = true
+        untold?.let(notices::addFirst)
+        untold = null
         userLine = null
         modelLine = null
         early = null
@@ -300,6 +309,7 @@ class GptLiveConversationController(
 
     private fun say(text: String) {
         lastModelSpeechAt = now()
+        untold = null
         handledUntil = NEVER
         val open = modelLine
         if (open != null) open.text += text
@@ -357,8 +367,8 @@ class GptLiveConversationController(
             return
         }
         val request = words.ifEmpty { text.trim().takeIf { lines.none(Line::isUser) }.orEmpty() }
-        if (request.isEmpty()) {
-            val speaking = now() - speechStartedAt <= EARLY_WINDOW_MS && early == null
+        if (request.isEmpty() || isSettling) {
+            val speaking = !isSettling && now() - speechStartedAt <= EARLY_WINDOW_MS && early == null
             if (speaking) {
                 early = delegation
                 earlyUntil = now() + EARLY_WINDOW_MS
@@ -378,16 +388,30 @@ class GptLiveConversationController(
         if (state != VoiceState.Speaking) rest()
     }
 
-    private suspend fun ask(delegation: Delegation, request: String) {
+    /** The GA events hand a request over before its last words have come: waits until no more do. */
+    private suspend fun settle() {
+        if (session?.dialect != GptLiveProtocol.Dialect.Ga) return
+        isSettling = true
+        try {
+            val until = now() + GptLiveProtocol.TAIL_WINDOW_MS
+            do delay(TAIL_QUIET_MS) while (now() - lastUserSpeechAt < TAIL_QUIET_MS && now() < until)
+        } finally {
+            isSettling = false
+        }
+    }
+
+    private suspend fun ask(delegation: Delegation, taken: String) {
+        settle()
+        if (endRequestedAt != null) return
         if (chat.updates.first().second) {
             refuse(delegation)
             return
         }
+        val request = freshLines().joinToString(" ") { it.text.trim() }.ifEmpty { taken }
         val recent = recentConversation()
         lines.forEach { if (it.isUser) it.handled = true }
         speechStartedAt = NEVER
         if (session?.dialect == GptLiveProtocol.Dialect.Ga) handledUntil = now() + GptLiveProtocol.TAIL_WINDOW_MS
-        session?.append(GptLiveInstructions.WORKING_IN_CHAT, GptLiveProtocol.Channel.Commentary, delegation.id)
 
         val waiting = scope.launch {
             val notice = Notice(GptLiveInstructions.relay(GptLiveInstructions.WAITING_FOR_USER), GptLiveProtocol.Channel.Speakable, delegation)
@@ -398,7 +422,8 @@ class GptLiveConversationController(
             }
         }
         try {
-            answer(delegation, request + recent)
+            // What was said, or what the model wrote, is never a slash command.
+            answer(delegation, request.trimStart { it == '/' || it.isWhitespace() } + recent)
         } finally {
             waiting.cancel()
             waitsForUser = false
@@ -406,16 +431,19 @@ class GptLiveConversationController(
     }
 
     private suspend fun answer(delegation: Delegation, message: String) {
-        var watcher: VoiceTurnWatcher? = null
+        val watcher = VoiceTurnWatcher(chat.updates.first().first.size)
+        chat.send(message)
+        // The chat turns busy when it sends a message, but not for one it keeps until it is online or couldn't send.
+        val started = withTimeoutOrNull(START_WAIT_MS) {
+            chat.updates.first { (messages, busy) -> watcher.observe(messages, busy) != null || busy }
+        }
+        if (started == null) {
+            notices += Notice(GptLiveInstructions.relay(GptLiveInstructions.NOT_STARTED), GptLiveProtocol.Channel.Speakable, delegation)
+            return
+        }
+        delegation.session?.append(GptLiveInstructions.WORKING_IN_CHAT, GptLiveProtocol.Channel.Commentary, delegation.id)
         val reply = chat.updates.mapNotNull { (messages, busy) ->
-            val sent = watcher
-            if (sent == null) {
-                watcher = VoiceTurnWatcher(messages.size)
-                chat.send(message)
-                null
-            } else {
-                (sent.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply)?.text
-            }
+            (watcher.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply)?.text
         }.first()
         val answer = if (reply.isBlank()) {
             GptLiveInstructions.relay("The request ended without a reply. The chat in Conduit shows what happened.")
@@ -469,6 +497,7 @@ class GptLiveConversationController(
             val delegation = notice.answers?.takeIf { it.session === live }?.id
             if (!live.append(lead + notice.text, notice.channel, delegation)) return
             notices.removeFirst()
+            if (notice.isResult) untold = notice
             if (notice.channel == GptLiveProtocol.Channel.Speakable) awaitingSpeechUntil = now() + SPEECH_GRACE_MS
         }
     }
@@ -480,7 +509,7 @@ class GptLiveConversationController(
         return session?.state == GptLiveSession.State.Ready && !isOutputMuted && modelLine == null &&
             time >= awaitingSpeechUntil &&
             time - lastModelTurnEndedAt >= MODEL_QUIET_MS &&
-            sinceUser >= if (userLine == null) USER_QUIET_MS else USER_TURN_STALE_MS
+            sinceUser >= if (userLine == null && speechStartedAt == NEVER) USER_QUIET_MS else USER_TURN_STALE_MS
     }
 
     // --- controls ---
@@ -551,6 +580,7 @@ class GptLiveConversationController(
         userLine = null
         modelLine = null
         early = null
+        untold = null
         rejoinAttempt = null
         endRequestedAt = null
         isConnecting = false
@@ -572,6 +602,12 @@ class GptLiveConversationController(
 
         /** iOS `LiveDelegationAdmission`: how long a delegation waits for words the user has begun to say. */
         const val EARLY_WINDOW_MS = 5_000L
+
+        /** The last words of a request have come when none did for this long. */
+        const val TAIL_QUIET_MS = 500L
+
+        /** How long the chat has to begin a request, a picture's upload included. */
+        const val START_WAIT_MS = 30_000L
 
         /** iOS `userQuietInterval`, `userTurnStaleInterval`, `modelQuietInterval` and `outcomeSpeechGrace`. */
         const val USER_QUIET_MS = 2_000L

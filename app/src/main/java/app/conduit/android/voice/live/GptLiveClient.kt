@@ -3,6 +3,7 @@ package app.conduit.android.voice.live
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.push.DashboardRequest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -90,8 +91,9 @@ class GptLiveClient(
         } catch (e: DashboardHttpException) {
             unavailable(e)?.let { throw GptLiveException(it.userFacingReason.orEmpty(), isTerminal = true) }
             // The host's own words already name the problem and say that nothing else was billed.
-            if (e.status == 0 || e.detail.isBlank()) throw e
-            throw GptLiveException(e.detail, isTerminal = e.status == 401 || e.status == 403 || isTerminal(e.detail))
+            val isTerminal = e.status == 401 || e.status == 403 || isTerminal(e.detail)
+            if (e.status == 0 || (e.detail.isBlank() && !isTerminal)) throw e
+            throw GptLiveException(e.detail.ifBlank { dashboardErrorMessage(e) }, isTerminal)
         }
         return answer(response, billing)
     }

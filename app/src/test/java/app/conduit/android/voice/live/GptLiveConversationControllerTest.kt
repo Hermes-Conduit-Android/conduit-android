@@ -35,10 +35,12 @@ class GptLiveConversationControllerTest {
     private class Chat : VoiceChatPort {
         override val updates = MutableStateFlow<Pair<List<ChatMessage>, Boolean>>(emptyList<ChatMessage>() to false)
         val sent = mutableListOf<String>()
+        /** False: the message waits for the connection, or couldn't be saved. */
+        var takes = true
         override val waitsForUser = MutableStateFlow(false)
         override fun send(text: String) {
             sent += text
-            updates.value = updates.value.first + ChatMessage(id = "u${sent.size}", role = Role.User, text = text) to true
+            updates.value = updates.value.first + ChatMessage(id = "u${sent.size}", role = Role.User, text = text, pending = !takes) to takes
         }
         override fun stop() = Unit
         fun reply(text: String) {
@@ -100,8 +102,11 @@ class GptLiveConversationControllerTest {
         peer.user("check my")
         peer.user(" mail")
         peer.delegation("d1")
-        assertEquals(listOf("check my mail"), chat.sent)
         assertEquals(VoiceState.Thinking, call.state)
+        assertFalse(GptLiveInstructions.WORKING_IN_CHAT in peer.appended("session.thinking.append"))
+        advanceTimeBy(1_000)
+        assertEquals(listOf("check my mail"), chat.sent)
+        assertTrue(GptLiveInstructions.WORKING_IN_CHAT in peer.appended("session.thinking.append"))
 
         // The same words are never sent again.
         peer.delegation("d2")
@@ -128,6 +133,58 @@ class GptLiveConversationControllerTest {
         assertEquals("", spoken())
         advanceTimeBy(5_000)
         assertTrue(spoken().contains("Nothing new."))
+    }
+
+    @Test fun aRequestWaitsForItsLastWords() = call {
+        peer.started()
+        peer.user("book a table")
+        peer.delegation("d1")
+        // The same request again, while its words still come, neither sends nor drops them.
+        peer.delegation("d2")
+        advanceTimeBy(300)
+        peer.user(" for eight")
+        advanceTimeBy(400)
+        assertEquals(emptyList<String>(), chat.sent)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("book a table for eight"), chat.sent)
+    }
+
+    @Test fun aRequestTheChatDoesNotTakeIsSaidAndBlocksNothing() = call {
+        peer.started()
+        chat.takes = false
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(40_000)
+        assertEquals(1, chat.sent.size)
+        assertTrue(spoken().contains("hasn't started"))
+        assertFalse(GptLiveInstructions.WORKING_IN_CHAT in peer.appended("session.thinking.append"))
+
+        chat.takes = true
+        peer.user("what is the time")
+        peer.delegation("d2")
+        advanceTimeBy(1_000)
+        assertEquals(2, chat.sent.size)
+    }
+
+    @Test fun aResultTheModelHadNotToldSurvivesALostConnection() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        chat.reply("Two new messages.")
+        advanceTimeBy(1_000)
+        assertTrue(spoken().contains("Two new messages."))
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(10_000)
+        assertTrue(spoken().contains("Two new messages."))
+
+        // Told now, so another lost connection doesn't bring it back.
+        peer.model("You have two new messages.")
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(10_000)
+        assertFalse(spoken().contains("Two new messages."))
     }
 
     @Test fun aLateReplySaysThatTheUserKeptTalking() = call {
@@ -158,6 +215,7 @@ class GptLiveConversationControllerTest {
         advanceTimeBy(20_000)
         peer.user("what is the time")
         peer.delegation("d3")
+        advanceTimeBy(1_000)
         assertTrue(chat.sent.last().startsWith("what is the time" + GptLiveInstructions.CONTEXT_MARKER))
         assertTrue(chat.sent.last().contains("User (handled separately): and my calendar"))
     }
@@ -188,6 +246,7 @@ class GptLiveConversationControllerTest {
         peer.started()
         peer.user("delete the backups")
         peer.delegation("d1")
+        advanceTimeBy(600)
         chat.waitsForUser.value = true
         advanceTimeBy(500)
         chat.waitsForUser.value = false
@@ -246,6 +305,15 @@ class GptLiveConversationControllerTest {
             peer.started()
             framelessDelegation("d1", "check the mail")
             assertEquals(listOf("check the mail"), chat.sent)
+        }
+    }
+
+    @Test fun nothingSaidOrWrittenByTheModelRunsASlashCommand() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            framelessDelegation("d1", " //reset now")
+            assertEquals(listOf("reset now"), chat.sent)
         }
     }
 

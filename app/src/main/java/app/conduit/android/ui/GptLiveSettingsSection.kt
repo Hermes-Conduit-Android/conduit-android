@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.conduit.android.data.formattingLocale
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
@@ -32,7 +33,6 @@ import app.conduit.android.voice.live.GptLiveBilling
 import app.conduit.android.voice.live.GptLiveClient
 import app.conduit.android.voice.live.LiveAnswerLength
 import app.conduit.android.voice.live.badge
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -168,5 +168,5 @@ private val LIMIT_CHOICES = listOf(5, 10, 20, 30, 60, 0)
 private fun limitLabel(minutes: Int): String {
     if (minutes == 0) return tr("No limit")
     val length = if (minutes % 60 == 0) Measure(minutes / 60, MeasureUnit.HOUR) else Measure(minutes, MeasureUnit.MINUTE)
-    return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT).format(length)
+    return MeasureFormat.getInstance(formattingLocale(), MeasureFormat.FormatWidth.SHORT).format(length)
 }
