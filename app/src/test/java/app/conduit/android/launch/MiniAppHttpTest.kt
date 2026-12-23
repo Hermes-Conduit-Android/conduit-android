@@ -201,8 +201,10 @@ class MiniAppHttpTest {
 
     @Test
     fun startFailsWhenAnotherAppOwnsTheIpv6Port() {
+        // Free on IPv4 too: a port picked on ::1 alone can be taken on 127.0.0.1.
+        val free = java.net.ServerSocket(0).use { it.localPort }
         val squatter = runCatching {
-            java.net.ServerSocket().apply { bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::1"), 0)) }
+            java.net.ServerSocket().apply { bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::1"), free)) }
         }.getOrNull() ?: return // No IPv6 loopback in this environment: nothing to test.
         squatter.use {
             val p = it.localPort

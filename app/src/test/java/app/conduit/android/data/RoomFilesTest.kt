@@ -40,10 +40,7 @@ class RoomFilesTest {
     @Test
     fun `too large message names the binding cap`() {
         assertTrue(RoomFiles.tooLargeMessage(listOf("a.zip"), 16).contains("Settings"))
-        assertEquals(
-            "a.zip is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
-            RoomFiles.tooLargeMessage(listOf("a.zip"), 256),
-        )
+        assertEquals("a.zip is larger than the 50 MB a group room takes.", RoomFiles.tooLargeMessage(listOf("a.zip"), 256))
         assertEquals(
             "These files are larger than the 16 MB a room with other people's agents can share with them: a, b.",
             RoomFiles.tooLargeMessage(listOf("a", "b"), 256, 16),

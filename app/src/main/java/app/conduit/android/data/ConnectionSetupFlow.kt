@@ -41,6 +41,10 @@ enum class SetupPrompt(val title: String, val text: String) {
         "Ask Hermes to set up a Cloudflare Tunnel",
         "Please put my Hermes dashboard behind a free Cloudflare Tunnel so I can reach Conduit from anywhere without Tailscale: a quick tunnel is fine to start (cloudflared tunnel --url http://localhost:<dashboard port>), or a named tunnel on a domain I own if I have one. Keep dashboard authentication enabled, and tell me the exact HTTPS address to enter in Conduit.",
     ),
+    CERTIFICATE_FINGERPRINT(
+        "Ask Hermes for the certificate’s fingerprint",
+        "Please tell me the SHA-256 fingerprint of the TLS certificate my Hermes dashboard serves, and of the root certificate that issued it if there is one, so I can check it before I trust it on my phone. Only read the certificates; don't change them. Keep dashboard authentication enabled.",
+    ),
 }
 
 /**

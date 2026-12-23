@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -73,6 +74,7 @@ import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.tr
@@ -2112,6 +2114,11 @@ private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
 private fun chatViewModelFactory(create: () -> ChatViewModel) =
     viewModelFactory { initializer { create() } }
 
+internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.ModelSwitched) {
+    val picks = ModelPickerPrefs.loadQuickPicks(context, event.dashboardId)
+    ModelPickerPrefs.saveQuickPicks(context, event.dashboardId, picks.recordSwitch(event.to, event.from))
+}
+
 /** [far]: the combined dashboard the chat is open on in place, whose turns get no live notification here. */
 internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
     val work = far?.botWork ?: app.botWorkStore
@@ -2135,6 +2142,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
             )
             app.liveTurnController.clearForChat(event.sessionIds)
         }
+        is ChatNotificationEvent.ModelSwitched -> recordModelSwitch(app, event)
         is ChatNotificationEvent.TurnSubmitting -> if (far == null) app.liveTurnController.turnSubmitting(event.sessionIds)
         is ChatNotificationEvent.TurnStarted -> if (far == null) app.liveTurnController.turnStarted(
             sessionIds = event.sessionIds,

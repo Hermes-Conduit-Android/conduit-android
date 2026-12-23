@@ -25,15 +25,13 @@ interface MessagingToken {
 /**
  * [MessagingToken] over Firebase Cloud Messaging.
  *
- * A build without `google-services.json` has no baked-in default Firebase
- * app, so asking for a token throws a clear [PushException] instead of
- * crashing: the app still compiles and runs, notifications just can't be
- * turned on. When this phone stores its own runtime Firebase configuration
- * (see [FirebaseRuntimeConfig]), that config initializes the default app
- * instead — and clearing it makes this token unavailable again in the
- * same breath, even though the app this process initialized is still
- * there: [messaging] is gated on the stored config, not on an app merely
- * existing.
+ * The token belongs to the Firebase project [FirebaseRuntime] picks: this
+ * phone's own (see [FirebaseRuntimeConfig]) when one is stored, else the
+ * one baked into the build. With neither, asking for a token throws a clear
+ * [PushException] instead of crashing: the app still compiles and runs,
+ * notifications just can't be turned on. Clearing the stored config takes
+ * effect in the same breath: [messaging] is gated on the configs, not on
+ * the app this process initialized earlier.
  */
 class FirebaseMessagingToken(
     private val context: Context,
@@ -46,7 +44,8 @@ class FirebaseMessagingToken(
     )
 
     override suspend fun token(): String {
-        val messaging = messaging() ?: throw PushException(tr(NO_FIREBASE_MESSAGE))
+        val messaging = runCatching { messaging() }.getOrElse { throw PushException(tr(TOKEN_FAILED_MESSAGE), it) }
+            ?: throw PushException(tr(NO_FIREBASE_MESSAGE))
         return suspendCancellableCoroutine { continuation ->
             messaging.token.addOnCompleteListener { task ->
                 continuation.resumeWith(resolveTokenTask(task.isSuccessful, task.exception) { task.result })
@@ -58,7 +57,7 @@ class FirebaseMessagingToken(
         // Fall back to an app this process already initialized when the
         // stored config is gone: clearing the config must not strand the
         // token undeleted in the same process.
-        val messaging = messaging()
+        val messaging = runCatching { messaging() }.getOrNull()
             ?: runCatching {
                 if (FirebaseApp.getApps(context).isEmpty()) null else FirebaseMessaging.getInstance()
             }.getOrNull()
@@ -70,18 +69,15 @@ class FirebaseMessagingToken(
 
     /**
      * The default Firebase app's messaging client, or null when neither a
-     * baked-in default app nor a stored runtime config makes Firebase
-     * available on this phone.
+     * stored runtime config nor a baked-in one makes Firebase available on
+     * this phone. Throws when the stored config can't be read: treating that
+     * as "none" would move the phone to the baked-in project.
      */
     private fun messaging(): FirebaseMessaging? {
-        val storedConfig = try {
-            runtimeConfigProvider()
-        } catch (t: Throwable) {
-            null
-        }
+        val storedConfig = runtimeConfigProvider()
         if (!FirebaseRuntime.isAvailable(context, storedConfig)) return null
-        // The runtime config initializes the *default* app, so the
-        // no-arg instance is this phone's messaging client.
+        // Either config initializes the *default* app, so the no-arg
+        // instance is this phone's messaging client.
         FirebaseRuntime.ensureInitialized(context, storedConfig) ?: return null
         return try {
             FirebaseMessaging.getInstance()

@@ -23,6 +23,7 @@
     <string name="l_013ec284eed0" formatted="false">"Triage"</string>
     <string name="l_014bcd654c60" formatted="false">"Liens"</string>
     <string name="l_016ab70f9c51" formatted="false">"Plus tard aujourd'hui"</string>
+    <string name="l_01939ea90a33" formatted="false">"Vérifiez que la date et l'heure de cet appareil sont correctes."</string>
     <string name="l_01baec3d2e41" formatted="false">"Hermes décide quand appeler"</string>
     <string name="l_01e1787a9e5b" formatted="false">"Langue de l'app"</string>
     <string name="l_022f0119181a" formatted="false">"Toujours afficher"</string>
@@ -124,6 +125,7 @@
     <string name="l_0bb18642b70b" formatted="false">"Utilisation"</string>
     <string name="l_0bb209424bf5" formatted="false">"Hermes a une modification de calendrier"</string>
     <string name="l_0bb5b961acbf" formatted="false">"Temps de sommeil et temps au lit, phases de sommeil"</string>
+    <string name="l_0bcbc0b31fad" formatted="false">"Vérification du certificat…"</string>
     <string name="l_0bfa0c022d11" formatted="false">"Tourne sur %s"</string>
     <string name="l_0c14b1dc90c8" formatted="false">"Demander avant que Hermes recharge ses connecteurs MCP."</string>
     <string name="l_0c22eab2908b" formatted="false">"%s min"</string>
@@ -136,6 +138,7 @@
     <string name="l_0d54b8391cd9" formatted="false">"Délai de compression"</string>
     <string name="l_0d5970601d13" formatted="false">"Installer %s"</string>
     <string name="l_0d9d0df1102b" formatted="false">"Attend ta réponse"</string>
+    <string name="l_0db80c25cc40" formatted="false">"Conduit a atteint le serveur, mais son certificat TLS n’est pas émis pour cette adresse. Connectez-vous avec un nom ou une adresse IP indiqués dans le certificat, ou ajoutez cette adresse au certificat."</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Cette action retire %s d'Hermes. Ses dossiers, fichiers et conversations sont conservés."</string>
     <string name="l_0ddc476fd94b" formatted="false">"Impossible de lire les réglages d'appel d'Hermes."</string>
     <string name="l_0df174301e42" formatted="false">"Contexte à long terme et valeurs par défaut des agents délégués."</string>
@@ -386,6 +389,7 @@
     <string name="l_28504de0ea9d" formatted="false">"Enregistrer et se connecter"</string>
     <string name="l_2851198f8525" formatted="false">"Éléments à partager"</string>
     <string name="l_28554bae942f" formatted="false">"Hermes a une modification pour vous"</string>
+    <string name="l_285daa71af09" formatted="false">"Vérifiez les dates d'expiration et de validité du certificat du serveur."</string>
     <string name="l_28788cf97eea" formatted="false">"Compression du contexte"</string>
     <string name="l_28ce513a7cb1" formatted="false">"En réponse à %s"</string>
     <string name="l_28d3133762bc" formatted="false">"Vous avez touché « S'en occuper » %s, mais rien n'a été envoyé."</string>
@@ -419,6 +423,7 @@
     <string name="l_2b7d938e6787" formatted="false">"Synchroniser maintenant"</string>
     <string name="l_2b83a6d4a0b2" formatted="false">"Agent avec script préalable"</string>
     <string name="l_2b884e0d61b4" formatted="false">"Je suis sur le même réseau qu'Hermes"</string>
+    <string name="l_2b9006411831" formatted="false">"Demander à Hermes l’empreinte du certificat"</string>
     <string name="l_2bac3dd7a263" formatted="false">"Réponses suggérées et suggestions de brouillon dans Conduit, quand Predictive utilise le modèle rapide."</string>
     <string name="l_2bcd86ebcdb0" formatted="false">"Délai des questions"</string>
     <string name="l_2bce55299a07" formatted="false">"En attente : les données ne vont qu'au tableau de bord pour lequel le partage a été activé. Revenez à celui-ci pour synchroniser."</string>
@@ -443,6 +448,7 @@
     <string name="l_2dc42ccb77f8" formatted="false">"L'image n'a pas été enregistrée."</string>
     <string name="l_2dd5dfdc7852" formatted="false">"Votre job s'est arrêté avant la fin."</string>
     <string name="l_2dedc1669cf9" formatted="false">"Répond"</string>
+    <string name="l_2dfa66079d9b" formatted="false">"Standard"</string>
     <string name="l_2e02623966f9" formatted="false">"Continuer"</string>
     <string name="l_2e14963ce914" formatted="false">"Les petites choses aussi : six rappels par jour, promesses vérifiées plus tôt."</string>
     <string name="l_2e19a706b1fe" formatted="false">"Vitesse des réponses"</string>
@@ -520,6 +526,7 @@
     <string name="l_350a5e89c21a" formatted="false">"Ce qui vient de « %s »"</string>
     <string name="l_353a23d95e3c" formatted="false">"À faire"</string>
     <string name="l_355bcc577d71" formatted="false">"Terminé"</string>
+    <string name="l_3562128d32a8" formatted="false">"Dépanner la connexion"</string>
     <string name="l_357ed658537b" formatted="false">"Impossible de supprimer %s : %s"</string>
     <string name="l_3585cd0a0266" formatted="false">"Il démarre quand vous le lancez ici et s’arrête après un moment sans utilisation."</string>
     <string name="l_3587fb25480c" formatted="false">"Supprimer le flux…"</string>
@@ -554,6 +561,7 @@
     <string name="l_38cbef4f71fa" formatted="false">"Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, sans ce que Hermes a dit."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Dossier indisponible"</string>
     <string name="l_393c1060d556" formatted="false">"Nouvelle catégorie…"</string>
+    <string name="l_395ad9d64828" formatted="false">"Vérifier le certificat de ce serveur"</string>
     <string name="l_39e96cda5985" formatted="false">"Impossible de supprimer cette conversation : %s"</string>
     <string name="l_39f5a26d92a1" formatted="false">"Partir de"</string>
     <string name="l_39fc72124884" formatted="false">"Annuler"</string>
@@ -581,6 +589,7 @@
     <string name="l_3c74d95551a5" formatted="false">"N'importe quel lieu enregistré"</string>
     <string name="l_3c8cdf37f716" formatted="false">"Ces fichiers dépassent les %s Mo qu'accepte un salon : %s."</string>
     <string name="l_3cac34e67446" formatted="false">"Sommeil"</string>
+    <string name="l_3cb964d1e2e1" formatted="false">"Revenez ici et reconnectez-vous."</string>
     <string name="l_3cff56f1861f" formatted="false">"Touchez Écouter quand vous êtes prêt à reprendre."</string>
     <string name="l_3d3899fdf0a9" formatted="false">"Démarrée, et vous y êtes sans vos agents"</string>
     <string name="l_3d39c4695151" formatted="false">"Vous êtes à jour."</string>
@@ -599,6 +608,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit n'a pas pu joindre la boîte de réception sur votre hôte Hermes. Réessayez dans un instant."</string>
     <string name="l_3e0113493e87" formatted="false">"Suivi du cycle"</string>
     <string name="l_3e22e58258a5" formatted="false">"Ouvrir les adresses de réseau privé dans un navigateur local même si un navigateur cloud est configuré."</string>
+    <string name="l_3e3591121035" formatted="false">"Les photos, vidéos et fichiers plus volumineux ne sont pas joints."</string>
     <string name="l_3e44c920427e" formatted="false">"Changer"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"Accessible depuis"</string>
     <string name="l_3e76229588ac" formatted="false">"Quelqu’un d’autre a le contrôle"</string>
@@ -615,6 +625,7 @@
     <string name="l_4029703e9194" formatted="false">"En pause : %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Les conserver"</string>
+    <string name="l_4046f3bc0ca5" formatted="false">"Conduit n'a pas pu établir de connexion sécurisée avec le tableau de bord. Le certificat TLS du serveur est peut-être mal configuré."</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes a besoin de votre réponse pour continuer."</string>
     <string name="l_40ab5f0b0879" formatted="false">"Rien n’a sonné : le relais ne connaît plus les appareils de ce profil. Jumelez à nouveau ce profil dans Réglages &gt; Notifications."</string>
     <string name="l_40bef7570dd2" formatted="false">"Laisser vide"</string>
@@ -939,6 +950,7 @@
     <string name="l_61e05da2a472" formatted="false">"Rouvrir"</string>
     <string name="l_61e97a395dc0" formatted="false">"Votre serveur Hermes ne prend pas encore cela en charge. Mettez à jour Hermes, puis réessayez."</string>
     <string name="l_62009bc1fa92" formatted="false">"Tout l'historique"</string>
+    <string name="l_62214f9147b0" formatted="false">"Le certificat du tableau de bord a expiré ou n'est pas encore valide. Vérifiez les dates du certificat ainsi que la date et l'heure de cet appareil."</string>
     <string name="l_62256a20aecf" formatted="false">"Nombre maximal d'agents enfants pouvant travailler en même temps."</string>
     <string name="l_624eff69f51a" formatted="false">"Installer sur l’hôte"</string>
     <string name="l_628eea4682a0" formatted="false">"Veuillez vous assurer que le tableau de bord Hermes est accessible depuis les autres appareils de mon réseau local, puis indiquez-moi l'adresse IP locale de la machine et le port du tableau de bord à utiliser avec Hermes Conduit. Laissez l'authentification du tableau de bord activée."</string>
@@ -1193,6 +1205,7 @@
     <string name="l_802c4ae3355f" formatted="false">"Vous avez dit : trop tard"</string>
     <string name="l_8031a0d2159c" formatted="false">"Comme %s"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ Échec de la compression : %s"</string>
+    <string name="l_807baa9fd814" formatted="false">"Ne l’installez que si cette empreinte correspond à celle que votre serveur indique pour ce certificat. Quelqu’un placé entre vous et le serveur pourrait en présenter un autre."</string>
     <string name="l_8088b06464a8" formatted="false">"Votre point du matin"</string>
     <string name="l_808d7dca8a74" formatted="false">"Par défaut"</string>
     <string name="l_80a24f00798a" formatted="false">"Hors de la limite de %s"</string>
@@ -1252,6 +1265,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s attendent ta réponse"</string>
     <string name="l_8557083c097b" formatted="false">"La compression se poursuit en arrière-plan ; la transcription sera actualisée une fois terminée."</string>
     <string name="l_85574785d4e8" formatted="false">"%s utilise l’écran"</string>
+    <string name="l_857ea555c1a3" formatted="false">"Épingler %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"Ajouter une étoile"</string>
     <string name="l_85e1094606d6" formatted="false">"Nouveau tableau…"</string>
     <string name="l_85f7196e2af1" formatted="false">"En même temps"</string>
@@ -1740,6 +1754,7 @@
     <string name="l_b5e77c5c02a9" formatted="false">"Supprimée"</string>
     <string name="l_b5f406d04c26" formatted="false">"Hermes veut lancer un minuteur"</string>
     <string name="l_b5f9bc0133b7" formatted="false">"Avant une étape irréversible, les flux de travail attendent votre propre accord, jamais celui de %s seul."</string>
+    <string name="l_b64bc7cd15ef" formatted="false">"Recherche les problèmes HTTPS et de certificat lors de la connexion à votre tableau de bord."</string>
     <string name="l_b65463cb6a42" formatted="false">"Connecter"</string>
     <string name="l_b68734c25910" formatted="false">"Ajoutée"</string>
     <string name="l_b68bdae4b92d" formatted="false">"Un moyen de vous connecter au tableau de bord."</string>
@@ -1778,6 +1793,7 @@
     <string name="l_b90e486d6ac2" formatted="false">"Afficher les agents et processus en arrière-plan de cette discussion"</string>
     <string name="l_b94d7e06d98e" formatted="false">"Impossible de poursuivre cette conversation : %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"Le tableau de bord est prêt"</string>
+    <string name="l_b98c7cafb8f6" formatted="false">"Empreinte SHA-256"</string>
     <string name="l_b9aad2c3cb9a" formatted="false">"Connectez-vous à Hermes pour vérifier."</string>
     <string name="l_b9b741b4956c" formatted="false">"La suppression n'a pas abouti."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Dossier de travail, approbations et confidentialité"</string>
@@ -1839,6 +1855,7 @@
     <string name="l_c131e8726b86" formatted="false">"Même réseau qu'Hermes"</string>
     <string name="l_c15256a71f65" formatted="false">"Tâche Kanban %s"</string>
     <string name="l_c15c7825d205" formatted="false">"Cette approbation n'est plus active : Hermes a cessé d'attendre et a continué."</string>
+    <string name="l_c16fcf9f4e64" formatted="false">"Installer le certificat de ce serveur"</string>
     <string name="l_c1aa8ab97425" formatted="false">"Voyages et déplacements"</string>
     <string name="l_c1c37b9a0df1" formatted="false">"Aucun choix configuré n'est disponible."</string>
     <string name="l_c1d585ed0b11" formatted="false">"Je ne sais pas"</string>
@@ -2099,6 +2116,7 @@
     <string name="l_db7f158f6928" formatted="false">"Autres sujets"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"Chaque exécution est aussi enregistrée comme une conversation à part."</string>
     <string name="l_db9d60bf3fdc" formatted="false">"Ouvrir le chat de %s"</string>
+    <string name="l_dbbacb674398" formatted="false">"HTTPS et certificats"</string>
     <string name="l_dbd02580d357" formatted="false">"Plus de nouvelles sur « %s »"</string>
     <string name="l_dbd727e75a44" formatted="false">"Vous avez désactivé ce type"</string>
     <string name="l_dc3431be059f" formatted="false">"Copier le chemin"</string>
@@ -2224,6 +2242,7 @@
     <string name="l_ea3d46e45f32" formatted="false">"Prêt à écouter"</string>
     <string name="l_ea757c97489c" formatted="false">"Réglages de l’appareil"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes n'a pas lancé l'installation."</string>
+    <string name="l_eac92ee93f10" formatted="false">"Le certificat doit indiquer exactement l’adresse saisie, sous forme de nom d’hôte ou d’adresse IP dans son Subject Alternative Name."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultrarapide"</string>
     <string name="l_eafb556167bc" formatted="false">"Lecture à voix haute"</string>
     <string name="l_eb0c254ec917" formatted="false">"Cet hôte n’a pas sudo. Exécutez vous-même la commande d’installation sur l’hôte."</string>
@@ -2345,6 +2364,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
     <string name="l_f83cc9942f62" formatted="false">"Couper le micro"</string>
     <string name="l_f8492cc1deac" formatted="false">"Se connecter"</string>
+    <string name="l_f84f50acb32b" formatted="false">"Désépingler %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Compresser maintenant"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse m'a rappelé : %s\n\nC'est venu pendant le travail sur une tâche Kanban. Trouve la tâche sur le tableau et, si elle est bloquée, relance-la."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes veut exécuter un raccourci"</string>

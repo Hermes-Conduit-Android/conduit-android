@@ -60,4 +60,10 @@ class ChatListSectionsTest {
         val collapsed = setOf("yesterday", "older")
         assertEquals(collapsed, ChatListSections.collapsed(ChatListSections.stored(collapsed)))
     }
+
+    @Test
+    fun `a closed projects shelf reads back closed`() {
+        val collapsed = setOf("projects_shelf")
+        assertEquals(collapsed, ChatListSections.collapsed(ChatListSections.stored(collapsed)))
+    }
 }

@@ -67,13 +67,14 @@ chosen per device with an Automatic default (`PushTransportResolver`):
 1. **Firebase (FCM)** — instant, low-power delivery through Firebase Cloud
    Messaging and a push relay **the user runs themselves** (their own relay
    fork/instance with their own Firebase project). Automatic mode uses FCM
-   only when Firebase is configured in the build **and** the user has entered
-   a relay URL. Caveat for Play: a build can contain only **one**
-   `google-services.json`, and FCM tokens only work with the Firebase project
-   the app was built with — so FCM in a public build only reaches relays tied
-   to that one project. A Play build without `google-services.json` still
-   compiles; Automatic mode simply never selects FCM (an explicit FCM
-   preference still resolves to FCM).
+   only when Firebase is configured (in the build, or on the phone in
+   Settings > Notifications) **and** the user has entered a relay URL. A
+   build can contain only **one** `google-services.json`, and only relays
+   tied to that one project can push to its FCM tokens, so users with their
+   own relay enter their own Firebase settings, which win over the build's.
+   A Play build without `google-services.json` still compiles; Automatic
+   mode then selects FCM only on phones with their own Firebase settings
+   (an explicit FCM preference still resolves to FCM).
 2. **UnifiedPush** — delivery through an installed UnifiedPush distributor
    app (e.g. ntfy, NextPush, Sunup). Needs no Firebase config in the build
    and no developer-run server, but the endpoint only registers with the
@@ -178,7 +179,8 @@ declarations. Then complete everything under Dashboard -> "Set up your app":
 | **Full-screen intent** | The manifest declares `USE_FULL_SCREEN_INTENT` for incoming calls from Hermes. Play only grants it automatically to calling and alarm apps; a "chat app with calls" may be refused. Calls now ring through a self-managed `ConnectionService` (the calling-app shape, which strengthens the declaration), but the Android 14+ grant flow is still unverified on a device. On the App content page declare the call feature honestly with a demo video, or remove the permission for v1 (calls then show as a normal heads-up notification). Decide before submitting; it is a one-line change in `AndroidManifest.xml`. |
 | **App self-updater (`REQUEST_INSTALL_PACKAGES`)** | **Strip before first Play upload** (including Closed Testing). Pre-Play GitHub builds use `REQUEST_INSTALL_PACKAGES` and `app.conduit.android.update` to download and install signed GitHub Releases. Google Play forbids self-updating APKs and restricts `REQUEST_INSTALL_PACKAGES`; split into `github` vs `play` Gradle flavors so the Play bundle omits both. **Not yet implemented:** `app/build.gradle.kts` has no `productFlavors` today (single flavor, manifest declares `REQUEST_INSTALL_PACKAGES`), so the flavor split must be added before the first Play upload. |
 | Permissions note | `RECORD_AUDIO` (dictation), `POST_NOTIFICATIONS`: no declaration form, but explain in the description. |
-| Cleartext HTTP | `usesCleartextTraffic="true"` is needed because home/Tailscale dashboards are `http://`. The app warns for non-private http addresses. Keep, and mention in the reviewer notes. |
+| Cleartext HTTP | `cleartextTrafficPermitted="true"` in `res/xml/network_security_config.xml` is needed because home/Tailscale dashboards are `http://`. The app warns for non-private http addresses. Keep, and mention in the reviewer notes. |
+| User-installed certificates | The same file trusts the certificates people installed in Android's Settings, as browsers do, for dashboards with their own certificate authority. The app never installs or accepts one itself (`data/ServerCertificate.kt` only reads what a server presents and refuses every one). Mention in the reviewer notes. |
 
 ## 4. Build and sign the release bundle (REPO + YOU)
 

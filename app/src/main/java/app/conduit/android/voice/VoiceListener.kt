@@ -72,6 +72,9 @@ class VoiceListener(
     private var generation = 0L
     private var liveFeed: HermesLiveFeed? = null
     private var activeCustomWords: List<String> = emptyList()
+
+    /** The pause that ends this turn when the person chose a longer one than the engine's own. */
+    private var longPauseMillis: Long? = null
     private val cueSuppressor = SpeechCueSuppressor.forContext(appContext)
     private var restorePending = false
     private val restoreAudioRunnable = Runnable {
@@ -81,12 +84,13 @@ class VoiceListener(
 
     /**
      * [manual] is push to talk: no pause ends the turn, the caller's
-     * [finishManual] does, when the button is let go.
+     * [finishManual] does, when the button is let go. Otherwise [pause] does.
      */
     fun listen(
         engine: DictationEngine,
         words: List<String>,
         manual: Boolean = false,
+        pause: TurnPause = TurnPause.Standard,
         onResult: (Result) -> Unit,
     ) {
         // Hermes when this phone's recognizer was found not to work here.
@@ -95,7 +99,7 @@ class VoiceListener(
         val chosen = DictationFallback.engine(engine, hasBackend, androidUnusable)
         Log.i(
             VOICE_LOG_TAG,
-            "listen requested=$engine chosen=$chosen manual=$manual androidUnusable=$androidUnusable hasBackend=$hasBackend",
+            "listen requested=$engine chosen=$chosen manual=$manual pause=$pause androidUnusable=$androidUnusable hasBackend=$hasBackend",
         )
         // Keep cue suppression continuously engaged across back-to-back Android turns so
         // no chime leaks between a silence timeout and the next startListening().
@@ -103,6 +107,7 @@ class VoiceListener(
         isListening = true
         isManual = manual
         activeCustomWords = words
+        longPauseMillis = pause.silenceMillis.takeUnless { manual }
         done = onResult
         val gen = ++generation
         if (chosen == DictationEngine.Hermes) listenHermes(gen, manual) else listenAndroid(gen, words, manual)
@@ -266,7 +271,37 @@ class VoiceListener(
             if (gen == generation && isListening && !isManual) stopAndSettle(gen, END_OF_SPEECH_SETTLE_MILLIS)
         }
         idleStopRunnable = runnable
-        handler.postDelayed(runnable, PARTIAL_IDLE_STOP_MILLIS)
+        handler.postDelayed(runnable, longPauseMillis ?: PARTIAL_IDLE_STOP_MILLIS)
+    }
+
+    /**
+     * The recognizer ended. With a longer pause it may do so too soon, whatever it was
+     * asked for: then the words are kept and it starts again, until the pause ends the
+     * turn. False without a longer pause, or without partial words to time it from.
+     */
+    private fun endedDuringLongPause(gen: Long): Boolean {
+        when {
+            longPauseMillis == null -> return false
+            settleRunnable != null -> finishTranscriptOrSilence(gen)
+            idleStopRunnable == null -> return false
+            else -> {
+                Log.i(VOICE_LOG_TAG, "recognizer ended during the pause: listening again")
+                transcript.receiveSegment(DictationFormatter.format(transcript.current, activeCustomWords))
+                handler.removeCallbacks(listenAgainRunnable)
+                handler.postDelayed(listenAgainRunnable, BUSY_RETRY_MILLIS)
+            }
+        }
+        return true
+    }
+
+    /** One for all, and with a cancel first: a second or late error must not start a session over an open one. */
+    private val listenAgainRunnable = Runnable {
+        // If it can't start, the pause still ends the turn with the words so far.
+        if (settleRunnable == null) runCatching {
+            attemptStartedAt = SystemClock.elapsedRealtime()
+            recognizer?.cancel()
+            recognizer?.startListening(intent(activeCustomWords, manual = false))
+        }
     }
 
     /** One automatic retry if the system speech service is still tearing down the previous turn. */
@@ -352,7 +387,7 @@ class VoiceListener(
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
-                if (gen != generation || manual || !heardWords) return
+                if (gen != generation || manual || !heardWords || longPauseMillis != null) return
                 idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
                 scheduleSettle(gen, END_OF_SPEECH_SETTLE_MILLIS, bounded = true)
             }
@@ -379,11 +414,12 @@ class VoiceListener(
                     transcript.receiveSegment(DictationFormatter.format(segment, words))
                     emitPartialIfChanged()
                     if (manualStopped) scheduleSettle(gen, POST_SEGMENT_SETTLE_MILLIS)
+                    else if (longPauseMillis != null && settleRunnable == null) resetIdleStop(gen)
                     else if (!manual) stopAndSettle(gen, POST_SEGMENT_SETTLE_MILLIS)
                 }
             }
             override fun onEndOfSegmentedSession() {
-                if (gen != generation) return
+                if (gen != generation || endedDuringLongPause(gen)) return
                 val action = RecognizerFallback.action(
                     RecognizerFallback.Kind.NoMatchOrTimeout,
                     sinceReadyMs(),
@@ -403,10 +439,10 @@ class VoiceListener(
                 if (finalText.isNotEmpty()) {
                     transcript.receive(DictationFormatter.format(finalText, words), endsUtterance = true)
                 }
-                finishTranscriptOrSilence(gen)
+                if (!endedDuringLongPause(gen)) finishTranscriptOrSilence(gen)
             }
             override fun onError(error: Int) {
-                if (gen != generation) return
+                if (gen != generation || endedDuringLongPause(gen)) return
                 val sinceReadyMs = sinceReadyMs()
                 val kind = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> RecognizerFallback.Kind.NoMatchOrTimeout
@@ -540,6 +576,8 @@ class VoiceListener(
             context = appContext,
             profile = if (manual) SpeechRecognizerProfile.VoiceTurnManual else SpeechRecognizerProfile.VoiceTurn,
             words = words,
+            // Longer than the pause itself, so that the timer here ends the turn, not the recognizer.
+            silenceMillis = longPauseMillis?.plus(RECOGNIZER_PAUSE_MARGIN_MILLIS),
         )
 
     // --- Hermes' speech to text ---
@@ -552,8 +590,8 @@ class VoiceListener(
             finish(gen, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))
             return
         }
-        val detector = SpeechDetector(trailingSilenceMillis = HERMES_TURN_TRAILING_SILENCE_MILLIS)
-        var last = System.currentTimeMillis()
+        val detector = SpeechDetector(trailingSilenceMillis = longPauseMillis ?: HERMES_TURN_TRAILING_SILENCE_MILLIS)
+        var last = SystemClock.elapsedRealtime()
         val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
             handler.post { if (gen == generation && job == null) onPartial?.invoke(partial) }
         }
@@ -563,7 +601,7 @@ class VoiceListener(
                 handler.post {
                     if (gen != generation || recorder == null) return@post
                     onLevel?.invoke(level)
-                    val now = System.currentTimeMillis()
+                    val now = SystemClock.elapsedRealtime()
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
                     if (manual) return@post
@@ -628,6 +666,7 @@ class VoiceListener(
         const val POST_PARTIAL_SETTLE_MILLIS = 350L
         const val MAX_SETTLE_MILLIS = 1_500L
         const val PARTIAL_IDLE_STOP_MILLIS = 1_800L
+        const val RECOGNIZER_PAUSE_MARGIN_MILLIS = 1_000L
         const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 2_200L
     }
 }
