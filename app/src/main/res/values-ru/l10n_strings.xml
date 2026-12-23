@@ -71,6 +71,7 @@
     <string name="l_0613864d89d5" formatted="false">"Окно контекста"</string>
     <string name="l_0619c08b1201" formatted="false">"Ждёт %s"</string>
     <string name="l_06372ff7166c" formatted="false">"В работе · Сделать %s"</string>
+    <string name="l_063fc7558ca2" formatted="false">"Только значок"</string>
     <string name="l_067035591f44" formatted="false">"Максимум байт вывода команды, который читает Hermes."</string>
     <string name="l_06d96d6f189a" formatted="false">"Связанный с вами человек"</string>
     <string name="l_073b7423f6db" formatted="false">"У этого Hermes нет входящих."</string>
@@ -79,6 +80,7 @@
     <string name="l_075dd030d831" formatted="false">"Ведущий"</string>
     <string name="l_079bfa9b9ea9" formatted="false">"%s сообщает, что этого больше нет"</string>
     <string name="l_07a32b8e29cf" formatted="false">"Настойчиво"</string>
+    <string name="l_07a698ac5bc3" formatted="false">"Новая лента"</string>
     <string name="l_07b032b56f7a" formatted="false">"Непрочитанные"</string>
     <string name="l_07f6dfee79e2" formatted="false">"Запуск работы…"</string>
     <string name="l_081ae3fdc403" formatted="false">"Свой"</string>
@@ -192,6 +194,7 @@
     <string name="l_130cd7fe3334" formatted="false">"Классический"</string>
     <string name="l_134635e9a2a6" formatted="false">"Открыть Настройки"</string>
     <string name="l_1360785dad8f" formatted="false">"Не удалось обновить состояние прочтения."</string>
+    <string name="l_1381dda8fa96" formatted="false">"Срочно"</string>
     <string name="l_138e6f651929" formatted="false">"%s не будет писать ему или останавливать его. Вы по-прежнему можете."</string>
     <string name="l_1397328f6c44" formatted="false">"Выбранные боты…"</string>
     <string name="l_13a2a0cff678" formatted="false">"Ветка %s"</string>
@@ -260,6 +263,7 @@
     <string name="l_192f0e0c6036" formatted="false">"Вопрос об этом снимке экрана"</string>
     <string name="l_1948bf2dfa8f" formatted="false">"Завтра"</string>
     <string name="l_1993488e3b46" formatted="false">"Заметнее"</string>
+    <string name="l_199ab32ec2b9" formatted="false">"Об этом отчёте из моей ленты %s:"</string>
     <string name="l_19adc47be34b" formatted="false">"Папки"</string>
     <string name="l_19b941598861" formatted="false">"Каждый час в :%s"</string>
     <string name="l_19bd8b599a9d" formatted="false">"Код этой карточки остановлен, поэтому она показана такой, какой пришла."</string>
@@ -274,6 +278,7 @@
     <string name="l_1a839ed31991" formatted="false">"Отметить как завершённый"</string>
     <string name="l_1a89bbf65934" formatted="false">"Настройка подключения"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Образ для бэкенда терминала Daytona."</string>
+    <string name="l_1adfafbc5b25" formatted="false">"Порт %s занят"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Сроки из быстрых команд"</string>
     <string name="l_1b207649d626" formatted="false">"Правила мест"</string>
     <string name="l_1b41ab75a328" formatted="false">"Соединение с вашим речевым сервером потеряно."</string>
@@ -289,6 +294,7 @@
     <string name="l_1ccb649bbad1" formatted="false">"Сеансы появятся здесь после создания."</string>
     <string name="l_1cd1bdad468f" formatted="false">"Запланировано"</string>
     <string name="l_1cf6d898360d" formatted="false">"Изученный"</string>
+    <string name="l_1d02c54712b2" formatted="false">"Принимает на порту %s"</string>
     <string name="l_1d09272d82d0" formatted="false">"Мониторы изменений и вывод предыдущего запуска требуют Hermes 0.21.6 или новее."</string>
     <string name="l_1d5008ba9006" formatted="false">"Поиск в %s"</string>
     <string name="l_1d5bad77152d" formatted="false">"Цель должна быть короче 500 символов."</string>
@@ -334,6 +340,7 @@
     <string name="l_20c7c5522fc2" formatted="false">"Готово к работе"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Творческий"</string>
     <string name="l_215ce5dfea5c" formatted="false">"Открыть на весь экран"</string>
+    <string name="l_217ef4ff8178" formatted="false">"Этот отчёт откроется, когда звонок завершится."</string>
     <string name="l_2181f599443f" formatted="false">"Сбоит"</string>
     <string name="l_21850300fb85" formatted="false">"Отвечать автоматически"</string>
     <string name="l_218b76b78ede" formatted="false">"Навыки и расширения"</string>
@@ -523,6 +530,7 @@
     <string name="l_355bcc577d71" formatted="false">"Завершено"</string>
     <string name="l_357ed658537b" formatted="false">"Не удалось удалить %s: %s"</string>
     <string name="l_3585cd0a0266" formatted="false">"Он запускается, когда вы запускаете его здесь, и останавливается, если им какое-то время никто не пользуется."</string>
+    <string name="l_3587fb25480c" formatted="false">"Удалить ленту…"</string>
     <string name="l_35c56cb4c1ee" formatted="false">"%s пригласил(а) вас, ответьте до %s"</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Отправлено"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes хочет добавить напоминание"</string>
@@ -540,12 +548,16 @@
     <string name="l_3743df3739ba" formatted="false">"Основные показатели"</string>
     <string name="l_375bea10fab5" formatted="false">"Модель наблюдения"</string>
     <string name="l_377f696a6401" formatted="false">"Через 5 секунд"</string>
+    <string name="l_37ea46b5942b" formatted="false">"Приёмник"</string>
     <string name="l_37f0297a2ed2" formatted="false">"Показать"</string>
     <string name="l_37faf9463be9" formatted="false">"Делегированные агенты не могут спросить вас. Включено — разрешают команду один раз; выключено — отклоняют её."</string>
     <string name="l_383818da27be" formatted="false">"Когда я их раскрою"</string>
     <string name="l_3847a79fb670" formatted="false">"Прочитано %s"</string>
+    <string name="l_3863e04a0efd" formatted="false">"Старый токен действует до %s."</string>
+    <string name="l_387777621f01" formatted="false">"Поиск лент"</string>
     <string name="l_387f7ce0894d" formatted="false">"Снимок экрана открывается в вашем голосовом режиме. Чтобы печатать, закройте голосовой режим — снимок останется прикреплённым."</string>
     <string name="l_389554673091" formatted="false">"Kanban"</string>
+    <string name="l_389d413d6697" formatted="false">"Только этого хоста"</string>
     <string name="l_38cbef4f71fa" formatted="false">"Уведомления называют чат, проект, задание по расписанию или рабочий поток, откуда они пришли, и бота, но не показывают, что сказал Hermes."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Папка недоступна"</string>
     <string name="l_393c1060d556" formatted="false">"Новая категория…"</string>
@@ -596,6 +608,7 @@
     <string name="l_3e0113493e87" formatted="false">"Отслеживание цикла"</string>
     <string name="l_3e22e58258a5" formatted="false">"Открывать адреса частной сети в локальном браузере, даже если настроен облачный браузер."</string>
     <string name="l_3e44c920427e" formatted="false">"Переключить"</string>
+    <string name="l_3e4cfd1dde55" formatted="false">"Доступен из"</string>
     <string name="l_3e76229588ac" formatted="false">"Управляет кто-то другой"</string>
     <string name="l_3ea6913eff14" formatted="false">"Ответ дан на другом устройстве"</string>
     <string name="l_3ef142b8603a" formatted="false">"Что стоит звонка"</string>
@@ -679,6 +692,7 @@
     <string name="l_47b272ad976d" formatted="false">"Подтверждать перезагрузку коннекторов"</string>
     <string name="l_47c02b9fe19b" formatted="false">"«%s» завершилось."</string>
     <string name="l_47c0d09c3e1c" formatted="false">"Полезно знать"</string>
+    <string name="l_47cbaf0cdf44" formatted="false">"Всё прочитано"</string>
     <string name="l_47d5cf26eb8a" formatted="false">"После оценок «не нравится»"</string>
     <string name="l_47ed8fde8f8f" formatted="false">"Строгий"</string>
     <string name="l_47fc107139cd" formatted="false">"У Hermes возникла с этим проблема."</string>
@@ -716,6 +730,7 @@
     <string name="l_4b27b5ba416f" formatted="false">"Изменить задачу"</string>
     <string name="l_4b32d990747e" formatted="false">"Hermes хочет посмотреть фото"</string>
     <string name="l_4b5e84be0e45" formatted="false">"Проверить"</string>
+    <string name="l_4b631f698425" formatted="false">"Сведения"</string>
     <string name="l_4b70ecba5015" formatted="false">"Не подошло ни под один тип карточки"</string>
     <string name="l_4b857b1dfe4d" formatted="false">"Язык системы"</string>
     <string name="l_4b892fe0c040" formatted="false">"Каталог"</string>
@@ -784,6 +799,7 @@
     <string name="l_50eafeb0d9d8" formatted="false">"Приостановлено: хост отклонил данные о здоровье (%s)."</string>
     <string name="l_50f86c8849d2" formatted="false">"Уже идёт звонок. Завершите его и позвоните снова."</string>
     <string name="l_50fbacc038cd" formatted="false">"Секретное значение"</string>
+    <string name="l_510268f9459f" formatted="false">"Любая важность"</string>
     <string name="l_511a6780b180" formatted="false">"Недопустимое событие Qwen Live."</string>
     <string name="l_513421bea6e7" formatted="false">"%s: Без уведомлений утром"</string>
     <string name="l_513e5c5423b6" formatted="false">"Закрепить этот ответ"</string>
@@ -799,6 +815,7 @@
     <string name="l_521e7c66da5f" formatted="false">"Ваши агенты вышли"</string>
     <string name="l_522ebae4c402" formatted="false">"Нужна настройка"</string>
     <string name="l_5245f5079f7a" formatted="false">"Абсолютный путь к каталогу"</string>
+    <string name="l_526dabdf22e6" formatted="false">"Критический отчёт уведомляет и в режиме «Только значок»."</string>
     <string name="l_52758cb7b5af" formatted="false">"Local Live"</string>
     <string name="l_52f4420f5708" formatted="false">"Это устройство находится в той же доступной сети."</string>
     <string name="l_53004e70d3ee" formatted="false">"Показывает в начале строки каждого ответа, как быстро он был написан, в токенах в секунду. Плагин Conduit измеряет это по количеству токенов от вашего провайдера и времени, которое модель потратила на написание, поэтому у ответов до плагина 0.204.0 скорости нет."</string>
@@ -812,6 +829,7 @@
     <string name="l_5397e0583f14" formatted="false">"Да"</string>
     <string name="l_53aad7526c6d" formatted="false">"Conduit не удалось связаться с Hermes, поэтому это не сохранено. Откройте Conduit один раз и повторите попытку."</string>
     <string name="l_53c9544eb946" formatted="false">"Conduit не смог ответить из уведомления. Нажмите, чтобы ответить в чате."</string>
+    <string name="l_53cc6d1c0d9e" formatted="false">"Отправители со старым токеном получат отказ, когда он перестанет действовать."</string>
     <string name="l_53e890d5f0ff" formatted="false">"Проекты"</string>
     <string name="l_54076359fdc7" formatted="false">"Розовый"</string>
     <string name="l_5435750de77f" formatted="false">"Ваш Hermes ещё отправляет ваш ответ. Приглашение покажет его, когда отправка завершится."</string>
@@ -860,6 +878,7 @@
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes думает"</string>
     <string name="l_58f9d2025c9c" formatted="false">"Сколько секунд ждать модель сжатия при каждом вызове. Увеличьте для медленных локальных моделей."</string>
     <string name="l_59368de46d4a" formatted="false">"Подключитесь к Hermes, чтобы отправлять файлы в эту комнату."</string>
+    <string name="l_596ab555f333" formatted="false">"Отправляйте JSON с заголовком и, при желании, текстом в Markdown, важностью (info, warning или critical) и ссылками, с токеном в качестве Bearer-токена."</string>
     <string name="l_59953fcbbe8d" formatted="false">"Вызовы API"</string>
     <string name="l_59acfe5899da" formatted="false">"Рингтон"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Пропущено"</string>
@@ -928,6 +947,7 @@
     <string name="l_61cc55aa0453" formatted="false">"Добавить"</string>
     <string name="l_61d58b1e4892" formatted="false">"Изменения применяются к новым сеансам."</string>
     <string name="l_61d5ff756ed6" formatted="false">"Позиция воспроизведения"</string>
+    <string name="l_61de355c9599" formatted="false">"Все непрочитанные"</string>
     <string name="l_61e05da2a472" formatted="false">"Открыть снова"</string>
     <string name="l_61e97a395dc0" formatted="false">"Ваш сервер Hermes пока не поддерживает эту функцию. Обновите Hermes и повторите попытку."</string>
     <string name="l_62009bc1fa92" formatted="false">"Вся история"</string>
@@ -1007,6 +1027,7 @@
     <string name="l_6bce7f9f43b3" formatted="false">"Hermes не принял смену модели."</string>
     <string name="l_6bf03a6f432c" formatted="false">"Чтобы Hermes звонил сам, когда новость не терпит отлагательств, включите «Hermes сам решает, когда звонить»."</string>
     <string name="l_6c03cbdc1101" formatted="false">"Следующий запуск"</string>
+    <string name="l_6c03ee54ad3a" formatted="false">"Уведомлять"</string>
     <string name="l_6c0bc0496119" formatted="false">"Разговоры недоступны"</string>
     <string name="l_6c25d8007d23" formatted="false">"Обновить навыки из каталога"</string>
     <string name="l_6c2bb735a46a" formatted="false">"Ответить"</string>
@@ -1021,6 +1042,7 @@
     <string name="l_6d11dfed5050" formatted="false">"Ждать фразу активации"</string>
     <string name="l_6d1704748e0c" formatted="false">"Развёрнуто"</string>
     <string name="l_6d525b71568c" formatted="false">"Выполнение"</string>
+    <string name="l_6d5676270938" formatted="false">"Приглушённая лента не присылает уведомлений и не попадает во «Все непрочитанные»."</string>
     <string name="l_6d5e2a4aa7ad" formatted="false">"Экран %s"</string>
     <string name="l_6d80c1036e80" formatted="false">"Использовать мой настоящий профиль браузера"</string>
     <string name="l_6d8ec2c4fdbc" formatted="false">"Артефактов пока нет"</string>
@@ -1130,6 +1152,7 @@
     <string name="l_781961bc81c2" formatted="false">"Пауза"</string>
     <string name="l_7843a4e77a63" formatted="false">"Геопозиция для Hermes"</string>
     <string name="l_784bef0f509d" formatted="false">"Удалить правило"</string>
+    <string name="l_784e67f33aff" formatted="false">"Спросить Hermes"</string>
     <string name="l_7860d7b827dd" formatted="false">"Команда Hermes"</string>
     <string name="l_78755bc618b6" formatted="false">"Загрузка папок…"</string>
     <string name="l_78a141951624" formatted="false">"Код подтверждения для %s"</string>
@@ -1152,6 +1175,7 @@
     <string name="l_7b92a40cd1c0" formatted="false">"Строки не изменены."</string>
     <string name="l_7bb4405cdfc9" formatted="false">"Установлено"</string>
     <string name="l_7bcbf9376a2d" formatted="false">"Отложено на это утро: %s"</string>
+    <string name="l_7bcc0159564e" formatted="false">"Это уведомление относится к дашборду, который это устройство не знает. Добавьте этот дашборд снова, чтобы продолжить."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes слушает и отвечает с помощью распознавания речи и голоса ассистента, настроенных выше. Работает с любым сервером Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Спросить Hermes об экране"</string>
     <string name="l_7c2525a1d421" formatted="false">"Ничего не найдено."</string>
@@ -1288,10 +1312,13 @@
     <string name="l_8ad2b7db7a08" formatted="false">"Сейчас им никто не пользуется. Последним был %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Не подключено"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s отвечает и делает быстрые дела прямо в чате бота. Всё, что дольше, выполняется в фоне, а когда будет готово, вам скажут там же."</string>
+    <string name="l_8b748ee8da3a" formatted="false">"Один приёмник на хосте Hermes принимает отчёты всех лент. Изменить его может только владелец хоста."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Это уже есть в календаре, напоминаниях или запланированном задании"</string>
+    <string name="l_8bac9125019b" formatted="false">"Сети"</string>
     <string name="l_8be16584ee76" formatted="false">"Наблюдение за работой Conduit"</string>
     <string name="l_8be3c943b160" formatted="false">"Пароль"</string>
     <string name="l_8be5cc2c5ba0" formatted="false">"Эти боты увидят запись в справочнике. Содержимое они так не получат — его нужно попросить."</string>
+    <string name="l_8bfcdf73c54d" formatted="false">"Как панель"</string>
     <string name="l_8c1064193d8b" formatted="false">"Удалить фото"</string>
     <string name="l_8c1c8f63a2d5" formatted="false">"В домашней папке хоста Hermes нет папок. Введите путь к папке вручную."</string>
     <string name="l_8c479a97f06a" formatted="false">"Не отклонено"</string>
@@ -1340,11 +1367,13 @@
     <string name="l_908d95f78cdc_many" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s в работе"</string>
+    <string name="l_909e70c2c479" formatted="false">"Отправка отчётов"</string>
     <string name="l_90ada7912610" formatted="false">"Проверяет память"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Точная"</string>
     <string name="l_90c93523ff95" formatted="false">"Ярлыки"</string>
     <string name="l_90ccd6497400" formatted="false">"История"</string>
     <string name="l_90e10b719b89" formatted="false">"Он добавляется в чат, которым вы пользовались в последние 5 минут, или в новый чат. Нажмите «Новый чат» рядом со снимком, чтобы перенести его в новый."</string>
+    <string name="l_90fcc2b86411" formatted="false">"Скопировать тестовую команду"</string>
     <string name="l_910911508a22" formatted="false">"1. Ваш речевой сервер"</string>
     <string name="l_914685de938e" formatted="false">"Hermes хочет удалить событие"</string>
     <string name="l_91631e57e21f" formatted="false">"Изменить порядок ботов"</string>
@@ -1414,10 +1443,12 @@
     <string name="l_97bd31e7ace0" formatted="false">"Сначала спросить меня"</string>
     <string name="l_97ee84b1613e" formatted="false">"Незаметнее"</string>
     <string name="l_98041cdee480" formatted="false">"Hermes может позвонить и сам, если новость не терпит отлагательств, в пределах ваших лимитов. Ради обычных обновлений он не звонит."</string>
+    <string name="l_9804819b67bc" formatted="false">"Её отчёты тоже удалятся. Отправителям сообщат, что ленты больше нет."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Введите полный HTTPS-URL ретранслятора, например https://push.example.com."</string>
     <string name="l_982b1040348a" formatted="false">"Друзья и семья"</string>
     <string name="l_9847b3ef4725" formatted="false">"Выбрано"</string>
     <string name="l_989feea01990" formatted="false">"%s открывает отдельный чат для задач подольше, работает над ними в фоне и сообщает в чате с ботом, когда всё готово."</string>
+    <string name="l_98f2445ad3d4" formatted="false">"Создать новый токен?"</string>
     <string name="l_992039ae89c7" formatted="false">"Пропущенный звонок от Hermes"</string>
     <string name="l_9920ca2fa6ec" formatted="false">"Слишком поздно"</string>
     <string name="l_992e46a66f1d" formatted="false">"Кто что может найти"</string>
@@ -1439,6 +1470,7 @@
     <string name="l_9a718c1c5b44" formatted="false">"Новые задачи отражают основной репозиторий проекта."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Это изображение нельзя использовать."</string>
     <string name="l_9a78b5b71988" formatted="false">"Личное"</string>
+    <string name="l_9a7c85ec846f" formatted="false">"Hermes в этом профиле может читать отчёты этой ленты."</string>
     <string name="l_9a976fc228b6" formatted="false">"Выбрано"</string>
     <string name="l_9aee0641931f" formatted="false">"Использовать текущую геопозицию"</string>
     <string name="l_9b0338e259cf" formatted="false">"Граница выполнения по умолчанию."</string>
@@ -1496,10 +1528,12 @@
     <string name="l_9fbffbe87246" formatted="false">"%s пригласил(а) вас в «%s»"</string>
     <string name="l_9fd4c6e4bc77" formatted="false">"Не удалось отправить: %s"</string>
     <string name="l_a05f5364e1a7" formatted="false">"Не удалось открыть речевой поток."</string>
+    <string name="l_a08c4b7e7f9b" formatted="false">"Не удалось загрузить ленты"</string>
     <string name="l_a0cd77418402" formatted="false">"Лимит вывода терминала"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Цель"</string>
     <string name="l_a0fe89f445e4" formatted="false">"НУЖЕН ВВОД"</string>
     <string name="l_a108153b5fe2" formatted="false">"Сильный дождь"</string>
+    <string name="l_a1141eb96836" formatted="false">"Токен"</string>
     <string name="l_a124947cbd2d" formatted="false">"Низкий"</string>
     <string name="l_a126722ec044" formatted="false">"Требует внимания"</string>
     <string name="l_a14ef88302f2" formatted="false">"Колонкой «В работе» управляет Hermes; используйте диспетчер или механизм захвата задач, а не устанавливайте статус вручную."</string>
@@ -1537,12 +1571,14 @@
     <string name="l_a41dc240ef72" formatted="false">"Агенты организатора: %s"</string>
     <string name="l_a4af3b2ceab3" formatted="false">"Как в чатах"</string>
     <string name="l_a4e29452eacd" formatted="false">"Ничего не зазвонило: что-то перед push-ретранслятором, например файрвол или чёрный список, отклонило ваш хост Hermes."</string>
+    <string name="l_a4eb7cdda5cc" formatted="false">"Новый токен…"</string>
     <string name="l_a56516589a39" formatted="false">"Не добавлено"</string>
     <string name="l_a56961d6ca74" formatted="false">"· остановлен"</string>
     <string name="l_a56ac0171b8c" formatted="false">"Открывать сайты с копией профиля браузера Chromium по умолчанию на хосте, включая его входы в аккаунты."</string>
     <string name="l_a588d9225187" formatted="false">"Чтобы использовать фразу активации, разрешите Conduit доступ к микрофону и распознаванию речи в Настройках."</string>
     <string name="l_a58ddf50c5ea" formatted="false">"Ширина"</string>
     <string name="l_a58ffb48a6cf" formatted="false">"Отчёт это пропустил"</string>
+    <string name="l_a5aa418e2e7d" formatted="false">"Включить"</string>
     <string name="l_a5b6c9b5770e" formatted="false">"Сменить образ"</string>
     <string name="l_a5b79f5961a2" formatted="false">"Артефакты"</string>
     <string name="l_a5b95d20f173" formatted="false">"Вам понадобится:"</string>
@@ -1600,6 +1636,7 @@
     <string name="l_aae59f9dbbc0" formatted="false">"Фитнес"</string>
     <string name="l_aafb854cab98" formatted="false">"Экран выключен"</string>
     <string name="l_ab22b8aef18e" formatted="false">"Сначала проверить"</string>
+    <string name="l_ab23fbe6eeaf" formatted="false">"Отметить все как прочитанные"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Плагины"</string>
     <string name="l_ab45ae5b415e" formatted="false">"Ввести код"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s: ответ готов."</string>
@@ -1633,6 +1670,7 @@
     <string name="l_ad8b2150fb08" formatted="false">"Умные подтверждения"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"Войти"</string>
     <string name="l_adab5090ac6a" formatted="false">"Календарь"</string>
+    <string name="l_adac69379a62" formatted="false">"Код"</string>
     <string name="l_adc32affacf9_few" formatted="false">"Текст обрезан до первых %s символов."</string>
     <string name="l_adc32affacf9_many" formatted="false">"Текст обрезан до первых %s символов."</string>
     <string name="l_adc32affacf9_one" formatted="false">"Текст обрезан до первого %s символа."</string>
@@ -1681,6 +1719,7 @@
     <string name="l_b162a974b97a" formatted="false">"Другие боты перестанут видеть «%1$s» в справочнике. У бота %2$s это останется, он сможет добавить запись снова."</string>
     <string name="l_b18b2ece95c7" formatted="false">"Grok Live отклонил подключение."</string>
     <string name="l_b1a5954a483f" formatted="false">"Высокий"</string>
+    <string name="l_b1b2a828cd51" formatted="false">"Оставить старый на день"</string>
     <string name="l_b1b392607dea" formatted="false">"Выполнить"</string>
     <string name="l_b1b6108e947d" formatted="false">"Все источники"</string>
     <string name="l_b1bbd1c6f6da" formatted="false">"Порог сжатия для делегатов"</string>
@@ -1691,6 +1730,7 @@
     <string name="l_b21f254623d7" formatted="false">"Разрешить Hermes сохранять предпочтения пользователя."</string>
     <string name="l_b2330a872603" formatted="false">"%s ток/с"</string>
     <string name="l_b27374eb4ab6" formatted="false">"Этот Hermes не предлагает готовых задач."</string>
+    <string name="l_b2b24e0525d3" formatted="false">"Хранить отчёты"</string>
     <string name="l_b2ca916eebb9" formatted="false">"ПОВТОРИТЕ"</string>
     <string name="l_b33472d106c5" formatted="false">"Без встроенных навыков"</string>
     <string name="l_b3631fc91291" formatted="false">"Поставщик удостоверений не завершил вход."</string>
@@ -1766,6 +1806,10 @@
     <string name="l_ba164282ffe9" formatted="false">"Не удалось связаться с вашим речевым сервером."</string>
     <string name="l_ba20f294bc39" formatted="false">"Отреагировать на этот ответ"</string>
     <string name="l_ba36b00ab3d0" formatted="false">"Принимаются только обратные вызовы GET."</string>
+    <string name="l_ba37f21be357_few" formatted="false">"%s непрочитанных"</string>
+    <string name="l_ba37f21be357_many" formatted="false">"%s непрочитанных"</string>
+    <string name="l_ba37f21be357_one" formatted="false">"%s непрочитанный"</string>
+    <string name="l_ba37f21be357_other" formatted="false">"%s непрочитанного"</string>
     <string name="l_ba9081f084ad" formatted="false">"Перемещено в «Готово и убрано». Pulse ничему из этого не научился."</string>
     <string name="l_bad3509736ea" formatted="false">"Hermes вернул недействительный токен Qwen Live."</string>
     <string name="l_bae15ef895e9" formatted="false">"Туман"</string>
@@ -1858,6 +1902,7 @@
     <string name="l_c5a6e005088e" formatted="false">"У двух из этих ботов было бы одинаковое @-имя. Измените название одного из ботов и повторите попытку."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Скруглённый"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Отправлено в %s"</string>
+    <string name="l_c605a6e53978" formatted="false">"Принимать отчёты"</string>
     <string name="l_c614ba7c453c" formatted="false">"Авто"</string>
     <string name="l_c660895c8e21" formatted="false">"Последние сообщения, которые сжатие не затрагивает."</string>
     <string name="l_c67dd20ee842" formatted="false">"Ключ"</string>
@@ -1928,6 +1973,7 @@
     <string name="l_cce83f0d9a93" formatted="false">"Скопировать команду %s"</string>
     <string name="l_ccf3a5aa5079" formatted="false">"Отметить как прочитанное"</string>
     <string name="l_ccf66f074649" formatted="false">"Проверить подключение"</string>
+    <string name="l_ccfd0406bc45" formatted="false">"Удалить эту ленту?"</string>
     <string name="l_cd3e9b3e4476" formatted="false">"Где вы"</string>
     <string name="l_cd79df1a2ee0" formatted="false">"Сообщать в чат, когда фоновая команда делегата завершится или найдёт то, что отслеживает."</string>
     <string name="l_cd9ed58faf5f" formatted="false">"Читает, что сообщают рабочие потоки бота во время работы, и говорит его Bot Chat, когда один может повлиять на другой."</string>
@@ -1960,6 +2006,7 @@
     <string name="l_d0c3758500c1" formatted="false">"Изменить запланированную задачу"</string>
     <string name="l_d0d1d356b9e9" formatted="false">"Необязательно. Оставьте пустым, чтобы начать с краткого описания личности, составленного из имени и описания."</string>
     <string name="l_d0f1ad778f46" formatted="false">"Написано со скоростью %s токенов в секунду"</string>
+    <string name="l_d111df44e1bd" formatted="false">"Заменить сейчас"</string>
     <string name="l_d11e8ba3c9ce" formatted="false">"Ищет навыки в Skills Hub."</string>
     <string name="l_d169b381d770" formatted="false">"Следующие 6 месяцев"</string>
     <string name="l_d175a0a6ef8c" formatted="false">"Hermes сообщил об ошибке."</string>
@@ -1985,6 +2032,7 @@
     <string name="l_d34cc732a84c" formatted="false">"На этот запрос разрешения уже ответили в другом месте."</string>
     <string name="l_d34d1bb4f934" formatted="false">"Голосовой сервер ещё не запрашивал текст. Укажите на нём адрес и ключ, затем перезапустите его."</string>
     <string name="l_d36147e66703" formatted="false">"Hermes ставит будильник"</string>
+    <string name="l_d36a101568a4" formatted="false">"Хост не принимает отчёты. Включите это ниже."</string>
     <string name="l_d370a0ebf7df" formatted="false">"Используйте хотя бы одну букву или цифру."</string>
     <string name="l_d37b0132e882" formatted="false">"например, Skunkworks"</string>
     <string name="l_d3ba172374f9" formatted="false">"Не удалось загрузить модели."</string>
@@ -2017,6 +2065,7 @@
     <string name="l_d6b15c609236" formatted="false">"Движок контекста"</string>
     <string name="l_d6d8324e1a87" formatted="false">"Это всплыло в другом моём чате (сессия %s). Загляни туда, если нужно больше из сказанного."</string>
     <string name="l_d70be9c32802" formatted="false">"Команда остановилась с ошибкой."</string>
+    <string name="l_d70f93df5e8f" formatted="false">"Адрес"</string>
     <string name="l_d7234dbb4108" formatted="false">"Вернётся: %s"</string>
     <string name="l_d74340399e2a" formatted="false">"Активный профиль"</string>
     <string name="l_d770442bc5c3" formatted="false">"Для этого бота ещё нет готовой модели, поэтому он не представился. Измените бота и выберите модель."</string>
@@ -2088,6 +2137,7 @@
     <string name="l_de00d27f4bc5" formatted="false">"Недействительные учётные данные Qwen Live."</string>
     <string name="l_de1ac042ae63" formatted="false">"Проверяем у Hermes…"</string>
     <string name="l_de2ab6b6f68d" formatted="false">"Только «Нужно ваше участие»"</string>
+    <string name="l_de314fa0c9d9" formatted="false">"Важность"</string>
     <string name="l_de4c4faf8aac" formatted="false">"Отмечено на доске"</string>
     <string name="l_de69d54d09d5_few" formatted="false">"Изменено %s файла"</string>
     <string name="l_de69d54d09d5_many" formatted="false">"Изменено %s файлов"</string>
@@ -2130,6 +2180,7 @@
     <string name="l_e214b8a29923" formatted="false">"Документ"</string>
     <string name="l_e21602583ad0" formatted="false">"Оповещения о командах делегатов"</string>
     <string name="l_e235cb45b663" formatted="false">"Conduit не смог снова открыть этот чат, поэтому ничего не отправлено. Откройте его в Conduit и попробуйте ещё раз."</string>
+    <string name="l_e245c1092721" formatted="false">"Не удалось загрузить отчёты"</string>
     <string name="l_e25d89fd0695" formatted="false">"Поставить запрос в очередь на следующий ответ"</string>
     <string name="l_e272c597fd1f" formatted="false">"Рассуждения"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Проверка"</string>
@@ -2157,6 +2208,7 @@
     <string name="l_e49000cd16ad" formatted="false">"Нет предпросмотра"</string>
     <string name="l_e49578edcffe" formatted="false">"Цвет акцента"</string>
     <string name="l_e49812477192" formatted="false">"Эта комната отвечает так, как задано в более новом приложении. Так и останется, пока вы не выберете другой вариант."</string>
+    <string name="l_e4b7ad2fa7bd" formatted="false">"Например, Резервные копии, Home Assistant или Проверки сервера."</string>
     <string name="l_e4e7bf3058f3" formatted="false">"Не удалось сохранить. Попробуйте ещё раз."</string>
     <string name="l_e53c1be43323" formatted="false">"Режим выполнения кода"</string>
     <string name="l_e55df441e895" formatted="false">"Назначение"</string>
@@ -2167,6 +2219,7 @@
     <string name="l_e5ad1c6b966b" formatted="false">"Переименован"</string>
     <string name="l_e5f3631e9509" formatted="false">"Выросло с %s, хуже"</string>
     <string name="l_e5f7b43062fb" formatted="false">"«%s» остановлено до завершения."</string>
+    <string name="l_e60d9222de3d" formatted="false">"Здесь появляются отчёты, которые ваши скрипты и сервисы отправляют в эту ленту. Её адрес и токен — в Настройках."</string>
     <string name="l_e61584f55604" formatted="false">"Нет изменений доски для сохранения."</string>
     <string name="l_e668e01df93f" formatted="false">"Подключитесь к Hermes, чтобы изменить настройки этого группового чата."</string>
     <string name="l_e71d09f6e038" formatted="false">"Продолжает, если вы не скажете «нет»"</string>
@@ -2219,8 +2272,10 @@
     <string name="l_ed1897b414d0" formatted="false">"Удалить эту страницу?"</string>
     <string name="l_ed28e0686e12" formatted="false">"Отключить"</string>
     <string name="l_ed2a02e0c5a8" formatted="false">"Hermes запускает таймер"</string>
+    <string name="l_ed2e0608debc" formatted="false">"Отчётов пока нет"</string>
     <string name="l_ed3dc45ada47" formatted="false">"Название категории"</string>
     <string name="l_ed577018a6e0" formatted="false">"То, что помогает"</string>
+    <string name="l_ed7acbbe5b24" formatted="false">"Этой ленты больше нет на её хосте."</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit отправляет выбранные вами данные о здоровье в профиль %1$s на %2$s со сквозным шифрованием. Они никогда не проходят через ретранслятор уведомлений Conduit, и разработчик Conduit не может их увидеть."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"После перезапуска"</string>
     <string name="l_eda498e89212_few" formatted="false">"Показать все строки (%s)"</string>
@@ -2236,12 +2291,14 @@
     <string name="l_edf95fb10ed1" formatted="false">"Проверь, пожалуйста, запущено ли сейчас веб-приложение Hermes: веб-приложение шлюза (webapp.enabled в config.yaml) или отдельный `hermes dashboard`. Если одно из них работает, продолжай пользоваться им и скажи, какой порт оно использует. Если ни одно не работает, включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`. Убедись, что аутентификация дашборда остаётся включённой."</string>
     <string name="l_edfb4c56600a" formatted="false">"Открыть настройки модели и запуска"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Только координирует"</string>
+    <string name="l_ee45c30326b7" formatted="false">"Отчёт"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Работа, прерванная на шаге, который может что-то изменить, всегда ждёт вас. Эта настройка — для остальной."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Скрипт"</string>
     <string name="l_ee87a4049b65" formatted="false">"Hermes не принял этот ответ."</string>
     <string name="l_eeabad79a71f" formatted="false">"Только последняя"</string>
     <string name="l_eed30e15a0d0" formatted="false">"Свои слова"</string>
     <string name="l_ef0b8488af1f" formatted="false">"Ваш дашборд Hermes запущен?"</string>
+    <string name="l_ef7ec816998a" formatted="false">"Хранить в"</string>
     <string name="l_ef8eb6f258b7" formatted="false">"Слишком незначительно, чтобы сообщать"</string>
     <string name="l_ef98a0943623" formatted="false">"Из звонка на Watch"</string>
     <string name="l_efb27fe98e88" formatted="false">"Разрешить %s координировать"</string>
@@ -2373,6 +2430,7 @@
     <string name="l_fd9b5fbc80d5" formatted="false">"В этой папке пока ничего нет."</string>
     <string name="l_fda1f88d4a48" formatted="false">"%s остановлен"</string>
     <string name="l_fdb2a69daf22" formatted="false">"Чтобы продолжить, %s нужен ваш ответ в чате."</string>
+    <string name="l_fe035157cda2" formatted="false">"Порт"</string>
     <string name="l_fe06eb6459c8" formatted="false">"Tab"</string>
     <string name="l_fe071b621e82" formatted="false">"Делегированная задача завершена."</string>
     <string name="l_fe1dadce678c" formatted="false">"Не удалось загрузить проекты"</string>
@@ -2396,4 +2454,5 @@
     <string name="l_ffb4a1c8efa3" formatted="false">"Другие профили"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Сжатие"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"Не удалось закодировать речевой запрос."</string>
+    <string name="l_ffe8e99492ee" formatted="false">"Ленты"</string>
 </resources>

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.conduit.android.data.BotWorkLinks
+import app.conduit.android.data.isWebLink
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import java.util.Locale
@@ -30,6 +31,8 @@ data class InlineMarkdownPalette(
     val inlineCodeBackground: Color,
     val markBackground: Color,
     val inlineCodeFontSize: TextUnit = 15.5.sp,
+    /** Text from outside Conduit (an Inbox feed report): only `http` and `https` become links. */
+    val webLinksOnly: Boolean = false,
 ) {
     companion object {
         fun create(
@@ -177,7 +180,7 @@ object InlineMarkdownParser {
 
             // 3. Inline HTML tag or angle-bracket autolink (<https://...>, <u>...</u>, <br>, etc.)
             if (ch == '<') {
-                val autolinkEnd = tryConsumeAngleAutolink(s, i, end, linkStyle)
+                val autolinkEnd = tryConsumeAngleAutolink(s, i, end, palette, linkStyle)
                 if (autolinkEnd > i) {
                     i = autolinkEnd
                     continue
@@ -194,7 +197,7 @@ object InlineMarkdownParser {
                 val parsed = parseMarkdownLink(s, i + 1, end)
                 if (parsed != null) {
                     val label = s.substring(parsed.labelStart, parsed.labelEnd).ifBlank { parsed.url }
-                    val safeUrl = sanitizeUrl(parsed.url)
+                    val safeUrl = sanitizeUrl(parsed.url, palette)
                     if (safeUrl != null) {
                         pushLink(LinkAnnotation.Url(safeUrl, linkStyle))
                         pushStringAnnotation(tag = "URL", annotation = safeUrl)
@@ -213,7 +216,7 @@ object InlineMarkdownParser {
             if (ch == '[') {
                 val parsed = parseMarkdownLink(s, i, end)
                 if (parsed != null) {
-                    val safeUrl = sanitizeUrl(parsed.url)
+                    val safeUrl = sanitizeUrl(parsed.url, palette)
                     val nextDec = activeDecorations + TextDecoration.Underline
                     if (safeUrl != null) {
                         pushLink(LinkAnnotation.Url(safeUrl, linkStyle))
@@ -416,13 +419,14 @@ object InlineMarkdownParser {
         s: String,
         start: Int,
         end: Int,
+        palette: InlineMarkdownPalette,
         linkStyle: TextLinkStyles,
     ): Int {
         val close = s.indexOf('>', start + 1)
         if (close < 0 || close >= end) return start
         val inside = s.substring(start + 1, close)
         if (inside.any { it.isWhitespace() || it == '<' }) return start
-        val safe = sanitizeUrl(inside) ?: return start
+        val safe = sanitizeUrl(inside, palette) ?: return start
         pushLink(LinkAnnotation.Url(safe, linkStyle))
         append(inside)
         pop()
@@ -488,7 +492,7 @@ object InlineMarkdownParser {
                 val rawHref = hrefMatch?.let {
                     it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
                 }
-                val safeUrl = rawHref?.let { sanitizeUrl(it) }
+                val safeUrl = rawHref?.let { sanitizeUrl(it, palette) }
                 if (safeUrl != null) {
                     pushLink(LinkAnnotation.Url(safeUrl, linkStyle))
                     if (depth < MAX_DEPTH) {
@@ -682,8 +686,9 @@ object InlineMarkdownParser {
         return j
     }
 
-    private fun sanitizeUrl(raw: String): String? {
+    private fun sanitizeUrl(raw: String, palette: InlineMarkdownPalette): String? {
         val trimmed = raw.trim()
+        if (palette.webLinksOnly) return trimmed.takeIf(::isWebLink)
         val colon = trimmed.indexOf(':')
         if (colon <= 0) return null
         val scheme = trimmed.substring(0, colon).lowercase(Locale.US)

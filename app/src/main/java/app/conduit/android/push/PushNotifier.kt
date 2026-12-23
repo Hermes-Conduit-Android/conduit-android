@@ -13,6 +13,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.graphics.drawable.IconCompat
+import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedReport
 import app.conduit.android.data.tr
 import app.conduit.android.proto.BotMode
 import app.conduit.android.ui.HeldSends
@@ -54,6 +56,8 @@ data class PushTap(
     val command: String? = null,
     /** An approval's description (Hermes' words) as the push/row carried it. */
     val description: String? = null,
+    /** The Inbox feed report a `feed.report` push is about. */
+    val feedReport: FeedReportTap? = null,
 ) {
     /**
      * Whether this tap could be a Pulse reply push (iOS `opensPulseScreen`,
@@ -71,6 +75,19 @@ data class PushTap(
         val tapProfile = profile?.trim()?.takeIf { it.isNotEmpty() } ?: return true
         val homeName = homeProfile?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
         return tapProfile.equals(homeName, ignoreCase = true)
+    }
+}
+
+/** The report a `feed.report` tap opens. It names ids only; the report itself is read when it opens. */
+data class FeedReportTap(val feedId: String, val reportId: String, val dashboardId: String?) {
+    companion object {
+        /** Null unless both ids look like the notifier's own. */
+        fun of(feedId: String?, reportId: String?, dashboardId: String?): FeedReportTap? =
+            if (Feed.isId(feedId) && FeedReport.isId(reportId)) {
+                FeedReportTap(feedId!!, reportId!!, dashboardId?.trim()?.ifEmpty { null })
+            } else {
+                null
+            }
     }
 }
 
@@ -440,6 +457,12 @@ class PushNotifier(
         return callId.isEmpty() || pollMemory.claim(DirectHostPushWatcher.callRingClaimKey(callId))
     }
 
+    private fun feedReportKey(routing: JsonObject?): String? =
+        (routing?.get("feed") as? JsonObject)?.string("report")?.let(DirectHostPushWatcher::feedReportClaimKey)
+
+    /** False once Direct Connection has notified the same feed report. */
+    private fun claimFeedReport(routing: JsonObject?): Boolean = feedReportKey(routing)?.let(pollMemory::claim) ?: true
+
     /** One `data` push from FCM or UnifiedPush: `payload` is the APNs-shaped JSON, beside the relay's routing fields. */
     fun handle(payload: JsonObject, collapseId: String?) {
         val storedPrefs = store.notificationPreferences
@@ -466,6 +489,7 @@ class PushNotifier(
                 val alert = alert(payload)
                 val routingPayload = NotificationE2E.plaintextRouting(payload)
                 val routing = routingPayload.takeIf { it.isNotEmpty() }
+                if (!claimFeedReport(routing)) return
                 deliver(
                     type = type,
                     title = alert.first,
@@ -482,6 +506,7 @@ class PushNotifier(
                     ),
                     payload = payload,
                     senderName = resolveSenderName(routingPayload.string("profile"), routingPayload.string("profile_name")),
+                    level = level,
                     place = routingPayload.string("place"),
                     detail = detailFor(preferences),
                 )
@@ -533,6 +558,7 @@ class PushNotifier(
                     names.subtitle?.let { subtitle = it }
                 }
                 val routing = evaluation.routingPayload()
+                if (!claimFeedReport(routing)) return
                 if (evaluation.type == "phone.changes") {
                     onPhoneChangesPush()
                 }
@@ -596,7 +622,7 @@ class PushNotifier(
         val formatted = formatDirectAlert(alert, detail)
         val routing = buildJsonObject {
             put("type", alert.type)
-            if (alert.type == "call.requested") alert.dashboardId?.let { put("dashboard_id", it) }
+            if (alert.type == "call.requested" || alert.type == "feed.report") alert.dashboardId?.let { put("dashboard_id", it) }
             alert.sessionId?.let { put("session_id", it) }
             alert.durableSessionId?.let { put("stored_session_id", it) }
             alert.profile?.let { put("profile", it) }
@@ -613,6 +639,9 @@ class PushNotifier(
             alert.command?.let { put("command", it) }
             alert.body?.let { put("summary", it) }
         }
+        // Claimed only once shown: a report that failed to post is tried again on the next sweep.
+        val feedReport = feedReportKey(routing)
+        if (feedReport != null && pollMemory.hasSeen(feedReport)) return
         if (alert.type == "phone.changes") {
             onPhoneChangesPush()
         }
@@ -666,6 +695,7 @@ class PushNotifier(
             place = alert.place,
             detail = detail,
         )
+        feedReport?.let(pollMemory::claim)
     }
 
     /** Posts a silent retry notification when Pulse "Quiet for today" failed offline. */
@@ -913,6 +943,8 @@ class PushNotifier(
             val pendingIntent = context.notificationTapIntent(notificationId, tap)
             val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }
             val nowMs = System.currentTimeMillis()
+            // A report can wait for the next check; its notification says when it was filed.
+            val filedAtMs = directAlert?.sentAtSeconds?.takeIf { type == "feed.report" }?.let { (it * 1000).toLong() }
             val builder = NotificationCompat.Builder(context, channel)
                 .setSmallIcon(app.conduit.android.R.drawable.ic_stat_conduit)
                 .setLargeIcon(senderIcon)
@@ -921,7 +953,7 @@ class PushNotifier(
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .addExtras(trackingExtras)
-                .setWhen(nowMs)
+                .setWhen(filedAtMs?.coerceAtMost(nowMs) ?: nowMs)
             if (groupedKey != null) {
                 val resolvedSender = if (showNames) senderName.clean() ?: resolveSenderName(profile, null) else NotificationCopy.mainBotName
                 builder.setStyle(buildMessagingStyle(notificationId, effectiveProfile, resolvedSender, senderIcon, title, body, roomId, isBotConv, isWorkstream, place.clean(), detail, nowMs))
@@ -979,8 +1011,9 @@ class PushNotifier(
             }
             try {
                 NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-            } catch (_: SecurityException) {
-                // POST_NOTIFICATIONS wasn't granted.
+            } catch (e: SecurityException) {
+                // A feed report found here stays unclaimed, so the next sweep tries it again.
+                if (type == "feed.report" && directAlert != null) throw e
             }
         }
     }
@@ -1215,6 +1248,9 @@ class PushNotifier(
         const val EXTRA_DECISION = "app.conduit.android.push.decision"
         const val EXTRA_COMMAND = "app.conduit.android.push.command"
         const val EXTRA_DESCRIPTION = "app.conduit.android.push.description"
+        const val EXTRA_FEED_ID = "app.conduit.android.push.feed_id"
+        const val EXTRA_REPORT_ID = "app.conduit.android.push.report_id"
+        const val EXTRA_TAP_DASHBOARD_ID = "app.conduit.android.push.tap_dashboard_id"
         const val EXTRA_PAYLOAD = "app.conduit.android.push.payload"
         const val EXTRA_NOTIFICATION_ID = "app.conduit.android.push.notification_id"
         const val EXTRA_NOTIFICATION_TAG = "app.conduit.android.push.notification_tag"
@@ -1455,6 +1491,11 @@ internal fun Intent.putPushTapExtras(tap: PushTap) {
     tap.decision?.let { putExtra(PushNotifier.EXTRA_DECISION, it.toString()) }
     tap.command?.let { putExtra(PushNotifier.EXTRA_COMMAND, it) }
     tap.description?.let { putExtra(PushNotifier.EXTRA_DESCRIPTION, it) }
+    tap.feedReport?.let {
+        putExtra(PushNotifier.EXTRA_FEED_ID, it.feedId)
+        putExtra(PushNotifier.EXTRA_REPORT_ID, it.reportId)
+        putExtra(PushNotifier.EXTRA_TAP_DASHBOARD_ID, it.dashboardId)
+    }
 }
 
 internal fun Intent.clearPushTapExtras() = listOf(
@@ -1462,4 +1503,5 @@ internal fun Intent.clearPushTapExtras() = listOf(
     PushNotifier.EXTRA_DURABLE_SESSION_ID, PushNotifier.EXTRA_HAS_DECISION, PushNotifier.EXTRA_HAS_CALL,
     PushNotifier.EXTRA_ALTERNATE_SESSION_IDS, PushNotifier.EXTRA_WORK_REF, PushNotifier.EXTRA_ROOM_ID,
     PushNotifier.EXTRA_DECISION, PushNotifier.EXTRA_COMMAND, PushNotifier.EXTRA_DESCRIPTION,
+    PushNotifier.EXTRA_FEED_ID, PushNotifier.EXTRA_REPORT_ID, PushNotifier.EXTRA_TAP_DASHBOARD_ID,
 ).forEach(::removeExtra)

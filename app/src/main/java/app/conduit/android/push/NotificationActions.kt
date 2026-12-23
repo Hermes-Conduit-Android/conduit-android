@@ -224,7 +224,11 @@ object NotificationActions {
             roomId = roomId,
             decision = decision,
             command = decision?.raw("command")?.takeIf { it.isNotBlank() } ?: routing.raw("command")?.takeIf { it.isNotBlank() },
-            description = decision?.text("description") ?: routing.text("summary") ?: routing.text("description"),
+            description = if (type == "feed.report") null
+            else decision?.text("description") ?: routing.text("summary") ?: routing.text("description"),
+            feedReport = (routing["feed"] as? JsonObject)?.takeIf { type == "feed.report" }?.let {
+                FeedReportTap.of(it.text("id"), it.text("report"), routing.text("dashboard_id"))
+            },
         )
     }
 

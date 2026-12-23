@@ -70,6 +70,18 @@ object ConduitColors {
     /** Working blue for ThinkingOrbs and active bot work labels (iOS `ConduitOrb.workingBlue`). */
     val WorkingOrb: Color get() = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
 
+    /** One of the `FeedLooks.SHADES` colours that tell Inbox feeds apart; none is the red or amber of critical and warning. */
+    fun feed(shade: Int): Color = when (shade) {
+        0 -> AuraText
+        1 -> Success
+        2 -> Scheduled
+        3 -> if (dark) Color(0xFF4FC3CF) else Color(0xFF0B7285)
+        4 -> if (dark) Color(0xFFF08BC0) else Color(0xFFB0307A)
+        5 -> if (dark) Color(0xFFA3BE5C) else Color(0xFF5B7311)
+        6 -> if (dark) Color(0xFF8FA3C4) else Color(0xFF4A5F85)
+        else -> if (dark) Color(0xFFC79F82) else Color(0xFF855333)
+    }
+
     // Text
     val TextPrimary: Color get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF000000)
     val TextSecondary: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)

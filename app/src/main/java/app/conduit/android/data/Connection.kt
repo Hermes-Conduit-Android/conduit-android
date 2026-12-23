@@ -2497,25 +2497,31 @@ class Connection(
         }
     }
 
-    /** Pins a plugin request handle to the active dashboard client; aborts if sign-in or profile changes. */
+    /**
+     * Pins a plugin request handle to the active dashboard client; aborts if the sign-in changes, or
+     * the profile when [expectedProfile] names one.
+     */
     fun pinnedPluginClient(
         expectedBaseUrl: String,
-        expectedProfile: String,
+        expectedProfile: String?,
         callTimeoutMs: Long? = null,
+        useConduitProfileParam: Boolean = false,
     ): app.conduit.android.push.DashboardRequest? {
         val scope = normalizeDashboardScope(expectedBaseUrl)
+        fun matches(c: Credentials) =
+            normalizeDashboardScope(c.baseUrl) == scope && (expectedProfile == null || c.profile == expectedProfile)
         val (gen, pinnedHttp) = synchronized(lifecycleLock) {
             val c = credentials ?: store.load() ?: return null
-            if (normalizeDashboardScope(c.baseUrl) != scope || c.profile != expectedProfile) return null
+            if (!matches(c)) return null
             lifecycleGen to restClient()
         }
         return app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
             val ok = synchronized(lifecycleLock) {
                 val c = credentials ?: store.load()
-                lifecycleGen == gen && c != null && normalizeDashboardScope(c.baseUrl) == scope && c.profile == expectedProfile
+                lifecycleGen == gen && c != null && matches(c)
             }
             if (!ok) throw BoundDestinationChangedException()
-            pinnedHttp.json(method, path, BotWorkApi.profileQuery(profile, useConduitProfileParam = false) + query, body, callTimeoutMs = callTimeoutMs)
+            pinnedHttp.json(method, path, BotWorkApi.profileQuery(profile, useConduitProfileParam) + query, body, callTimeoutMs = callTimeoutMs)
         }
     }
 

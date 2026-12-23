@@ -1,5 +1,9 @@
 package app.conduit.android.push
 
+import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedReport
+import app.conduit.android.data.FeedSeverity
+import app.conduit.android.data.FeedsApi
 import app.conduit.android.data.NeedsYouWorkWait
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
@@ -10,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,7 +53,7 @@ data class DirectAlert(
     val isPrivatePulse: Boolean = false,
     val decision: JsonObject? = null,
     val call: JsonObject? = null,
-    /** When the host placed the call (epoch seconds, the rings feed's `at`); null for relay/`/waiting` alerts. */
+    /** When the host placed the call or filed the feed report (epoch seconds, its `at`); null for relay/`/waiting` alerts. */
     val sentAtSeconds: Double? = null,
     /** The bot's own name for its profile (the rings feed's `name` or roster display name); null when absent. */
     val profileName: String? = null,
@@ -162,7 +167,9 @@ data class RingFeedPage(
  *   `/sessions/latest-preview`, `/notifications/muted-chats`, and `/notifications/quiet-turns`.
  * - `GET /api/plugins/conduit_push/workstreams`: terminal completion/failure transitions for
  *   background workstreams (`background_task.finished` / `turn.failed`).
- * - Root-scoped host feeds: `/rooms/invites`, `/rooms/approvals`, `/feeds/reports`, `/links/asks`.
+ * - Root-scoped host feeds: `/rooms/invites`, `/rooms/approvals`, `/links/asks`.
+ * - `GET /api/plugins/conduit_push/feeds/reports` per profile: new Inbox feed reports, notified as
+ *   their feed's settings say.
  */
 class DirectHostPushWatcher(
     private val dashboard: DashboardRequest,
@@ -177,6 +184,8 @@ class DirectHostPushWatcher(
      */
     private val pollIntervalMs: () -> Long = { DEFAULT_POLL_INTERVAL_MS },
     private val ringsPollIntervalMs: (() -> Long)? = null,
+    /** How often Inbox feeds alone are checked while the loop waits longer than this: [directFeedsPollIntervalMs]. */
+    private val feedsPollIntervalMs: (() -> Long)? = null,
     private val maxBackoffMs: Long = MAX_BACKOFF_MS,
     private val unsupportedBackoffMs: Long = UNSUPPORTED_BACKOFF_MS,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -219,12 +228,22 @@ class DirectHostPushWatcher(
      */
     private val workstreamsDashboard: DashboardRequest? = null,
     private val dashboardIdProvider: () -> String? = { null },
+    /** False once the plugin says it serves no Inbox feeds. */
+    private val feedsAllowed: () -> Boolean = { true },
+    /** A feed filed something new, whether or not it notifies. */
+    private val onNewFeedReports: () -> Unit = {},
     /** Refreshes host plugin capabilities when unknown (e.g. cold background wake for `dashboard-profiles`). */
     private val ensureCapabilities: (suspend () -> Unit)? = null,
     /** Receives redacted summary telemetry after each full sweep for Settings > Diagnostics. */
     private val onSweepStatus: ((profiles: List<String>, dispatched: Int, anySuccess: Boolean, lastError: String?) -> Unit)? = null,
 ) {
     private val pollMutex = Mutex()
+
+    /** Not [pollMutex]: a slow feed read between sweeps must not hold up an incoming call's ring. */
+    private val feedsMutex = Mutex()
+
+    /** The profiles the last full sweep covered, for the feed checks between sweeps. */
+    @Volatile private var sweptProfiles: List<String> = emptyList()
     private val loopLock = Any()
     private val stateLock = Any()
 
@@ -271,8 +290,6 @@ class DirectHostPushWatcher(
     /** Cached Pulse home chat ID (hydrated from [readPulseHomeChatId]); guarded by [stateLock]. */
     private var pulseHomeChatId: String? = null
 
-    /** Baseline seeding state for feeds without a server-side cursor; guarded by [stateLock]. */
-    private var feedReportsSeeded: Boolean = false
     private val knownActiveWorkstreams = mutableMapOf<String, MutableSet<String>>()
     private val workstreamsSeededProfiles = mutableSetOf<String>()
 
@@ -313,6 +330,14 @@ class DirectHostPushWatcher(
         val nextFullAt = if (fullWaitMs > Long.MAX_VALUE - startElapsed) Long.MAX_VALUE else startElapsed + fullWaitMs
         val generation = replyCursorGeneration
         val refreshing = mutableMapOf<String, Job>()
+        val feeds = feedsPollIntervalMs?.let { interval ->
+            launch {
+                while (true) {
+                    delay(safeIntervalMs(interval))
+                    if (consecutiveFailures == 0) runGuarded(Unit) { pollFeedsOnly(generation) }
+                }
+            }
+        }
         while (currentCoroutineContext().isActive && generation == replyCursorGeneration) {
             val remainingMs = (nextFullAt - elapsedClock()).coerceIn(0L, fullWaitMs)
             if (remainingMs <= 0L) break
@@ -345,6 +370,7 @@ class DirectHostPushWatcher(
         }
         // Blocking HTTP can outlive cancellation. The loop owns these jobs so the sweep needn't join them.
         refreshing.values.forEach { it.cancel() }
+        feeds?.cancel()
     }
 
     /** Stops the periodic polling loop. */
@@ -432,7 +458,6 @@ class DirectHostPushWatcher(
             ringProfileFetchedMs = 0L
             callsStatusCache.clear()
             pulseHomeChatId = null
-            feedReportsSeeded = false
             knownActiveWorkstreams.clear()
             workstreamsSeededProfiles.clear()
             unsupportedUntilMs.clear()
@@ -553,11 +578,16 @@ class DirectHostPushWatcher(
                 runPerProfile(WORKSTREAMS_PATH) { profile -> pollWorkstreams(profile) }
             }
 
-            // 6. Root-scoped rooms, feeds, and link asks.
+            // 6. Root-scoped rooms and link asks.
             runEndpoint(ROOM_INVITES_PATH) { pollSimpleFeed(ROOM_INVITES_PATH, ::parseRoomInviteAlerts) }
             runEndpoint(ROOM_APPROVALS_PATH) { pollSimpleFeed(ROOM_APPROVALS_PATH, ::parseRoomApprovalAlerts) }
-            runEndpoint(FEED_REPORTS_PATH) { pollFeedReports() }
             runEndpoint(LINK_ASKS_PATH) { pollSimpleFeed(LINK_ASKS_PATH, ::parseLinkAskAlerts) }
+
+            // 7. Inbox feeds last: every profile keeps its own, and nothing else should wait on them.
+            if (feedsAllowed() && replyCursorGeneration == startGeneration) {
+                runPerProfile(FEED_REPORTS_PATH) { profile -> pollFeedReports(profile, nowMs) }
+                if (profileOverride == null) sweptProfiles = profiles
+            }
 
             if (replyCursorGeneration == startGeneration) {
                 consecutiveFailures = when {
@@ -605,6 +635,16 @@ class DirectHostPushWatcher(
         val nowMs = clock()
         enabledCalls(nowMs).filter { it.fresh(nowMs) }.sumOf { (profile) ->
             (runSupported(RINGS_PATH, nowMs, profile) { pollRings(profile) } as? PollOutcome.Ok)?.dispatched ?: 0
+        }
+    }
+
+    /** The feeds of every profile that has had a report; one without any waits for the full sweep. */
+    private suspend fun pollFeedsOnly(generation: Long) {
+        for (profile in sweptProfiles) {
+            if (generation != replyCursorGeneration || !isSignedIn() || !feedsAllowed()) return
+            if ((loadCursor(feedCursorKey(profile)) ?: 0.0) <= 0.0) continue
+            val nowMs = clock()
+            runSupported(FEED_REPORTS_PATH, nowMs, profile) { pollFeedReports(profile, nowMs) }
         }
     }
 
@@ -1061,35 +1101,54 @@ class DirectHostPushWatcher(
         return PollOutcome.Ok(dispatchGuarded(parse(response), startGeneration))
     }
 
-    internal suspend fun pollFeedReports(): PollOutcome {
+    /**
+     * New Inbox feed reports in [profile]. Most sweeps cost one row: the feeds' settings, which
+     * decide what notifies, are read only when something new was filed. If they can't be, nothing
+     * notifies yet and the next sweep asks again. The first look only notes where the reports end.
+     */
+    internal suspend fun pollFeedReports(profile: String, nowMs: Long): PollOutcome = feedsMutex.withLock {
+        readFeedReports(profile, nowMs)
+    }
+
+    private suspend fun readFeedReports(profile: String, nowMs: Long): PollOutcome {
         val startGeneration = replyCursorGeneration
-        val response = when (
-            val res = requestEndpoint(
-                FEED_REPORTS_PATH,
-                query = listOf("unread" to "true", "unmuted" to "true", "limit" to "20"),
-            )
-        ) {
-            is RequestResult.Ok -> res.body
+        val origin = dashboardIdProvider()
+        val cursorKey = feedCursorKey(profile)
+        val cursor = loadCursor(cursorKey)
+
+        val newest = when (val res = requestEndpoint(FEED_REPORTS_PATH, profile, listOf("limit" to "1"))) {
+            // An answer without the list says nothing about where the reports end.
+            is RequestResult.Ok -> if (res.body["reports"] !is JsonArray) return PollOutcome.Ok(0)
+            else feedReports(res.body).firstOrNull()?.at ?: 0.0
             RequestResult.Unsupported -> return PollOutcome.Unsupported
             RequestResult.TransientError -> return PollOutcome.TransientError
         }
-        if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(0)
+        if (cursor == null) saveCursor(cursorKey, newest, startGeneration)
+        if (cursor == null || newest <= cursor) return PollOutcome.Ok(0)
 
-        val alerts = parseFeedReportAlerts(response)
-        val shouldSeed = synchronized(stateLock) {
-            if (!feedReportsSeeded) {
-                feedReportsSeeded = true
-                true
-            } else {
-                false
-            }
+        val unread = listOf("limit" to "$FEED_REPORTS_LIMIT", "unread" to "true", "unmuted" to "true")
+        val page = requestEndpoint(FEED_REPORTS_PATH, profile, unread) as? RequestResult.Ok
+        val feeds = requestEndpoint(FeedsApi.PATH, profile) as? RequestResult.Ok
+        if (page == null || feeds == null) return PollOutcome.TransientError
+        var reports = feedReports(page.body)
+        // The cursor stops at what this page covered: the critical one below may see past reports it didn't.
+        val covered = maxOf(newest, reports.maxOfOrNull { it.at } ?: newest)
+        // More came than one page holds: a critical one must not be lost behind them.
+        if (reports.size >= FEED_REPORTS_LIMIT && reports.last().at > cursor) {
+            val critical = requestEndpoint(FEED_REPORTS_PATH, profile, unread + ("severity" to FeedSeverity.CRITICAL.wire)) as? RequestResult.Ok
+                ?: return PollOutcome.TransientError
+            reports = (reports + feedReports(critical.body)).distinctBy { it.id }
         }
-        if (shouldSeed) {
-            alerts.forEach { claimScoped(it.id) }
-            return PollOutcome.Ok(0)
-        }
+        if (origin != dashboardIdProvider()) return PollOutcome.Ok(0)
+        onNewFeedReports()
 
-        return PollOutcome.Ok(dispatchGuarded(alerts, startGeneration))
+        val profileName = readProfileName(profile)
+        val alerts = feedReportAlerts(reports, feedRows(feeds.body, "feeds").mapNotNull(Feed::parse), cursor, nowMs)
+            .map { it.copy(profile = profile, profileName = profileName, dashboardId = origin) }
+        val dispatched = dispatchGuarded(alerts, startGeneration)
+        // One that failed to post stays ahead of the cursor for the next sweep.
+        if (alerts.all { hasSeenScoped(it.id) }) saveCursor(cursorKey, covered, startGeneration)
+        return PollOutcome.Ok(dispatched)
     }
 
     internal suspend fun pollWorkstreams(profile: String): PollOutcome {
@@ -1184,6 +1243,8 @@ class DirectHostPushWatcher(
         }
         return count
     }
+
+    private fun feedCursorKey(profile: String): String = "feeds:${cursorKeyFor(profile)}"
 
     private fun cursorKeyFor(profile: String): String {
         val scope = replyCursorScope().trim()
@@ -1298,13 +1359,19 @@ class DirectHostPushWatcher(
         const val MUTED_CHATS_PATH = "/api/plugins/conduit_push/notifications/muted-chats"
         const val ROOM_INVITES_PATH = "/api/plugins/conduit_push/rooms/invites"
         const val ROOM_APPROVALS_PATH = "/api/plugins/conduit_push/rooms/approvals"
-        const val FEED_REPORTS_PATH = "/api/plugins/conduit_push/feeds/reports"
+        const val FEED_REPORTS_PATH = "${FeedsApi.PATH}/reports"
+
+        /** New reports looked at in one sweep; older ones wait unread in the Inbox. */
+        private const val FEED_REPORTS_LIMIT = 20
+        private const val FEED_REPORT_MAX_AGE_SECONDS = 24 * 60 * 60
         const val LINK_ASKS_PATH = "/api/plugins/conduit_push/links/asks"
         const val WORKSTREAMS_PATH = "/api/plugins/conduit_push/workstreams"
         const val DEFAULT_PROFILE = "default"
         const val DEFAULT_POLL_INTERVAL_MS = 20_000L
         /** Off screen with the chat socket up: the socket carries waits, the sweep is a backstop (issue #208). */
         const val BACKGROUND_CONNECTED_POLL_INTERVAL_MS = 5L * 60L * 1000L
+        /** Inbox feeds alone, between those sweeps. */
+        const val FEEDS_POLL_INTERVAL_MS = 60_000L
         /** Fast rings-only cadence when off screen on Battery Saver or metered network (< 45 s unanswered timeout). */
         const val BACKGROUND_RINGS_STRETCHED_INTERVAL_MS = 30_000L
         /** How long one [ringProfiles] roster read serves sweeps before the next read. */
@@ -1337,6 +1404,9 @@ class DirectHostPushWatcher(
         private val CALL_ID_PATTERN = Regex("^[A-Za-z0-9_-]{8,64}$")
 
         fun callRingClaimKey(callId: String): String = "callring:$callId"
+
+        /** What Direct Connection and the relay both remember a notified feed report by. */
+        fun feedReportClaimKey(reportId: String): String = "feedpush:$reportId"
 
         fun parseRingRows(response: JsonObject): RingFeedPage {
             val nowSeconds = (response["now"] as? JsonPrimitive)?.doubleOrNull
@@ -1696,43 +1766,41 @@ class DirectHostPushWatcher(
             return alerts
         }
 
-        /** Parses unread Inbox feed reports from `GET /api/plugins/conduit_push/feeds/reports`. */
-        fun parseFeedReportAlerts(response: JsonObject): List<DirectAlert> {
-            val reports = response["reports"] as? JsonArray ?: return emptyList()
-            val alerts = mutableListOf<DirectAlert>()
-            reports.forEach { element ->
-                val row = element as? JsonObject ?: return@forEach
-                if (!row.isNullOrAbsent("read_at")) return@forEach
-                val reportId = row.scalarText("id") ?: return@forEach
-                val feedId = row.str("feed_id") ?: row.str("feed") ?: "feed"
-                val feedName = row.str("feed_name") ?: row.str("name")
-                val title = row.str("title") ?: feedName ?: tr("Feed report")
-                val body = row.str("summary") ?: row.str("body") ?: title
-                val severity = row.str("severity")?.lowercase() ?: "info"
-                val level = when (severity) {
-                    "critical" -> "time-sensitive"
-                    "warning" -> "active"
-                    else -> "passive"
-                }
-                val feedObj = buildJsonObject {
-                    put("id", feedId)
-                    put("report", reportId)
-                    feedName?.let { put("name", it) }
-                    put("severity", severity)
-                }
-                alerts += DirectAlert(
-                    id = "feedreport:$feedId:$reportId",
-                    type = "feed.report",
-                    profile = row.str("profile"),
-                    sessionId = null,
-                    title = feedName ?: title,
-                    body = if (feedName != null) title else body,
-                    collapseId = "direct-feed-$feedId-$reportId",
-                    level = level,
-                    feed = feedObj,
-                )
-            }
-            return alerts
+        private fun feedRows(response: JsonObject, key: String): List<JsonObject> =
+            (response[key] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+
+        private fun feedReports(response: JsonObject): List<FeedReport> =
+            feedRows(response, "reports").mapNotNull(FeedReport::parse)
+
+        /**
+         * What reports filed after [sinceSeconds] notify, oldest first, as each feed's settings say
+         * ([Feed.pushLevel]). A read or day-old one is left to the Inbox.
+         */
+        internal fun feedReportAlerts(
+            reports: List<FeedReport>,
+            feeds: List<Feed>,
+            sinceSeconds: Double,
+            nowMs: Long,
+        ): List<DirectAlert> = reports.sortedBy { it.at }.mapNotNull { report ->
+            if (report.read || report.at <= sinceSeconds || report.at < nowMs / 1000.0 - FEED_REPORT_MAX_AGE_SECONDS) return@mapNotNull null
+            val feed = feeds.firstOrNull { it.id == report.feedId } ?: return@mapNotNull null
+            DirectAlert(
+                id = "feedreport:${feed.id}:${report.id}",
+                type = "feed.report",
+                profile = null,
+                sessionId = null,
+                title = feed.name,
+                body = report.title,
+                collapseId = "direct-feed-${feed.id}-${report.id}",
+                level = feed.pushLevel(report.severity) ?: return@mapNotNull null,
+                sentAtSeconds = report.at,
+                feed = buildJsonObject {
+                    put("id", feed.id)
+                    put("report", report.id)
+                    put("name", feed.name)
+                    put("severity", report.severity.wire)
+                },
+            )
         }
 
         /** Parses held Linked Room asks from `GET /api/plugins/conduit_push/links/asks`. */

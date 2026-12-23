@@ -32,6 +32,7 @@ import app.conduit.android.launch.ShareIntentReader
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.push.FeedReportTap
 import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.PushNotifier
 import app.conduit.android.push.PushTap
@@ -303,6 +304,11 @@ class MainActivity : FragmentActivity() {
                     },
                     command = intent.getStringExtra(PushNotifier.EXTRA_COMMAND),
                     description = intent.getStringExtra(PushNotifier.EXTRA_DESCRIPTION),
+                    feedReport = FeedReportTap.of(
+                        intent.getStringExtra(PushNotifier.EXTRA_FEED_ID),
+                        intent.getStringExtra(PushNotifier.EXTRA_REPORT_ID),
+                        intent.getStringExtra(PushNotifier.EXTRA_TAP_DASHBOARD_ID),
+                    ),
                 ),
             )
             intent.clearPushTapExtras()

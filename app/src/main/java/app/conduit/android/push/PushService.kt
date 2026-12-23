@@ -1031,10 +1031,11 @@ class PushService(
      * naming another dashboard is not this phone's to answer from its
      * notification (iOS fails closed the same way).
      */
-    fun signedInDashboardId(): String? {
-        val base = baseUrl()?.takeIf { it.isNotBlank() } ?: return null
-        return store.dashboardId(normalizedDashboard(base)) { UUID.randomUUID().toString() }
-    }
+    fun signedInDashboardId(): String? = baseUrl()?.takeIf { it.isNotBlank() }?.let(::dashboardIdOf)
+
+    /** The id this phone's notifications know the dashboard at [baseUrl] by. */
+    fun dashboardIdOf(baseUrl: String): String =
+        store.dashboardId(normalizedDashboard(baseUrl)) { UUID.randomUUID().toString() }
 
     private suspend fun register(relayUrl: String, token: String, preferences: NotificationPreferences) {
         val created = relay.register(relayUrl, token, preferences)

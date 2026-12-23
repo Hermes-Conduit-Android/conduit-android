@@ -743,6 +743,72 @@ Hermes Desktop and Web:
   run a backstop poll (60 s normally, 300 s when `gateway.ready` advertises
   `change_events: true`).
 
+### Inbox feeds
+
+A feed is a stream your own scripts and services post reports to. When the
+notifier plugin serves feeds (capability `feeds`) and at least one exists, the
+Inbox becomes a mailbox; without feeds, or on an older plugin, it stays the
+scheduled jobs' list.
+
+- **Mailbox:** **All unread** counts every feed but the muted ones.
+  **Scheduled jobs** keeps its own count. Below are pinned feeds, your groups,
+  the rest, then muted feeds, unread first. Feeds of every profile on the
+  signed-in dashboard are listed, and another profile's feeds say whose they
+  are. Past eight feeds a search field finds one by name, group or profile. A
+  profile that can't be read is named with **Try Again** while the others stay,
+  even when no feed has been read yet.
+- **Telling feeds apart:** In the mailbox and in **All unread** each feed has an
+  icon and a colour (eight, so more feeds than that share some). The icon is
+  suggested by the feed's name, then its folder (in English: Transactions gets a
+  card, Backups a cloud), and is the name's first letter when nothing fits.
+  **Icon** in the feed's settings changes it, on this phone only. Red is kept
+  for critical: a feed with an unread critical report has a red count and an
+  icon beside its latest report.
+- **Reports:** Newest first, one card per day, 50 at a time. A row has the
+  title, the body's first line without its Markdown marks, and the time; unread
+  ones are bold with a dot, and only a warning or critical report has a severity
+  icon. **All** and **Unread** filter the list. **Severity** (Info, Warning,
+  Critical) is in the menu, and a chip shows it and takes it off while it's on.
+  Search looks through the title and text of every report the host keeps, in one
+  feed or in all unmuted ones. Opening a feed marks nothing; opening a report
+  marks it read once it shows. Long-press turns one read or unread. **Mark All
+  as Read** covers up to the newest report shown, so one that lands meanwhile
+  stays unread, and it isn't offered while a severity or search hides reports it
+  would mark.
+- **A report:** Markdown from outside Conduit. Pictures are links, only web
+  links open, and only on a tap. A body too heavy to lay out, or with a table cell too
+  long to draw whole, shows as text.
+  **Ask Hermes** starts a new chat on the report's own profile (while its
+  dashboard is still the signed-in one) with the report
+  in the composer (up to 4,000 characters); nothing is sent until you send it.
+- **Notifications:** These need Direct Connection for now: the relay doesn't
+  carry feed reports yet. Each feed's own setting decides, as the notifier's pushes
+  do: **Off** and muted feeds never notify, **Badge only** (the default) only
+  for a critical report, **Notify** for every report, **Time-sensitive** on the
+  Approvals channel. A tap opens the report itself on the dashboard and profile
+  that sent it, switching saved dashboards when needed and waiting for a call to
+  end, and a Direct Connection notification has the time the report was filed.
+  Direct Connection looks for new reports about every 20 seconds, or every
+  minute in the background while the chat connection stays open (2 minutes on
+  metered data, 3 on battery saver); a profile's first ever report can take 5.
+  With Instant background delivery off, Android's own background checks find
+  them, about every 15 minutes. While Conduit is on screen a new report only
+  shows in the Inbox. A check takes each profile's newest 20 unread reports, and
+  its newest 20 critical ones when more came, up to a day old; the rest wait in
+  the Inbox. A report that a relay push already announced isn't announced again.
+- **Managing feeds:** **New Feed** takes a name, how it notifies and, with
+  several profiles, which one keeps it. A feed's **Settings** (long-press it, or
+  its page's menu) change its name, folder, pin, mute, notifications and how
+  many days its reports stay (1 to 365; fewer deletes older ones at once), give
+  its senders' address, token and (while the listener is listening) a test
+  command to copy, make a new token
+  (replacing the old one now or in a day) and delete it with its reports. The
+  token is read only to be copied and never shown or kept.
+- **The listener:** One on the Hermes host takes every feed's reports; the first
+  feed turns it on. Its owner can turn it off, choose who reaches it and, unlike
+  on iOS, change its port (1024 to 65535) when another program has it. Each
+  change says what it does to the whole host and asks first.
+
 ### Groups and rooms
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded

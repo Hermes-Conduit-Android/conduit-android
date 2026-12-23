@@ -30,6 +30,13 @@ fun directPollIntervalMs(
     return (base * stretch).coerceAtMost(DirectHostPushWatcher.BACKGROUND_CONNECTED_POLL_INTERVAL_MS)
 }
 
+/**
+ * Off-screen Inbox feeds pace, between the 5 min sweeps: no socket event says a feed has a new report.
+ * Stretched as the sweep is, 60 s to 120 s when metered and 180 s on battery saver.
+ */
+fun directFeedsPollIntervalMs(powerSave: Boolean, metered: Boolean): Long =
+    DirectHostPushWatcher.FEEDS_POLL_INTERVAL_MS * (if (powerSave) 3L else if (metered) 2L else 1L)
+
 /** Off-screen rings-only pace: 20 s normally, 30 s on battery saver or metered (< 45 s unanswered timeout). */
 fun directRingsPollIntervalMs(powerSave: Boolean, metered: Boolean): Long =
     if (powerSave || metered) DirectHostPushWatcher.BACKGROUND_RINGS_STRETCHED_INTERVAL_MS

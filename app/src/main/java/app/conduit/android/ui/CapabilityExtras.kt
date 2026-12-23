@@ -998,7 +998,7 @@ internal fun CapabilityLoadingRow(modifier: Modifier = Modifier) {
 // ---------------------------------------------------------------- small inputs
 
 @Composable
-private fun ExtraSearchBar(query: String, hint: String, onQuery: (String) -> Unit) {
+internal fun ExtraSearchBar(query: String, hint: String, onQuery: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

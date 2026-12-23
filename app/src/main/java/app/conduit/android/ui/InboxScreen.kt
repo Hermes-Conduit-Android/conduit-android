@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MarkEmailRead
@@ -121,6 +122,8 @@ fun InboxScreen(
     onOpenChat: (storedId: String, profile: String?) -> Unit,
     onBack: (() -> Unit)? = null,
     showBackButton: Boolean = true,
+    /** Makes the first Inbox feed; null when this Hermes takes none. */
+    onNewFeed: (() -> Unit)? = null,
 ) {
     val inboxState by store.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -169,6 +172,7 @@ fun InboxScreen(
                     onBack = if (showBackButton) onBack else null,
                     actions = {
                         ConduitControlCapsule {
+                            onNewFeed?.let { ConduitCapsuleIconButton(Icons.Rounded.Add, tr("New Feed"), it) }
                             if (refreshing) {
                                 Box(Modifier.size(44.dp), Alignment.Center) {
                                     CircularProgressIndicator(Modifier.size(16.dp), ConduitColors.Accent, strokeWidth = 2.dp)
@@ -277,7 +281,7 @@ private fun RefreshErrorBanner(error: String?) {
 }
 
 @Composable
-private fun InboxCenteredMessage(
+internal fun InboxCenteredMessage(
     icon: ImageVector,
     message: String,
     actionLabel: String? = null,
@@ -424,7 +428,7 @@ private fun InboxItemRow(
  * while each stays a list item of its own.
  */
 @Composable
-private fun Modifier.cardSlice(first: Boolean, last: Boolean): Modifier {
+internal fun Modifier.cardSlice(first: Boolean, last: Boolean): Modifier {
     val fill = ConduitColors.CardFill
     val stroke = ConduitColors.CardStroke
     val round = ConduitRadius.SettingsCard
@@ -537,4 +541,4 @@ internal fun formatInboxRelativeTime(
     }
 }
 
-private const val NOTICE_DURATION_MS = 3_500L
+internal const val NOTICE_DURATION_MS = 3_500L
