@@ -70,6 +70,7 @@ class ImagePasteFieldTest {
     private var text by mutableStateOf("Look at ")
     private val attachments = mutableStateListOf<Attachment>()
     private val problems = mutableListOf<String>()
+    private var errorLine: String? = null
     private lateinit var view: View
     private var menu: List<TextContextMenuItem> = emptyList()
 
@@ -89,8 +90,9 @@ class ImagePasteFieldTest {
                     onStop = {},
                     onSubmitMode = {},
                     onRemoveReply = {},
-                    onAttachmentAdded = { attachments += it },
-                    onAttachmentFailed = { problems += it },
+                    // The view model clears its error when a file joins.
+                    onAttachmentAdded = { attachments += it; errorLine = null },
+                    onAttachmentFailed = { problems += it; errorLine = it },
                 )
             }
         }
@@ -198,9 +200,13 @@ class ImagePasteFieldTest {
             val editorInfo = EditorInfo()
             val connection = view.onCreateInputConnection(editorInfo)!!
             assertEquals(listOf("image/*"), editorInfo.contentMimeTypes?.toList())
-            fun send(type: String) =
-                connection.commitContent(InputContentInfo(picture, ClipDescription("", arrayOf(type))), 0, null)
+            fun send(type: String, uri: Uri = picture) =
+                connection.commitContent(InputContentInfo(uri, ClipDescription("", arrayOf(type))), 0, null)
             assertFalse("only pictures are taken", send("audio/mpeg"))
+            for (user in listOf("", "0@")) {
+                val own = Uri.parse("content://$user${app.packageName}.fileprovider/diagnostics/log.txt")
+                assertFalse("Conduit's own files are not: $own", send("image/png", own))
+            }
             assertTrue(send("image/png"))
             // The connection still types.
             connection.commitText("this", 1)
@@ -224,5 +230,18 @@ class ImagePasteFieldTest {
         composeRule.waitUntil(5_000) { problems.isNotEmpty() }
         assertTrue(problems.single(), "larger than the 16 MB attachment limit" in problems.single())
         assertTrue(attachments.isEmpty())
+    }
+
+    @Test fun `a refused picture is still named when another one joins`() {
+        val large = Uri.parse("content://test.provider/large")
+        shadowOf(app.contentResolver)
+            .registerInputStream(large, ByteArrayInputStream(ByteArray(AttachmentSizeLimit.byteLimit().toInt() + 1)))
+        shadowOf(app.contentResolver).registerInputStream(picture, ByteArrayInputStream(png))
+        copy(ClipData("pictures", arrayOf("image/png"), ClipData.Item(large)).apply { addItem(ClipData.Item(picture)) })
+        pressCtrlV()
+        composeRule.waitUntil(5_000) { attachments.isNotEmpty() && problems.isNotEmpty() }
+        composeRule.waitForIdle()
+        assertEquals(1, attachments.size)
+        assertEquals(problems.single(), errorLine)
     }
 }

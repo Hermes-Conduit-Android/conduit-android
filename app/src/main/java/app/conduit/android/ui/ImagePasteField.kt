@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.view.inputmethod.InputConnectionWrapper
@@ -49,6 +50,13 @@ private fun KeyEvent.isPaste(): Boolean = type == KeyEventType.KeyDown && when (
     Key.Insert -> isShiftPressed
     else -> false
 }
+
+/**
+ * A keyboard may name a file it can't read itself, and Conduit would then read it with its own
+ * rights, so its own files are refused. ("0@" before the name is a user id Android skips.)
+ */
+private fun Context.takesFromKeyboard(uri: Uri): Boolean = uri.scheme == ContentResolver.SCHEME_CONTENT &&
+    uri.authority?.substringAfterLast('@') != "$packageName.fileprovider"
 
 /**
  * Lets a text field take pictures: Paste in its menu, the paste keys, and the ones a keyboard app
@@ -111,6 +119,7 @@ internal fun ImagePasteField(
                 object : InputConnectionWrapper(connection, false) {
                     override fun commitContent(image: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
                         val readable = image.description.hasMimeType(IMAGE_TYPES) &&
+                            context.takesFromKeyboard(image.contentUri) &&
                             runCatching { image.requestPermission() }.isSuccess
                         if (readable) takeImages(listOf(image.contentUri), image::releasePermission)
                         return readable

@@ -48,7 +48,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Chat composer**
 
-- **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`), but a link goes into the field as text.
+- **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
 
 **Connectors (Skills & tools)**
 

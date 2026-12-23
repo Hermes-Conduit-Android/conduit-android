@@ -661,7 +661,8 @@ field's menu, with Ctrl+V on a hardware keyboard, or from the keyboard's own
 clipboard, screenshot and GIF suggestions. It is staged like a photo from the
 library, so the attachment size limit in **Settings > Chat** applies. When
 words were copied along with the picture, only the picture goes in, as on
-iOS. A copied link to a picture stays a link.
+iOS. A copied link to a picture stays a link, and the full-screen editor takes
+text only, as on iOS.
 
 ### Composer: mentions and slash commands
 

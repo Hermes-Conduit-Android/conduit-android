@@ -746,7 +746,7 @@ private class AttachmentPickers(
     val pickPhotos: () -> Unit,
     val takePhoto: () -> Unit,
     val pickDocument: () -> Unit,
-    /** Stages files already in hand (a paste), then calls back once they are read. */
+    /** Stages files already in hand (a paste), then calls back, also when the screen closes first. */
     val stage: (List<Uri>, () -> Unit) -> Unit,
 )
 
@@ -780,10 +780,11 @@ private fun rememberAttachmentPickers(
     fun stage(uris: List<Uri>, onRead: () -> Unit = {}) {
         scope.launch {
             val results = withContext(Dispatchers.IO) {
-                uris.map { uri -> AttachmentStaging.stage(context, uri, attachmentLimit) }.also { onRead() }
+                uris.map { uri -> AttachmentStaging.stage(context, uri, attachmentLimit) }
             }
-            results.forEach(::report)
-        }
+            // Failures last, because a file that joins the draft clears the error line.
+            results.sortedBy { it !is StageResult.Staged }.forEach(::report)
+        }.invokeOnCompletion { onRead() }
     }
 
     val photoPicker = rememberLauncherForActivityResult(
