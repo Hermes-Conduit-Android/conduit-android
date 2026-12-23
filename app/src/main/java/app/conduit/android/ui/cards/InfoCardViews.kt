@@ -1057,7 +1057,8 @@ private const val StepDoneShownMs = 10 * 60 * 1_000L
 
 /**
  * Which steps the user ticked off and the timers they started, kept while
- * the app runs, keyed as iOS keys them (`RichStepsMemory.key`).
+ * the app runs, keyed as iOS keys them (`RichStepsMemory.key`). A chat's
+ * checklists are also kept on the host ([ChecklistSync]).
  */
 internal object CardTicks {
     val steps = mutableStateMapOf<String, Set<Int>>()
@@ -1069,10 +1070,16 @@ internal object CardTicks {
         steps[key] = if (number in done) done - number else done + number
     }
 
-    fun toggleChecklist(key: String, text: String) {
-        val folded = text.lowercase()
-        val done = checklists[key] ?: emptySet()
-        checklists[key] = if (folded in done) done - folded else done + folded
+    /** Answers whether the item is ticked now. */
+    fun toggleChecklist(key: String, text: String): Boolean {
+        val ticked = text.lowercase() !in checklists[key].orEmpty()
+        setChecklist(key, text, ticked)
+        return ticked
+    }
+
+    fun setChecklist(key: String, text: String, ticked: Boolean) {
+        val done = checklists[key].orEmpty()
+        checklists[key] = if (ticked) done + text.lowercase() else done - text.lowercase()
     }
 }
 

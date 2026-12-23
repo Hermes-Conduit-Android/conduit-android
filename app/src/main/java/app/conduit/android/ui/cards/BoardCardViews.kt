@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -301,7 +302,9 @@ private fun TimelineStop(stop: CardTimelineStop, last: Boolean, onOpen: (String)
 
 @Composable
 fun ChecklistCardView(card: ChecklistCard) {
-    val key = ChecklistKey.of(card)
+    val sync = LocalCardActions.current?.checklists
+    val key = sync?.key(card) ?: ChecklistKey.of(card)
+    LaunchedEffect(sync, key) { sync?.read() }
     val ticked = CardTicks.checklists[key] ?: emptySet()
     val done = card.checklist.count { ticked.contains(it.text.lowercase()) }
     CardFrame(title = card.title, source = card.source) {
@@ -327,7 +330,9 @@ fun ChecklistCardView(card: ChecklistCard) {
                         ChecklistRow(
                             item = item,
                             done = checked,
-                            onToggle = { CardTicks.toggleChecklist(key, item.text) },
+                            onToggle = {
+                                if (sync != null) sync.toggle(card, item.text) else CardTicks.toggleChecklist(key, item.text)
+                            },
                         )
                     }
                 }

@@ -2485,6 +2485,18 @@ class Connection(
         body,
     )
 
+    /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
+    fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest {
+        val http = restClient()
+        val conduitProfile = usesConduitProfileParam
+        return app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
+            http.json(
+                method, path, BotWorkApi.profileQuery(profile, conduitProfile) + query, body,
+                callTimeoutMs = PagesApi.STORE_TIMEOUT_MS,
+            )
+        }
+    }
+
     /** Pins a plugin request handle to the active dashboard client; aborts if sign-in or profile changes. */
     fun pinnedPluginClient(
         expectedBaseUrl: String,
@@ -3108,6 +3120,19 @@ class Connection(
 
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
+
+    /** The pages Hermes published for [profile], over the current dashboard. */
+    fun pagesApi(profile: String): PagesApi {
+        val http = restClient()
+        fun dashboard() = (credentials ?: store.load())?.baseUrl
+        val own = dashboard()
+        var conduitProfile = usesConduitProfileParam
+        return PagesApi(http) {
+            // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
+            if (dashboard() == own) conduitProfile = usesConduitProfileParam
+            BotWorkApi.profileQuery(profile, conduitProfile)
+        }
+    }
 
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }

@@ -195,6 +195,7 @@
     <string name="l_0f0973483d91" formatted="false">"靜音"</string>
     <string name="l_0f12d53a010b" formatted="false">"無法載入技能、工具或 MCP 伺服器。"</string>
     <string name="l_0f14985f9579" formatted="false">"%s 可能影響 %s"</string>
+    <string name="l_0f2716302863" formatted="false">"即時頁面需要 Hermes 主機上更新的 Conduit 外掛。"</string>
     <string name="l_0f2bd6372af1" formatted="false">"自 %1$s 起 · %2$s"</string>
     <string name="l_0f3799e4f23d" formatted="false">"已暫停：請重新登入此儀表板。打開 Conduit 後，分享會補上未傳送的資料。"</string>
     <string name="l_0f509c8bc4f6" formatted="false">"Hermes 需要你同意才能繼續：%s。說「是」允許這一次，或說「不」。"</string>
@@ -575,6 +576,7 @@
     <string name="l_2eba6a03b89a" formatted="false">"取消釘選"</string>
     <string name="l_2ecb584e4dda" formatted="false">"瀏覽器登入已取消。"</string>
     <string name="l_2ee5e844882e" formatted="false">"這個 Hermes 沒有輔助模型欄位。"</string>
+    <string name="l_2f077421dd1f" formatted="false">"即時頁面"</string>
     <string name="l_2f282dabaa38" formatted="false">"每位成員都應記住的事項"</string>
     <string name="l_2f2e89d6027c" formatted="false">"更新 Hermes 以瀏覽並安裝技能中心的技能。"</string>
     <string name="l_2f3b5c55bc27" formatted="false">"瀏覽"</string>
@@ -828,6 +830,7 @@
     <string name="l_44f58d2ff508" formatted="false">"正在等待未計量 Wi-Fi 以自動下載。"</string>
     <string name="l_45047f7f45b3_other" formatted="false">"確認已選取的 %s 項"</string>
     <string name="l_451345ca3f3d" formatted="false">"在晨間簡報中"</string>
+    <string name="l_451c056fc564" formatted="false">"尚無即時頁面"</string>
     <string name="l_45303cb23430" formatted="false">"你之前說過它沒用"</string>
     <string name="l_4591f52ed735" formatted="false">"儀表板正在執行舊版 Pulse。請重新啟動它以使用更新。"</string>
     <string name="l_4599dfc81b78" formatted="false">"主機金鑰格式錯誤"</string>
@@ -965,6 +968,7 @@
     <string name="l_4fa8cc860c52" formatted="false">"工具"</string>
     <string name="l_4fb49ebf7155" formatted="false">"壓縮門檻"</string>
     <string name="l_4fba03bced84" formatted="false">"這個主控台位於 Cloudflare Access 後方。請在這裡透過其登入頁面登入，Conduit 會把這次登入保留在這台裝置上。"</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"目前"</string>
     <string name="l_4ffc67b62aae" formatted="false">"工作日"</string>
     <string name="l_50050d5b621c" formatted="false">"極致"</string>
     <string name="l_5005f7557ce2" formatted="false">"每分鐘"</string>
@@ -996,6 +1000,7 @@
     <string name="l_5172fccb87d6" formatted="false">"通話音訊與螢幕"</string>
     <string name="l_517b1bf98e0f" formatted="false">"由負責人選擇誰回答"</string>
     <string name="l_519c230e01f9" formatted="false">"Hermes 單次請求從檔案讀取的最大字元數。"</string>
+    <string name="l_519cef6ab773" formatted="false">"版本 %s"</string>
     <string name="l_51dd91dc98a9" formatted="false">"重新開始"</string>
     <string name="l_51e9111b8711" formatted="false">"已停止"</string>
     <string name="l_51ed65113221" formatted="false">"未變更"</string>
@@ -1063,6 +1068,7 @@
     <string name="l_579d7e74c922" formatted="false">"正在移除…"</string>
     <string name="l_57e71f5c897d" formatted="false">"需要你在它的螢幕上處理"</string>
     <string name="l_57ecf109854c" formatted="false">"第 %1$s 步，共 %2$s 步 · %3$s"</string>
+    <string name="l_57fcd558d90f" formatted="false">"即時頁面"</string>
     <string name="l_58043510b213" formatted="false">"轉向"</string>
     <string name="l_58089a8f7e50" formatted="false">"無法打開此檔案"</string>
     <string name="l_580f6ab716ab" formatted="false">"測試連線"</string>
@@ -1269,6 +1275,7 @@
     <string name="l_6ba232214285" formatted="false">"無法載入排程工作：%s"</string>
     <string name="l_6ba6fd6b938b" formatted="false">"無法載入連接器：%s"</string>
     <string name="l_6bcc9abd8d54" formatted="false">"排程工作"</string>
+    <string name="l_6bce7f9f43b3" formatted="false">"Hermes 未接受模型切換。"</string>
     <string name="l_6bf03a6f432c" formatted="false">"要讓 Hermes 在有等不及的消息時主動來電，請開啟「由 Hermes 決定何時來電」。"</string>
     <string name="l_6c03cbdc1101" formatted="false">"下次執行"</string>
     <string name="l_6c0bc0496119" formatted="false">"無法使用對話"</string>
@@ -1460,6 +1467,7 @@
     <string name="l_7b2c7f146aba" formatted="false">"核准"</string>
     <string name="l_7b36e6ce7aab" formatted="false">"%s 會在機器人聊天中完成一項任務的最多 %s 個步驟。需要更多步驟的任務會在背景繼續。"</string>
     <string name="l_7b38cd40bd0e" formatted="false">"「%s」已完成。"</string>
+    <string name="l_7b6aa4f83c07" formatted="false">"Hermes 會刪除該頁面、它的所有版本以及它儲存的內容。"</string>
     <string name="l_7b6d8276984e" formatted="false">"Hermes 沒有開始移除。"</string>
     <string name="l_7b70d6b295c4" formatted="false">"音訊"</string>
     <string name="l_7b8d9acb8d90" formatted="false">"要關閉來自捷徑的截止日期嗎？"</string>
@@ -1635,6 +1643,7 @@
     <string name="l_8a92d8aab6e6" formatted="false">"此伺服器上尚無專案：看板維持不限範圍（暫存工作區）。"</string>
     <string name="l_8aa57de6dce6" formatted="false">"變更"</string>
     <string name="l_8ac4c5762384" formatted="false">"需要安裝權限"</string>
+    <string name="l_8ad26ecef693" formatted="false">"頁面已不在主機上"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"現在沒人在用。上次使用：%s，%s。"</string>
     <string name="l_8b02f3de3906" formatted="false">"未連線"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s 會在機器人聊天裡直接回答並做完簡單的事。耗時更久的事在背景進行，完成後會在那裡告訴你。"</string>
@@ -2086,12 +2095,14 @@
     <string name="l_ae2264f82aa8" formatted="false">"機器人已建立，但其圖片或外觀未儲存。請編輯機器人再試一次。"</string>
     <string name="l_ae2f2e9d222d" formatted="false">"清除 Cloudflare Access 權杖"</string>
     <string name="l_ae2f98a099fe" formatted="false">"計畫"</string>
+    <string name="l_ae300a672aa3" formatted="false">"版本 %s，唯讀"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"精選"</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"用於日期、提醒和排程工作。"</string>
     <string name="l_ae440774e98b" formatted="false">"按住說話"</string>
     <string name="l_ae556d83cfdd" formatted="false">"摘要較早的訊息，讓聊天重新騰出空間。聊天及其記憶都會保留。"</string>
     <string name="l_ae85e4ee1e6c" formatted="false">"附加檔案"</string>
     <string name="l_ae8c3939382f" formatted="false">"提醒事項"</string>
+    <string name="l_ae9460a3beba" formatted="false">"這則回覆結束後切換到 %s。"</string>
     <string name="l_ae9dbd293d60" formatted="false">"沒有可用的模型。"</string>
     <string name="l_aeb28cecad29" formatted="false">"儀表板位址"</string>
     <string name="l_aeb2b4e1a55f" formatted="false">"搜尋機器人"</string>
@@ -2166,6 +2177,7 @@
     <string name="l_b52b36b7269f" formatted="false">"返回"</string>
     <string name="l_b568d47f2e24" formatted="false">"輸入"</string>
     <string name="l_b57d40f347db" formatted="false">"雷雨"</string>
+    <string name="l_b587990cb46b" formatted="false">"無法載入即時頁面"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"拒絕"</string>
     <string name="l_b5b1742452ec" formatted="false">"除非你選別的，否則按「%s」繼續"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"已刪除"</string>
@@ -2838,6 +2850,7 @@
     <string name="l_ecb26f46e394" formatted="false">"緊急"</string>
     <string name="l_ecc98f669297" formatted="false">"無法載入工作設定。"</string>
     <string name="l_ed06b9794711" formatted="false">"忽略問題"</string>
+    <string name="l_ed1897b414d0" formatted="false">"刪除此頁面？"</string>
     <string name="l_ed28e0686e12" formatted="false">"中斷連接"</string>
     <string name="l_ed2a02e0c5a8" formatted="false">"Hermes 正在啟動計時器"</string>
     <string name="l_ed2e1b1174db" formatted="false">"自動更新、發布管道與 Wi-Fi 偏好"</string>
@@ -3008,6 +3021,7 @@
     <string name="l_fb9bb960fff9" formatted="false">"新工作區在伺服器端的路徑。"</string>
     <string name="l_fbc0a850a536" formatted="false">"Pulse 提醒我：%1$s\n\n這是在處理 Kanban 任務 %2$s 時提到的。在看板上查看這個任務，如果卡住了，就讓它重新跑起來。"</string>
     <string name="l_fbce89d2cd26" formatted="false">"無法刪除排程工作：%s"</string>
+    <string name="l_fbe30497e29c" formatted="false">"請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。"</string>
     <string name="l_fbe3c91cce47_other" formatted="false">"你有 %s 則通知沒有處理後"</string>
     <string name="l_fc14dc3255b8" formatted="false">"%s 會在機器人聊天中自己完成所有事。已在進行的工作會繼續。"</string>
     <string name="l_fc1526abf2f0" formatted="false">"無法在此 Hermes 伺服器上使用 Gemini Live。"</string>

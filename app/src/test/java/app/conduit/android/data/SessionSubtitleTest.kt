@@ -85,6 +85,17 @@ class SessionSubtitleTest {
     // --- picking the newest shown message out of a transcript ---
 
     @Test
+    fun `a page reads as a page and a board's line is dropped, even cut short`() {
+        val page = """::page{id="test-habits-67839c"}"""
+        val board = """::conduit-board{id="b1"}"""
+        assertEquals("Here: 🗂 Page Done", SessionSubtitle.snippet("Here:\n\n$page\n$board\nDone"))
+        assertEquals("🗂 Page", SessionSubtitle.snippet("""::preview{html="<p>{a}</p>"} $board"""))
+        assertEquals("Here: 🗂 Page", SessionSubtitle.snippet("Here: ${page.dropLast(9)}"))
+        assertNull(SessionSubtitle.snippet(board))
+        assertEquals("the ::page{} line", SessionSubtitle.snippet("the ::page{} line"))
+    }
+
+    @Test
     fun `the newest non-empty user or assistant row is the snippet`() {
         val messages = listOf(
             message("u1", Role.User, "the opening prompt"),
