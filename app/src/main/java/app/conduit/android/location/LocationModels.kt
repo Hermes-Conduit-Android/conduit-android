@@ -14,6 +14,7 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.sin
@@ -328,7 +329,7 @@ data class LocationArea(
         region?.takeIf { it.isNotEmpty() }?.let { out["region"] = JsonPrimitive(field(it)) }
         country?.takeIf { it.isNotEmpty() }?.let { out["country"] = JsonPrimitive(field(it)) }
         // Geocoders differ (some answer "ca"), and the host refuses a whole batch over anything but two capitals.
-        countryCode?.trim()?.uppercase()?.takeIf { COUNTRY_CODE.matches(it) }?.let { out["country_code"] = JsonPrimitive(it) }
+        countryCode?.trim()?.uppercase(Locale.ROOT)?.takeIf { COUNTRY_CODE.matches(it) }?.let { out["country_code"] = JsonPrimitive(it) }
         return JsonObject(out)
     }
 

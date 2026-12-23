@@ -22,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 import java.time.ZoneId
+import java.util.Locale
 
 /** A host that agrees keys and opens batches the way the plugin's location store does. */
 private class FakeHost(val scheme: SealingScheme = LocationCrypto.scheme) {
@@ -109,6 +110,10 @@ class LocationSharingTest {
         for (code in listOf(null, "", " ", "CAN", "C", "1A", "Canada", "ÉÀ")) assertNull(code, sent(code))
         // The rest of the area still goes.
         assertEquals(setOf("locality"), LocationArea(locality = "Québec", countryCode = "CAN").toWire().keys)
+        // Turkish capitalises i as İ, which the host would refuse.
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+        try { assertEquals("IN", sent("in")) } finally { Locale.setDefault(before) }
     }
 
     @Test fun `precise precision sends the measurement with speed and course`() {
