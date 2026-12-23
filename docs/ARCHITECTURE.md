@@ -235,6 +235,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Where a message was sent from.** `Connection.send` and `sendQueued` first `POST /api/plugins/conduit_push/turn-surface` (chat id,
+  SHA-256 of the exact text, `android`, `typed` or `spoken`, and `heard` when Read replies aloud will read the reply) when the plugin
+  reports `turn-surface-android` (0.338.0). The send waits at most 600 ms for it, and a send that was refused or never left posts `turn-surface/discard`
+  (`data/TurnSurface.kt`). Shortcuts, the widget's refresh and mini apps (`sendPromptResult`) report nothing.
 - **Attachments use both.** OkHttp closes a socket asked to send a message over 16 MB, so `ChatViewModel.stageUploads` inlines files up
   to `AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES` in `file.attach` and hands larger ones to `Connection.uploadFile`: a multipart
   `POST /api/files/upload-stream` into the profile's `attachments/` folder, then `file.attach` with that `path`. Hermes answers

@@ -1141,7 +1141,9 @@ chat uses the same choice):
   sending** (Standard, Longer or Longest) sets how long you can stop to
   think first, in calls from Hermes too. Classic voice turns mark their
   prompt as a voice turn (`voice_turn: true`), so a Hermes host can apply
-  its voice reply guidance and routing. Works with any Hermes server;
+  its voice reply guidance and routing. In every mode, notifier plugin
+  0.338.0 or newer tells the bot the message was spoken on Android (and that
+  a typed one was typed). Works with any Hermes server;
   speech-to-text and voice come from your Hermes setup. Settings > Voice >
   **Speaks with** offers **This phone**, **Hermes**, and **Speech server**
   (for a speech server set up under Local Live). Classic voice and Read Aloud stream

@@ -4,6 +4,7 @@ import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
+import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
@@ -812,6 +813,157 @@ class ConnectionTest {
             .map { it["params"]!!.jsonObject }
         assertEquals(true, params[0]["voice_turn"]?.jsonPrimitive?.booleanOrNull)
         assertNull(params[1]["voice_turn"])
+    }
+
+    /** A signed-in connection to a plugin with [capabilities]; [plugin] answers its `turn-surface` routes. */
+    private suspend fun turnSurfaceConnection(
+        listener: FakeServer,
+        capabilities: String = "turn-surface-android",
+        readsReplyAloud: Boolean = false,
+        plugin: (RecordedRequest) -> MockResponse,
+    ): Connection {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                request.path!!.endsWith("/capabilities") ->
+                    MockResponse().setBody("""{"ok":true,"capabilities":["$capabilities"]}""")
+                request.path!!.contains("/turn-surface") -> plugin(request)
+                else -> MockResponse().setBody("{}")
+            }
+        }
+        val conn = Connection(store, client, scope, readsReplyAloud = { readsReplyAloud }).also { connections += it }
+        conn.signIn(tokenCreds())
+        conn.refreshPluginCapabilities()
+        return conn
+    }
+
+    @Test
+    fun `a send first tells the plugin it comes from Android, typed or spoken`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reports = CopyOnWriteArrayList<Pair<String, Int>>()
+        val conn = turnSurfaceConnection(listener, readsReplyAloud = true) {
+            reports += it.body.readUtf8() to listener.jsonFrames.count { f -> f["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+            MockResponse().setBody("""{"ok":true}""")
+        }
+        conn.send("live", "héllo")
+        conn.sendQueued("live", "héllo", spoken = true)
+        conn.sendPromptResult("live", "a shortcut's")
+
+        val hash = "3c48591d8d098a4538f5e013dfcf406e948eac4d3277b10bf614e295d6068179"
+        val turn = """{"session_id":"live","text_sha256":"$hash","surface":"android","input""""
+        assertEquals(listOf("""$turn:"typed","heard":true}""" to 0, """$turn:"spoken"}""" to 1), reports)
+    }
+
+    @Test
+    fun `a plugin that doesn't take Android gets no report`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reports = CopyOnWriteArrayList<String>()
+        val conn = turnSurfaceConnection(listener, capabilities = "turn-surface") {
+            reports += it.path.orEmpty()
+            MockResponse()
+        }
+        conn.send("live", "hello")
+        assertTrue(reports.isEmpty())
+    }
+
+    @Test
+    fun `a slow or failing report doesn't stop the send`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val answers = ConcurrentLinkedQueue(
+            listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE), MockResponse().setResponseCode(500)),
+        )
+        val conn = turnSurfaceConnection(listener) { answers.poll()!! }
+        withTimeout(5_000) {
+            conn.send("live", "slow")
+            conn.send("live", "failing")
+        }
+        assertTrue(answers.isEmpty())
+        assertEquals(2, methodsSent(listener).count { it == "prompt.submit" })
+    }
+
+    @Test
+    fun `leaving the chat while the report is slow still sends the message`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reported = CompletableDeferred<Unit>()
+        val conn = turnSurfaceConnection(listener) {
+            reported.complete(Unit)
+            MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+        val chat = scope.launch { conn.send("live", "hello") }
+        reported.await()
+        chat.cancel()
+        withTimeout(5_000) { while ("prompt.submit" !in methodsSent(listener)) delay(10) }
+    }
+
+    @Test
+    fun `a refused send takes its report back, trying again when that fails`() = runBlocking {
+        val listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit") {
+                """{"jsonrpc":"2.0","id":${frame["id"]},"error":{"code":4009,"message":"refused"}}"""
+            } else {
+                autoRespond()(frame)
+            }
+        }
+        val discards = Channel<String>(Channel.UNLIMITED)
+        val conn = turnSurfaceConnection(listener) {
+            val discard = it.path!!.endsWith("/discard")
+            if (discard) discards.trySend(it.body.readUtf8())
+            MockResponse().setResponseCode(if (discard) 503 else 200).setBody("""{"ok":true}""")
+        }
+        assertTrue(runCatching { conn.send("live", "hello") }.exceptionOrNull() is RpcError)
+
+        val hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        repeat(2) {
+            assertEquals("""{"session_id":"live","text_sha256":"$hash"}""", withTimeout(5_000) { discards.receive() })
+        }
+        assertEquals(
+            listOf(false, true, true),
+            listOf(400, 429, 503).map { TurnSurface.discardMayGoLater(DashboardHttpException(it, "")) },
+        )
+    }
+
+    @Test
+    fun `signing in again during the wait stops the send and takes its report back where it went`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reported = CompletableDeferred<Unit>()
+        val discarded = CompletableDeferred<String?>()
+        val conn = turnSurfaceConnection(listener) {
+            if (it.path!!.endsWith("/discard")) {
+                discarded.complete(it.getHeader("X-Hermes-Session-Token"))
+                MockResponse().setBody("""{"ok":true}""")
+            } else {
+                reported.complete(Unit)
+                MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val send = scope.async { runCatching { conn.send("live", "hello") } }
+        reported.await()
+        conn.signIn(tokenCreds().copy(mode = AuthMode.Token("next")))
+
+        assertTrue(send.await().exceptionOrNull() is RpcSocketClosedException)
+        assertTrue("prompt.submit" !in methodsSent(listener))
+        assertEquals("abc", withTimeout(5_000) { discarded.await() })
+    }
+
+    @Test
+    fun `a send whose answer was lost keeps its report`() = runBlocking {
+        lateinit var listener: FakeServer
+        listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit") {
+                listener.closeServerSocketIfOpen()
+                null
+            } else {
+                autoRespond()(frame)
+            }
+        }
+        val paths = CopyOnWriteArrayList<String>()
+        val conn = turnSurfaceConnection(listener) {
+            paths += it.path.orEmpty()
+            MockResponse().setBody("""{"ok":true}""")
+        }
+        assertTrue(runCatching { conn.send("live", "hello") }.isFailure)
+        delay(300)
+        assertEquals(listOf("/api/plugins/conduit_push/turn-surface"), paths)
     }
 
     @Test
