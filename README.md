@@ -64,7 +64,8 @@ cloud and no account.
 
 - **Chat** — streaming replies with Markdown, tool steps, approvals and
   clarify cards, attachments (photo/camera/file), quote/react/copy, steer &
-  queue, branch/pin/archive, slash commands, and a context meter.
+  queue, branch/pin/archive, chat categories, slash commands, and a context
+  meter.
 - **Pulse** — Hermes brings things up as cards: morning briefs, follow-ups,
   and reports, with ratings that teach it what matters. Pulse's own chat
   stays hidden behind the Pulse screen, like on iOS.

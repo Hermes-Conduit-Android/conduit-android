@@ -915,6 +915,34 @@ section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
 
+### Chat categories
+
+Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it
+under a name of your own, such as Work or Home. Once a chat is filed, the Chats
+list has a heading for each category:
+
+- Pinned comes first, then every chat active today, filed or not, then the
+  headings with their older chats, then the older chats in no category by day.
+  A filed chat listed outside its heading shows its category's name.
+- A heading lists its newest five chats until **Show more**, and folds. What it
+  hides still shows: a dot for an unread chat, a count for chats waiting for
+  you.
+- Its ⋯ menu renames, moves or deletes it. Deleting a category keeps its chats.
+  **Manage Categories…** lists every category, also those without a heading (of
+  pinned, archived or another profile's chats).
+- Filing a pinned chat unpins it, and a notice says so. Scheduled runs can't be
+  filed. A search or a filter lists by day, without headings.
+
+A category exists while a chat is in it. Names, order and filings are shared
+with Conduit on your other devices through the Conduit plugin's preferences on
+your Hermes host (key `chats.categories`). They sync on connecting, on a profile
+switch, on a pull to refresh and a second after a change here. Changes made on
+two devices are merged chat by chat; if both moved the same chat, the phone that
+syncs last wins. Without the plugin, or offline, they stay on this phone and go
+with the next sync. Which headings are folded stays on each device. The host
+keeps at most 16 KB of filings (some 400 chats); past that they stay on this
+phone.
+
 ### BotWork: workstreams beside the Bot Chat
 
 A bot's Bot Chat can coordinate its own workstreams instead of doing

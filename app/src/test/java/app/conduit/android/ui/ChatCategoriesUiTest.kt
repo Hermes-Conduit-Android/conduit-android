@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatCategoriesScope
@@ -41,13 +42,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 
-/** The Chats list with categories: what is listed where, and each menu's way to a change. */
+/**
+ * The Chats list with categories: what is listed where, and each menu's way to a change.
+ * 320 dp wide: at 360 or more, Material's dialog with a text field never goes idle under Robolectric.
+ */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h1600dp")
+@Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h900dp")
 class ChatCategoriesUiTest {
     @get:Rule val compose = createComposeRule()
 
     private val scope = CoroutineScope(Job())
+    private val connection = FakeConnection()
     private val credentials = InMemoryCredentialStore().apply {
         save(Credentials("http://127.0.0.1:9120", AuthMode.Token("t"), "default"))
     }
@@ -79,10 +84,8 @@ class ChatCategoriesUiTest {
     private fun file(name: String, vararg ids: String) = ids.forEach { store.file(setOf(it), it, "default", name) }
 
     private fun show(vararg rows: SessionSummary, search: String = "") {
-        val connection = FakeConnection().apply {
-            sessionsResult = rows.toList()
-            saved = credentials.load()
-        }
+        connection.sessionsResult = rows.toList()
+        connection.saved = credentials.load()
         val viewModel = SessionsViewModel(connection, credentials, categoryStore = store)
         compose.setContent {
             MaterialTheme {
@@ -168,7 +171,7 @@ class ChatCategoriesUiTest {
         assertTrue(top("Chat now") < compose.onNodeWithContentDescription("Category", useUnmergedTree = true).getUnclippedBoundsInRoot().top)
     }
 
-    @Test fun `a list with nothing filed has no headings, and a search lists by day`() {
+    @Test fun `a list with nothing filed has no headings`() {
         show(chat("a", 1), chat("b", 1))
         assertOrder("Yesterday", "Chat a", "Chat b")
         compose.onAllNodesWithContentDescription("Work, Category options").assertCountEquals(0)
@@ -176,7 +179,7 @@ class ChatCategoriesUiTest {
 
     @Test fun `a search finds filed chats by day`() {
         file("Work", "a")
-        show(chat("a", 1), chat("b", 1), search = "Chat a")
+        show(chat("a", 1), chat("b", 1), search = "chat A")
         assertOrder("Yesterday", "Chat a")
         compose.onAllNodesWithContentDescription("Work, Category options").assertCountEquals(0)
     }
@@ -200,12 +203,13 @@ class ChatCategoriesUiTest {
         assertEquals(setOf("work"), store.folded.value)
     }
 
-    @Test fun `a chat's menu makes a category, and a pinned chat leaves Pinned for it`() {
+    @Test fun `a chat's menu files it and takes it out, and a pinned chat leaves Pinned for its category`() {
         show(chat("a", 1), chat("pin", 1, pinned = true))
         text("Chat a").performTouchInput { longClick() }
         text("Category").performClick()
-        // Nothing to manage yet.
+        // Nothing to manage or leave yet.
         assertGone("Manage Categories…")
+        assertGone("No Category")
         text("New Category…").performClick()
         compose.onNode(hasSetTextAction()).performTextInput(" Work ")
         text("Create").performClick()
@@ -214,11 +218,18 @@ class ChatCategoriesUiTest {
 
         text("Chat pin").performTouchInput { longClick() }
         text("Category").performClick()
+        // What the host lists once the unpin reached it.
+        connection.sessionsResult = connection.sessionsResult.map { it.copy(pinned = false) }
         compose.onAllNodesWithText("Work", useUnmergedTree = true)[1].performClick()
         compose.waitForIdle()
         assertGone("Pinned")
         assertEquals("“Chat pin” moved from Pinned to Work.", ShadowToast.getTextOfLatestToast())
         assertEquals(setOf("a", "pin"), store.categories.value.chats["default"]!!.keys)
+
+        text("Chat a").performTouchInput { longClick() }
+        text("Category").performClick()
+        text("No Category").performClick()
+        assertOrder("Work", "Chat pin", "Yesterday", "Chat a")
     }
 
     @Test fun `a heading's menu moves and deletes it`() {
@@ -239,7 +250,7 @@ class ChatCategoriesUiTest {
         assertOrder("Art", "Chat a", "Yesterday", "Chat b")
     }
 
-    @Test fun `manage renames a category that has no heading`() {
+    @Test fun `manage renames and deletes a category that has no heading`() {
         file("Archive", "elsewhere")
         show(chat("a", 1))
         assertGone("Archive")
@@ -247,10 +258,14 @@ class ChatCategoriesUiTest {
         text("Category").performClick()
         text("Manage Categories…").performClick()
         compose.onNodeWithContentDescription("Rename Archive", useUnmergedTree = true).performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("d ")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Old chats")
         text("Save").performClick()
         compose.waitForIdle()
-        assertEquals(1, store.categories.value.names.size)
-        assertTrue(store.categories.value.names.single() != "Archive")
+        assertEquals(listOf("Old chats"), store.categories.value.names)
+
+        compose.onNodeWithContentDescription("Delete Old chats", useUnmergedTree = true).performClick()
+        text("Delete").performClick()
+        text("No categories yet.").assertExists()
+        assertTrue(store.categories.value.isEmpty)
     }
 }
