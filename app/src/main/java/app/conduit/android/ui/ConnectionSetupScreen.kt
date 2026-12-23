@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
  * Tailscale" and "Use your existing HTTPS domain" pages, strings copied),
  * with a test of the current connection and a way to change it. iOS's
  * step-by-step assistant opens from "Start guided setup" ([ConnectionSetupAssistant]);
- * its address form, staged test and repair mode are not built. A Cloudflare
+ * its repair mode is not built. A Cloudflare
  * Access service token is entered on the sign-in screen or under
  * Settings > Connection.
  * Change Connection signs out so the sign-in screen can take a new address.
@@ -39,7 +40,7 @@ fun ConnectionSetupScreen(
     onChangeConnection: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var guided by remember { mutableStateOf(false) }
+    var guided by rememberSaveable { mutableStateOf(false) }
     if (guided) {
         ConnectionSetupAssistant(
             onUseAddress = { result ->
@@ -55,6 +56,11 @@ fun ConnectionSetupScreen(
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showCertificates by rememberSaveable { mutableStateOf(false) }
+    if (showCertificates) {
+        ServerCertificateScreen(dashboardUrl, onBack = { showCertificates = false })
+        return
+    }
     val statusText = connectionStatusLabel(socketState)
     val statusColor = when (socketState) {
         SocketState.Open -> ConduitColors.Success
@@ -87,6 +93,9 @@ fun ConnectionSetupScreen(
             }
             result?.let { (ok, message) ->
                 Text(message, color = if (ok) ConduitColors.Success else ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp)
+                if (!ok && dashboardUrl.startsWith("https://", ignoreCase = true)) {
+                    ActionButton(tr("HTTPS & certificates"), ConduitColors.Aura) { showCertificates = true }
+                }
             }
         }
 
@@ -147,10 +156,10 @@ internal fun tailscaleChecklistLines(): List<String> = listOf(
 )
 
 @Composable
-private fun Checklist(vararg lines: String) = Checklist(lines.toList())
+internal fun Checklist(vararg lines: String) = Checklist(lines.toList())
 
 @Composable
-private fun Checklist(lines: List<String>, numbered: Boolean = false) {
+internal fun Checklist(lines: List<String>, numbered: Boolean = false) {
     lines.forEachIndexed { index, line ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (numbered) {

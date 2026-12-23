@@ -2,6 +2,7 @@ package app.conduit.android.push
 
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.CustomHeadersInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,9 +39,11 @@ class RelayClient(
     /**
      * The app's shared client has no read timeout (it serves the websocket), so
      * relay calls get their own, and never follow a redirect from HTTPS to
-     * cleartext, where the bearer credential would be readable.
+     * cleartext, where the bearer credential would be readable. The extra
+     * headers are for a dashboard's proxy and stay off them, as on iOS.
      */
     internal val client: OkHttpClient = sharedClient.newBuilder()
+        .apply { interceptors().removeAll { it is CustomHeadersInterceptor } }
         .connectTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)

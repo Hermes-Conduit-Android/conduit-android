@@ -12,10 +12,12 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.core.graphics.createBitmap
 import app.conduit.android.proto.BotProfile
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * Dashboard-scoped disk + bounded memory cache of circular-cropped bot avatars
@@ -26,72 +28,85 @@ class NotificationAvatarCache(context: Context) {
 
     private val dir = File(context.filesDir, "notification-avatars").apply { mkdirs() }
     private val memory = object : LruCache<String, Bitmap>(MAX_MEMORY_AVATARS) {}
+    private val lock = Any()
+    private var generation = 0L
 
     /** Persists a circular 192px PNG for [profile] (scoped by [scope]) from raw image bytes. */
-    fun put(profile: String, rawBytes: ByteArray, scope: String = "") {
+    fun put(profile: String, rawBytes: ByteArray, scope: String = "", isCurrent: () -> Boolean = { true }) =
+        store(profile, rawBytes, scope, synchronized(lock) { generation }, isCurrent)
+
+    private fun store(profile: String, rawBytes: ByteArray, scope: String, expectedGen: Long, isCurrent: () -> Boolean) {
         val key = normalizeKey(profile, scope) ?: return
-        if (rawBytes.isEmpty()) return
+        if (rawBytes.isEmpty() || !isCurrent()) return
         var tmp: File? = null
+        var circular: Bitmap? = null
+        var stored = false
         try {
             val decoded = decodeSampled(rawBytes, TARGET_PX) ?: return
-            val circular = cropCircular(decoded, TARGET_PX)
-            decoded.recycle()
-            synchronized(memory) { memory.put(key, circular) }
-            val out = fileFor(key)
-            tmp = File.createTempFile("avatar-", ".tmp", dir)
-            FileOutputStream(tmp).use { stream ->
-                circular.compress(Bitmap.CompressFormat.PNG, 90, stream)
+            circular = try { cropCircular(decoded, TARGET_PX) } finally { decoded.recycle() }
+            val buf = ByteArrayOutputStream()
+            if (!circular.compress(Bitmap.CompressFormat.PNG, 90, buf) || buf.size() == 0 || !isCurrent()) return
+            synchronized(lock) {
+                if (generation != expectedGen) return
+                memory.put(key, circular)
+                stored = true
+                val out = fileFor(key)
+                val temp = File.createTempFile("avatar-", ".tmp", dir).also { tmp = it }
+                temp.writeBytes(buf.toByteArray())
+                if (!temp.renameTo(out)) {
+                    runCatching { temp.copyTo(out, overwrite = true) }.onFailure { out.delete(); throw it }
+                    temp.delete()
+                }
+                tmp = null
             }
-            if (!tmp.renameTo(out)) {
-                tmp.copyTo(out, overwrite = true)
-                tmp.delete()
-            }
-            tmp = null
         } catch (_: Throwable) {
             tmp?.delete()
             // Avatar rendering is purely cosmetic; never disrupt notification delivery.
+        } finally {
+            if (!stored) circular?.recycle()
         }
     }
 
     /** Drops the copies of bots the roster says have no picture, removed here or on another client. */
-    fun removeWithoutPicture(bots: List<BotProfile>, scope: String = "") {
+    fun removeWithoutPicture(bots: List<BotProfile>, scope: String = "") = synchronized(lock) {
+        var removed = false
         for (bot in bots) {
             if (bot.hasAvatar) continue
             val key = normalizeKey(bot.name, scope) ?: continue
-            synchronized(memory) { memory.remove(key) }
-            fileFor(key).delete()
+            val evicted = memory.remove(key) != null
+            if (fileFor(key).delete() || evicted) removed = true
         }
+        // Invalidate in-flight reads from before the removal so they can't write the picture back.
+        if (removed) generation++
     }
 
     /** Returns the cached circular avatar for [profile] (scoped by [scope]), or null when absent. */
-    fun get(profile: String?, scope: String = ""): Bitmap? {
+    fun get(profile: String?, scope: String = ""): Bitmap? = synchronized(lock) {
         val key = normalizeKey(profile, scope) ?: return null
-        synchronized(memory) { memory.get(key) }?.let { if (!it.isRecycled) return it }
+        memory.get(key)?.let { if (!it.isRecycled) return it }
         val file = fileFor(key)
-        if (!file.exists()) return null
-        return try {
-            BitmapFactory.decodeFile(file.absolutePath)?.also { bmp ->
-                synchronized(memory) { memory.put(key, bmp) }
-            }
+        if (!file.isFile) return null
+        try {
+            BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) }
+                ?: run { file.delete(); null }
         } catch (_: Throwable) {
             null
         }
     }
 
     /** Clears cached notification avatars (e.g., on sign-out or dashboard switch). */
-    fun clear() {
-        synchronized(memory) { memory.evictAll() }
-        try {
-            dir.listFiles()?.forEach { it.delete() }
-        } catch (_: Throwable) {
-        }
+    fun clear() = synchronized(lock) {
+        generation++
+        memory.evictAll()
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
     }
 
     /**
      * Reads and keeps the picture of each bot that has one but no copy here. [clear] runs on
      * sign-out and dashboard switch while the screens' stored pictures stay, so a screen would
      * not read them from the host again for up to a day. A failed read waits for the next
-     * roster. The pass stops, writing nothing more, once [isCurrent] says [scope] was left.
+     * roster. The pass stops, writing nothing more, once [isCurrent] says [scope] was left or
+     * a clear/removal invalidates the pass.
      */
     suspend fun readMissing(
         bots: List<BotProfile>,
@@ -99,14 +114,22 @@ class NotificationAvatarCache(context: Context) {
         isCurrent: () -> Boolean = { true },
         read: suspend (String) -> ByteArray?,
     ) {
+        val startGen = synchronized(lock) { generation }
+        val job = currentCoroutineContext()[Job]
+        val stillCurrent = { job?.isActive != false && isCurrent() }
         for (bot in bots) {
             if (!bot.hasAvatar) continue
             val key = normalizeKey(bot.name, scope) ?: continue
-            if (fileFor(key).exists()) continue
+            if (!stillCurrent()) return
+            val alreadyValid = synchronized(lock) {
+                if (generation != startGen) return
+                hasValidFile(fileFor(key))
+            }
+            if (alreadyValid) continue
             try {
                 val bytes = read(bot.name)
-                if (!isCurrent()) return
-                if (bytes != null) put(bot.name, bytes, scope)
+                if (!stillCurrent()) return
+                if (bytes != null) store(bot.name, bytes, scope, expectedGen = startGen, isCurrent = stillCurrent)
             } catch (_: TimeoutCancellationException) {
                 // One slow picture, not a cancelled pass.
             } catch (e: CancellationException) {
@@ -114,6 +137,16 @@ class NotificationAvatarCache(context: Context) {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun hasValidFile(file: File): Boolean = file.isFile && file.length() > 0L && try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        bounds.outWidth > 0 && bounds.outHeight > 0
+    } catch (_: OutOfMemoryError) {
+        true
+    } catch (_: Throwable) {
+        false
     }
 
     private fun normalizeKey(profile: String?, scope: String): String? {

@@ -42,6 +42,8 @@ data class SessionsUiState(
     val pinnedAll: List<SessionSummary> = emptyList(),
     /** Rows under Pinned, newest first. */
     val recent: List<SessionSummary> = emptyList(),
+    /** A few chats to pick up again from Bots Home, whatever the filter ([SessionManagement.homeChats]). */
+    val homeChats: List<SessionSummary> = emptyList(),
     /** Pinned chats' ids, top first: the Pinned order. */
     val pinnedIds: List<String> = emptyList(),
     /** Chats marked Done through the plugin. */
@@ -391,13 +393,15 @@ class SessionsViewModel(
             .filterNot { SessionManagement.isPulseHome(it, pulseHomeChatId, pulseHomeProfile) }
         val visibleCron = SessionManagement.visible(cronRows, archivedIds, deletedIds, workstreamIds)
         val filtered = SessionManagement.filter(visible, visibleCron, done, _state.value.filter)
+        val pinnedAll = SessionManagement.pinned(visible + visibleCron, order)
         _state.update {
             it.copy(
                 sessions = filtered,
                 pinnedIds = order,
                 pinned = SessionManagement.pinned(filtered, order),
-                pinnedAll = SessionManagement.pinned(visible + visibleCron, order),
+                pinnedAll = pinnedAll,
                 recent = SessionManagement.recent(filtered, order),
+                homeChats = SessionManagement.homeChats(pinnedAll, visible, done),
                 doneIds = done,
                 chatPreviews = chatPreviewsFor(visible + visibleCron),
             )

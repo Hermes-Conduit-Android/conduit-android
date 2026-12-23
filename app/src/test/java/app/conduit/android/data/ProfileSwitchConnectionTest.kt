@@ -82,6 +82,7 @@ class ProfileSwitchConnectionTest {
                 val method = obj["method"]?.jsonPrimitive?.contentOrNull ?: return
                 val result = when (method) {
                     "profiles.list" -> """{"profiles":[{"name":"default","display_name":"photon","is_default":true},{"name":"alpha"}]}"""
+                    "profiles.get_asset" -> """{"found":true,"data":"data:image/png;base64,iVBORw0KGgo="}"""
                     "projects.tree" -> """{"projects":[]}"""
                     else -> """{"ok":true}"""
                 }
@@ -137,10 +138,17 @@ class ProfileSwitchConnectionTest {
 
         // profiles() and botRoster() must call profiles.list unscoped even when active profile is "alpha".
         rpcFrames.clear()
+        val observedRosterScopes = CopyOnWriteArrayList<String>()
+        val observedAvatarScopes = CopyOnWriteArrayList<String>()
+        conn.onBotRosterLoaded = { _, scope -> observedRosterScopes += scope }
+        conn.onBotAvatarLoaded = { _, _, scope -> observedAvatarScopes += scope }
         val names = conn.profiles()
         val roster = conn.botRoster()
+        conn.botAvatar("default")
         assertEquals(listOf("default", "alpha"), names)
         assertEquals("photon", roster?.bots?.first { it.name == "default" }?.displayName)
+        assertEquals(listOf(normalizeDashboardScope(baseUrl())), observedRosterScopes)
+        assertEquals(listOf(normalizeDashboardScope(baseUrl())), observedAvatarScopes)
 
         val profilesCalls = rpcFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "profiles.list" }
         assertEquals(2, profilesCalls.size)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -128,6 +130,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.edit
@@ -135,11 +138,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -163,7 +168,9 @@ import app.conduit.android.data.BotWorkRefresh
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
+import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.RpcSocketClosedException
@@ -173,6 +180,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.StarterFace
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
@@ -200,11 +208,18 @@ import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.ui.work.BotOverviewSheet
+import app.conduit.android.ui.work.BotWorkChatChromeLogic
 import app.conduit.android.ui.work.BotWorkTextRender
+import app.conduit.android.ui.work.BotsHomeSectionHeader
 import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -286,6 +301,12 @@ fun BotsScreen(
     onOpenGroupRoom: (roomId: String) -> Unit = {},
     /** Opens the Artifacts screen for a bot from `BotOverviewSheet`. */
     onOpenBotArtifacts: (profile: String) -> Unit = {},
+    /** What the Chats tab lists: a lone bot's page offers a few of its chats to pick up again. */
+    chats: SessionsUiState? = null,
+    /** Opens the Chats tab. */
+    onShowAllChats: () -> Unit = {},
+    /** Reads [chats] again on a pull to refresh. */
+    onRefreshChats: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -317,6 +338,12 @@ fun BotsScreen(
         if (socketState == SocketState.Open && state.roster.isNotEmpty()) {
             viewModel.refreshStatuses()
         }
+    }
+
+    // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
+    LaunchedEffect(state.asked) { viewModel.takeAsked()?.let { onOpenChat(it.stored, it.profile) } }
+    DisposableEffect(viewModel) {
+        onDispose { if (context.findActivity()?.isChangingConfigurations != true) viewModel.cancelAsk() }
     }
 
     // Hosted Group Rooms state (loaded via WS JSON-RPC without hammering HTTP endpoints).
@@ -445,6 +472,18 @@ fun BotsScreen(
         BotsLayout.entries.firstOrNull { it.name == stored } ?: BotsLayout.Grid
     }
     var layout by rememberSaveable { mutableStateOf(initialLayout) }
+    // A lone bot's last reply comes from its chat's history: read now, when that chat may have moved on, and as
+    // turns end. Conflated, so a slow read never holds up the app's other listeners.
+    val replyBot = state.visible.singleOrNull().takeIf { layout != BotsLayout.List }
+    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
+        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+        (effectiveConnection?.events ?: emptyFlow())
+            .filter { it is StreamEvent.MessageComplete }
+            .map { }
+            .onStart { emit(Unit) }
+            .conflate()
+            .collect { viewModel.refreshLastReply(replyBot) }
+    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showHiddenBots by rememberSaveable { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<BotProfile?>(null) }
@@ -532,6 +571,7 @@ fun BotsScreen(
         isRefreshing = true
         viewModel.reload()
         viewModel.refreshStatuses()
+        if (state.visible.size == 1) onRefreshChats()
         roomsRefreshNonce += 1
     }
 
@@ -787,8 +827,15 @@ fun BotsScreen(
                                 else -> BotsAdaptiveLayout.forGridCount(state.shown.size, largeFontScale)
                             }
 
+                            // Chats lists one profile at a time, so its rows may be another bot's.
+                            val soloBot = state.shown.singleOrNull()?.name
+                            val soloChats: (@Composable () -> Unit)? = chats
+                                ?.takeIf { list -> list.homeChats.firstOrNull()?.let { it.profile ?: list.currentProfile } == soloBot }
+                                ?.let { { SoloBotChatsSection(it, onOpenChat, onShowAllChats) } }
+
                             BotsAdaptiveRoster(
                                 mode = adaptiveMode,
+                                soloChats = soloChats,
                                 state = state,
                                 isSearching = isSearching,
                                 hasPinnedBand = hasPinnedBand,
@@ -799,6 +846,8 @@ fun BotsScreen(
                                 largeFontScale = largeFontScale,
                                 motionAllowed = !reduceMotion,
                                 onOpen = openBot,
+                                askDrafts = viewModel.askDrafts,
+                                onAsk = viewModel::ask,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
                                 workUi = workUi,
@@ -1601,6 +1650,7 @@ private fun BotsHomeBandLabel(
 @Composable
 private fun BotsAdaptiveRoster(
     mode: BotsAdaptiveLayout,
+    soloChats: (@Composable () -> Unit)?,
     state: BotsUiState,
     isSearching: Boolean,
     hasPinnedBand: Boolean,
@@ -1611,6 +1661,8 @@ private fun BotsAdaptiveRoster(
     largeFontScale: Boolean,
     motionAllowed: Boolean,
     onOpen: (BotProfile) -> Unit,
+    askDrafts: MutableMap<String, String>,
+    onAsk: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
@@ -1622,6 +1674,7 @@ private fun BotsAdaptiveRoster(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .conduitSoftEdgeFade(top = 10.dp, bottom = 20.dp),
     ) {
         if (isSearching && state.shown.isEmpty() && matchingHiddenBots.isEmpty()) {
@@ -1647,9 +1700,13 @@ private fun BotsAdaptiveRoster(
                             largeFontScale = largeFontScale,
                             motionAllowed = motionAllowed,
                             onOpen = { onOpen(soloBot) },
+                            askDraft = askDrafts[soloBot.name].orEmpty(),
+                            onAskDraftChange = { askDrafts[soloBot.name] = it },
+                            onAsk = { onAsk(soloBot) },
                             actions = actions,
                             menuCallbacks = menuCallbacks,
                             workUi = workUi,
+                            chatsSection = soloChats,
                         )
                     }
                 }
@@ -2640,138 +2697,208 @@ private fun SoloBotSection(
     largeFontScale: Boolean,
     motionAllowed: Boolean,
     onOpen: () -> Unit,
+    askDraft: String,
+    onAskDraftChange: (String) -> Unit,
+    onAsk: () -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
+    /** Its chats to pick up again: under everything else, or with its work beside the portrait on a wide screen. */
+    chatsSection: (@Composable () -> Unit)?,
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
-    val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview).orEmpty()
-    val lastActiveLabel = BotsListTime.label(bot.lastActivity)
+    val reply = state.lastReplies[bot.canonicalSession?.id]
+    val hasWork = workUi.servesBotWorkstreams &&
+        BotWorkChatChromeLogic.botsHomeWorkPreview(workUi.snapshots[bot.name]).isNotEmpty()
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 10.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        val columns = if (chatsSection != null && !largeFontScale && maxWidth >= ConduitReadableWidth.SOLO_BOT_SPLIT) 2 else 1
+        // TalkBack reads one column, then the other. FlowRow wraps by a column's longest word, so that is capped.
+        val columnModifier = Modifier.semantics { isTraversalGroup = true }.widthIn(max = 280.dp)
+        FlowRow(
+            modifier = Modifier.widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX * columns),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            maxItemsInEachRow = columns,
         ) {
-            BotPortraitCell(
-                bot = bot,
-                portraitSize = 124.dp,
-                isHeroName = true,
-                largeFontScale = largeFontScale,
-                motionAllowed = motionAllowed,
-                state = state,
-                onOpen = onOpen,
-                actions = actions,
-                menuCallbacks = menuCallbacks,
-                workUi = workUi,
-            )
-
-            if (bio.isNotEmpty()) {
-                Text(
-                    text = bio,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ConduitColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
+            Column(
+                modifier = Modifier.weight(1f).then(columnModifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BotPortraitCell(
+                    bot = bot,
+                    portraitSize = 124.dp,
+                    isHeroName = true,
+                    largeFontScale = largeFontScale,
+                    motionAllowed = motionAllowed,
+                    state = state,
+                    onOpen = onOpen,
+                    actions = actions,
+                    menuCallbacks = menuCallbacks,
+                    workUi = workUi,
                 )
-            }
 
-            BotsHomeAskPill(
-                botName = botName,
-                onClick = onOpen,
-            )
+                if (bio.isNotEmpty()) {
+                    Text(
+                        text = bio,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
 
-            if (preview.isNotEmpty()) {
-                BotLastReplyCard(
-                    preview = preview,
-                    lastActiveLabel = lastActiveLabel,
-                    onClick = onOpen,
-                )
-            }
-
-            if (workUi.workStore != null && workUi.servesBotWorkstreams) {
-                BotsHomeWorkSection(
-                    workStore = workUi.workStore,
-                    profile = bot.name,
+                BotsHomeAskField(
                     botName = botName,
-                    onOpenOverview = { workUi.onOpenOverview(bot) },
-                    moving = motionAllowed && !workUi.isOverviewOpen,
+                    text = askDraft,
+                    onTextChange = onAskDraftChange,
+                    sending = state.opening != null,
+                    onSend = onAsk,
                 )
+
+                if (reply != null) {
+                    BotLastReplyCard(
+                        preview = reply.text,
+                        timeLabel = BotsListTime.label(reply.at),
+                        onClick = onOpen,
+                    )
+                }
+            }
+
+            if (hasWork || chatsSection != null) {
+                Column(modifier = Modifier.weight(1f).then(columnModifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (hasWork && workUi.workStore != null) {
+                        BotsHomeWorkSection(
+                            workStore = workUi.workStore,
+                            profile = bot.name,
+                            botName = botName,
+                            onOpenOverview = { workUi.onOpenOverview(bot) },
+                            moving = motionAllowed && !workUi.isOverviewOpen,
+                        )
+                    }
+                    chatsSection?.invoke()
+                }
             }
         }
     }
 }
 
-/**
- * Inline frosted Ask pill in Solo mode (matches iOS `BotsHomeAskField` geometry);
- * tapping opens/starts the canonical Bot Chat immediately.
- */
+/** A few of a lone bot's chats, in the Chats tab's rows without their menu. Android only: iOS shows just its work here. */
 @Composable
-private fun BotsHomeAskPill(
+private fun SoloBotChatsSection(
+    chats: SessionsUiState,
+    onOpenChat: (String, String?) -> Unit,
+    onShowAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BotsHomeSectionHeader(tr("Chats"), onShowAll)
+        ConduitSettingsCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                chats.homeChats.forEach { chat ->
+                    SessionRow(
+                        session = chat,
+                        done = chat.id in chats.doneIds,
+                        onClick = { onOpenChat(chat.id, chat.profile) },
+                        onLongClick = null,
+                        pinned = chat.id in chats.pinnedIds,
+                        subtitle = SessionSubtitle.derive(chat, chats.chatPreviews[chat.id]),
+                        showDivider = chat != chats.homeChats.last(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A lone bot's Ask field (iOS `BotsHomeAskField`): what is typed here is sent in its Bot Chat, which opens. */
+@Composable
+private fun BotsHomeAskField(
     botName: String,
-    onClick: () -> Unit,
+    text: String,
+    onTextChange: (String) -> Unit,
+    sending: Boolean,
+    onSend: () -> Unit,
 ) {
     val view = LocalView.current
-    val reduceMotion = rememberReduceMotion()
-    val interactionSource = remember { MutableInteractionSource() }
+    val focus = LocalFocusManager.current
+    val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ConduitRadius.Composer)
+    val canSend = text.isNotBlank() && !sending
+    val send = {
+        if (canSend) {
+            Haptics.tap(view)
+            focus.clearFocus()
+            onSend()
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .conduitPressable(interactionSource = interactionSource, reduceMotion = reduceMotion)
-            .clip(shape)
             .background(ConduitColors.ComposerSurface, shape)
             .border(1.dp, ConduitColors.ComposerStroke, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = ConduitColors.TextPrimary.copy(alpha = 0.10f)),
-                role = Role.Button,
-                onClick = {
-                    Haptics.tap(view)
-                    onClick()
-                },
-            )
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
-            .semantics { contentDescription = trf("Message %s", botName) },
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        Text(
-            text = trf("Ask %s…", botName),
-            style = MaterialTheme.typography.bodyLarge,
-            color = ConduitColors.TextTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        BasicTextField(
+            value = text,
+            onValueChange = onTextChange,
+            enabled = !sending,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = ConduitColors.TextPrimary),
+            cursorBrush = SolidColor(ConduitColors.Accent),
+            keyboardOptions = KeyboardOptions(
+                capitalization = if (device.autocorrect) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                autoCorrectEnabled = device.autocorrect,
+                imeAction = if (device.returnKeySends) ImeAction.Send else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            maxLines = 5,
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 7.dp),
+                .align(Alignment.CenterVertically)
+                .noAutofill(),
+            decorationBox = { inner ->
+                Box(Modifier.heightIn(min = 44.dp).padding(vertical = 7.dp), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = trf("Ask %s…", botName),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = ConduitColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+            },
         )
         Spacer(Modifier.width(4.dp))
         Box(
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canSend, role = Role.Button, onClick = send),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(ConduitColors.Accent),
+                    .background(if (canSend) ConduitColors.Accent else ConduitColors.TextSecondary.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = null,
+                    contentDescription = tr("Send"),
                     tint = ConduitColors.OnAccent,
                     modifier = Modifier.size(18.dp),
                 )
@@ -2783,7 +2910,7 @@ private fun BotsHomeAskPill(
 @Composable
 private fun BotLastReplyCard(
     preview: String,
-    lastActiveLabel: String?,
+    timeLabel: String?,
     onClick: () -> Unit,
 ) {
     val view = LocalView.current
@@ -2811,9 +2938,9 @@ private fun BotLastReplyCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = ConduitColors.TextSecondary,
                 )
-                if (!lastActiveLabel.isNullOrBlank()) {
+                if (!timeLabel.isNullOrBlank()) {
                     Text(
-                        text = lastActiveLabel,
+                        text = timeLabel,
                         style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                         color = ConduitColors.TextSecondary,
                     )

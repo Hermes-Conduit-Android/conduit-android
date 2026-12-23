@@ -72,6 +72,11 @@ class VoicePrefs(context: Context) {
         get() = prefs.getBoolean("pushToTalk", false)
         set(value) = prefs.edit().putBoolean("pushToTalk", value).apply()
 
+    /** How long a pause ends a hands-free Classic turn; push to talk doesn't use it. */
+    var turnPause: TurnPause
+        get() = TurnPause.of(prefs.getString("turnPause", null))
+        set(value) = prefs.edit().putString("turnPause", value.key).apply()
+
     /** How long a live call's answers run (iOS `LiveVoiceAnswerLength`). */
     var liveAnswerLength: String
         get() = prefs.getString("liveAnswerLength", null) ?: "standard"

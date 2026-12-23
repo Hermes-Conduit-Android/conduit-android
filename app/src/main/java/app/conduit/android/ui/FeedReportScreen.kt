@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.withResumed
+import app.conduit.android.ConduitApp
 import app.conduit.android.data.FeedGoneException
 import app.conduit.android.data.FeedReport
 import app.conduit.android.data.FeedReportRow
@@ -72,6 +73,8 @@ import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.ReadableContentWidth
 import app.conduit.android.ui.theme.SettingsNoticeBanner
+import app.conduit.android.voice.ReadAloudController
+import app.conduit.android.voice.faceOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -150,6 +153,8 @@ internal fun FeedReportScreen(
     connected: Boolean,
     onAsk: (profile: String, words: String) -> Unit,
     onBack: () -> Unit,
+    /** Reads the report aloud on tap; null hides its speaker. */
+    player: ReadAloudController? = (LocalContext.current.applicationContext as? ConduitApp)?.readAloud,
 ) {
     val phase by viewModel.phase.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -158,6 +163,7 @@ internal fun FeedReportScreen(
     // Once per opening: a report marked unread again stays so through a rotation.
     var markedOnOpen by rememberSaveable { mutableStateOf(false) }
 
+    val elsewhere = tr("This report is on another dashboard. Open that dashboard in Settings, then try again.")
     fun mark(row: FeedReportRow, read: Boolean) {
         scope.launch { if (!viewModel.mark(row, read)) notice = tr("Couldn't update the read state.") }
     }
@@ -196,20 +202,34 @@ internal fun FeedReportScreen(
                             report = now.row.report,
                             onAsk = {
                                 if (viewModel.onItsDashboard()) onAsk(now.row.profile, feedReportPrompt(now.row.report))
-                                else notice = tr("This report is on another dashboard. Open that dashboard in Settings, then try again.")
+                                else notice = elsewhere
+                            },
+                            player = player,
+                            // The signed-in dashboard speaks, so it only reads its own reports.
+                            onReadAloud = { id, words ->
+                                if (player?.isPaused == true && player.isActive(id)) player.togglePause()
+                                else if (viewModel.onItsDashboard()) player?.toggle(id, words)
+                                else notice = elsewhere
                             },
                             onToggleRead = { mark(now.row, !now.row.report.read) },
                         )
                     }
                 }
             }
+            player?.let { ReadAloudPlayerBar(it, Modifier.navigationBarsPadding()) }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: () -> Unit) {
+private fun FeedReportCard(
+    report: FeedReport,
+    onAsk: () -> Unit,
+    player: ReadAloudController?,
+    onReadAloud: (id: String, words: String) -> Unit,
+    onToggleRead: () -> Unit,
+) {
     val context = LocalContext.current
     ConduitChatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -217,6 +237,10 @@ private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: 
                 Icon(report.severity.icon, null, Modifier.size(18.dp), tint = report.severity.tint)
                 Text(report.severity.title, style = MaterialTheme.typography.labelLarge, color = report.severity.tint, modifier = Modifier.weight(1f))
                 Text(formatFeedDateTime(report.at), style = MaterialTheme.typography.labelMedium, color = ConduitColors.TextSecondary)
+                if (player != null) {
+                    val id = "feed-report:${report.id}"
+                    ReadAloudButton(player.faceOf(id)) { onReadAloud(id, "${report.title}\n\n${report.body}") }
+                }
             }
             SelectionContainer {
                 Text(

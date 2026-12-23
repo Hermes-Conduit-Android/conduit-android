@@ -243,7 +243,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
         )
     })
-    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> chat.queue(text) })
+    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> chat.queue(text, spoken = true) })
     var mode by remember(chat, lock) { mutableStateOf(if (!lock && prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice) }
     val store = activity.contextStore
     val snapshot = rememberAssistantContextSnapshot(store, activity.token)
@@ -282,7 +282,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val voicePort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
-            override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, clearContext) { dictationRef?.onSendFailed() }
+            override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, clearContext, spoken = true) { dictationRef?.onSendFailed() }
             override fun stop() = chat.stop()
         }
     }

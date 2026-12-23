@@ -51,12 +51,14 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import app.conduit.android.ui.certainlyNotSent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
@@ -74,6 +76,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
@@ -182,6 +185,8 @@ class Connection(
      * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
      */
     private val autoRefreshPluginCapabilities: Boolean = false,
+    /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
+    private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
 
     private val socket = RpcSocket(http, scope, log = log)
@@ -471,6 +476,8 @@ class Connection(
                     socket.generation == previousOwner.first
                 ) {
                     openSocketOwner = previousOwner
+                    // The refusal was the other dashboard's: this one is still signed in.
+                    _lastError.value = null
                 }
             }
             throw t
@@ -1028,13 +1035,13 @@ class Connection(
     private fun listingProfileQuery(profile: String): List<Pair<String, String>> =
         if (profile == DEFAULT_PROFILE) listOf("profile" to profile) else emptyList()
 
-    /** Optional observer notified whenever `botRoster()` loads so notification metadata stays current. */
+    /** Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope. */
     @Volatile
-    var onBotRosterLoaded: ((BotRosterSnapshot) -> Unit)? = null
+    var onBotRosterLoaded: ((BotRosterSnapshot, String) -> Unit)? = null
 
-    /** Optional observer notified whenever `botAvatar()` fetches bytes so notification avatars stay warm. */
+    /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
-    var onBotAvatarLoaded: ((String, ByteArray) -> Unit)? = null
+    var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
@@ -1111,7 +1118,7 @@ class Connection(
         } catch (_: Throwable) {
         }
         try {
-            val response = restClient().json("GET", "/api/profiles")
+            val response = restClient().json("GET", PROFILES_PATH)
             val names = Parse.profiles((response["_array"] as? JsonArray) ?: response)
             if (names.isNotEmpty()) return names.distinct()
         } catch (e: CancellationException) {
@@ -1131,14 +1138,24 @@ class Connection(
     // Bots (iOS HermesClient.swift:2970-3020)
     // ------------------------------------------------------------------
 
+    private fun captureScope(): Pair<Long, String>? = synchronized(lifecycleLock) {
+        normalizeDashboardScope((credentials ?: store.load())?.baseUrl).takeIf { it.isNotEmpty() }?.let { lifecycleGen to it }
+    }
+
+    private fun isScopeCurrent(captured: Pair<Long, String>): Boolean = synchronized(lifecycleLock) {
+        lifecycleGen == captured.first && normalizeDashboardScope((credentials ?: store.load())?.baseUrl) == captured.second
+    }
+
     /**
      * `profiles.list` read as the bot roster. Gateway-wide, so it is sent
      * unscoped. Null when the answer isn't a profiles envelope.
      */
-    suspend fun botRoster(): BotRosterSnapshot? =
-        BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
-            onBotRosterLoaded?.invoke(snapshot)
+    suspend fun botRoster(): BotRosterSnapshot? {
+        val scope = captureScope()
+        return BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
+            if (scope != null && isScopeCurrent(scope)) onBotRosterLoaded?.invoke(snapshot, scope.second)
         }
+    }
 
     /**
      * The bot's canonical-chat registry lookup: the profile's session titled
@@ -1566,6 +1583,7 @@ class Connection(
      * the paths `image.attach_bytes` returned for this send. [submissionId]
      * lets retries reuse the same admission key for Hermes 0.23+ dedupe.
      * [profile] pins the explicit profile scope when provided (including `"default"`).
+     * [spoken] is what the plugin is told ([TurnSurface]); [voiceTurn] marks Classic voice only.
      */
     suspend fun send(
         id: String,
@@ -1575,7 +1593,8 @@ class Connection(
         expectedGeneration: Int? = null,
         profile: String? = null,
         voiceTurn: Boolean = false,
-    ) {
+        spoken: Boolean = voiceTurn,
+    ) = reportingTurnSurface(id, text, spoken) {
         promptSubmit(
             id,
             text,
@@ -1610,8 +1629,46 @@ class Connection(
         images: List<String> = emptyList(),
         submissionId: String? = null,
         voiceTurn: Boolean = false,
-    ) {
+        spoken: Boolean = voiceTurn,
+    ) = reportingTurnSurface(id, text, spoken) {
         promptSubmit(id, text, queued = true, images = images, submissionId = submissionId, voiceTurn = voiceTurn)
+    }
+
+    /**
+     * Runs [submit] once the plugin was told where [text] comes from ([TurnSurface]). A report that is slow
+     * or fails never stops the send. A send Hermes refused, or that never left, takes its report back, so
+     * the same words from another device don't get its line.
+     */
+    private suspend fun reportingTurnSurface(id: String, text: String, spoken: Boolean, submit: suspend () -> Unit) {
+        // Taken together: whatever is signed in next must hear nothing about this message.
+        val (dashboard, http) = synchronized(lifecycleLock) {
+            captureScope()?.takeIf { pluginCapabilities.value.reports(TurnSurface.CAPABILITY) }?.let { it to restClient() }
+        } ?: return submit()
+        val live = liveIdFor(id)
+        val report = TurnSurface.report(live, text, spoken, readsReplyAloud(id))
+        // Left to finish when it is slow: cancelling it could lose a sign-in it was refreshing.
+        val upload = scope.launch { runCatching { http.json("POST", TurnSurface.PATH, body = report) } }
+        // Leaving the chat during the wait must not stop the send.
+        withContext(NonCancellable) { withTimeoutOrNull(TurnSurface.WAIT_MS) { upload.join() } }
+        try {
+            if (!isScopeCurrent(dashboard)) throw RpcSocketClosedException("connection changed")
+            submit()
+        } catch (e: Exception) {
+            if (e is RpcError || certainlyNotSent(e)) discardTurnSurface(live, text, http)
+            throw e
+        }
+    }
+
+    /** Never waited on. [http] is the client the report went through, so only its dashboard is told. */
+    private fun discardTurnSurface(live: String, text: String, http: DashboardHttp) {
+        scope.launch {
+            for (pause in TurnSurface.DISCARD_DELAYS_MS) {
+                delay(pause)
+                val error = runCatching { http.json("POST", TurnSurface.DISCARD_PATH, body = TurnSurface.discard(live, text)) }
+                    .exceptionOrNull() ?: return@launch
+                if (!TurnSurface.discardMayGoLater(error)) return@launch
+            }
+        }
     }
 
     /**
@@ -2770,6 +2827,53 @@ class Connection(
         return Parse.fileAttachmentReference(result)
     }
 
+    /**
+     * [attachFile] for a file one socket frame can't carry: streamed over HTTP into the
+     * attachments folder of the chat's profile, then attached by its path there. Hermes copies
+     * it, unless the chat's workspace holds that folder: then the reference names the upload
+     * itself (`uploaded: false`), which has to stay.
+     */
+    suspend fun uploadFile(id: String, file: java.io.File, name: String): String? {
+        val http = restClient()
+        val profiles = (http.json("GET", PROFILES_PATH)["profiles"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        // A server started for one profile lists only that one, whatever this sign-in calls it.
+        val profile = profiles.firstOrNull { stringOf(it["name"]).equals(profileFor(id), ignoreCase = true) } ?: profiles.firstOrNull()
+        val home = stringOf(profile?.get("path")) ?: throw DashboardHttpException(404, "")
+        val folder = "$home/attachments/conduit-${UUID.randomUUID()}"
+        val path = folder + "/" + name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" }
+        var inUse = false
+        try {
+            http.uploadFile(UPLOAD_PATH, path, file)
+            // The socket may have dropped meanwhile, as when the phone changes network.
+            withTimeoutOrNull(UPLOAD_RECONNECT_WAIT_MS) { state.first { it == SocketState.Open } }
+            val result = socket.call(
+                METHOD_FILE_ATTACH,
+                buildJsonObject {
+                    put("session_id", liveIdFor(id))
+                    put("path", path)
+                    put("name", name)
+                },
+                timeoutMs = PictureUpload.uploadTimeoutMs(0),
+            ) as? JsonObject
+            inUse = (result?.get("uploaded") as? JsonPrimitive)?.booleanOrNull != true
+            return Parse.fileAttachmentReference(result)
+        } finally {
+            if (!inUse) withContext(NonCancellable) { deleteUpload(http, folder) }
+        }
+    }
+
+    private suspend fun deleteUpload(http: DashboardHttp, folder: String) {
+        val body = buildJsonObject {
+            put("path", folder)
+            put("recursive", true)
+        }
+        try {
+            http.json("DELETE", FILES_PATH, body = body, callTimeoutMs = 10_000)
+        } catch (_: IOException) {
+            // Only a spare copy stays behind.
+        }
+    }
+
     // --- pictures in replies (plan 2, task 2.3) ---
 
     /**
@@ -3246,8 +3350,11 @@ class Connection(
     )
 
     /** `profiles.get_asset` for a bot's picture; null when it has none. */
-    suspend fun botAvatar(name: String): ByteArray? = botProfilesApi().avatar(name)?.also { bytes ->
-        onBotAvatarLoaded?.invoke(name, bytes)
+    suspend fun botAvatar(name: String): ByteArray? {
+        val scope = captureScope()
+        return botProfilesApi().avatar(name)?.also { bytes ->
+            if (scope != null && isScopeCurrent(scope)) onBotAvatarLoaded?.invoke(name, bytes, scope.second)
+        }
     }
 
     /** Create, edit, duplicate, pin, hide and delete bots; reasoning is written to the bot's own config. */
@@ -4009,6 +4116,13 @@ class Connection(
 
         /** A gateway file streamed raw to disk (iOS `DashboardFileDownload.swift`). */
         private const val DOWNLOAD_PATH = "/api/fs/download"
+
+        private const val PROFILES_PATH = "/api/profiles"
+
+        /** The dashboard's own file routes: delete, and a multipart upload written as it arrives (100 MB). */
+        private const val FILES_PATH = "/api/files"
+        private const val UPLOAD_PATH = "/api/files/upload-stream"
+        private const val UPLOAD_RECONNECT_WAIT_MS = 30_000L
 
         /** The largest gateway file a download lands on the phone (iOS `DashboardFileDownloadLimits.maxBytes`). */
         private const val MAX_GATEWAY_FILE_DOWNLOAD_BYTES = 512L * 1024 * 1024

@@ -703,7 +703,7 @@ class ShortcutInboxTest {
         val registry = DashboardRegistry(InMemoryRegistryStorage()) { "dash-${++n}" }
         val storage = InMemoryShortcutInboxStorage()
         val localState = ShortcutInboxLocalState()
-        registry.onDashboardRemoved = { id -> ShortcutInboxQueue.forgetDashboard(id, storage, localState) }
+        registry.onDashboardRemoved = { ShortcutInboxQueue.forgetDashboard(it.id, storage, localState) }
         registry.upsert(Credentials("https://home.example", AuthMode.Token("t1")))
         registry.upsert(Credentials("https://work.example", AuthMode.Token("t2")))
         val homeId = registry.dashboards().first { it.baseUrl.contains("home") }.id

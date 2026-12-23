@@ -28,6 +28,7 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
@@ -47,7 +48,10 @@ import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
+import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.CustomHeadersInterceptor
 import app.conduit.android.net.SocketState
+import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.push.AndroidLiveTurnNotifier
 import app.conduit.android.push.ChatOnScreenSync
@@ -89,6 +93,7 @@ import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.HeldSends
 import app.conduit.android.ui.InlineAudio
 import app.conduit.android.ui.VoiceLaunch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -265,7 +270,9 @@ class ConduitApp : Application() {
     /** Disk + memory cache of circular bot avatars for notifications. */
     lateinit var notificationAvatarCache: NotificationAvatarCache
         private set
+    private val avatarFillLock = Any()
     private var notificationAvatarFill: Job? = null
+    private var rosterScope: String? = null
 
     /** Direct Connection host poller (foreground loop, live Foreground Service, and JobScheduler sweep). */
     lateinit var directPushWatcher: DirectHostPushWatcher
@@ -509,12 +516,15 @@ class ConduitApp : Application() {
         app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
 
+        CustomHeaderStore.shared = CustomHeaderStore { EncryptedRegistryStorage(this, "conduit_headers") }
         httpClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
             .readTimeout(0, TimeUnit.MILLISECONDS)    // no read timeout for the socket
             // A dashboard behind Cloudflare Access hears its service token on
             // every request: probe, login, ticket, REST and the socket handshake.
             .addInterceptor(CloudflareAccessInterceptor { CloudflareAccessHolder.current })
+            // Then the extra headers its reverse proxy checks, if any.
+            .addInterceptor(CustomHeadersInterceptor())
             .build()
 
         dashboardRegistry = DashboardRegistry(EncryptedRegistryStorage(this))
@@ -553,6 +563,7 @@ class ConduitApp : Application() {
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
+            readsReplyAloud = { id -> voicePrefs.readRepliesAloud && VisibleChat.isMainChat(id) },
         )
 
         conduitConnection = ConnectionAdapter(connection)
@@ -583,9 +594,11 @@ class ConduitApp : Application() {
             requestForScope = ::shortcutInboxRequest,
             deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
         )
-        dashboardRegistry.onDashboardRemoved = { id ->
-            shortcutInbox.forgetDashboard(id)
-            phoneSyncController.forgetDashboard(id)
+        dashboardRegistry.onDashboardRemoved = { removed ->
+            shortcutInbox.forgetDashboard(removed.id)
+            phoneSyncController.forgetDashboard(removed.id)
+            ModelPickerPrefs.forgetDashboard(this, removed.id)
+            CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
         }
 
         // The offline copy lives in the app's files directory, where the
@@ -627,15 +640,11 @@ class ConduitApp : Application() {
         // registration, transport preferences, and pairing keys live in their own
         // encrypted store, and every dashboard call goes over the signed-in connection.
         pushStore = EncryptedPushStore(this)
-        // This phone's own runtime Firebase config, when one is stored,
-        // becomes the default Firebase app now — before any push can
+        // This phone's own Firebase config, else the one baked into the
+        // build, becomes the default Firebase app now — before any push can
         // wake this process — so FCM delivery works with the app killed.
-        // No stored config means no initialization attempt at all: a
-        // build without Firebase behaves exactly as it did.
-        val storedFirebaseConfig = pushStore.firebaseRuntimeConfig
-        if (storedFirebaseConfig != null) {
-            FirebaseRuntime.ensureInitialized(this, storedFirebaseConfig)
-        }
+        // With neither, nothing is initialized.
+        FirebaseRuntime.ensureInitialized(this, pushStore.firebaseRuntimeConfig)
         pushSeen = FileSeenStore(File(filesDir, "e2e-seen.json"))
         notificationAvatarCache = NotificationAvatarCache(this)
         val currentDashboardScope: () -> String = ::currentDashboardScope
@@ -717,7 +726,7 @@ class ConduitApp : Application() {
             resumeSession = { stored, profile, expectedGen ->
                 connection.resume(stored, profile, expectedGeneration = expectedGen)
             },
-            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn ->
+            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn, spoken ->
                 connection.send(
                     live,
                     text,
@@ -725,6 +734,7 @@ class ConduitApp : Application() {
                     expectedGeneration = expectedGen,
                     profile = profile,
                     voiceTurn = voiceTurn,
+                    spoken = spoken,
                 )
             },
             onEntryFailed = pushNotifier::postOutboxFailure,
@@ -778,13 +788,11 @@ class ConduitApp : Application() {
         val pushDashboard = DashboardRequest { method, path, profile, query, body ->
             connection.dashboardPluginRequest(method, path, profile, query, body)
         }
-        connection.onBotRosterLoaded = { snapshot ->
-            val dashboardUrl = currentDashboardScope()
-            notificationAvatarCache.removeWithoutPicture(snapshot.bots, dashboardUrl)
-            if (dashboardUrl.isNotEmpty()) {
-                appScope.launch(Dispatchers.IO) {
-                    if (currentDashboardScope() == dashboardUrl) chatCache.saveBots(dashboardUrl, snapshot)
-                }
+        connection.onBotRosterLoaded = roster@{ snapshot, dashboardUrl ->
+            if (dashboardUrl.isEmpty() || currentDashboardScope() != dashboardUrl) return@roster
+            updateNotificationAvatarsForRoster(dashboardUrl, snapshot.bots)
+            appScope.launch(Dispatchers.IO) {
+                if (currentDashboardScope() == dashboardUrl) chatCache.saveBots(dashboardUrl, snapshot)
             }
             val names = snapshot.bots.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             if (names.isNotEmpty()) {
@@ -814,16 +822,6 @@ class ConduitApp : Application() {
             }
             if (canonicalChats.isNotEmpty()) pushStore.directCanonicalBotChats = canonicalChats
             chatShortcuts.updateBots(snapshot.bots)
-            // One pass at a time; a dashboard change or sign-out cancels it.
-            if (notificationAvatarFill?.isActive != true) {
-                notificationAvatarFill = appScope.launch {
-                    notificationAvatarCache.readMissing(
-                        snapshot.bots,
-                        dashboardUrl,
-                        isCurrent = { currentDashboardScope() == dashboardUrl },
-                    ) { connection.botProfilesApi().avatar(it) }
-                }
-            }
         }
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -846,8 +844,10 @@ class ConduitApp : Application() {
             // A reconnect forgets the plugin for a moment, which empties the feeds without changing these.
             if (prev != caps || !feedsStore.state.value.supported) feedsStore.sync()
         }
-        connection.onBotAvatarLoaded = { name, bytes ->
-            notificationAvatarCache.put(name, bytes, scope = currentDashboardScope())
+        connection.onBotAvatarLoaded = { name, bytes, dashboardUrl ->
+            if (dashboardUrl.isNotEmpty() && currentDashboardScope() == dashboardUrl) {
+                notificationAvatarCache.put(name, bytes, dashboardUrl) { currentDashboardScope() == dashboardUrl }
+            }
         }
         directPushWatcher = DirectHostPushWatcher(
             dashboard = pushDashboard,
@@ -998,6 +998,7 @@ class ConduitApp : Application() {
             syncOutboxSchedule()
             syncHealthSchedule()
             syncDirectNotificationRuntime()
+            primeBotRosterIfNeeded(currentDashboardScope)
             if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
         }
         connection.onDashboardChanged = {
@@ -1020,7 +1021,7 @@ class ConduitApp : Application() {
             screenQuestions.discardAll()
             ThingLookupBus.consume()
             syncDirectNotificationRuntime(checkNow = true)
-            primeBotRosterIfEmpty(currentDashboardScope)
+            primeBotRosterIfNeeded(currentDashboardScope)
             phoneSyncController.onDashboardChanged()
             healthController.onDestinationChanged()
             syncHealthSchedule()
@@ -1145,6 +1146,7 @@ class ConduitApp : Application() {
                 shortcutInbox.drainShortcutInbox()
                 phoneSyncController.onConnected()
                 liveTurnController.recheckActiveProfiles()
+                primeBotRosterIfNeeded(currentDashboardScope)
             }
         }
 
@@ -1213,7 +1215,7 @@ class ConduitApp : Application() {
                 healthController.onAppOpened()
                 if (!appLock.locked.value) phoneSyncController.onAppOpened()
                 syncDirectNotificationRuntime(checkNow = true)
-                primeBotRosterIfEmpty(currentDashboardScope)
+                primeBotRosterIfNeeded(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     appScope.launch { connection.refreshPluginCapabilities() }
                 } else if (connection.pluginCapabilities.value.servesShortcutInbox && !appLock.locked.value) {
@@ -1259,7 +1261,7 @@ class ConduitApp : Application() {
         val armed = pushService.shouldRunDirectWatcher() && signedIn
         DiagLog.setDirectArmed(armed)
         if (!armed) {
-            directPushWatcher.stop()
+            directPushWatcher.stop(announceHeld = false)
             directWebSocketBridge.stop()
             directPushWatcher.clearReplyCursors()
             DirectNotificationService.stop(this)
@@ -1292,22 +1294,51 @@ class ConduitApp : Application() {
     private fun chatIndexContext(): ChatIndexContext? =
         ChatIndex.contextFor(connection.savedCredentials() ?: credentialStore.load(), dashboardRegistry.active())
 
+    private fun updateNotificationAvatarsForRoster(scope: String, bots: List<BotProfile>) {
+        synchronized(avatarFillLock) {
+            if (currentDashboardScope() != scope) return
+            rosterScope = scope
+            // Cancel before removeWithoutPicture so an in-flight read cannot write a removed photo back.
+            notificationAvatarFill?.cancel()
+            notificationAvatarCache.removeWithoutPicture(bots, scope)
+            notificationAvatarFill = appScope.launch(Dispatchers.IO) {
+                notificationAvatarCache.readMissing(bots, scope, isCurrent = { currentDashboardScope() == scope }) {
+                    connection.botProfilesApi().avatar(it)
+                }
+            }
+        }
+    }
+
     private fun clearDashboardNotificationCaches() {
         pushStore.directKnownProfiles = emptyList()
         chatOnScreenSync.resetForDashboardChange()
-        notificationAvatarFill?.cancel()
-        notificationAvatarCache.clear()
+        synchronized(avatarFillLock) {
+            notificationAvatarFill?.cancel()
+            notificationAvatarFill = null
+            rosterScope = null
+            notificationAvatarCache.clear()
+        }
         pushNotifier.clearOutboxFailures()
         pushNotifier.tracker.clear()
     }
 
-    private fun primeBotRosterIfEmpty(currentDashboardScope: () -> String) {
+    private fun primeBotRosterIfNeeded(currentDashboardScope: () -> String) {
         val scope = currentDashboardScope()
-        if (scope.isEmpty() || !pushService.shouldRunDirectWatcher()) return
-        val hasCanonicalForScope = pushStore.directCanonicalBotChats.keys.any { it.startsWith("$scope|") }
-        if (!hasCanonicalForScope) {
-            appScope.launch {
-                runCatching { connection.botRoster() }
+        if (scope.isEmpty() || !pushService.shouldRunDirectWatcher() || connection.state.value != SocketState.Open) return
+        synchronized(avatarFillLock) {
+            if (rosterScope == scope) return
+            rosterScope = scope
+        }
+        appScope.launch {
+            var keepScope = false
+            try {
+                keepScope = connection.botRoster() != null
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // Avoid retrying on gateways without profiles.list (-32601).
+                keepScope = (e as? app.conduit.android.net.RpcError)?.code == -32601
+            } finally {
+                if (!keepScope) synchronized(avatarFillLock) { if (rosterScope == scope) rosterScope = null }
             }
         }
     }

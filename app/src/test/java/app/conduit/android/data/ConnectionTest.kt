@@ -4,6 +4,7 @@ import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
+import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
@@ -812,6 +813,157 @@ class ConnectionTest {
             .map { it["params"]!!.jsonObject }
         assertEquals(true, params[0]["voice_turn"]?.jsonPrimitive?.booleanOrNull)
         assertNull(params[1]["voice_turn"])
+    }
+
+    /** A signed-in connection to a plugin with [capabilities]; [plugin] answers its `turn-surface` routes. */
+    private suspend fun turnSurfaceConnection(
+        listener: FakeServer,
+        capabilities: String = "turn-surface-android",
+        readsReplyAloud: Boolean = false,
+        plugin: (RecordedRequest) -> MockResponse,
+    ): Connection {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                request.path!!.endsWith("/capabilities") ->
+                    MockResponse().setBody("""{"ok":true,"capabilities":["$capabilities"]}""")
+                request.path!!.contains("/turn-surface") -> plugin(request)
+                else -> MockResponse().setBody("{}")
+            }
+        }
+        val conn = Connection(store, client, scope, readsReplyAloud = { readsReplyAloud }).also { connections += it }
+        conn.signIn(tokenCreds())
+        conn.refreshPluginCapabilities()
+        return conn
+    }
+
+    @Test
+    fun `a send first tells the plugin it comes from Android, typed or spoken`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reports = CopyOnWriteArrayList<Pair<String, Int>>()
+        val conn = turnSurfaceConnection(listener, readsReplyAloud = true) {
+            reports += it.body.readUtf8() to listener.jsonFrames.count { f -> f["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" }
+            MockResponse().setBody("""{"ok":true}""")
+        }
+        conn.send("live", "héllo")
+        conn.sendQueued("live", "héllo", spoken = true)
+        conn.sendPromptResult("live", "a shortcut's")
+
+        val hash = "3c48591d8d098a4538f5e013dfcf406e948eac4d3277b10bf614e295d6068179"
+        val turn = """{"session_id":"live","text_sha256":"$hash","surface":"android","input""""
+        assertEquals(listOf("""$turn:"typed","heard":true}""" to 0, """$turn:"spoken"}""" to 1), reports)
+    }
+
+    @Test
+    fun `a plugin that doesn't take Android gets no report`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reports = CopyOnWriteArrayList<String>()
+        val conn = turnSurfaceConnection(listener, capabilities = "turn-surface") {
+            reports += it.path.orEmpty()
+            MockResponse()
+        }
+        conn.send("live", "hello")
+        assertTrue(reports.isEmpty())
+    }
+
+    @Test
+    fun `a slow or failing report doesn't stop the send`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val answers = ConcurrentLinkedQueue(
+            listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE), MockResponse().setResponseCode(500)),
+        )
+        val conn = turnSurfaceConnection(listener) { answers.poll()!! }
+        withTimeout(5_000) {
+            conn.send("live", "slow")
+            conn.send("live", "failing")
+        }
+        assertTrue(answers.isEmpty())
+        assertEquals(2, methodsSent(listener).count { it == "prompt.submit" })
+    }
+
+    @Test
+    fun `leaving the chat while the report is slow still sends the message`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reported = CompletableDeferred<Unit>()
+        val conn = turnSurfaceConnection(listener) {
+            reported.complete(Unit)
+            MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+        val chat = scope.launch { conn.send("live", "hello") }
+        reported.await()
+        chat.cancel()
+        withTimeout(5_000) { while ("prompt.submit" !in methodsSent(listener)) delay(10) }
+    }
+
+    @Test
+    fun `a refused send takes its report back, trying again when that fails`() = runBlocking {
+        val listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit") {
+                """{"jsonrpc":"2.0","id":${frame["id"]},"error":{"code":4009,"message":"refused"}}"""
+            } else {
+                autoRespond()(frame)
+            }
+        }
+        val discards = Channel<String>(Channel.UNLIMITED)
+        val conn = turnSurfaceConnection(listener) {
+            val discard = it.path!!.endsWith("/discard")
+            if (discard) discards.trySend(it.body.readUtf8())
+            MockResponse().setResponseCode(if (discard) 503 else 200).setBody("""{"ok":true}""")
+        }
+        assertTrue(runCatching { conn.send("live", "hello") }.exceptionOrNull() is RpcError)
+
+        val hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        repeat(2) {
+            assertEquals("""{"session_id":"live","text_sha256":"$hash"}""", withTimeout(5_000) { discards.receive() })
+        }
+        assertEquals(
+            listOf(false, true, true),
+            listOf(400, 429, 503).map { TurnSurface.discardMayGoLater(DashboardHttpException(it, "")) },
+        )
+    }
+
+    @Test
+    fun `signing in again during the wait stops the send and takes its report back where it went`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reported = CompletableDeferred<Unit>()
+        val discarded = CompletableDeferred<String?>()
+        val conn = turnSurfaceConnection(listener) {
+            if (it.path!!.endsWith("/discard")) {
+                discarded.complete(it.getHeader("X-Hermes-Session-Token"))
+                MockResponse().setBody("""{"ok":true}""")
+            } else {
+                reported.complete(Unit)
+                MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val send = scope.async { runCatching { conn.send("live", "hello") } }
+        reported.await()
+        conn.signIn(tokenCreds().copy(mode = AuthMode.Token("next")))
+
+        assertTrue(send.await().exceptionOrNull() is RpcSocketClosedException)
+        assertTrue("prompt.submit" !in methodsSent(listener))
+        assertEquals("abc", withTimeout(5_000) { discarded.await() })
+    }
+
+    @Test
+    fun `a send whose answer was lost keeps its report`() = runBlocking {
+        lateinit var listener: FakeServer
+        listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit") {
+                listener.closeServerSocketIfOpen()
+                null
+            } else {
+                autoRespond()(frame)
+            }
+        }
+        val paths = CopyOnWriteArrayList<String>()
+        val conn = turnSurfaceConnection(listener) {
+            paths += it.path.orEmpty()
+            MockResponse().setBody("""{"ok":true}""")
+        }
+        assertTrue(runCatching { conn.send("live", "hello") }.isFailure)
+        delay(300)
+        assertEquals(listOf("/api/plugins/conduit_push/turn-surface"), paths)
     }
 
     @Test
@@ -3179,6 +3331,107 @@ class ConnectionTest {
     }
 
     @Test
+    fun `the largest inline file fits in one socket message`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"ref_text":"@file:/ws/a.bin"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val bytes = ByteArray(AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES * 1024 * 1024)
+        val dataUrl = "data:application/octet-stream;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+
+        assertEquals("@file:/ws/a.bin", conn.attachFile("e7d5f071", dataUrl, "a.bin"))
+        assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    /** A signed-in host with the file routes: [attached] answers `file.attach`, [calls] keeps what the file routes hear. */
+    private inner class UploadHost(
+        attached: String,
+        uploadCode: Int = 200,
+        profiles: String = """{"name":"work","path":"/h/profiles/work"},{"name":"default","path":"/h"}""",
+        duringUpload: (UploadHost) -> Unit = {},
+    ) {
+        val calls = CopyOnWriteArrayList<String>()
+        val listener = FakeServer(respond = autoRespond(attached))
+        val conn = connection(delays = { 300 })
+
+        init {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(listener)
+                    if (path.startsWith("/api/files")) calls += request.method + " " + path + "\n" + request.body.readUtf8()
+                    if (path == "/api/profiles") return MockResponse().setBody("""{"profiles":[$profiles]}""")
+                    if (path != "/api/files/upload-stream") return MockResponse().setBody("""{"ok":true}""")
+                    duringUpload(this@UploadHost)
+                    return MockResponse().setResponseCode(uploadCode).setBody("""{"ok":true}""")
+                }
+            }
+        }
+
+        suspend fun upload(name: String): String? {
+            conn.signIn(tokenCreds())
+            val file = java.io.File.createTempFile("clip", ".mp4").apply { writeText("the bytes"); deleteOnExit() }
+            return conn.uploadFile("e7d5f071", file, name)
+        }
+
+        /** The folder the upload named, under [home]. */
+        fun folder(home: String): String = Regex("$home/attachments/conduit-[0-9a-f-]{36}(?=/)").find(calls.first())!!.value
+        fun routes(): List<String> = calls.map { it.lineSequence().first() }
+    }
+
+    @Test
+    fun `a large file is uploaded over http, attached by its path and its spare copy deleted`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:`/h/attachments/my clip.mp4`","uploaded":true}""")
+
+        assertEquals("@file:`/h/attachments/my clip.mp4`", host.upload("my clip.mp4"))
+
+        val folder = host.folder("/h")
+        assertEquals(listOf("POST /api/files/upload-stream", "DELETE /api/files"), host.routes())
+        assertTrue(host.calls[0], host.calls[0].contains("$folder/my clip.mp4") && host.calls[0].contains("the bytes"))
+        assertEquals("""{"path":"$folder","recursive":true}""", host.calls[1].substringAfter("\n"))
+        val params = host.listener.jsonFrames.single { it["method"]?.jsonPrimitive?.contentOrNull == "file.attach" }["params"]!!.jsonObject
+        assertEquals("e7d5f071", params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("$folder/my clip.mp4", params["path"]?.jsonPrimitive?.contentOrNull)
+        assertNull(params["data_url"])
+    }
+
+    @Test
+    fun `an upload the chat refers to in place is kept`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:.hermes/attachments/up/a.zip","uploaded":false}""")
+
+        assertEquals("@file:.hermes/attachments/up/a.zip", host.upload("a.zip"))
+        assertEquals(listOf("POST /api/files/upload-stream"), host.routes())
+    }
+
+    @Test
+    fun `a refused upload leaves nothing on the host and is not attached`() = runBlocking {
+        val host = UploadHost("{}", uploadCode = 413)
+
+        val refusal = runCatching { host.upload("a.zip") }.exceptionOrNull()
+
+        assertEquals(413, (refusal as DashboardHttpException).status)
+        assertEquals(listOf("POST /api/files/upload-stream", "DELETE /api/files"), host.routes())
+        assertFalse("file.attach" in methods())
+    }
+
+    @Test
+    fun `an upload that outlasts its socket is attached on the next one`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:/h/attachments/a.zip","uploaded":true}""", duringUpload = {
+            it.conn.networkChanged()
+        })
+
+        assertEquals("@file:/h/attachments/a.zip", host.upload("a.zip"))
+    }
+
+    @Test
+    fun `a server that lists only its own profile takes the upload there`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:a.zip","uploaded":true}""", profiles = """{"name":"work","path":"/h/profiles/work"}""")
+
+        assertEquals("@file:a.zip", host.upload("a.zip"))
+        assertTrue(host.folder("/h/profiles/work").isNotEmpty())
+    }
+
+    @Test
     fun `live vault save_login request emits event and answers with value result frame`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         enqueueWs(listener)
@@ -3583,9 +3836,11 @@ class ConnectionTest {
 
             // Failed sign-in B before opening a new socket restores A's still-open socket binding.
             ticketGate.complete(Unit)
-            signInB.await()
+            assertTrue(signInB.await().isFailure)
             assertNotNull(conn.openSocketGeneration(scopeA))
             assertNull(conn.openSocketGeneration(scopeB))
+            // B's refusal must not send the person out of A.
+            assertNull(conn.lastError.value)
         } finally {
             runCatching { serverB.shutdown() }
         }

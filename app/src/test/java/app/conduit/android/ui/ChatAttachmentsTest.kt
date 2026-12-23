@@ -5,6 +5,7 @@ import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Role
@@ -148,7 +149,7 @@ class ChatAttachmentsTest {
     }
 
     @Test
-    fun `a file over the limit is refused with the inline message and nothing is sent`() = runTest {
+    fun `a file over the limit is refused and nothing is sent`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
         advanceUntilIdle()
@@ -166,8 +167,7 @@ class ChatAttachmentsTest {
         advanceUntilIdle()
 
         assertEquals(
-            "clip.mp4 is larger than the 16 MB Conduit can send. " +
-                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
+            "clip.mp4 is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
             vm.state.value.error,
         )
         assertTrue(conn.attachFileCalls.isEmpty())
@@ -188,11 +188,99 @@ class ChatAttachmentsTest {
         vm.send("send it")
         advanceUntilIdle()
 
-        val call = conn.attachFileCalls.single()
-        assertEquals("twelve.bin", call.name)
-        assertTrue(call.dataUrl.startsWith("data:application/octet-stream;base64,"))
-        assertEquals(1, conn.sendCalls.size)
+        val (id, file, name) = conn.uploadFileCalls.single()
+        assertEquals(live, id)
+        assertEquals(12L * 1024 * 1024, file.length())
+        assertEquals("twelve.bin", name)
+        assertTrue(conn.attachFileCalls.isEmpty())
+        assertEquals(listOf(live to "@file:/staged/file.txt\n\nsend it"), conn.sendCalls)
         assertTrue(vm.attachments.value.isEmpty())
+    }
+
+    @Test
+    fun `a file that fits one frame still goes in one`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        vm.addAttachment(sizedDocument("eleven.bin", 11L * 1024 * 1024))
+
+        vm.send("send it")
+        advanceUntilIdle()
+
+        assertEquals("eleven.bin", conn.attachFileCalls.single().name)
+        assertTrue(conn.uploadFileCalls.isEmpty())
+    }
+
+    @Test
+    fun `a GIF too large for one frame is uploaded as a file`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        vm.addAttachment(
+            sizedDocument("long.gif", 12L * 1024 * 1024).copy(mimeType = "image/gif", kind = AttachmentKind.Image),
+        )
+
+        vm.send("watch")
+        advanceUntilIdle()
+
+        assertEquals("long.gif", conn.uploadFileCalls.single().third)
+        assertTrue(conn.attachImageCalls.isEmpty())
+        assertEquals(1, conn.sendCalls.size)
+    }
+
+    @Test
+    fun `a failed upload keeps what was typed and attached while it ran`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        val sent = document("sent.txt")
+        val added = document("added.txt")
+        conn.attachFileError = RpcError(5028, "write failed", null)
+        vm.addAttachment(sent)
+
+        vm.send("first")
+        vm.onComposerChange("second")
+        vm.addAttachment(added)
+        advanceUntilIdle()
+
+        assertEquals("first\nsecond", vm.composer.value)
+        assertEquals(listOf(sent, added), vm.attachments.value)
+    }
+
+    @Test
+    fun `a folder Hermes keeps closed is not read as an expired sign-in`() = runTest {
+        val conn = FakeConnection()
+        conn.attachFileError = DashboardHttpException(403, "Path outside managed files root")
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        vm.addAttachment(sizedDocument("twelve.bin", 12L * 1024 * 1024))
+
+        vm.send("send it")
+        advanceUntilIdle()
+
+        assertEquals("Attachment failed: Path outside managed files root", vm.state.value.error)
+    }
+
+    @Test
+    fun `a proxy that refuses the size is named and the draft comes back`() = runTest {
+        val conn = FakeConnection()
+        conn.attachFileError = DashboardHttpException(413, "<html>413 Request Entity Too Large</html>")
+        val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
+        advanceUntilIdle()
+        val attachment = sizedDocument("twelve.bin", 12L * 1024 * 1024)
+        vm.addAttachment(attachment)
+
+        vm.send("send it")
+        advanceUntilIdle()
+
+        assertEquals(
+            "twelve.bin is larger than your server takes in one upload. " +
+                "If Hermes is behind a proxy, raise the proxy's upload limit.",
+            vm.state.value.error,
+        )
+        assertEquals("send it", vm.composer.value)
+        assertEquals(listOf(attachment), vm.attachments.value)
+        assertTrue(conn.sendCalls.isEmpty())
     }
 
     @Test
@@ -207,8 +295,7 @@ class ChatAttachmentsTest {
         advanceUntilIdle()
 
         assertEquals(
-            "grew.bin is larger than the 16 MB Conduit can send. " +
-                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
+            "grew.bin is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
             vm.state.value.error,
         )
         assertTrue(conn.attachFileCalls.isEmpty())

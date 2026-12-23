@@ -61,7 +61,7 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
 | `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications), which then becomes the default Firebase app. A *baked* config disables that override instead — see [#260](https://github.com/Hermes-Conduit-Android/conduit-android/issues/260) |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications). A runtime config also wins over a baked one |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the

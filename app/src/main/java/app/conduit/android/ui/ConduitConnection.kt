@@ -147,6 +147,7 @@ interface ConduitConnection {
         expectedGeneration: Int? = null,
         profile: String? = null,
         voiceTurn: Boolean = false,
+        spoken: Boolean = voiceTurn,
     )
 
     /** `prompt.submit {session_id, text, queued: true}`: the next turn, after the running one. */
@@ -156,6 +157,7 @@ interface ConduitConnection {
         images: List<String> = emptyList(),
         submissionId: String? = null,
         voiceTurn: Boolean = false,
+        spoken: Boolean = voiceTurn,
     )
 
     /** `session.redirect {session_id, text[, execution_generation]}`: steer the running turn. */
@@ -292,6 +294,9 @@ interface ConduitConnection {
 
     /** `file.attach {session_id, data_url, name}` -> the prompt's `@file:` reference. */
     suspend fun attachFile(id: String, dataUrl: String, name: String): String?
+
+    /** [attachFile] over HTTP, for a [file] too large for one socket frame. */
+    suspend fun uploadFile(id: String, file: java.io.File, name: String): String?
 
     /** An OkHttp client that signs the dashboard's pictures; null without one. */
     suspend fun pictureClient(): okhttp3.OkHttpClient?
@@ -531,14 +536,16 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         expectedGeneration: Int?,
         profile: String?,
         voiceTurn: Boolean,
-    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile, voiceTurn)
+        spoken: Boolean,
+    ) = inner.send(id, text, images, submissionId, expectedGeneration, profile, voiceTurn, spoken)
     override suspend fun sendQueued(
         id: String,
         text: String,
         images: List<String>,
         submissionId: String?,
         voiceTurn: Boolean,
-    ) = inner.sendQueued(id, text, images, submissionId, voiceTurn)
+        spoken: Boolean,
+    ) = inner.sendQueued(id, text, images, submissionId, voiceTurn, spoken)
     override suspend fun redirect(id: String, text: String): RedirectOutcome = inner.redirect(id, text)
     override suspend fun busyInputMode(): BusyInputMode = inner.busyInputMode()
     override suspend fun setSessionModel(sessionId: String, provider: String, model: String, confirmed: Boolean): ModelSwitchOutcome =
@@ -630,6 +637,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun attachFile(id: String, dataUrl: String, name: String): String? =
         inner.attachFile(id, dataUrl, name)
+
+    override suspend fun uploadFile(id: String, file: java.io.File, name: String): String? =
+        inner.uploadFile(id, file, name)
 
     override suspend fun pictureClient(): okhttp3.OkHttpClient? = inner.pictureClient()
 

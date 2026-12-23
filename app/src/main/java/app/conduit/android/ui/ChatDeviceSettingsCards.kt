@@ -120,7 +120,7 @@ fun ChatDeviceSettingsCards() {
 
         DeviceSettingsCard(
             title = "Attachments",
-            help = "Conduit sends an attachment inside one message, so the largest file it can send is 16 MB.",
+            help = "Photos, videos and files larger than this are not attached.",
         ) {
             ChoiceRow(
                 label = "Attachment limit",

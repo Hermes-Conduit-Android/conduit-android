@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -35,6 +36,11 @@ import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
+import app.conduit.android.computer.ComputerLink
+import app.conduit.android.computer.ComputerLinkBus
+import app.conduit.android.computer.ComputerMailbox
+import app.conduit.android.computer.ComputerPairing
+import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.CallBotAction
@@ -68,6 +74,7 @@ import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.tr
@@ -153,8 +160,10 @@ fun AppNav(
         }
     }
 
+    val currentRoute by nav.currentBackStackEntryAsState()
     val pendingLink by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingLink) {
+    // Asked again on each screen, for a link that came while a computer's dashboards had the sign-in screen.
+    LaunchedEffect(pendingLink, currentRoute?.destination?.route) {
         if (pendingLink != null && nav.currentDestination?.route != ROUTE_SIGNIN) {
             nav.navigate(ROUTE_SIGNIN) { launchSingleTop = true }
         }
@@ -163,7 +172,17 @@ fun AppNav(
     // A notification's tap opens the chat it names, once the app is signed in
     // (iOS routes a push's target to its conversation).
     val pendingTap by PushTapBus.pending.collectAsStateWithLifecycle()
-    val currentRoute by nav.currentBackStackEntryAsState()
+
+    // Conduit for desktop's codes. Sign In from Your Computer is part of sign-in; Pair a Computer
+    // names the saved dashboards, so its code waits until the app is signed in, as on iOS.
+    val pendingComputerLink by ComputerLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingComputerLink, currentRoute?.destination?.route) {
+        val link = pendingComputerLink ?: return@LaunchedEffect
+        val route = currentRoute?.destination?.route
+        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        nav.navigate(if (link.kind == ComputerLink.Kind.Pair) ROUTE_PAIR_COMPUTER else ROUTE_SIGNIN) { launchSingleTop = true }
+    }
+
     val answeredCall by ConduitCallManager.answeredCall.collectAsStateWithLifecycle()
     var callEntryId by remember(answeredCall) { mutableStateOf<String?>(null) }
     LaunchedEffect(answeredCall, currentRoute != null) {
@@ -827,21 +846,61 @@ fun AppNav(
                 isBadCredentials = lastError == AuthError.BadCredentials ||
                     lastError == AuthError.SessionExpired,
             )
+            fun openSessions() {
+                // A fresh Sessions on the dashboard just signed in to,
+                // whether sign-in was the root or sat above the previous
+                // session (a cancelled-or-completed Add Dashboard, #149).
+                app.chatShortcuts.refresh()
+                nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
+            }
+
+            // Sign In from Your Computer: its list stands in for the form, which then opens once per dashboard.
+            val computer: ComputerSignInViewModel = viewModel(
+                key = "computer-signin",
+                factory = viewModelFactory {
+                    initializer {
+                        ComputerSignInViewModel(ComputerMailbox(app.httpClient), app.dashboardRegistry, app.appScope) { DesktopOffer(app).retire() }
+                    }
+                },
+            )
+            val computerState by computer.state.collectAsStateWithLifecycle()
+            val computerHost = computerState.signingIn
+            LaunchedEffect(pendingComputerLink, computerHost) {
+                // Another code waits until the sign-in under way is done or left.
+                pendingComputerLink?.takeIf { it.kind == ComputerLink.Kind.SignIn && computerHost == null }?.let {
+                    computer.open(it)
+                    ComputerLinkBus.consume()
+                }
+            }
+            if (computerState.link != null && computerHost == null) {
+                ComputerSignInScreen(
+                    state = computerState,
+                    onStart = computer::start,
+                    onSignIn = computer::signIn,
+                    onClose = {
+                        computer.close()
+                        if (computerState.signedIn.isNotEmpty()) openSessions() else if (hasExistingSessionBelow) nav.popBackStack()
+                    },
+                )
+                return@composable
+            }
+
             val vm: SignInViewModel = viewModel(
-                key = "signin",
+                key = if (computerHost == null) "signin" else "signin-${computerState.attempt}",
                 factory = viewModelFactory {
                     initializer {
                         SignInViewModel(
                             connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
                             biometricsAvailable = BiometricAuth.isAvailable(app),
-                            startEmptyForNewDashboard = hasExistingSessionBelow,
-                        )
+                            startEmptyForNewDashboard = hasExistingSessionBelow || computerHost != null,
+                        ).apply { computerHost?.let { applyConnectLink(ConnectLink.of(it)) } }
                     }
                 },
             )
             val pending by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-            LaunchedEffect(pending) {
-                pending?.let {
+            LaunchedEffect(pending, computerHost) {
+                // A link opened meanwhile waits until the computer's dashboard is done with the form.
+                pending?.takeIf { computerHost == null }?.let {
                     vm.applyConnectLink(it)
                     ConnectLinkBus.consume()
                 }
@@ -853,14 +912,13 @@ fun AppNav(
             }
             SignInScreen(
                 viewModel = vm,
-                onSignedIn = {
-                    // A fresh Sessions on the dashboard just signed in to,
-                    // whether sign-in was the root or sat above the previous
-                    // session (a cancelled-or-completed Add Dashboard, #149).
-                    app.chatShortcuts.refresh()
-                    nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
-                },
-                onCancelToExistingSession = if (canReturnToExistingSession) {
+                onSignedIn = { if (computerHost != null) computer.signedIn() else openSessions() },
+                onCancelToExistingSession = if (computerHost != null) {
+                    {
+                        vm.abandon()
+                        computer.cancelSignIn()
+                    }
+                } else if (canReturnToExistingSession) {
                     {
                         if (nav.previousBackStackEntry != null) {
                             nav.popBackStack()
@@ -978,6 +1036,41 @@ fun AppNav(
                 onOpenBotWorkSettings = { botProfile, botName ->
                     nav.navigate(botWorkSettingsRoute(botProfile, botName))
                 },
+                onPairComputer = { nav.navigate(ROUTE_PAIR_COMPUTER) { launchSingleTop = true } },
+            )
+        }
+
+        // --- Pair a Computer (Settings > Connection or Conduit for desktop, or a computer's code) ---
+        composable(ROUTE_PAIR_COMPUTER) {
+            val vm: PairComputerViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        val saved = app.dashboardRegistry
+                        PairComputerViewModel(ComputerMailbox(app.httpClient), ComputerPairing.choices(saved.dashboards(), saved.activeId())) {
+                            DesktopOffer(app).retire()
+                        }
+                    }
+                },
+            )
+            LaunchedEffect(pendingComputerLink) {
+                pendingComputerLink?.takeIf { it.kind == ComputerLink.Kind.Pair }?.let {
+                    vm.open(it)
+                    ComputerLinkBus.consume()
+                }
+            }
+            val context = LocalContext.current
+            PairComputerScreen(
+                viewModel = vm,
+                confirmOwner = {
+                    val activity = context.findFragmentActivity()
+                    !BiometricAuth.isAvailable(app) ||
+                        activity != null && BiometricAuth.authenticate(activity, tr("Confirm it's you to send your sign-ins."))
+                },
+                onSignInCode = {
+                    nav.popBackStack()
+                    ComputerLinkBus.set(it)
+                },
+                onBack = { nav.popBackStack() },
             )
         }
 
@@ -1990,6 +2083,7 @@ private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
 internal const val ROUTE_INBOX = "inbox"
 private const val ROUTE_PHONE_SETTINGS = "phone-settings"
+private const val ROUTE_PAIR_COMPUTER = "pair-computer"
 private const val ARG_WIDGET = "widgetId"
 private const val ROUTE_AGENT_WIDGET = "widget-agent/{$ARG_WIDGET}"
 private const val ROUTE_CHAT_STORED = ChatStoredRoute.PATTERN
@@ -2007,6 +2101,11 @@ private const val ROUTE_WORK_WATCH_MODEL = "bot-work-watch-model/{$ARG_PROFILE}"
 private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
 private fun chatViewModelFactory(create: () -> ChatViewModel) =
     viewModelFactory { initializer { create() } }
+
+internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.ModelSwitched) {
+    val picks = ModelPickerPrefs.loadQuickPicks(context, event.dashboardId)
+    ModelPickerPrefs.saveQuickPicks(context, event.dashboardId, picks.recordSwitch(event.to, event.from))
+}
 
 internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
     when (event) {
@@ -2029,6 +2128,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
             )
             app.liveTurnController.clearForChat(event.sessionIds)
         }
+        is ChatNotificationEvent.ModelSwitched -> recordModelSwitch(app, event)
         is ChatNotificationEvent.TurnSubmitting -> app.liveTurnController.turnSubmitting(event.sessionIds)
         is ChatNotificationEvent.TurnStarted -> app.liveTurnController.turnStarted(
             sessionIds = event.sessionIds,

@@ -28,6 +28,18 @@ enum class ReadAloudSpeed(val rate: Float) {
     }
 }
 
+/** How long a pause ends a hands-free Classic turn. Android only: iOS always waits 1.25 s. */
+enum class TurnPause(val key: String, val title: String, /** Null: each engine keeps its own timing. */ val silenceMillis: Long?) {
+    Standard("standard", "Standard", null),
+    Longer("longer", "Longer", 3_500L),
+    Longest("longest", "Longest", 5_000L);
+
+    companion object {
+        /** The stored choice; anything missing or unrecognised reads as Standard. */
+        fun of(key: String?): TurnPause = entries.firstOrNull { it.key == key } ?: Standard
+    }
+}
+
 /** Which speech recognizer writes dictated words (iOS `DictationEngine`, minus Apple's two). */
 enum class DictationEngine(val key: String, val title: String) {
     /** This phone's own recognizer (iOS' "Apple"). */

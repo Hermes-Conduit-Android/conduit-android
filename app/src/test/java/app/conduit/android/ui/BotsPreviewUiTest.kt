@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import app.conduit.android.data.AppStrings
+import app.conduit.android.data.BotLastReply
 import app.conduit.android.proto.BotCanonicalSession
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
@@ -34,7 +35,7 @@ class BotsPreviewUiTest {
 
     private fun show(vararg names: String) {
         val connection = FakeConnection().apply { botRosterResult = BotRosterSnapshot(names.map(::bot)) }
-        val viewModel = BotsViewModel(connection)
+        val viewModel = BotsViewModel(connection, lastReply = { id, _ -> BotLastReply("$id's own words", null) })
         compose.setContent { MaterialTheme { BotsScreen(viewModel, onOpenChat = { _, _ -> }, connection = connection) } }
     }
 
@@ -45,7 +46,9 @@ class BotsPreviewUiTest {
     @Test fun `one bot's last reply card`() {
         show("atlas")
         compose.onNodeWithText("Last reply", useUnmergedTree = true).assertExists()
-        assertPlain("atlas")
+        // Not the roster's preview, which is the chat's newest message whoever wrote it.
+        compose.onNodeWithText("atlas's own words", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("atlas ran conduit_pulse_add twice", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun `two bots side by side`() {

@@ -469,6 +469,29 @@ class ChatReducerTest {
         assertFalse(s.busy)
     }
 
+    // --- a completion the transcript already holds ---
+
+    private fun complete(s: ChatState, content: String) =
+        reduce(s, StreamEvent.MessageComplete(LIVE, null, content, "complete"))
+
+    @Test
+    fun `a completion after a mid-turn resume read the reply does not add it again`() {
+        for (held in listOf("All done.", "Checking.\n\nAll done.")) {
+            // As a reconnect leaves a chat Hermes still says is running.
+            val resumed = ChatState(messages = listOf(assistant(held)), busy = true, streaming = true, segmentBase = held.length)
+            assertEquals(held, complete(resumed, "All done.").messages.single().text)
+        }
+    }
+
+    @Test
+    fun `a second completion of the turn does not add its words again`() {
+        var s = reduce(empty, StreamEvent.MessageStart(LIVE, turnId = "t1"))
+        s = complete(s, "All done.")
+        assertEquals("All done.", complete(s, "All done.").messages.single().text)
+        // Words that only happen to end the same way still follow.
+        assertEquals("All done.\n\ndone.", complete(s, "done.").messages.single().text)
+    }
+
     // --- userSent ---
 
     @Test

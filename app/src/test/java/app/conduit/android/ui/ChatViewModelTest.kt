@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
@@ -10,6 +11,7 @@ import app.conduit.android.data.HermesInboxItem
 import app.conduit.android.data.HermesInboxListResponse
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.ModelInfo
+import app.conduit.android.data.ModelQuickPick
 import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.ProfileModelDefaults
 import app.conduit.android.data.ProviderInfo
@@ -40,6 +42,8 @@ import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -665,8 +669,10 @@ class ChatViewModelTest {
         advanceUntilIdle()
         ChatVoicePort(vm, classic = true).send("classic voice")
         ChatVoicePort(vm).send("live voice")
+        vm.send("typed")
         advanceUntilIdle()
-        assertEquals(listOf(true, false), conn.sendVoiceTurns)
+        assertEquals(listOf(true, false, false), conn.sendVoiceTurns)
+        assertEquals(listOf(true, true, false), conn.sendSpoken)
     }
 
     @Test
@@ -1679,7 +1685,7 @@ class ChatViewModelTest {
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
 
-        vm.steer("fallback")
+        vm.steer("fallback", spoken = true)
         advanceUntilIdle()
         assertEquals(1, conn.redirectCalls.size)
         assertEquals(1, conn.sendCalls.size)
@@ -1693,6 +1699,7 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(2, conn.sendCalls.size)
+        assertEquals(listOf(true, true), conn.sendSpoken)
         assertFalse(vm.state.value.messages.last().pending)
     }
 
@@ -1923,6 +1930,21 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `words sent to a chat left before it opened wait in the outbox`() = runTest {
+        val conn = FakeConnection().apply { resumeHandler = { _, _ -> awaitCancellation() } }
+        val vm = ChatViewModel.forStored(conn, stored)
+        vm.sendNotificationReply("hello there")
+        advanceUntilIdle()
+        assertTrue(HeldSends.all(stored).isEmpty())
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("hello there"), HeldSends.all(stored).map { it.text })
+        assertTrue(conn.sendCalls.isEmpty())
+    }
+
+    @Test
     fun `a notification reply with the socket down is held and keeps the composer`() = runTest {
         val conn = FakeConnection()
         conn.state.value = SocketState.Closed
@@ -2067,6 +2089,83 @@ class ChatViewModelTest {
         assertEquals("claude-opus-4", vm.modelState.value.model)
         assertEquals("xhigh", vm.modelState.value.reasoning)
         assertNotNull(vm.modelState.value.error)
+    }
+
+    private val sonnet = ModelQuickPick("anthropic", "claude-sonnet-4")
+    private val opus = ModelQuickPick("anthropic", "claude-opus-4")
+
+    @Test
+    fun `accepted model switches emit ModelSwitched, refusals and reasoning changes do not`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply { modelDefaultsResult = anthropicDefaults() }
+        val events = mutableListOf<ChatNotificationEvent>()
+        val vm = ChatViewModel(conn, ids, onNotificationEvent = { events += it }, dashboardIdProvider = { "dash" })
+        advanceUntilIdle()
+
+        vm.selectReasoning("high")
+        advanceUntilIdle()
+        conn.setSessionModelError = IllegalStateException("no such model")
+        vm.selectModel("anthropic", "claude-opus-4")
+        advanceUntilIdle()
+        conn.setSessionModelError = null
+        conn.setSessionModelHandler = { _, _, model, confirmed -> ModelSwitchOutcome(model, confirmRequired = !confirmed) }
+        vm.selectModel("anthropic", "claude-opus-4")
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        // Confirmed.
+        vm.confirmPendingModel()
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = opus, from = sonnet)), events.toList())
+
+        // Applied, with the session reporting the new model before the answer arrives.
+        events.clear()
+        conn.setSessionModelHandler = { _, _, model, _ ->
+            conn.emitEvent(StreamEvent.SessionRuntime(live, model = model))
+            kotlinx.coroutines.delay(1)
+            ModelSwitchOutcome(model)
+        }
+        vm.selectModel("anthropic", "claude-sonnet-4")
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = sonnet, from = opus)), events.toList())
+
+        // A typed alias is saved under the id Hermes resolved it to.
+        events.clear()
+        conn.setSessionModelHandler = { _, _, _, _ -> ModelSwitchOutcome("claude-opus-4") }
+        vm.selectModel("anthropic", "opus")
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = opus, from = sonnet)), events.toList())
+        conn.setSessionModelHandler = null
+        vm.selectModel("anthropic", "claude-sonnet-4")
+        advanceUntilIdle()
+
+        // Deferred until the reply finishes.
+        events.clear()
+        conn.setSessionModelHandler = { _, _, model, _ -> ModelSwitchOutcome(model, deferred = true) }
+        vm.selectModel("anthropic", "claude-opus-4")
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash", to = opus, from = sonnet)), events.toList())
+    }
+
+    @Test
+    fun `a pick queued before the session exists emits ModelSwitched once applied, for the dashboard it was made on`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection().apply {
+            createSessionGate = gate
+            createSessionResult = ChatIds(live = "live-fresh", stored = "stored-fresh")
+            modelDefaultsResult = anthropicDefaults()
+        }
+        val events = mutableListOf<ChatNotificationEvent>()
+        var dashboard = "dash-1"
+        val vm = ChatViewModel.forNew(conn, onNotificationEvent = { events += it }, dashboardIdProvider = { dashboard })
+        runCurrent()
+        vm.selectModel("anthropic", "claude-opus-4")
+        runCurrent()
+        assertTrue(events.isEmpty())
+
+        dashboard = "dash-2"
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(ChatNotificationEvent.ModelSwitched("dash-1", to = opus, from = sonnet)), events.toList())
     }
 
     @Test

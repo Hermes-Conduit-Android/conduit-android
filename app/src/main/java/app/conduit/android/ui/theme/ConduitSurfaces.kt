@@ -115,6 +115,9 @@ object ConduitReadableWidth {
     val LIST_MAX: Dp = 720.dp
     val CALL_MAX: Dp = 640.dp
     val SOLO_BOT_MAX: Dp = 560.dp
+
+    /** Width inside the page's margins from which a lone bot's page takes two columns. */
+    val SOLO_BOT_SPLIT: Dp = 600.dp
     val BANNER_MAX: Dp = 560.dp
 
     val SPLIT_BREAKPOINT: Dp = 806.dp
@@ -585,24 +588,26 @@ fun ConduitSectionHeader(
             )
             Spacer(Modifier.width(4.dp))
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = ConduitColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (count != null) {
-            Spacer(Modifier.width(6.dp))
+        // A long title gives way to the count and the trailing slot.
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                color = ConduitColors.TextTertiary,
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = ConduitColors.TextSecondary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
+            if (count != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                    color = ConduitColors.TextTertiary,
+                    maxLines = 1,
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         if (trailing != null) {
             trailing()
         }
@@ -864,10 +869,11 @@ fun <T> SettingsSegmentedBar(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     descriptionOf: ((T) -> String)? = null,
+    enabled: Boolean = true,
 ) {
     val view = LocalView.current
     ConduitGlassControl(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.48f),
         cornerRadius = ConduitRadius.ControlCapsule,
     ) {
         Row(
@@ -894,7 +900,7 @@ fun <T> SettingsSegmentedBar(
                                 Modifier
                             },
                         )
-                        .clickable(role = Role.Tab) {
+                        .clickable(enabled = enabled, role = Role.Tab) {
                             if (!isSelected) {
                                 Haptics.selection(view)
                                 onSelect(option)

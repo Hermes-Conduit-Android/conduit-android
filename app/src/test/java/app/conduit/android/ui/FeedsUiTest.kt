@@ -30,14 +30,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.conduit.android.data.FakeFeedsHost
+import app.conduit.android.data.FeedLink
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.voice.ReadAloudController
+import app.conduit.android.voice.ReadAloudControllerTest
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -49,6 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -99,8 +104,11 @@ class FeedsUiTest {
             }
         }
 
-    private fun report(viewModel: FeedReportViewModel, onAsk: (String, String) -> Unit = { _, _ -> }) =
-        show { FeedReportScreen(viewModel, connected = true, onAsk = onAsk, onBack = {}) }
+    private fun report(
+        viewModel: FeedReportViewModel,
+        player: ReadAloudController? = null,
+        onAsk: (String, String) -> Unit = { _, _ -> },
+    ) = show { FeedReportScreen(viewModel, connected = true, onAsk = onAsk, onBack = {}, player = player) }
 
     @Test fun theMailboxCountsUnmutedFeedsAndKeepsScheduledJobsApart() {
         val backups = host.feed(1, "Backups") { it.copy(pinned = true) }
@@ -254,6 +262,34 @@ class FeedsUiTest {
         waitFor("Couldn't update the read state.")
         compose.onNodeWithTag("inbox.report.${report.id}").performTouchInput { longClick() }
         compose.onNodeWithText("Mark as Read").assertIsDisplayed()
+    }
+
+    @Test fun aReportIsReadAloudOnlyOnATapAndWithoutItsLinks() {
+        val feed = host.feed(1, "Backups")
+        val filed = host.report(feed, 1, "Nightly failed", body = "Disk full")
+        host.reports.getValue("default")[0] = filed.copy(links = listOf(FeedLink("Full log", "https://example.com/log")))
+        val spoken = mutableListOf<String>()
+        val finishes = mutableListOf<Boolean>()
+        val done = CompletableDeferred<Boolean>()
+        val player = ReadAloudControllerTest().controller(RuntimeEnvironment.getApplication(), spoken, finishes, onFinish = { done.await() })
+        try {
+            report(FeedReportViewModel(store, "home", "default", feed.id, filed.id), player)
+            waitFor("Disk full")
+            assertEquals(emptyList<String>(), spoken)
+            compose.onNodeWithContentDescription("Read response aloud").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("Nightly failed\n\nDisk full", spoken.joinToString(""))
+            // The player bar, where the reading is paused, stopped or says why it failed.
+            compose.onNodeWithText("Preparing…").assertIsDisplayed()
+            player.stop()
+            // Another dashboard is signed in: its speech server is not given this report.
+            dashboard = "other"
+            compose.onNodeWithContentDescription("Read response aloud").performClick()
+            waitFor("This report is on another dashboard.")
+            assertEquals("Nightly failed\n\nDisk full", spoken.joinToString(""))
+        } finally {
+            player.release()
+        }
     }
 
     @Test fun aReportShownIsReadOnceAndCanBeAskedAbout() {
