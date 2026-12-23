@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
+import app.conduit.android.ui.InlineAudio
 
 /**
  * Manual per-message Read Aloud, ported from iOS `MessageReadAloudController`
@@ -189,6 +190,8 @@ class ReadAloudController(
     }
 
     private fun start(messageId: String, content: String, finish: Boolean = true) {
+        // Before [pauseWake]: the clip releases the same hold on wake listening.
+        InlineAudio.pause()
         speaker.stop()
         activeStream = null
         isPaused = false
@@ -237,7 +240,9 @@ class ReadAloudController(
         }
     }
 
+    /** Also what a voice conversation or the assistant calls before it sounds, so an audio clip pauses too. */
     fun stop() {
+        InlineAudio.pause()
         if (autoId != null) autoStoppedId = autoId
         clearAuto()
         activeSerial++

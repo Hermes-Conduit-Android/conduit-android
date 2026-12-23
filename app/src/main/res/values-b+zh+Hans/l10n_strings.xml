@@ -432,6 +432,7 @@
     <string name="l_236a2cabd072" formatted="false">"已保存的仪表板"</string>
     <string name="l_237dfa0a21c8" formatted="false">"私密"</string>
     <string name="l_2387eb89d912" formatted="false">"浏览技能中心，为 Hermes 安装可重复使用的技能。"</string>
+    <string name="l_23a46c5b1293" formatted="false">"无法在此播放此格式，请改为全屏打开。"</string>
     <string name="l_23afb2647972" formatted="false">"主机上的历史记录"</string>
     <string name="l_23b0ea1316aa" formatted="false">"已配置：%s"</string>
     <string name="l_240010734199" formatted="false">"%s / %s。每件值得一通电话的事写一行；Hermes 会在决定拨打前先检查这些内容。"</string>
@@ -1169,6 +1170,7 @@
     <string name="l_61b85e533cbe" formatted="false">"按住说话开启时不使用：每次发言在你按住按钮时开始。"</string>
     <string name="l_61cc55aa0453" formatted="false">"添加"</string>
     <string name="l_61d58b1e4892" formatted="false">"更改将应用于新会话。"</string>
+    <string name="l_61d5ff756ed6" formatted="false">"播放位置"</string>
     <string name="l_61e05da2a472" formatted="false">"重新打开"</string>
     <string name="l_61e3476e8e27" formatted="false">"已达到 GitHub 速率限制，请稍后再试。"</string>
     <string name="l_61e97a395dc0" formatted="false">"你的 Hermes 服务器尚不支持此功能。请更新 Hermes 后重试。"</string>

@@ -905,12 +905,21 @@ WebView instead, using only bundled assets:
   real name, never the link's label. Nothing downloads until you tap: the
   file then comes through the authenticated dashboard (512 MB at most) and
   opens in another app, and Android itself confirms an APK install. A long
-  press offers **Open** and **Save to Files**. Leaving the chat cancels the
-  download. Cards appear in chats, the Work side pane, and scheduled
-  reports; group rooms and the assistant sheet still show the tag as text,
-  as do tags in code, quotes, and tables. In a scheduled report, a tag alone
-  on its line shows only the file's name. Downloaded copies older than three
-  days are deleted when the app starts.
+  press offers **Open** and **Save to Files**. An audio file (MP3, M4A, WAV,
+  AAC, OGG, Opus, FLAC) plays in its card instead: **Play**, or a tap on the
+  card, downloads and plays it, and another tap pauses it, or cancels the
+  download if it is still loading. Once it is loaded a slider shows and
+  moves the position (not for a file that doesn't state its length). Opening
+  it in another app is in the long-press menu. A type the phone can't play,
+  such as AIFF or CAF, says so, and a tap then shows that menu. One clip
+  plays at a time; a video, a call, Read Aloud, dictation, a voice
+  conversation, or leaving the app pauses it, and it waits for you to press
+  Play again. Play is off while you dictate. Scrolling its message off the
+  screen or rotating the phone stops the clip and deletes its copy. Leaving
+  the chat cancels the download. Cards appear in chats, the Work side pane, and scheduled reports; group rooms and the assistant sheet
+  still show the tag as text, as do tags in code, quotes, and tables. In a
+  scheduled report, a tag alone on its line shows only the file's name.
+  Downloaded copies older than three days are deleted when the app starts.
 
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub
@@ -1081,12 +1090,12 @@ listening uses segmented speech sessions (`SpeechRecognizerProfile.Wake`,
 25 s) and holds earcon suppression until wake listening stops, proactively
 ending each segment just before expiry so restart chimes stay muted.
 Matching iOS's default policy, wake listening waits while other media or
-game audio is playing and while Read Aloud is reading (pausing before
-speech starts so the stop chime finishes unmuted without changing your
-own mute state), then resumes when playback ends (with no settings
-override yet). Wake listening also yields when Conduit loses foreground
-focus (activity pause, or losing top-resumed status in Android 10+
-split-screen/multi-window). While Conduit remains the focused foreground
+game audio is playing and while Read Aloud is reading or an audio card is
+playing (pausing before the sound starts so the stop chime finishes unmuted
+without changing your own mute state), then resumes when playback ends (with
+no settings override yet). Wake listening also yields when Conduit loses
+foreground focus (activity pause, or losing top-resumed status in Android
+10+ split-screen/multi-window). While Conduit remains the focused foreground
 window (for example pressing Play via a Bluetooth headset or hardware media
 controls), Android does not provide a public API for an app to intercept
 another app's audio-focus request before playback starts, so an armed wake
