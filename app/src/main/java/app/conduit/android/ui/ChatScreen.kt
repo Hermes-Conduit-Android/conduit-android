@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
@@ -121,9 +122,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.calls.AnsweredCall
-import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.BotQuestionAnswer
 import app.conduit.android.data.BotWorkAction
@@ -207,6 +208,8 @@ import app.conduit.android.ui.theme.conduitMenuItemColors
 import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
+import app.conduit.android.voice.ChatViewModelOwner
+import app.conduit.android.voice.history.VoiceCallLink
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.CancellationException
@@ -403,6 +406,8 @@ fun ChatScreen(
     /** Open another chat (a Branch): its STORED session id and the profile it lives in. */
     onOpenChat: (String, String?) -> Unit = { _, _ -> },
     answeredCall: AnsweredCall? = null,
+    /** Opens the chat of the running call, which is another one. */
+    onReturnToCall: () -> Unit = {},
     /**
      * Opens the Artifacts screen on this chat: its every id (live and stored),
      * and its folder for the Folder screen's way in.
@@ -429,16 +434,28 @@ fun ChatScreen(
     servesBotWorkstreams: Boolean = true,
 ) {
     val context = LocalContext.current
-    var voiceOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val dashboardId = (context.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId()
+    val conduitApp = context.applicationContext as? app.conduit.android.ConduitApp
+    val liveCalls = conduitApp?.liveCalls
+    val viewModelOwner = LocalViewModelStoreOwner.current as? ChatViewModelOwner
+    // This chat's call; its sheet is up unless it was put away.
+    val chatCall = liveCalls?.current?.takeIf { it.viewModel === viewModel }
+    val voiceOpen = chatCall != null && !chatCall.isMinimised
+    val returnToCall: () -> Unit = {
+        if (liveCalls?.current?.viewModel === viewModel) liveCalls.restore() else onReturnToCall()
+    }
+    // One call at a time: asking for voice during one brings that call back.
+    val openVoice: () -> Unit = {
+        if (liveCalls?.current != null) returnToCall() else liveCalls?.open(viewModel, viewModelOwner)
+    }
+    LaunchedEffect(viewModel) {
+        val dashboardId = conduitApp?.dashboardRegistry?.activeId()
         // Subscribed before the waiting request is read, so none falls between the two.
-        launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
+        launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { openVoice() } }
         launch(start = CoroutineStart.UNDISPATCHED) {
             VoiceLaunch.sessionRequests.collect { targetSessionId ->
                 if (targetSessionId in viewModel.trackedSessionIds() &&
                     VoiceLaunch.take(profile = viewModel.activeProfile, dashboardId = dashboardId, sessionId = targetSessionId)
-                ) voiceOpen = true
+                ) openVoice()
             }
         }
         // Match against original route, resolved, live, and alternate ids so a renamed resume keeps voice handoff.
@@ -448,10 +465,20 @@ fun ChatScreen(
                 dashboardId = dashboardId,
                 sessionIds = viewModel.trackedSessionIds(),
             )
-        ) voiceOpen = true
+        ) openVoice()
     }
 
-    LaunchedEffect(answeredCall) { if (answeredCall != null) voiceOpen = false }
+    LaunchedEffect(answeredCall) {
+        if (answeredCall?.isLive == true) liveCalls?.open(viewModel, viewModelOwner, answeredCall)
+    }
+    // Leaving the chat puts its live call away; Classic ends with its sheet.
+    val screen = remember { Any() }
+    DisposableEffect(viewModel, liveCalls) {
+        liveCalls?.chatShown(screen, viewModel)
+        onDispose {
+            liveCalls?.chatLeft(screen, viewModel, recreating = context.findActivity()?.isChangingConfigurations == true)
+        }
+    }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composerText by viewModel.composer.collectAsStateWithLifecycle()
@@ -542,6 +569,15 @@ fun ChatScreen(
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
     val modelState by viewModel.modelState.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The chat's saved calls have a card each where they started, and a saved call can be resumed.
+    val allCalls = conduitApp?.voiceCalls?.links?.collectAsStateWithLifecycle()?.value
+    val callRows = conduitApp?.voiceCalls?.callRows?.collectAsStateWithLifecycle()?.value
+    val chatCalls = remember(allCalls, resolvedIds) {
+        conduitApp?.voiceCalls?.linksFor(viewModel.trackedSessionIds(), viewModel.activeProfile).orEmpty()
+    }
+    val savedCall = remember(callRows, resolvedIds, voiceOpen) { liveCalls?.savedCall(viewModel) }
+    val transcriptRows = remember(displayMessages, chatCalls) { VoiceCallCards.merge(displayMessages, chatCalls) }
+    var openedCall by remember { mutableStateOf<VoiceCallLink?>(null) }
     val profileName = viewModel.activeProfile
     val chatBot = remember(botRoster, profileName) {
         ChatWorkstreamsLogic.chatBotFor(botRoster, profileName)
@@ -555,7 +591,6 @@ fun ChatScreen(
         ComposerPlaceholder.agentName(profileName, botRoster)
     }
 
-    val conduitApp = context.applicationContext as? app.conduit.android.ConduitApp
     val screenQuestions = conduitApp?.screenQuestions
     val allPendingScreenshots = screenQuestions?.pendingScreenshots?.collectAsStateWithLifecycle()?.value.orEmpty()
     val activeDashboardId = remember(conduitApp, connectionStatus.connected, allPendingScreenshots, resolvedIds) {
@@ -990,8 +1025,8 @@ fun ChatScreen(
         }
     }
 
-    val pendingWaitingIndex = remember(displayMessages) {
-        displayMessages.indexOfLast {
+    val pendingWaitingIndex = remember(transcriptRows) {
+        transcriptRows.indexOfLast {
             (it.role == Role.Clarify && it.clarify?.needsAnswer == true) ||
                 (it.role == Role.InputPrompt && it.inputPrompt?.isAnswerable == true) ||
                 it.connection?.needsUser == true
@@ -1440,7 +1475,7 @@ fun ChatScreen(
                         total = pinnedMessages.size,
                         onJump = {
                             Haptics.tap(view)
-                            val rowIdx = displayMessages.indexOfFirst { it.id == activePinned.id }
+                            val rowIdx = transcriptRows.indexOfFirst { it.id == activePinned.id }
                             if (rowIdx >= 0) {
                                 follow = TranscriptFollow(followsNewest = false)
                                 scope.launch { listState.animateScrollToItem(rowIdx) }
@@ -1515,7 +1550,7 @@ fun ChatScreen(
                         maxWidth = ConduitReadableWidth.CHAT_MAX,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        if (displayMessages.isEmpty() && !state.busy) {
+                        if (transcriptRows.isEmpty() && !state.busy) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 EmptyConversationView(
                                     agentName = agentName,
@@ -1541,8 +1576,12 @@ fun ChatScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(ConduitSpacing.TranscriptRowGap),
                             ) {
-                                items(items = displayMessages, key = { it.id }) { msg ->
-                                    if (msg.role == Role.Clarify) {
+                                items(items = transcriptRows, key = { it.id }) { msg ->
+                                    if (msg.displayKind == VoiceCallCards.DISPLAY_KIND) {
+                                        chatCalls.firstOrNull { VoiceCallCards.rowId(it) == msg.id }?.let { link ->
+                                            VoiceCallCard(link, onOpen = { openedCall = link })
+                                        }
+                                    } else if (msg.role == Role.Clarify) {
                                         msg.clarify?.let { clarify ->
                                             ClarifyCard(
                                                 clarify = clarify,
@@ -1641,7 +1680,7 @@ fun ChatScreen(
 
                     // Floating Jump-to-Waiting or Jump-to-Bottom glass pill
                     val showWaitingJump = pendingWaitingIndex >= 0 && !waitingPromptVisible
-                    val showBottomJump = !showWaitingJump && !isNearBottom && displayMessages.isNotEmpty()
+                    val showBottomJump = !showWaitingJump && !isNearBottom && transcriptRows.isNotEmpty()
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showWaitingJump || showBottomJump,
@@ -1657,7 +1696,7 @@ fun ChatScreen(
                                 tint = ConduitColors.Attention.copy(alpha = 0.18f),
                                 onClick = {
                                     Haptics.tap(view)
-                                    if (pendingWaitingIndex in displayMessages.indices) {
+                                    if (pendingWaitingIndex in transcriptRows.indices) {
                                         follow = TranscriptFollow(followsNewest = false)
                                         scope.launch { listState.animateScrollToItem(pendingWaitingIndex) }
                                     }
@@ -1749,6 +1788,21 @@ fun ChatScreen(
                             )
                         }
 
+                        liveCalls?.let { LiveCallBar(it, onReturn = returnToCall) }
+
+                        if (savedCall != null && liveCalls?.current == null) {
+                            ConduitAccentButton(
+                                label = tr("Resume call"),
+                                icon = Icons.Rounded.Call,
+                                style = AccentButtonStyle.TONAL,
+                                enabled = connectionStatus.connected && !state.busy,
+                                onClick = openVoice,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(vertical = 4.dp),
+                            )
+                        }
+
                         ReadAloudPlayerBar(
                             controller = (LocalContext.current.applicationContext as app.conduit.android.ConduitApp).readAloud,
                         )
@@ -1830,7 +1884,7 @@ fun ChatScreen(
                             },
                             contextPercent = contextMeter.percent,
                             onOpenContext = { contextSheetOpen = true },
-                            onVoice = { voiceOpen = true },
+                            onVoice = openVoice,
                             modelName = activeModel ?: if (connectionStatus.connected) tr("Model") else null,
                             onOpenModelPicker = { modelPickerOpen = true },
                             pendingScreenshot = pendingScreenshot,
@@ -2075,23 +2129,19 @@ fun ChatScreen(
         }
     }
 
-    if (voiceOpen || answeredCall != null) key(answeredCall) {
-        DisposableEffect(answeredCall) {
-            onDispose {
-                if (context.findActivity()?.isChangingConfigurations != true) {
-                    answeredCall?.let(ConduitCallManager::closeVoice)
-                }
-            }
-        }
+    openedCall?.let { link ->
+        conduitApp?.voiceCalls?.let { VoiceCallTranscriptDialog(link, it, onDismiss = { openedCall = null }) }
+    }
+
+    if (voiceOpen) key(chatCall) {
         VoiceConversationSheet(
-            viewModel = viewModel,
+            call = chatCall,
             profileName = agentName,
-            answeredCall = answeredCall,
             onClose = {
-                answeredCall?.let(ConduitCallManager::closeVoice)
-                voiceOpen = false
+                liveCalls.end(chatCall)
                 if (pendingScreenshot != null) focusComposerNonce++
             },
+            onMinimise = liveCalls::minimise,
             pendingScreenshot = pendingScreenshotEntry,
             onDiscardScreenshot = { viewModel.discardPendingScreenshot() },
             onOpenScreenshot = { attachment ->
@@ -2099,8 +2149,7 @@ fun ChatScreen(
             },
             onMoveScreenshotToNewChat = if (canMoveScreenshot && pendingScreenshotEntry?.kind == SharedPictureKind.SCREENSHOT) {
                 {
-                    answeredCall?.let(ConduitCallManager::closeVoice)
-                    voiceOpen = false
+                    liveCalls.end(chatCall)
                     scope.launch {
                         val newId = viewModel.moveVoiceScreenshotToNewChat()
                         if (newId != null) {
@@ -2110,7 +2159,7 @@ fun ChatScreen(
                             viewModel.state.value.error?.takeIf { it.isNotBlank() }?.let { msg ->
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
-                            if (!viewModel.state.value.busy) voiceOpen = true else focusComposerNonce++
+                            if (!viewModel.state.value.busy) openVoice() else focusComposerNonce++
                         }
                     }
                 }

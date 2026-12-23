@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.conduit.android.data.tr
+import app.conduit.android.voice.CallTranscript
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoiceState
@@ -60,6 +61,8 @@ class LocalLiveConversationController(
         private set
     override var lastReply by mutableStateOf("")
         private set
+
+    override val transcript = CallTranscript()
 
     /** What Hermes wrote for the screen (a table, code, links), kept out of the spoken words. */
     override var visualText: String by mutableStateOf("")
@@ -218,6 +221,7 @@ class LocalLiveConversationController(
         if (!isActive) return
         // The server sends each utterance once, when it is done.
         lastHeard = text
+        transcript.heardWhole(text)
         state = VoiceState.Thinking
         runner.start(turnId, text)
     }
@@ -241,6 +245,7 @@ class LocalLiveConversationController(
             is GeminiLiveProtocol.ServerEvent.InputTranscription -> {
                 // Whole utterances, one after another on the same call.
                 lastHeard = if (lastHeard.isEmpty()) event.text else lastHeard + " " + event.text
+                transcript.heard(event.text, spaced = true)
                 userSpeaking = true
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
@@ -250,6 +255,7 @@ class LocalLiveConversationController(
                     repliedOpen = true
                 }
                 lastReply += event.text
+                transcript.replied(event.text)
             }
             GeminiLiveProtocol.ServerEvent.Interrupted -> {
                 speaker.flush()
@@ -258,6 +264,7 @@ class LocalLiveConversationController(
             }
             GeminiLiveProtocol.ServerEvent.TurnComplete -> {
                 modelDone = true
+                transcript.settle()
                 if (!speaker.isPlaying) speakerDrained()
             }
             // SetupComplete is the session's alone (it starts the readiness check); a speech server
@@ -338,6 +345,7 @@ class LocalLiveConversationController(
         session?.stop(); session = null
         microphone?.stop(); microphone = null
         speaker.flush()
+        transcript.settle()
         visualText = ""
         repliedOpen = false
         level = 0f

@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Single-frame MediaProjection capture for Ask Hermes About Screen (Android 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- A voice call goes on with the phone locked or another app open (LiveCallService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A call from Hermes may take over the screen while it is off (Settings > Calls from Hermes). The app itself never shows over the lock screen. -->
@@ -416,6 +418,12 @@
             android:name=".health.HealthSyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- A running voice call: keeps its microphone open off screen, with Mute and End in its notification. -->
+        <service
+            android:name=".voice.LiveCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Direct Connection live foreground service for instant background notifications and calls. -->
         <service

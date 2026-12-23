@@ -22,11 +22,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -99,6 +101,10 @@ class SessionsViewModel(
     private val onBiometricLockChanged: (() -> Unit)? = null,
     /** Muted chats route; null = feature off, tests and hosts without the plugin keep working. */
     private val mutesApi: ChatMutesApi? = null,
+    /** A profile's chats were listed: its saved calls are read and unsaved ones retried. */
+    private val onListed: (profile: String) -> Unit = {},
+    /** A voice call was saved as a chat: the list is read again. */
+    callSaved: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -165,6 +171,7 @@ class SessionsViewModel(
                 .filterIsInstance<StreamEvent.SessionsChanged>()
                 .collect { sessionsChanged.tryEmit(Unit) }
         }
+        viewModelScope.launch { callSaved.collect { sessionsChanged.tryEmit(Unit) } }
         viewModelScope.launch {
             sessionsChanged
                 .debounce(RELOAD_DEBOUNCE_MS)
@@ -260,6 +267,7 @@ class SessionsViewModel(
             }
             publish(order = order)
             cache?.saveList(dashboardKey(), current, sessions)
+            onListed(current)
             // A fresh snapshot skips the next read of this profile, so it waits for the extras too.
             viewModelScope.launch {
                 extras.join()

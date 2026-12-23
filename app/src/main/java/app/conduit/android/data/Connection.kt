@@ -55,6 +55,7 @@ import app.conduit.android.ui.certainlyNotSent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -938,13 +939,52 @@ class Connection(
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
             }
-            val rows = (chats.await() + cron.await()).distinctBy { it.id }
+            // Saved calls sit among the archived rows; a failed read leaves them out until the next.
+            val calls = async {
+                runCatching { dashboardSessionPages(profile, SESSION_LIST_ARCHIVED_QUERY, maxPages = 1) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrDefault(emptyList())
+                    .filter { !it.archived }
+            }
+            val saved = calls.await()
+            val talks = if (saved.isEmpty()) chats.await() else (chats.await() + saved).sortedByDescending { it.updatedAt ?: 0.0 }
+            val rows = (talks + cron.await()).distinctBy { it.id }
             withVisibleUnread(rows, profile, generation)
         }
     } catch (e: DashboardHttpException) {
         // Any other failure keeps the list on screen: these rows have no pins and stop at the newest 200.
         if (e.status != 404) throw e
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
+    }
+
+    /** One answer from Hermes' model outside any chat (iOS `HermesClient.oneshot`); null when it has none. */
+    suspend fun oneshot(
+        task: String,
+        instructions: String,
+        input: String,
+        profile: String,
+        maxTokens: Int,
+        timeoutMs: Long = ONESHOT_TIMEOUT_MS,
+    ): String? {
+        val params = buildJsonObject {
+            put("task", task)
+            put("instructions", instructions)
+            put("input", input)
+            put("max_tokens", maxTokens)
+            put("temperature", 0.3)
+            put("profile", profile)
+        }
+        val answer = try {
+            socket.call(METHOD_ONESHOT, params, timeoutMs = timeoutMs) as? JsonObject
+        } catch (_: TimeoutCancellationException) {
+            // The model was too slow, which is no reason to stop whoever asked.
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return stringOf(answer?.get("text"))?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     // Like iOS ChatReadState, check whether anything visible arrived after the read.
@@ -4008,6 +4048,7 @@ class Connection(
         }
 
         private const val METHOD_SESSION_LIST = "session.list"
+        private const val METHOD_ONESHOT = "llm.oneshot"
         private const val METHOD_PROFILES_LIST = "profiles.list"
         private const val METHOD_SESSION_CREATE = "session.create"
         private const val METHOD_SESSION_RESUME = "session.resume"
@@ -4051,6 +4092,9 @@ class Connection(
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
 
+        /** iOS `HermesClient.titleGenerationTimeout`. */
+        private const val ONESHOT_TIMEOUT_MS = 90_000L
+
         private const val REVISION_CONFLICT = "revision_conflict"
 
         /** How long a side socket may take to open before the main one carries the request. */
@@ -4084,6 +4128,10 @@ class Connection(
             "order" to "recent",
             "exclude_sources" to "cron,kanban,oneshot,tool",
         )
+
+        /** The archived page's parameters (iOS `archivedSessionsPath`), read for the saved calls in it. */
+        private val SESSION_LIST_ARCHIVED_QUERY =
+            SESSION_LIST_CHAT_QUERY.map { (key, value) -> if (key == "archived") key to "only" else key to value }
 
         /** The scheduled runs' parameters (iOS `cronSessionsPath`, AppState+SessionCatalog.swift:818-823). */
         private val SESSION_LIST_CRON_QUERY = listOf(

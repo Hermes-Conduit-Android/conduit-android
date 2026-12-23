@@ -36,8 +36,7 @@ interface VoiceChatPort {
  * stays in the transcript, as in iOS.
  *
  * Not ported from iOS' controller: steering a running turn with push to talk, speech over Hermes' voice
- * with echo cancellation (barge-in is a tap on Interrupt), Keep Listening
- * When Locked, steering a running turn by speaking, background jobs, voice
+ * with echo cancellation (barge-in is a tap on Interrupt), steering a running turn by speaking, background jobs, voice
  * photos, spoken commands ("that's all"), and the live provider modes.
  * **Not built or run:** see the PR.
  */
@@ -50,6 +49,8 @@ class VoiceConversationController(
     private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
     private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Conduit is off screen with "Keep listening when locked" on: nobody can tap Listen, so every turn opens the next. */
+    private val keepsListening: () -> Boolean = { false },
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener = VoiceListener(context, backend, preferCommunication)
@@ -198,7 +199,8 @@ class VoiceConversationController(
                 // Continuous Conversation keeps listening through silence;
                 // without it (or with push to talk) the conversation waits for a tap.
                 silences++
-                if (!manual && prefs.continuousConversation && !prefs.pushToTalk && silences < MAXIMUM_SILENCES) listen() else state = VoiceState.Idle
+                val goesOn = keepsListening() || (prefs.continuousConversation && silences < MAXIMUM_SILENCES)
+                if (!manual && !prefs.pushToTalk && goesOn) listen() else state = VoiceState.Idle
             }
             is VoiceListener.Result.Failed -> state = VoiceState.Failed(result.message)
         }
@@ -293,7 +295,7 @@ class VoiceConversationController(
 
     private fun afterSpeech() {
         if (!isActive || isMicrophonePaused) { state = VoiceState.Idle; return }
-        if (prefs.continuousConversation && !prefs.pushToTalk) listen() else state = VoiceState.Idle
+        if ((prefs.continuousConversation || keepsListening()) && !prefs.pushToTalk) listen() else state = VoiceState.Idle
     }
 
     /** Stops Hermes' speech and starts listening right away. */

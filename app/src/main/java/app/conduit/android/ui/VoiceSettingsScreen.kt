@@ -29,12 +29,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -139,6 +141,8 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var continuous by remember { mutableStateOf(prefs.continuousConversation) }
     var awake by remember { mutableStateOf(prefs.keepScreenAwake) }
     var orb by remember { mutableStateOf(prefs.animateCallOrb) }
+    var keepListening by remember { mutableStateOf(prefs.keepListeningWhenLocked) }
+    var saveCalls by remember { mutableStateOf(prefs.saveVoiceCalls) }
     var mode by remember { mutableStateOf(prefs.voiceMode) }
     var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
     var turnPause by remember { mutableStateOf(prefs.turnPause) }
@@ -303,6 +307,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                                 },
                             )
                         }
+                        SaveCallsRow(saveCalls) { saveCalls = it; prefs.saveVoiceCalls = it }
                         Footnote(
                             when (liveProvider) {
                                 DirectLiveProvider.Qwen -> tr("Qwen Live credentials stay on your Hermes server (DASHSCOPE_API_KEY), which mints a short-lived token for each call.")
@@ -319,6 +324,9 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         if (mode == VoiceMode.LocalLive) {
             item(key = "speech-server") {
                 SpeechServerSection(app)
+                ConduitSettingsCard(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    SaveCallsRow(saveCalls) { saveCalls = it; prefs.saveVoiceCalls = it }
+                }
             }
         }
 
@@ -381,10 +389,24 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                                 prefs.continuousConversation = it
                             },
                         )
+                        ConduitHairlineDivider(insetStart = 14.dp)
+                        SettingsToggleRow(
+                            title = tr("Keep listening when locked"),
+                            subtitle = tr("A voice conversation that is already listening keeps going when you lock the phone or switch apps, so you can talk hands-free. While locked, Conduit always listens again after each response and keeps listening through silence. End it from its notification or from the app. Uses more battery."),
+                            icon = Icons.Rounded.Lock,
+                            iconTint = ConduitColors.Voice,
+                            checked = keepListening,
+                            onCheckedChange = {
+                                keepListening = it
+                                prefs.keepListeningWhenLocked = it
+                            },
+                        )
                     }
                 }
             }
         }
+
+        item(key = "unsaved-calls") { UnsavedCallsSection(app) }
 
         // 5. Call audio & screen
         item(key = "call-audio-screen") {
@@ -985,6 +1007,51 @@ private fun SpeakingVoicePicker(
 }
 
 /** Wake phrase section: listening while Conduit is open, for phrases of two words or more. */
+@Composable
+private fun SaveCallsRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    SettingsToggleRow(
+        title = tr("Save calls to Sessions"),
+        subtitle = tr("When a live call ends, its transcript is saved to your Hermes server's history: with the chat it was started in, or as a chat of its own that you can read or resume. When a chat called you, the save also hands that chat what you said after its last request. Needs an up-to-date Hermes notifier plugin. Shared by every live voice mode."),
+        icon = Icons.Rounded.CloudUpload,
+        iconTint = ConduitColors.Voice,
+        checked = checked,
+        onCheckedChange = onChange,
+    )
+}
+
+/** The calls the host hasn't taken yet, and why (iOS `VoiceCallSaveStatusSection`); nothing when all are saved. */
+@Composable
+private fun UnsavedCallsSection(app: ConduitApp) {
+    val saves by app.voiceCalls.saves.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.voiceCalls.publish() }
+    if (saves.pending == 0) return
+    ConduitSectionHeader(title = tr("Unsaved voice calls"), horizontalPadding = 0.dp)
+    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = trf("Voice calls waiting to save: %s", saves.pending),
+                style = MaterialTheme.typography.titleSmall,
+                color = ConduitColors.TextPrimary,
+            )
+            Footnote(
+                if (saves.blocked) {
+                    tr("Your Hermes server can't save voice calls yet. Install or update the Hermes notifier plugin on your Hermes server, then tap Save Now.")
+                } else {
+                    tr("These calls are kept on this device and Conduit retries them automatically. It keeps up to 20 calls, and a call that still hasn't saved after 7 days is dropped.")
+                },
+            )
+            ConduitAccentButton(
+                label = if (saves.saving) tr("Saving…") else tr("Save Now"),
+                onClick = { app.appScope.launch { app.voiceCalls.saveNow() } },
+                modifier = Modifier.fillMaxWidth(),
+                style = AccentButtonStyle.TONAL,
+                enabled = !saves.saving,
+            )
+            saves.result?.let { Footnote(it) }
+        }
+    }
+}
+
 @Composable
 private fun WakePhraseSection(app: ConduitApp) {
     val context = LocalContext.current

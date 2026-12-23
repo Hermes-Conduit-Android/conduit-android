@@ -73,6 +73,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             X_KIND to call.kind?.wire,
             X_TITLE to call.title,
             X_REASON to call.reason,
+            X_SCHEDULED to call.scheduled,
             X_SESSIONS to call.sessionIds.toTypedArray(),
             X_BOT to botName,
             X_SESSION to sessionId,
@@ -88,6 +89,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
                 is String -> putExtra(key, value)
                 is Array<*> -> putExtra(key, value.filterIsInstance<String>().toTypedArray())
                 is Long -> putExtra(key, value)
+                is Boolean -> putExtra(key, value)
             }
         }
 
@@ -99,6 +101,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
             private const val X_KIND = "app.conduit.android.call.kind"
             private const val X_TITLE = "app.conduit.android.call.title"
             private const val X_REASON = "app.conduit.android.call.reason"
+            private const val X_SCHEDULED = "app.conduit.android.call.scheduled"
             private const val X_SESSIONS = "app.conduit.android.call.sessions"
             private const val X_BOT = "app.conduit.android.call.bot"
             private const val X_SESSION = "app.conduit.android.call.session"
@@ -121,6 +124,7 @@ class IncomingCalls(private val context: Context, private val prefs: HermesCallP
                         title = get(X_TITLE) as? String,
                         sessionIds = (get(X_SESSIONS) as? Array<*>)?.filterIsInstance<String>().orEmpty(),
                         reason = get(X_REASON) as? String,
+                        scheduled = get(X_SCHEDULED) as? Boolean == true,
                     ),
                     botName = get(X_BOT) as? String ?: HermesCallCopy.DEFAULT_NAME,
                     sessionId = get(X_SESSION) as? String,

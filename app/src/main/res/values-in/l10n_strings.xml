@@ -99,6 +99,7 @@
     <string name="l_0998613233b9" formatted="false">"Hermes tiba di halaman masuk ini dan belum punya login untuknya. Login disimpan terenkripsi di tempat Hermes berjalan dan diisikan ke halaman; model tidak pernah melihat kata sandinya."</string>
     <string name="l_09c1caa32452" formatted="false">"Tetap Pakai"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Bagikan"</string>
+    <string name="l_09cca5230568" formatted="false">"Simpan Sekarang"</string>
     <string name="l_09e871c98fef" formatted="false">"Gambar"</string>
     <string name="l_09edfd2b9d28" formatted="false">"Hanya skrip"</string>
     <string name="l_09fef5d8d9a3" formatted="false">"Gagal"</string>
@@ -173,6 +174,7 @@
     <string name="l_10eeedd1ae22" formatted="false">"Ini muncul di chat saya “%1$s” (sesi %2$s). Lihat di sana jika perlu lebih banyak dari yang dibicarakan."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit tidak dapat memastikan chat itu di Hermes, jadi tidak ada yang dikirim. Coba lagi."</string>
     <string name="l_114f63780c16" formatted="false">"Diparkir (tidak berjalan)"</string>
+    <string name="l_1168958e8fa7" formatted="false">"Lanjutkan panggilan"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes ingin menambahkan acara"</string>
     <string name="l_117df3eb57c3" formatted="false">"Kirim pesan ke %s…"</string>
     <string name="l_11817d484e51" formatted="false">"Hermes memasang plugin untuk profil default host. Beralih ke profil itu untuk mengubahnya."</string>
@@ -309,6 +311,7 @@
     <string name="l_1f54945ce622" formatted="false">"Ukuran Tubuh"</string>
     <string name="l_1f6bc9bd4f17" formatted="false">"Batas halaman file"</string>
     <string name="l_1f7a4f9e2f70" formatted="false">"Esc"</string>
+    <string name="l_1f87e6ba46f0" formatted="false">"Panggilan berhenti. Ketuk untuk melihat alasannya."</string>
     <string name="l_1f880bb1d3af" formatted="false">"Mobilitas"</string>
     <string name="l_1f9c9c4e9b69" formatted="false">"Sorotan"</string>
     <string name="l_1fcc332528ef" formatted="false">"Hermes kini menunggu perintah lain. Ketuk untuk meninjaunya."</string>
@@ -359,6 +362,7 @@
     <string name="l_24e60d9e7c31" formatted="false">"Minta Hermes mengonfigurasi Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
     <string name="l_252c2cefded7" formatted="false">"Atur ulang urutan chat yang disematkan"</string>
+    <string name="l_255886ebb56a" formatted="false">"Panggilan disimpan setelah panggilan langsung berakhir."</string>
     <string name="l_25793d61860f" formatted="false">"Hermes dapat meminta untuk menambahkan acara, tetapi tidak dapat membaca kalender Anda."</string>
     <string name="l_25911d48e023" formatted="false">"Tampilkan lebih banyak"</string>
     <string name="l_25a43eee85ba" formatted="false">"Buat laporan debug"</string>
@@ -385,6 +389,7 @@
     <string name="l_28554bae942f" formatted="false">"Hermes punya perubahan untuk Anda"</string>
     <string name="l_285daa71af09" formatted="false">"Periksa tanggal kedaluwarsa dan masa berlaku sertifikat server."</string>
     <string name="l_28788cf97eea" formatted="false">"Pemadatan konteks"</string>
+    <string name="l_28981812c57e" formatted="false">"Panggilan suara dilanjutkan"</string>
     <string name="l_28ce513a7cb1" formatted="false">"Membalas %s"</string>
     <string name="l_28d3133762bc" formatted="false">"Anda mengetuk Kerjakan %s, tetapi tidak mengirimnya."</string>
     <string name="l_28fff6e1be6b" formatted="false">"Hapus proyek?"</string>
@@ -403,6 +408,7 @@
     <string name="l_2a4d562b1d9a" formatted="false">"Tab"</string>
     <string name="l_2a5201a196c7" formatted="false">"Anda menindaklanjutinya di siang hari"</string>
     <string name="l_2a8ae5e82908" formatted="false">"Pindahkan ke belakang"</string>
+    <string name="l_2ab4ddae3906" formatted="false">"Akhiri panggilan dan beralih?"</string>
     <string name="l_2aea4fbf0fd4" formatted="false">"Simpan ke File"</string>
     <string name="l_2af00e23c480" formatted="false">"Jalankan sekarang"</string>
     <string name="l_2af0c4d94add" formatted="false">"Mencari di web"</string>
@@ -604,6 +610,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Dapat dijangkau dari"</string>
     <string name="l_3e76229588ac" formatted="false">"Orang lain sedang mengendalikan"</string>
     <string name="l_3ea6913eff14" formatted="false">"Dijawab di perangkat lain"</string>
+    <string name="l_3eb5efb77e1a" formatted="false">"Panggilan suara yang belum disimpan"</string>
     <string name="l_3ef142b8603a" formatted="false">"Hal yang layak ditelepon"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse mengangkat ini: %s\n\nBantu saya mengurusnya sebelum tenggatnya."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Model Workstream"</string>
@@ -655,6 +662,7 @@
     <string name="l_45047f7f45b3_other" formatted="false">"Konfirmasi %s yang dipilih"</string>
     <string name="l_451345ca3f3d" formatted="false">"Dalam ringkasan pagi"</string>
     <string name="l_451c056fc564" formatted="false">"Belum Ada Halaman Langsung"</string>
+    <string name="l_451e9f9f6f94" formatted="false">"Simpan panggilan ke Sesi"</string>
     <string name="l_45303cb23430" formatted="false">"Anda sebelumnya bilang ini tidak berguna"</string>
     <string name="l_4591f52ed735" formatted="false">"Dasbor menjalankan salinan Pulse yang lebih lama. Mulai ulang untuk menggunakan pembaruan."</string>
     <string name="l_45c956871393" formatted="false">"Nyalakan berbagi"</string>
@@ -760,6 +768,7 @@
     <string name="l_4ec86e4f1150" formatted="false">"Coba panggilan uji"</string>
     <string name="l_4efc357b9a88" formatted="false">"Hermes memerlukan kata sandi sudo Anda"</string>
     <string name="l_4f03a98ca4ac" formatted="false">"Dimulai %s"</string>
+    <string name="l_4f12e18b4576" formatted="false">"Tetap mendengarkan saat terkunci"</string>
     <string name="l_4f1f3de08d10" formatted="false">"Pulse mengangkat ini: %s\n\nCari tahu apa yang salah dan perbaiki."</string>
     <string name="l_4f865f8fd15a" formatted="false">"Komputer Anda seharusnya menampilkan empat kata yang sama. Jika ya, klik “Cocok, masuk” di sana. Jika tidak, klik “Tidak cocok”."</string>
     <string name="l_4fa8cc860c52" formatted="false">"Alat"</string>
@@ -779,6 +788,7 @@
     <string name="l_50a279de829f" formatted="false">"Tampilkan semua"</string>
     <string name="l_50ab7825aae3" formatted="false">"Perubahan lokal saat pembaruan"</string>
     <string name="l_50be3afcff74" formatted="false">"Terinterupsi"</string>
+    <string name="l_50c56146e273" formatted="false">"Akhiri Panggilan dan Beralih"</string>
     <string name="l_50c8d7e397c4" formatted="false">"Arsipkan setelah (hari)"</string>
     <string name="l_50e19fda0d5b" formatted="false">"Gambar"</string>
     <string name="l_50eafeb0d9d8" formatted="false">"Dijeda: host menolak data kesehatan (%s)."</string>
@@ -802,6 +812,7 @@
     <string name="l_5245f5079f7a" formatted="false">"Jalur direktori absolut"</string>
     <string name="l_526dabdf22e6" formatted="false">"Laporan kritis tetap memberi notifikasi pada Hanya lencana."</string>
     <string name="l_52758cb7b5af" formatted="false">"Local Live"</string>
+    <string name="l_52ee69d85ac5" formatted="false">"Hermes sedang sibuk dengan percakapan itu. Coba lagi sebentar lagi."</string>
     <string name="l_52f4420f5708" formatted="false">"Perangkat ini berada di jaringan yang sama dan dapat dijangkau."</string>
     <string name="l_53004e70d3ee" formatted="false">"Menampilkan seberapa cepat setiap balasan ditulis, dalam token per detik, di awal barisnya. Plugin Conduit mengukurnya dari jumlah token penyedia Anda dan waktu yang dihabiskan model untuk menulis, jadi balasan dari sebelum plugin 0.204.0 tidak menampilkannya."</string>
     <string name="l_5301648dcf6b" formatted="false">"Edit"</string>
@@ -964,6 +975,7 @@
     <string name="l_655ae9d9ce38" formatted="false">"Filsuf"</string>
     <string name="l_65754a098c3f" formatted="false">"Hermes tidak dapat memulai obrolan baru, jadi jepretan layar tetap di obrolan ini."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes tidak dapat memindai skill ini, jadi tidak bisa dipasang dari sini."</string>
+    <string name="l_65f8f755b926" formatted="false">"Panggilan ini disimpan di perangkat ini dan Conduit mencobanya lagi secara otomatis. Maksimal 20 panggilan disimpan, dan panggilan yang masih belum tersimpan setelah 7 hari akan dibuang."</string>
     <string name="l_660cb8155d48" formatted="false">"Perlu masuk"</string>
     <string name="l_6662c40bac78" formatted="false">"Keyboard"</string>
     <string name="l_66639f7d455d" formatted="false">"Biner"</string>
@@ -972,6 +984,7 @@
     <string name="l_66c55ada0108" formatted="false">"Jumlah karakter profil pengguna terbanyak yang disimpan Hermes."</string>
     <string name="l_66c96fd8a65a" formatted="false">"Kuota profil"</string>
     <string name="l_66de02dfaac2" formatted="false">"Uji panggilan"</string>
+    <string name="l_671bb28c1eef" formatted="false">"Panggilan suara yang menunggu disimpan: %s"</string>
     <string name="l_672178ac9cc7" formatted="false">"Relay tidak terjangkau"</string>
     <string name="l_672d82d0a6fb" formatted="false">"Salin Tautan"</string>
     <string name="l_67300d0fed7c" formatted="false">"Hapus pencarian"</string>
@@ -1008,6 +1021,7 @@
     <string name="l_6b61daa149b1" formatted="false">"Tugas baru menggunakan ruang kerja sementara."</string>
     <string name="l_6b9fcaae957b" formatted="false">"Hermes ingin bicara"</string>
     <string name="l_6ba232214285" formatted="false">"Tidak dapat memuat pekerjaan terjadwal: %s"</string>
+    <string name="l_6bc366c104e6" formatted="false">"Tidak ada yang tersimpan. %s"</string>
     <string name="l_6bcc9abd8d54" formatted="false">"Pekerjaan terjadwal"</string>
     <string name="l_6bce7f9f43b3" formatted="false">"Hermes tidak menerima peralihan model."</string>
     <string name="l_6bf03a6f432c" formatted="false">"Agar Hermes bisa menelepon atas inisiatifnya sendiri saat ada kabar yang tidak bisa menunggu, aktifkan Hermes memutuskan kapan menelepon."</string>
@@ -1152,9 +1166,11 @@
     <string name="l_7a14c093169b" formatted="false">"Kelola tujuan tetap sesi ini"</string>
     <string name="l_7ad294253716" formatted="false">"Cadangan"</string>
     <string name="l_7ad3bf2f44b2" formatted="false">"Suara Klasik juga berbicara dengan suara ini."</string>
+    <string name="l_7adc425a855f" formatted="false">"Server Hermes Anda belum bisa menyimpan panggilan ini."</string>
     <string name="l_7b2c7f146aba" formatted="false">"Setujui"</string>
     <string name="l_7b36e6ce7aab" formatted="false">"%s mengerjakan hingga %s langkah tugas di Obrolan Bot-nya. Tugas yang butuh lebih banyak dilanjutkan di latar belakang."</string>
     <string name="l_7b38cd40bd0e" formatted="false">"“%s” selesai."</string>
+    <string name="l_7b68557e4e76" formatted="false">"Transkrip panggilan itu tidak tersedia lagi."</string>
     <string name="l_7b6aa4f83c07" formatted="false">"Hermes menghapus halaman ini, setiap versinya, dan apa yang disimpannya."</string>
     <string name="l_7b6d8276984e" formatted="false">"Hermes tidak mulai menghapusnya."</string>
     <string name="l_7b70d6b295c4" formatted="false">"Audio"</string>
@@ -1449,6 +1465,7 @@
     <string name="l_99c8ca3e4292" formatted="false">"Setidaknya %s"</string>
     <string name="l_99d8a70bd5d8" formatted="false">"Teks yang ditempel"</string>
     <string name="l_99d8bbfb6032" formatted="false">"Memecah tugas Kanban menjadi tugas yang lebih kecil."</string>
+    <string name="l_99e3e4a65d13" formatted="false">"Panggilan suara · %s"</string>
     <string name="l_99ee07510741" formatted="false">"Mode persetujuan"</string>
     <string name="l_99f7ed543bf3" formatted="false">"Tepercaya"</string>
     <string name="l_9a074d462044" formatted="false">"Model tidak disimpan."</string>
@@ -1649,6 +1666,7 @@
     <string name="l_ad7afb07f2d7" formatted="false">"Instal atau perbarui plugin notifier Hermes di server Hermes Anda."</string>
     <string name="l_ad803b2051f8" formatted="false">"Edit Bot"</string>
     <string name="l_ad8b2150fb08" formatted="false">"Persetujuan pintar"</string>
+    <string name="l_ad91fdf18e10" formatted="false">"Tersimpan: %s. Masih menunggu: %s. %s"</string>
     <string name="l_ada2e9e96fa9" formatted="false">"Masuk"</string>
     <string name="l_adab5090ac6a" formatted="false">"Kalender"</string>
     <string name="l_adac69379a62" formatted="false">"Kode"</string>
@@ -1857,6 +1875,7 @@
     <string name="l_c30c6e4818e7" formatted="false">"Undangan ruang"</string>
     <string name="l_c34fc1721f5a" formatted="false">"Noir"</string>
     <string name="l_c371f171e1a2" formatted="false">"Tidak ada yang berdering: relay push tidak bisa menerima panggilan. Coba lagi sebentar lagi."</string>
+    <string name="l_c39be27e55e3" formatted="false">"Conduit tidak dapat menjangkau server Hermes Anda."</string>
     <string name="l_c3c69d8113cb" formatted="false">"Model pembantu membaca laporan workstream selama bekerja dan memberi tahu %s jika satu workstream bisa memengaruhi yang lain. Model kecil yang cepat sudah cukup."</string>
     <string name="l_c3eb2a20e4dd" formatted="false">"Layak diperiksa sebelum dipasang"</string>
     <string name="l_c41387a0ef2e" formatted="false">"Deskripsi papan"</string>
@@ -1904,6 +1923,8 @@
     <string name="l_c7f10b704994" formatted="false">"Manual bertanya sebelum setiap tindakan yang perlu persetujuan, Cerdas membiarkan Hermes menilai setiap tindakan dan bertanya jika berisiko, dan Mati berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini, dan bisa diubah juga dari lembar Model."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Pengaturan"</string>
     <string name="l_c836979b73e0" formatted="false">"Setelah 10 detik"</string>
+    <string name="l_c8bda2a6cfc7" formatted="false">"%s · Buka transkrip"</string>
+    <string name="l_c8de76182e7e" formatted="false">"Akhiri panggilan"</string>
     <string name="l_c8e804c29164" formatted="false">"· menjawab…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Tahan untuk bicara, lepas untuk mengirim. Tutup mengakhiri sesi suara."</string>
     <string name="l_c90074bdc851" formatted="false">"Itu bukan nama zona waktu. Gunakan nama seperti America/Toronto atau Europe/Paris, atau kosongkan untuk memakai waktu lokal server."</string>
@@ -2060,6 +2081,7 @@
     <string name="l_d91b09072333" formatted="false">"%s dari %s aktif"</string>
     <string name="l_d921dc6418a2" formatted="false">"Pekerjaan terjadwal dari Hermes muncul di sini."</string>
     <string name="l_d92c743e7e25" formatted="false">"Buat snapshot file sebelum Hermes mengeditnya, agar perubahan bisa dikembalikan."</string>
+    <string name="l_d92fc605e4fe" formatted="false">"Beralih ke %s mengakhiri panggilan yang sedang berjalan."</string>
     <string name="l_d939cd074bf6" formatted="false">"Hermes tidak mengembalikan ID tugas yang dibuat."</string>
     <string name="l_d94aa939cf4b" formatted="false">"Samarkan rahasia"</string>
     <string name="l_d94dfbe57732" formatted="false">"Tampilkan lebih sedikit"</string>
@@ -2369,6 +2391,7 @@
     <string name="l_f9cf0fb32204" formatted="false">"Minta Hermes mengonfirmasi alamat HTTPS Anda"</string>
     <string name="l_f9d504bc5c82" formatted="false">"File, halaman, dan tautan dari obrolan ini muncul di sini setelah Hermes menyimpannya."</string>
     <string name="l_f9ddd8d0778d" formatted="false">"Hermes tuan rumah tidak dapat memulainya"</string>
+    <string name="l_f9e8dfd043e0" formatted="false">"Server Hermes Anda belum dapat menyimpan panggilan suara. Instal atau perbarui plugin notifier Hermes di server Hermes Anda, lalu ketuk Simpan Sekarang."</string>
     <string name="l_fa038adf182f" formatted="false">"Anda menolak"</string>
     <string name="l_fa0504d13bb6" formatted="false">"Salin Perubahan"</string>
     <string name="l_fa8544e6f135" formatted="false">"Sekali, %s"</string>

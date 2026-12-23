@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.voice.CallTranscript
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -32,7 +33,7 @@ import okhttp3.OkHttpClient
  * (`VOICE_COMMUNICATION`), so the user can talk over the model.
  *
  * Not ported: jobs, approvals by voice, Show on Screen, chat finding, memory
- * recall, photos, spoken end phrases, background calls, thinking levels.
+ * recall, photos, spoken end phrases, thinking levels.
  * **Not built or run:** see the PR.
  */
 class GeminiLiveConversationController(
@@ -47,6 +48,8 @@ class GeminiLiveConversationController(
     private val openRelay: (suspend (okhttp3.WebSocketListener) -> okhttp3.WebSocket?)? = null,
     /** Waiting screenshot or photo on the attached chat at setup time (Ask Hermes About Screen). */
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
+    /** What a resumed call is told of the saved one (iOS `VoiceResumeContext.instructionBlock`); empty for a new call. */
+    private val earlierConversation: suspend () -> String = { "" },
 ) : VoiceCall, GeminiLiveSession.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -65,6 +68,8 @@ class GeminiLiveConversationController(
     override var lastReply by mutableStateOf("")
         private set
 
+    override val transcript = CallTranscript(restoresSpaces = provider == DirectLiveProvider.Gemini)
+
     /** What the status card says while the call connects (the sheet shows [state] otherwise). */
     override var isConnecting by mutableStateOf(false)
         private set
@@ -78,6 +83,7 @@ class GeminiLiveConversationController(
     private var microphone: LiveMicrophone? = null
     private val speaker = LiveSpeaker { scope.launch { speakerDrained() } }
     private var personality: String? = null
+    private var earlier: String? = null
     private var modelDone = true
     private var heardOpen = false
     private var repliedOpen = false
@@ -104,6 +110,7 @@ class GeminiLiveConversationController(
                 }
                 // Best effort: the persona only shapes the voice.
                 personality = tokens.personality()
+                val seed = earlier ?: earlierConversation().also { earlier = it }
                 val live = GeminiLiveSession(
                     client = http,
                     scope = scope,
@@ -121,7 +128,7 @@ class GeminiLiveConversationController(
                                     DirectLiveProvider.Qwen -> LiveSearch.None
                                 },
                                 pendingPictureKind = pendingPictureKind(),
-                            ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
+                            ) + (if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "") + seed,
                             functions = GeminiLiveInstructions.functions,
                             googleSearch = provider == DirectLiveProvider.Gemini,
                             voice = token.voice,
@@ -186,12 +193,14 @@ class GeminiLiveConversationController(
                 if (!heardOpen) { lastHeard = ""; heardOpen = true }
                 else if (provider == DirectLiveProvider.Qwen && lastHeard.isNotEmpty()) lastHeard += " "
                 lastHeard += event.text
+                transcript.heard(event.text, spaced = provider == DirectLiveProvider.Qwen)
                 userSpeaking = true
                 repliedOpen = false
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
+                transcript.replied(event.text)
                 heardOpen = false
             }
             GeminiLiveProtocol.ServerEvent.Interrupted -> {
@@ -203,6 +212,7 @@ class GeminiLiveConversationController(
                 modelDone = true
                 heardOpen = false
                 userSpeaking = false
+                transcript.settle()
                 if (!speaker.isPlaying) speakerDrained()
             }
             is GeminiLiveProtocol.ServerEvent.ToolCall -> event.calls.forEach { handle(it) }
@@ -352,6 +362,7 @@ class GeminiLiveConversationController(
         session?.stop(); session = null
         microphone?.stop(); microphone = null
         speaker.flush()
+        transcript.settle()
         notices.clear()
         level = 0f
         state = VoiceState.Idle

@@ -1453,8 +1453,53 @@ all bots** plus a **per-bot ringtone** (system picker; a bot can fall back
 to the shared tone), an **auto-answer delay**, **start on speaker**, and
 shortcuts to Android's own call-delivery settings.
 
+### Saved calls, Resume call and the call bar
+
+A live call (Gemini, Qwen, Grok or Local Live) belongs to the app, not to
+the screen it was started on. Classic ends with its sheet, as on iOS.
+
+- **The call bar.** Swipe the call's sheet down, tap its arrow, go back or
+  leave the chat, and the call goes on in a bar above the composer and above
+  the tab bar, with its state, its length, **Mute** and **End call**. Tap the
+  bar or swipe it up to bring the sheet back. While a call runs, the tab
+  bar's Voice button reads **Return to call**. Only one call runs at a time;
+  picking another profile or dashboard in Conduit asks before it ends the
+  call. A home-screen widget's link to one switches without asking.
+- **With the phone locked.** A live call and an answered call from Hermes go
+  on with the phone locked or another app open. A microphone foreground
+  service (`LiveCallService`) keeps them alive and shows a notification with
+  **Mute** and **End call**, which never names the chat. A live call left in
+  the background ends after five minutes in which nobody spoke and Hermes
+  wrote nothing; an answered call doesn't. Removing Conduit from Recents ends
+  the call. Classic pauses its microphone off screen unless **Settings >
+  Voice > Classic > Keep listening when locked** is on (off by default).
+- **Saved calls.** When a live call ends, its transcript is saved to the
+  Hermes host (**Settings > Voice > Save calls to Sessions**, on by default).
+  A call in a chat is kept with that chat, which shows a **Voice call** card
+  where the call started; tap it to read what was said. A call in a chat with
+  nothing in it becomes a chat of its own, titled by Hermes. A call from
+  Hermes also hands its chat what you said after its last request. A call
+  where you never spoke isn't saved. This needs a notifier plugin with the
+  voice routes.
+- **Calls the host didn't take.** A running call's finished lines are kept
+  encrypted on the phone, so a call survives Conduit being closed. A call
+  that can't be saved waits there and is retried whenever the chat list
+  loads: at most 20 calls, for 7 days, and only while you stay signed in to
+  that dashboard. **Settings > Voice** then shows how
+  many wait, why, and **Save Now**.
+- **Resume call.** With Gemini, Qwen or Grok Live chosen, a saved call that
+  is a chat of its own shows **Resume call**, and its Voice button does the
+  same. The live model is given the earlier conversation: word for word when
+  it is short, else a summary Hermes writes once plus the latest turns. What
+  is said is added to the same chat.
+
 ### Not yet ported (voice and calls)
 
+- **Around saved calls.** Jobs filed under their call, the side chat's recap,
+  a card in a call's own chat that leads back to where it was started, a
+  reconnect that goes on as the same call, and a call that goes on across a
+  profile switch (iOS keeps it on its own profile; Android asks, then ends
+  it).
 - **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
   dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
   decision on Android.

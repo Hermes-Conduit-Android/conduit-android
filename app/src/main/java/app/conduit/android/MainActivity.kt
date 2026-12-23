@@ -50,6 +50,7 @@ import app.conduit.android.ui.ConnectLinkBus
 import app.conduit.android.ui.LegacyWebViewCookies
 import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
+import app.conduit.android.voice.LiveCallService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -177,7 +178,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) incomingCall?.let(ConduitCallManager::closeVoice)
+        // Back out of the app leaves a live call running, as leaving its chat does.
+        val goesOn = (application as? ConduitApp)?.liveCalls?.current?.let { it.answered === incomingCall && it.canMinimise } == true
+        if (isFinishing && !goesOn) incomingCall?.let(ConduitCallManager::closeVoice)
         super.onDestroy()
     }
 
@@ -220,6 +223,10 @@ class MainActivity : FragmentActivity() {
         if (intent == null || intent.action == IncomingCalls.ACTION_SHOW_RING) return
         // Reopening a task from Recents replays its original launch intent; never re-trigger old taps or links.
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        if (intent.action == LiveCallService.ACTION_RETURN) {
+            (application as? ConduitApp)?.liveCalls?.returnRequested?.value = true
+            return
+        }
         if (intent.action == IncomingCalls.ACTION_OPEN_ANSWERED_CALL) {
             val token = intent.getStringExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)
             intent.removeExtra(IncomingCalls.EXTRA_ANSWER_TOKEN)

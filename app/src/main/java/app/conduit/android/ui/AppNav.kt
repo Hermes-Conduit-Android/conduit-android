@@ -11,6 +11,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -91,13 +93,16 @@ import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
 import app.conduit.android.ui.work.BotWorkSettingsController
 import app.conduit.android.ui.work.BotWorkSettingsScreen
+import app.conduit.android.voice.ChatViewModelOwner
 import app.conduit.android.voice.VOICE_LOG_TAG
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Navigation host. All ViewModels created via `viewModel(factory=…)`, scoped to their nav entry. */
 @Composable
@@ -193,6 +198,8 @@ fun AppNav(
             return@LaunchedEffect
         }
         if (currentRoute == null) return@LaunchedEffect
+        // Already talking: a rotated screen stays where it is.
+        if (app.liveCalls.current?.answered === call) return@LaunchedEffect
         val defaultProfile = connection.savedCredentials()?.profile
         val targetProfile = ChatStoredRoute.profile(call.ring.profile) ?: defaultProfile
         fun matchesCall(entry: NavBackStackEntry?): Boolean =
@@ -211,8 +218,25 @@ fun AppNav(
     }
     LaunchedEffect(currentRoute?.id, callEntryId) {
         if (callEntryId != null && nav.currentBackStackEntry?.id != callEntryId) {
-            answeredCall?.let(ConduitCallManager::closeVoice)
+            // A live call goes on in its bar when its chat is left; any other ends here.
+            val goesOn = app.liveCalls.current?.let { it.answered === answeredCall && it.canMinimise } == true
+            if (!goesOn) answeredCall?.let(ConduitCallManager::closeVoice)
         }
+    }
+    // The running call's sheet is in its chat: back there, with the call's own view model.
+    val returnToCall: () -> Unit = {
+        app.liveCalls.current?.let { call ->
+            app.liveCalls.restore()
+            // Always a new entry: one on top for the same chat may have a view model from before the call.
+            if (app.liveCalls.chatOnScreen !== call.viewModel) nav.navigate(ChatStoredRoute.build(call.chatId, call.profile))
+        }
+    }
+    val returnRequested by app.liveCalls.returnRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(returnRequested, currentRoute != null) {
+        if (!returnRequested || currentRoute == null) return@LaunchedEffect
+        app.liveCalls.returnRequested.value = false
+        // Its sheet is still up when nobody put it away.
+        if (app.liveCalls.current?.isMinimised == true) returnToCall()
     }
     val hasActiveCall = { ConduitCallManager.hasActiveCall(app) || VoiceLaunch.active }
     // Leaves the outgoing dashboard without marking it signed out (matches SessionsViewModel.switchDashboard).
@@ -649,7 +673,9 @@ fun AppNav(
             }
 
             val routeNow = nav.currentDestination?.route.orEmpty()
-            val openChat = app.screenQuestions.activeChat?.takeIf { isChatRoute(routeNow) }
+            // A call in its bar is what the picture is for: it goes to that chat, and the sheet comes back.
+            val callInBar = app.liveCalls.current?.takeIf { it.isMinimised }
+            val openChat = callInBar?.openChat() ?: app.screenQuestions.activeChat?.takeIf { isChatRoute(routeNow) }
             val voiceActive = VoiceLaunch.active
             val continues = ScreenQuestionPolicy.shouldContinueOpenChat(
                 request = request,
@@ -739,6 +765,7 @@ fun AppNav(
                 else -> app.screenQuestions.requestHandoff(ScreenQuestionChatHandoff(sessionId = targetId, focusComposer = true))
             }
             if (!inCurrentChat) nav.navigate(ChatStoredRoute.build(targetId, targetProfile)) { launchSingleTop = true }
+            else if (callInBar != null) returnToCall()
         } catch (e: CancellationException) {
             if (!attached) {
                 app.screenQuestions.settleInterruptedRoute(
@@ -963,6 +990,8 @@ fun AppNav(
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
                             onBiometricLockChanged = { app.chatShortcuts.refresh() },
+                            onListed = { listed -> app.appScope.launch { app.voiceCalls.refresh(listed) } },
+                            callSaved = app.voiceCalls.rowSaved,
                             mutesApi = ChatMutesApi(
                                 request = { method, path, body ->
                                     val profile = connection.savedCredentials()?.profile ?: "default"
@@ -997,6 +1026,8 @@ fun AppNav(
                 },
                 // "chat/new": VM factory calls createSession()
                 onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
+                liveCalls = app.liveCalls,
+                onReturnToCall = returnToCall,
                 onSignOut = {
                     vm.signOut()
                     nav.navigate(ROUTE_SIGNIN) { popUpTo(0) }
@@ -1159,7 +1190,9 @@ fun AppNav(
         ) { entry ->
             val cwd = entry.arguments?.getString(ARG_CWD).orEmpty()
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
+            val holder = rememberChatOwner(app)
             val vm: ChatViewModel = viewModel(
+                viewModelStoreOwner = holder.owner,
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1176,6 +1209,8 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
+                owner = holder.owner,
+                onReturnToCall = returnToCall,
                 connection = connection,
                 nav = nav,
                 app = app,
@@ -1194,7 +1229,9 @@ fun AppNav(
             ),
         ) { entry ->
             val newProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+            val holder = rememberChatOwner(app)
             val vm: ChatViewModel = viewModel(
+                viewModelStoreOwner = holder.owner,
                 key = "$ROUTE_CHAT_NEW:${newProfile.orEmpty()}",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1210,6 +1247,8 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
+                owner = holder.owner,
+                onReturnToCall = returnToCall,
                 connection = connection,
                 nav = nav,
                 app = app,
@@ -1223,7 +1262,9 @@ fun AppNav(
 
         // --- Chat: new chat "chat/new"; VM factory calls createSession() ---
         composable(ROUTE_CHAT_NEW) {
+            val holder = rememberChatOwner(app)
             val vm: ChatViewModel = viewModel(
+                viewModelStoreOwner = holder.owner,
                 key = ROUTE_CHAT_NEW,
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1238,6 +1279,8 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
+                owner = holder.owner,
+                onReturnToCall = returnToCall,
                 connection = connection,
                 nav = nav,
                 app = app,
@@ -1261,7 +1304,9 @@ fun AppNav(
             // The chat's own profile (a bot's chat lives in the bot profile's
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val holder = rememberChatOwner(app, stored, chatProfile)
+            val vm: ChatViewModel = holder.onCall ?: viewModel(
+                viewModelStoreOwner = holder.owner,
                 key = "chat-$stored:$chatProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forStored(
@@ -1279,6 +1324,8 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
+                owner = holder.owner,
+                onReturnToCall = returnToCall,
                 connection = connection,
                 nav = nav,
                 app = app,
@@ -1549,6 +1596,8 @@ fun AppNav(
 @Composable
 private fun ChatRoute(
     viewModel: ChatViewModel,
+    owner: ChatViewModelOwner,
+    onReturnToCall: () -> Unit,
     connection: ConduitConnection,
     nav: NavHostController,
     app: ConduitApp,
@@ -1577,12 +1626,15 @@ private fun ChatRoute(
     var chatStarted by remember { mutableStateOf(false) }
     LifecycleStartEffect(viewModel) {
         chatStarted = true
+        owner.visible++
         viewModel.setOnScreen(true)
         onStopOrDispose {
             chatStarted = false
-            viewModel.setOnScreen(false)
-            VisibleChat.clear(owner = viewModel)
-            app.chatOnScreenSync.clear()
+            if (--owner.visible == 0) {
+                viewModel.setOnScreen(false)
+                VisibleChat.clear(owner = viewModel)
+                app.chatOnScreenSync.clear()
+            }
         }
     }
     LaunchedEffect(chatStarted, loading, activeSid, visibleIds, chatState.messages.isNotEmpty(), chatState.busy) {
@@ -1601,7 +1653,9 @@ private fun ChatRoute(
     // Disposed only on leaving this chat: drop any pending voice request if still loading,
     // clear activeChat (kept across onStop so the 5-minute recent-chat window sees it), and refresh wake.
     DisposableEffect(viewModel) {
+        owner.composed++
         onDispose {
+            if (--owner.composed > 0) return@onDispose
             val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
             if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
             if (viewModel.loading.value) VoiceLaunch.take(sessionId = latestSid.ifBlank { null })
@@ -1653,6 +1707,10 @@ private fun ChatRoute(
         draft.problems.firstOrNull()?.let { viewModel.attachmentFailed(draft.problems.joinToString("\n")) }
         if (draft.profile == null) ShareActionsBus.show()
     }
+    // A Bot Chat's calls are kept in its bot's profile, which the chat list never read.
+    LaunchedEffect(viewModel, loading) {
+        if (!loading) withContext(Dispatchers.IO) { app.voiceCalls.refreshOnce(viewModel.activeProfile) }
+    }
     var readyCall by remember(answeredCall) { mutableStateOf<AnsweredCall?>(null) }
     LaunchedEffect(answeredCall, viewModel) {
         val call = answeredCall ?: return@LaunchedEffect
@@ -1682,7 +1740,7 @@ private fun ChatRoute(
             fun sameDashboard() = connection.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
             sameDashboard() && viewModel.downloadGatewayFile(path, destination) && sameDashboard()
         }
-        CompositionLocalProvider(LocalReplyFiles provides replyFiles) {
+        CompositionLocalProvider(LocalReplyFiles provides replyFiles, LocalViewModelStoreOwner provides owner) {
             ChatScreen(
                 viewModel = viewModel,
                 connection = connection,
@@ -1691,6 +1749,7 @@ private fun ChatRoute(
                     nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
                 },
                 answeredCall = readyCall,
+                onReturnToCall = onReturnToCall,
                 onOpenArtifacts = { ids, folder ->
                     nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
                 },
@@ -2099,6 +2158,27 @@ private const val ROUTE_BOT_EDITOR = "bot-editor/{$ARG_PROFILE}"
 private const val ROUTE_BOT_WORK_SETTINGS = "bot-work-settings/{$ARG_PROFILE}?$ARG_NAME={$ARG_NAME}"
 private const val ROUTE_WORK_WATCH_MODEL = "bot-work-watch-model/{$ARG_PROFILE}"
 private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
+
+/** One navigation entry's hold on its chat's view models: its own, or those of the call its chat is on. */
+private class ChatOwnerHolder(val owner: ChatViewModelOwner, val onCall: ChatViewModel?) : ViewModel() {
+    init { owner.hold() }
+
+    override fun onCleared() = owner.release()
+}
+
+@Composable
+private fun rememberChatOwner(app: ConduitApp, stored: String? = null, profile: String? = null): ChatOwnerHolder = viewModel(
+    // By chat too: a single-top launch puts another chat into the same entry.
+    key = "chat-owner-$stored:$profile",
+    factory = viewModelFactory {
+        initializer {
+            val call = stored?.let { app.liveCalls.callFor(listOf(it)) }
+                ?.takeIf { it.owner != null && (profile == null || profile == it.profile) }
+            ChatOwnerHolder(call?.owner ?: ChatViewModelOwner(), call?.viewModel)
+        }
+    },
+)
+
 private fun chatViewModelFactory(create: () -> ChatViewModel) =
     viewModelFactory { initializer { create() } }
 

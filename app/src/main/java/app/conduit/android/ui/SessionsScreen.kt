@@ -233,6 +233,7 @@ import app.conduit.android.update.AppRelease
 import app.conduit.android.update.AppUpdateController
 import app.conduit.android.update.UpdateState
 import app.conduit.android.update.hasPendingUpdate
+import app.conduit.android.voice.LiveCalls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -270,6 +271,9 @@ fun SessionsScreen(
     onOpenChat: (storedId: String, profile: String?) -> Unit,
     onNewChat: () -> Unit,
     onSignOut: () -> Unit,
+    /** The app's running call, for its bar over the tabs; null shows none. */
+    liveCalls: LiveCalls? = null,
+    onReturnToCall: () -> Unit = {},
     onProjects: () -> Unit = {},
     onPulse: () -> Unit = {},
     onPulseSettings: () -> Unit = onPulse,
@@ -628,10 +632,19 @@ fun SessionsScreen(
 
     // Dynamic trailing 56.dp action button following the V2 shell rule:
     // Voice on Bots/Settings/Pulse/Artifacts/Tasks, or New Chat when user switches to New Chat mode.
-    val actionMode = when (selectedTab) {
-        V2Tab.CHATS -> BottomActionMode.NEW_CHAT
+    val actionMode = when {
+        selectedTab == V2Tab.CHATS -> BottomActionMode.NEW_CHAT
+        liveCalls?.current != null -> BottomActionMode.RESUME_CALL
         else -> BottomActionMode.VOICE
     }
+    // Another profile or dashboard ends the call, so a switch asks first.
+    var callEndingSwitch by remember { mutableStateOf<CallEndingSwitch?>(null) }
+    fun switchEndingCall(destination: String, perform: () -> Unit) {
+        if (liveCalls?.current == null) perform() else callEndingSwitch = CallEndingSwitch(destination, perform)
+    }
+    fun switchProfile(profile: String) =
+        switchEndingCall(profileDisplayName(profile, botsByName)) { viewModel.switchProfile(profile) }
+    liveCalls?.let { CallEndingSwitchDialog(it, callEndingSwitch, onDismiss = { callEndingSwitch = null }) }
 
     ConduitBackdrop(drifts = true, glowTint = backdropGlowTint) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -856,7 +869,7 @@ fun SessionsScreen(
                             activeId = viewModel.activeDashboardId(),
                             socketState = socketState,
                             onSwitch = { entry ->
-                                dashboardScope.launch {
+                                switchEndingCall(entry.name) { dashboardScope.launch {
                                     val guarded = entry.credentials()
                                     if (appLock.needsUnlock(guarded)) {
                                         val activity = botContext.findFragmentActivity() ?: return@launch
@@ -869,7 +882,7 @@ fun SessionsScreen(
                                     } else {
                                         (onSignInForSavedDashboard ?: onAddDashboard)()
                                     }
-                                }
+                                } }
                             },
                             onRename = { id, name -> viewModel.renameDashboard(id, name); dashboardsVersion++ },
                             onRemove = { entry ->
@@ -901,25 +914,27 @@ fun SessionsScreen(
                     ShellBottomChrome(
                         visible = true,
                         bar = {
-                            V2CapsuleTabBar(
-                                tabs = V2Tab.standardOrder,
-                                selected = selectedTab,
-                                actionMode = actionMode,
-                                inboxHasUnread = inboxUnread > 0,
-                                settingsHasUpdate = hasAvailableUpdate,
-                                onSelect = { tab -> selectedTabToken = tab.token },
-                                onAction = {
-                                    when (actionMode) {
-                                        BottomActionMode.NEW_CHAT -> onNewChat()
-                                        BottomActionMode.VOICE,
-                                        BottomActionMode.RESUME_CALL,
-                                        -> {
-                                            VoiceLaunch.request()
-                                            onNewChat()
+                            Column {
+                                liveCalls?.let { LiveCallBar(it, onReturn = onReturnToCall) }
+                                V2CapsuleTabBar(
+                                    tabs = V2Tab.standardOrder,
+                                    selected = selectedTab,
+                                    actionMode = actionMode,
+                                    inboxHasUnread = inboxUnread > 0,
+                                    settingsHasUpdate = hasAvailableUpdate,
+                                    onSelect = { tab -> selectedTabToken = tab.token },
+                                    onAction = {
+                                        when (actionMode) {
+                                            BottomActionMode.NEW_CHAT -> onNewChat()
+                                            BottomActionMode.RESUME_CALL -> onReturnToCall()
+                                            BottomActionMode.VOICE -> {
+                                                VoiceLaunch.request()
+                                                onNewChat()
+                                            }
                                         }
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         },
                     ) {
                         stateHolder.SaveableStateProvider(selectedTab.token) {
@@ -1010,7 +1025,7 @@ fun SessionsScreen(
                                                 if (profile == state.currentProfile) {
                                                     profileSheetOpen = true
                                                 } else {
-                                                    viewModel.switchProfile(profile)
+                                                    switchProfile(profile)
                                                 }
                                             },
                                             onOpenProfiles = { profileSheetOpen = true },
@@ -1182,7 +1197,7 @@ fun SessionsScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             profileSheetOpen = false
-                                            viewModel.switchProfile(profile)
+                                            switchProfile(profile)
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                 ) {
@@ -1348,7 +1363,7 @@ fun SessionsScreen(
                                                 if (targetBot != null) {
                                                     botsVm.openChat(targetBot, onOpenChat)
                                                 } else {
-                                                    viewModel.switchProfile(profile)
+                                                    switchProfile(profile)
                                                 }
                                             },
                                         )

@@ -20,8 +20,8 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Photos on a call.** Mid-call still-photo input is not ported.
 - **Provider consent screen.** Each live provider's consent flow and keys are not ported as an iOS-style consent screen.
 - **Live style settings.** Voice picker, tone, greeting, and extra instructions for live calls.
-- **Call saves and the call bar.** Saving calls as chats and the in-call bar are not ported.
-- **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
+- **Call saves: what is left.** Saved calls, Resume call, the call bar and calls with the phone locked are built (see [FEATURES](../FEATURES.md)). Jobs filed under their call, the side chat's recap, the card in a call's own chat that leads back to its first chat, a reconnect that goes on as the same call, and a call that goes on across a profile switch are not.
+- **Wake phrase when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
 - **Voice messages (hold-to-record bar).** Composer hold-to-record voice messages are not ported.
 - **Lock-screen Now Playing for Read Aloud.** No media session / Now Playing surface yet (`voice/ReadAloudController.kt` KDoc notes the iOS Now Playing control is not built).
 - **GPT-Live.** See "Still to do" above (WebRTC library needed).

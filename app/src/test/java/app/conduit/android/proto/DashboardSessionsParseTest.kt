@@ -63,6 +63,21 @@ class DashboardSessionsParseTest {
         assertEquals(false, row.unread)
     }
 
+    /** The plugin archives a saved call as it ends, so Hermes Desktop doesn't list it (iOS `isArchivedVoiceChat`). */
+    @Test
+    fun `a saved call archived by the plugin is listed as voice, one the user archived isn't`() {
+        fun row(id: String, reason: String, autoArchived: Int) =
+            """{"id":"$id","source":"cli","end_reason":"$reason","archived":true,"auto_archived":$autoArchived,"message_count":4,"profile":"work"}"""
+        val rows = Parse.dashboardSessions(
+            json.parseToJsonElement(
+                """{"sessions":[${row("call", "conduit_voice", 1)},${row("mine", "conduit_voice", 0)},${row("swept", "idle", 1)}]}""",
+            ).jsonObject,
+            "work",
+        )
+        assertEquals(listOf("call" to false, "mine" to true, "swept" to true), rows.map { it.id to it.archived })
+        assertEquals(listOf("voice", "cli", "cli"), rows.map { it.source })
+    }
+
     @Test
     fun `a cron row keeps its source so the list can split the scheduled runs`() {
         val row = Parse.dashboardSessions(

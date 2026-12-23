@@ -43,6 +43,8 @@ class RingExtrasTest {
             sentAtMillis = 1_700_000_000_000L,
         )
         assertEquals(ring, roundTrip(ring))
+        val scheduled = ring.copy(call = call.copy(scheduled = true))
+        assertEquals(scheduled, roundTrip(scheduled))
     }
 
     @Test

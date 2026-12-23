@@ -46,7 +46,8 @@ class VoiceConversationTest {
     private fun voice(
         backend: () -> VoiceBackend? = { null },
         pendingAudio: () -> (suspend () -> Boolean)? = { null },
-    ) = VoiceConversationController(app, prefs, backend, chat, pendingCallAudio = pendingAudio, now = { nowMs })
+        keepsListening: () -> Boolean = { false },
+    ) = VoiceConversationController(app, prefs, backend, chat, pendingCallAudio = pendingAudio, now = { nowMs }, keepsListening = keepsListening)
         .also { controller = it }
 
     @After
@@ -317,6 +318,28 @@ class VoiceConversationTest {
         ShadowLooper.idleMainLooper()
         val asked = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).lastRecognizerIntent
         assertEquals(6_000, asked.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0))
+    }
+
+    @Test fun `off screen a reply opens the next turn even without continuous conversation`() {
+        prefs.pushToTalk = false
+        prefs.continuousConversation = false
+        for (keepsListening in listOf(false, true)) {
+            ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+            chat.flow.value = emptyList<ChatMessage>() to false
+            val controller = voice(keepsListening = { keepsListening })
+            controller.start()
+            ShadowLooper.idleMainLooper()
+            // Muted, so the turn ends with the reply instead of its speech.
+            controller.muteOutput(true)
+            controller.submit("Question")
+            ShadowLooper.idleMainLooper()
+            chat.flow.value = listOf(msg("u", Role.User, "Question"), msg("a", Role.Assistant, "Answer")) to true
+            ShadowLooper.idleMainLooper()
+            chat.flow.value = listOf(msg("u", Role.User, "Question"), msg("a", Role.Assistant, "Answer")) to false
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            assertEquals("keeps listening: $keepsListening", if (keepsListening) VoiceState.Listening else VoiceState.Idle, controller.state)
+            controller.release()
+        }
     }
 
     @Test fun `start waits for pending Telecom call audio before listening and cancels cleanly if paused`() {

@@ -421,6 +421,11 @@ phone (`ConduitApp`).
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+- **The running call** (`voice/LiveCalls.kt`): one per app, held by `ConduitApp` rather than by a screen. `LiveCall` pairs the
+  `VoiceCall` controller with its chat's view model; `ChatViewModelOwner` keeps that view model alive until both the chat's
+  navigation entry and the call have let go. `LiveCallService` (foreground service, type `microphone`) runs for as long as a call
+  that may go on off screen does. `CallTranscript` holds the call's lines; `voice/history/VoiceCallStore.kt` queues them
+  (encrypted preferences) and saves them through `VoiceHistoryApi` when the call ends.
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
 - **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.makerPlan` prefers the system default (when it is not Conduit's own proxy) and fast explicit installed recognizers (e.g., Google App) ahead of `createOnDeviceSpeechRecognizer` (`AiAiSpeechRecognitionService`) and fallback services (`com.google.android.as`, `com.google.android.tts`). `SpeechRecognizers.buildIntent` passes

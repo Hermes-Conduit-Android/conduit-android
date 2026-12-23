@@ -533,7 +533,7 @@ class ConnectionTest {
     }
 
     @Test
-    fun `sessions reads the profile listing for the chats and the cron runs`() = runBlocking {
+    fun `sessions reads the profile listing for the chats, the cron runs and the saved calls`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -541,7 +541,14 @@ class ConnectionTest {
                 return when {
                     path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
                     path.startsWith("/api/profiles/sessions") ->
-                        if (request.requestUrl?.queryParameter("source") == "cron") {
+                        if (request.requestUrl?.queryParameter("archived") == "only") {
+                            MockResponse().setBody(
+                                """{"sessions":[
+                                    {"id":"call-1","title":"Dinner","end_reason":"conduit_voice","archived":true,"auto_archived":1,"last_active":1765279800.5,"message_count":6,"profile":"default"},
+                                    {"id":"old-1","title":"Put away","archived":true,"last_active":1765279800.5,"message_count":6,"profile":"default"}
+                                ],"total":2,"errors":[]}""",
+                            )
+                        } else if (request.requestUrl?.queryParameter("source") == "cron") {
                             MockResponse().setBody(
                                 """{"sessions":[{"id":"cron-1","title":"Nightly","source":"cron","started_at":1765270000.0,"message_count":4,"profile":"default"}],"total":1,"errors":[]}""",
                             )
@@ -559,7 +566,8 @@ class ConnectionTest {
 
         val rows = conn.sessions()
 
-        assertEquals(listOf("chat-1", "cron-1"), rows.map { it.id })
+        assertEquals(listOf("chat-1", "call-1", "cron-1"), rows.map { it.id })
+        assertEquals("voice", rows[1].source)
         assertEquals("cron", rows.first { it.id == "cron-1" }.source)
         // The gateway's own list would read the main DB, empty on a host
         // serving several profiles: it is not asked when the route answers.
@@ -568,8 +576,17 @@ class ConnectionTest {
         val listing = generateSequence { server.takeRequest(1, TimeUnit.SECONDS) }
             .filter { it.path?.startsWith("/api/profiles/sessions") == true }
             .toList()
-        assertEquals(2, listing.size)
-        val chat = listing.first { it.requestUrl?.queryParameter("source") == null }.requestUrl!!
+        assertEquals(3, listing.size)
+        // iOS `archivedSessionsPath` (:804-809): the plugin archives a saved call as it ends.
+        val archived = listing.single { it.requestUrl?.queryParameter("archived") == "only" }.requestUrl!!
+        assertEquals("200", archived.queryParameter("limit"))
+        assertEquals("1", archived.queryParameter("min_messages"))
+        assertEquals("recent", archived.queryParameter("order"))
+        assertEquals("cron,kanban,oneshot,tool", archived.queryParameter("exclude_sources"))
+        assertEquals("default", archived.queryParameter("profile"))
+        val chat = listing.first {
+            it.requestUrl?.queryParameter("source") == null && it.requestUrl?.queryParameter("archived") != "only"
+        }.requestUrl!!
         // iOS `profileSessionsPath` (AppState+SessionCatalog.swift:759-764).
         assertEquals("200", chat.queryParameter("limit"))
         assertEquals("0", chat.queryParameter("offset"))
@@ -2725,6 +2742,23 @@ class ConnectionTest {
 
     private fun sentParams(listener: FakeServer, method: String): JsonObject =
         listener.jsonFrames.first { it["method"]?.jsonPrimitive?.contentOrNull == method }["params"]!!.jsonObject
+
+    @Test
+    fun `a one-shot answer that never comes is no answer, not a cancelled caller`() = runBlocking {
+        var answers = false
+        val listener = FakeServer { frame ->
+            val slow = frame["method"]?.jsonPrimitive?.contentOrNull == "llm.oneshot" && !answers
+            if (slow) null else answering("llm.oneshot", """"result":{"text":" Dinner plans "}""")(frame)
+        }
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+
+        assertNull(conn.oneshot("title_generation", "Title it", "User: Soup?", "work", 60, timeoutMs = 50))
+        answers = true
+        assertEquals("Dinner plans", conn.oneshot("title_generation", "Title it", "User: Soup?", "work", 60))
+        assertEquals("work", sentParams(listener, "llm.oneshot")["profile"]?.jsonPrimitive?.contentOrNull)
+    }
 
     @Test
     fun `a canonical approval sends exactly session id generation prompt id and choice`() = runBlocking {
