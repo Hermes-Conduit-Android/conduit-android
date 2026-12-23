@@ -103,11 +103,15 @@ class VoiceTurnTest {
 
     @Test fun aBotsNameKeepsTheTranslation() {
         try {
-            val translations = mapOf("Hermes is thinking" to "O Hermes está pensando", "Hermes is speaking" to "Hermesが話しています")
-            AppStrings.resolver = { translations[it] }
-            assertEquals("Luna está pensando", VoiceStatusCopy.title(VoiceState.Thinking, false, false, "Luna"))
-            assertEquals("O Hermes está pensando", VoiceStatusCopy.title(VoiceState.Thinking, false, false, "Hermes"))
-            assertEquals("Lunaが話しています", VoiceStatusCopy.title(VoiceState.Speaking, false, false, "Luna"))
+            fun thinking(translation: String, botName: String): String {
+                AppStrings.resolver = { if (it == "Hermes is thinking") translation else null }
+                return VoiceStatusCopy.title(VoiceState.Thinking, false, false, botName)
+            }
+            assertEquals("Lunaが考えています", thinking("Hermesが考えています", "Luna"))
+            assertEquals("Luna está pensando", thinking("O Hermes está pensando", "Luna"))
+            assertEquals("O Hermes está pensando", thinking("O Hermes está pensando", "Hermes"))
+            assertEquals("Sam이(가) 생각하는 중", thinking("Hermes가 생각하는 중", "Sam"))
+            assertEquals("Hermes가 생각하는 중", thinking("Hermes가 생각하는 중", "Hermes"))
         } finally {
             AppStrings.resolver = null
         }
