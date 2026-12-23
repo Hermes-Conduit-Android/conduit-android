@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -171,7 +172,7 @@ internal fun MetricRow(label: String, value: String, valueColor: Color = Conduit
 }
 
 @Composable
-private fun LinkRow(title: String, url: String) {
+internal fun LinkRow(title: String, url: String) {
     val uriHandler = LocalUriHandler.current
     val interactionSource = remember { MutableInteractionSource() }
     val rowShape = RoundedCornerShape(12.dp)
@@ -374,6 +375,7 @@ fun ConnectionSettingsScreen(
     cfHasSecret: Boolean = false,
     onSaveCloudflareAccess: (clientId: String, clientSecret: String) -> Unit = { _, _ -> },
     onClearCloudflareAccess: () -> Unit = {},
+    onPairComputer: () -> Unit = {},
 ) {
     val (statusText, statusColor) = statusOf(socketState)
     var cfId by remember(cfClientId) { mutableStateOf(cfClientId) }
@@ -441,6 +443,14 @@ fun ConnectionSettingsScreen(
                         Footnote(tr("Reconnect only reconnects Conduit."))
                     }
                 }
+            }
+        }
+
+        item(key = "conn-pair-computer") {
+            InfoSection(tr("Pair a Computer")) {
+                Footnote(pairComputerIntro())
+                ActionButton(tr("Pair a Computer"), ConduitColors.Accent, onClick = onPairComputer)
+                LinkRow(tr("Get Conduit for desktop"), DesktopOffer.DOWNLOAD_URL)
             }
         }
 

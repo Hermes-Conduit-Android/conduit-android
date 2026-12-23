@@ -3836,9 +3836,11 @@ class ConnectionTest {
 
             // Failed sign-in B before opening a new socket restores A's still-open socket binding.
             ticketGate.complete(Unit)
-            signInB.await()
+            assertTrue(signInB.await().isFailure)
             assertNotNull(conn.openSocketGeneration(scopeA))
             assertNull(conn.openSocketGeneration(scopeB))
+            // B's refusal must not send the person out of A.
+            assertNull(conn.lastError.value)
         } finally {
             runCatching { serverB.shutdown() }
         }
