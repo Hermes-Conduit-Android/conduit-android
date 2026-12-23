@@ -164,6 +164,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var profilesResult: List<String> = listOf("default")
     var botRosterResult: app.conduit.android.proto.BotRosterSnapshot? = null
     var botRosterError: Throwable? = null
+    val botAvatars = mutableMapOf<String, ByteArray>()
     var sessionsError: Throwable? = null
     var sessionsCalls = 0
 
@@ -226,6 +227,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun profiles(): List<String> = profilesResult
     override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
         botRosterError?.let { throw it } ?: botRosterResult
+    override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
         modelDefaultsCalls++
         modelDefaultsError?.let { throw it }

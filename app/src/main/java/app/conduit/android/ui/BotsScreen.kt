@@ -941,6 +941,7 @@ fun BotsScreen(
                         bot = bot,
                         size = 52.dp,
                         picture = state.pictures[bot.name],
+                        moving = state.moving[bot.name],
                     )
                 },
                 roomNameForId = { roomId -> roomsById[roomId]?.name },
@@ -3430,6 +3431,7 @@ private fun BotPortraitCell(
                     bot = bot,
                     size = portraitSize,
                     picture = state.pictures[bot.name],
+                    moving = state.moving[bot.name].takeIf { !workUi.isOverviewOpen },
                 )
 
                 if (opening) {
@@ -4221,6 +4223,8 @@ internal fun BotFace(
     size: Dp,
     modifier: Modifier = Modifier,
     picture: ImageBitmap? = null,
+    /** The picture's file where a moving one plays; rows and pickers leave it out and stay still. */
+    moving: ByteArray? = null,
 ) {
     val face = bot.faceLook
     val label = botDisplayName(bot)
@@ -4239,6 +4243,7 @@ internal fun BotFace(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (moving != null) MovingPicture(moving)
         } else if (face != null) {
             Canvas(Modifier.fillMaxSize()) { drawStarterFace(face) }
         } else {

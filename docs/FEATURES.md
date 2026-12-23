@@ -996,6 +996,21 @@ no messages to Hermes; storage is its only extra. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
 
+### Moving bot pictures
+
+**Choose GIF or Video** in New Bot and Edit Bot takes a GIF, an animated PNG or
+a video from the system photo picker and turns it, on the phone, into a looping
+square animated PNG, which Hermes stores and syncs like any picture. It keeps
+the first 3 seconds, at most 36 frames and 1.5 MB, without sound. **Save** and
+the other picture buttons wait while it is prepared, and leaving the editor
+stops the work. A still picked there is used as a photo. Animated WebP, HEIF
+and AVIF are refused. **Choose Photo** still keeps only a GIF's first frame.
+
+The picture moves on Bots Home's portraits, in the bot overview's header and in
+the editor. Lists, chats, pickers, notifications, widgets and shortcuts show its
+first frame. It stays still with animations removed, in Battery Saver, when the
+phone is hot, and out of view; the portraits also stop under an open overview.
+
 ### Bots Home with one bot
 
 With one bot showing in the grid layout and no categories (other bots may be

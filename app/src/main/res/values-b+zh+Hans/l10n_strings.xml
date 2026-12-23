@@ -1184,6 +1184,7 @@
     <string name="l_5cf67fb6a2cc" formatted="false">"取消浏览器登录"</string>
     <string name="l_5d12bd53552c" formatted="false">"播放"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"来自 Hermes 的更改"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"这个动画太大了。请换一个更短或更简单的片段。"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes 发送或写入的文件、它绘制的页面、你附加的文件和链接会显示在这里。"</string>
     <string name="l_5db43860cf5a" formatted="false">"Cloudflare Tunnel（免费）"</string>
     <string name="l_5dc80069a64b" formatted="false">"开启后，Conduit 会在每次回复后自动重新聆听，并在长时间安静时持续聆听，直到你暂停麦克风。关闭后会话保持打开，由你手动开始下一轮聆听。此设置不影响暂停麦克风、中断、关闭或唤醒词设置。"</string>
@@ -1681,6 +1682,7 @@
     <string name="l_868c46689c39" formatted="false">"你的电脑应显示同样的四个词。如果是，请在电脑上选择仪表板，然后点按“一致，发送”。"</string>
     <string name="l_868ca0562eb1" formatted="false">"你接听的来电会从扬声器开始播放，而不是听筒，除非已连接耳机或车载装置。适用于每个机器人，仅限这部手机。加入实时语音后生效。"</string>
     <string name="l_869044846d3e" formatted="false">"已关闭共享。无法连接主机，Conduit 会在下次连接时删除主机上的数据。"</string>
+    <string name="l_8696e4a6a355" formatted="false">"选取 GIF 或视频"</string>
     <string name="l_86ae72b4643e" formatted="false">"来自“%s”"</string>
     <string name="l_86c0a35ec883" formatted="false">"更多选项"</string>
     <string name="l_86c1137526f7" formatted="false">"正在下载版本 %s…"</string>

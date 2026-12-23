@@ -893,6 +893,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"알림 실패"</string>
     <string name="l_5d12bd53552c" formatted="false">"재생"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Hermes의 변경 사항"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"애니메이션이 너무 커요. 더 짧거나 단순한 클립을 사용해 보세요."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes가 보내거나 작성한 파일, 그린 페이지, 첨부한 파일과 링크가 여기에 표시됩니다."</string>
     <string name="l_5dc80069a64b" formatted="false">"켜면 응답할 때마다 Conduit이 자동으로 다시 듣고, 마이크를 일시 정지할 때까지 오래 조용해도 계속 들어요. 끄면 세션은 열린 채로 유지되고 다음 듣기 턴을 직접 시작해요. ‘마이크 일시 정지’, ‘중단’, ‘닫기’ 또는 호출어 설정은 바뀌지 않아요."</string>
     <string name="l_5dcbf4948caa" formatted="false">"전체 화면 종료"</string>
@@ -1264,6 +1265,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes가 지금은 그 요청을 받을 수 없었습니다."</string>
     <string name="l_868c46689c39" formatted="false">"컴퓨터에도 같은 네 단어가 표시되어야 합니다. 그렇다면 컴퓨터에서 대시보드를 고르고 일치함, 보내기를 클릭하세요."</string>
     <string name="l_869044846d3e" formatted="false">"공유가 꺼졌어요. 호스트에 연결할 수 없어서 다음에 연결될 때 Conduit이 호스트의 데이터를 삭제해요."</string>
+    <string name="l_8696e4a6a355" formatted="false">"GIF 또는 비디오 선택"</string>
     <string name="l_87044d520094" formatted="false">"%s 파일 있음"</string>
     <string name="l_87291b2404ae" formatted="false">"Windows PC, Mac 또는 Linux 컴퓨터에서 같은 채팅, 봇, 통화를 사용할 수 있고 코딩 작업 공간도 있습니다."</string>
     <string name="l_87417380dc65" formatted="false">"설치된 스킬 다시 검색"</string>

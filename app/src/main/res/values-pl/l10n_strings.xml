@@ -941,6 +941,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Powiadomienie nie powiodło się"</string>
     <string name="l_5d12bd53552c" formatted="false">"Odtwórz"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Zmiany od Hermesa"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Ta animacja jest za duża. Spróbuj krótszego lub prostszego klipu."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Tutaj pojawiają się pliki, które Hermes wysyła lub zapisuje, strony, które rysuje, załączone przez ciebie pliki i linki."</string>
     <string name="l_5dc80069a64b" formatted="false">"Gdy ta opcja jest włączona, Conduit automatycznie zaczyna słuchać po każdej odpowiedzi i słucha dalej podczas długiej ciszy, dopóki nie wstrzymasz mikrofonu. Gdy jest wyłączona, sesja pozostaje otwarta, a kolejne słuchanie rozpoczynasz ręcznie. Nie zmienia to ustawień „Wstrzymaj mikrofon”, „Przerwij”, „Zamknij” ani słowa aktywującego."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Zamknij pełny ekran"</string>
@@ -1321,6 +1322,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes nie mógł teraz tego przyjąć."</string>
     <string name="l_868c46689c39" formatted="false">"Komputer powinien pokazać te same cztery słowa. Jeśli tak, wybierz tam panele i kliknij Pasują, wyślij."</string>
     <string name="l_869044846d3e" formatted="false">"Udostępnianie jest wyłączone. Nie udało się połączyć z hostem, więc Conduit usunie tam dane przy następnym połączeniu."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Wybierz GIF lub wideo"</string>
     <string name="l_87044d520094" formatted="false">"Plik był %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Te same czaty, boty i połączenia na komputerze z Windows, Macu lub Linuksie, z przestrzenią roboczą do programowania."</string>
     <string name="l_87417380dc65" formatted="false">"Ponownie przeskanuj zainstalowane umiejętności"</string>

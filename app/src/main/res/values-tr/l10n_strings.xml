@@ -909,6 +909,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Bildirim başarısız"</string>
     <string name="l_5d12bd53552c" formatted="false">"Oynat"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Hermes'ten değişiklikler"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Bu animasyon çok büyük. Daha kısa veya daha basit bir klip deneyin."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes'in gönderdiği veya yazdığı dosyalar, çizdiği sayfalar, eklediğiniz dosyalar ve bağlantılar burada görünür."</string>
     <string name="l_5dc80069a64b" formatted="false">"Açıkken Conduit her yanıttan sonra otomatik olarak yeniden dinler ve siz mikrofonu duraklatana kadar uzun sessizliklerde de dinlemeye devam eder. Kapalıyken oturum açık kalır ve sonraki dinleme turunu elle başlatırsınız. Bu ayar Mikrofonu duraklat, Yarıda Kes, Kapat veya uyandırma sözcüğü ayarlarını değiştirmez."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Tam Ekrandan Çık"</string>
@@ -1283,6 +1284,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes bunu şu anda alamadı."</string>
     <string name="l_868c46689c39" formatted="false">"Bilgisayarınız aynı dört kelimeyi göstermeli. Gösteriyorsa orada panoları seçip Eşleşiyor, gönder’e tıklayın."</string>
     <string name="l_869044846d3e" formatted="false">"Paylaşım kapalı. Ana bilgisayara ulaşılamadı; Conduit bir sonraki bağlantıda verileri orada silecek."</string>
+    <string name="l_8696e4a6a355" formatted="false">"GIF veya Video Seç"</string>
     <string name="l_87044d520094" formatted="false">"%s dosya vardı"</string>
     <string name="l_87291b2404ae" formatted="false">"Windows PC, Mac veya Linux bilgisayarınızda aynı sohbetler, botlar ve aramalar; kodlama için bir çalışma alanıyla."</string>
     <string name="l_87417380dc65" formatted="false">"Yüklü becerileri yeniden tara"</string>

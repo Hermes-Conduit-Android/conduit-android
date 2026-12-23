@@ -941,6 +941,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Уведомление не доставлено"</string>
     <string name="l_5d12bd53552c" formatted="false">"Воспроизвести"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Изменения от Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Эта анимация слишком большая. Попробуйте более короткий или простой клип."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Здесь появляются файлы, которые Hermes отправляет или записывает, страницы, которые он рисует, файлы, которые вы прикрепляете, и ссылки."</string>
     <string name="l_5dc80069a64b" formatted="false">"Если включено, Conduit автоматически снова слушает после каждого ответа и продолжает слушать во время долгих пауз, пока вы не поставите микрофон на паузу. Если выключено, сеанс остаётся открытым, а следующее прослушивание вы запускаете вручную. Это не влияет на «Пауза микрофона», «Прервать», «Закрыть» и настройки слов активации."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Выйти из полноэкранного режима"</string>
@@ -1321,6 +1322,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes сейчас не смог это принять."</string>
     <string name="l_868c46689c39" formatted="false">"На компьютере должны быть те же четыре слова. Если так, выберите там панели и нажмите «Совпадают, отправить»."</string>
     <string name="l_869044846d3e" formatted="false">"Обмен выключен. Хост был недоступен, поэтому Conduit удалит данные на нём при следующем подключении."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Выбрать GIF или видео"</string>
     <string name="l_87044d520094" formatted="false">"Файл найден %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Те же чаты, боты и звонки на ПК с Windows, Mac или компьютере с Linux, а ещё рабочее пространство для кода."</string>
     <string name="l_87417380dc65" formatted="false">"Заново найти установленные навыки"</string>

@@ -925,6 +925,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"La notificación falló"</string>
     <string name="l_5d12bd53552c" formatted="false">"Reproducir"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Cambios de Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Esa animación es demasiado grande. Prueba con un clip más corto o más sencillo."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Aquí aparecen los archivos que Hermes envía o escribe, las páginas que dibuja, los archivos que adjuntas y los enlaces."</string>
     <string name="l_5dc80069a64b" formatted="false">"Si está activado, Conduit vuelve a escuchar automáticamente tras cada respuesta y sigue escuchando durante los silencios largos hasta que pauses el micrófono. Si está desactivado, la sesión sigue abierta y tú inicias el siguiente turno de escucha manualmente. Esto no cambia los ajustes de Pausar micrófono, Interrumpir, Cerrar ni de la palabra de activación."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Salir de pantalla completa"</string>
@@ -1302,6 +1303,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes no pudo atender eso ahora mismo."</string>
     <string name="l_868c46689c39" formatted="false">"Tu ordenador debería mostrar estas mismas cuatro palabras. Si es así, elige allí los paneles y haz clic en Coinciden, enviar."</string>
     <string name="l_869044846d3e" formatted="false">"Has dejado de compartir. No se pudo contactar con el host, así que Conduit borrará los datos allí la próxima vez que se conecte."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Elegir GIF o vídeo"</string>
     <string name="l_87044d520094" formatted="false">"Archivo presente %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Los mismos chats, bots y llamadas en tu PC con Windows, Mac u ordenador con Linux, con un espacio de trabajo para programar."</string>
     <string name="l_87417380dc65" formatted="false">"Volver a buscar las habilidades instaladas"</string>
