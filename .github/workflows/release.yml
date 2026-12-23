@@ -82,6 +82,7 @@ jobs:
             # Notifications use this project, so its API key has to be able
             # to call Firebase Installations - see #439.
             echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+            jq -r '"Firebase project in this build: \(.project_info.project_id)"' app/google-services.json
           else
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
           fi
