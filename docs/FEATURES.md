@@ -926,7 +926,14 @@ change it. Needs a Conduit plugin with the `pages` capability.
 
 With one bot showing in the grid layout and no categories (other bots may be
 hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
-reply and up to three rows of its open work. Under them, **Chats** lists up to
+reply and up to three rows of its open work. What you type in **Ask** is sent in
+the bot's chat, which opens, and leaves that chat's own draft alone. While a turn
+is running it goes as the next one. A slash command waits in the chat's composer
+instead. If the chat can't be looked up, or there is no connection, nothing is
+sent and the words stay in the field. **Last reply** is the newest thing the bot
+itself said in that chat, read from its history: scheduled reports, tool steps
+and your own messages are passed over. It shows once connected, and not at all
+when there is no reply. Under them, **Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
 Done. A tap opens the chat, and **Show All** opens the Chats tab. The section

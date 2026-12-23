@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatIds
@@ -41,6 +42,8 @@ import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -1921,6 +1924,21 @@ class ChatViewModelTest {
 
         assertTrue(conn.sendCalls.isEmpty())
         assertEquals("reply words\n\ntyped", vm.composer.value)
+    }
+
+    @Test
+    fun `words sent to a chat left before it opened wait in the outbox`() = runTest {
+        val conn = FakeConnection().apply { resumeHandler = { _, _ -> awaitCancellation() } }
+        val vm = ChatViewModel.forStored(conn, stored)
+        vm.sendNotificationReply("hello there")
+        advanceUntilIdle()
+        assertTrue(HeldSends.all(stored).isEmpty())
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("hello there"), HeldSends.all(stored).map { it.text })
+        assertTrue(conn.sendCalls.isEmpty())
     }
 
     @Test

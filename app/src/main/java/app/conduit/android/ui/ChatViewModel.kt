@@ -1461,7 +1461,16 @@ class ChatViewModel(
         val words = text.trim()
         if (words.isEmpty()) return
         viewModelScope.launch {
-            if (!openedChat.await()) {
+            val opened = try {
+                openedChat.await()
+            } catch (t: CancellationException) {
+                // The person left before the chat opened: the words wait in the outbox, as typed ones do.
+                if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
+                    hold(words, HeldSendMode.Send, draftText = words, clearComposer = false)
+                }
+                throw t
+            }
+            if (!opened) {
                 keepNotificationReply(words)
                 return@launch
             }

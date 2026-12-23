@@ -176,11 +176,14 @@ import app.conduit.android.data.SessionsFilter
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.ShortcutSendRuntime
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.push.ChatReplyHandoff
 import app.conduit.android.push.PushPairingClient
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbState
@@ -456,6 +459,12 @@ fun SessionsScreen(
                     onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
                     rosterCache = app.chatCache,
                     rosterDashboard = { (connection.savedCredentials() ?: app.credentialStore.load())?.baseUrl },
+                    lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(app.connection, stored, profile) },
+                    sendToChat = { stored, text ->
+                        // A command waits in the chat's composer: the handoff that sends would send it as plain words.
+                        if (Parse.parseSlashCommand(text) == null) ChatReplyHandoff.put(stored, text)
+                        else ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
+                    },
                 )
             }
         },

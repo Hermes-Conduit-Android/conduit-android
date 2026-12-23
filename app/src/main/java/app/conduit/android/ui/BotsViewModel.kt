@@ -12,6 +12,7 @@ import app.conduit.android.data.BotCategorySection
 import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotEditorDraft
+import app.conduit.android.data.BotLastReply
 import app.conduit.android.data.BotManager
 import app.conduit.android.data.BotOrder
 import app.conduit.android.data.BotWorkFeed
@@ -33,7 +34,9 @@ import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupRoom
+import app.conduit.android.push.ChatReplyHandoff
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -66,6 +69,8 @@ data class BotsUiState(
     val pictures: Map<String, ImageBitmap> = emptyMap(),
     /** What each bot is doing now, by profile name; a bot with no entry is idle. */
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
+    /** What a bot last said in its Bot Chat, by that chat's id. */
+    val lastReplies: Map<String, BotLastReply> = emptyMap(),
     /** A sentence about the last management action (Made a copy, Could not update...). */
     val notice: String? = null,
     /** The order of the category headings the person set (synced as `bots.categories`). */
@@ -129,7 +134,14 @@ class BotsViewModel(
     private val rosterCache: ChatCache? = null,
     /** The dashboard address [rosterCache] keeps the roster under; null when none is known. */
     private val rosterDashboard: () -> String? = { null },
+    /** Reads the newest reply in a chat's saved history; null when there is none to show. */
+    private val lastReply: suspend (sessionId: String, profile: String) -> BotLastReply? = { _, _ -> null },
+    /** Hands words typed on Bots Home to the chat that is about to open. */
+    private val sendToChat: (stored: String, text: String) -> Unit = ChatReplyHandoff::put,
 ) : ViewModel() {
+
+    /** What is typed in a bot's Ask field, by profile name: kept here so a rotation or another tab keeps it. */
+    val askDrafts = mutableStateMapOf<String, String>()
 
     private var statusJob: kotlinx.coroutines.Job? = null
     private var pendingStatusRefresh: Boolean = false
@@ -439,6 +451,34 @@ class BotsViewModel(
                 onFailure = { e -> _state.update { it.copy(error = dashboardErrorMessage(e)) } },
             )
         }
+    }
+
+    /**
+     * Opens [bot]'s Bot Chat and sends its Ask field's words there (iOS `askBotFromHome`). They
+     * leave the field only once the chat is found, so a failed lookup keeps them to send again.
+     */
+    fun ask(bot: BotProfile, onOpen: (String, String?) -> Unit) {
+        val words = askDrafts[bot.name].orEmpty().trim()
+        if (words.isEmpty() || _state.value.opening != null) return
+        val notSent = tr("Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again.")
+        if (connection.state.value != SocketState.Open) return _state.update { it.copy(error = notSent) }
+        val dashboard = rosterDashboard()
+        _state.update { it.copy(opening = bot.name, error = null) }
+        viewModelScope.launch {
+            val stored = opener.open(bot).getOrNull()?.takeIf { rosterDashboard() == dashboard }
+            _state.update { it.copy(opening = null, error = if (stored == null) notSent else it.error) }
+            if (stored == null) return@launch
+            askDrafts.remove(bot.name)
+            sendToChat(stored, words)
+            onOpen(stored, bot.name)
+        }
+    }
+
+    /** Reads [bot]'s last reply again. One already shown stays when the read fails or finds none. */
+    suspend fun refreshLastReply(bot: BotProfile) {
+        val chat = bot.canonicalSession ?: return
+        val reply = lastReply(chat.resolvedId?.ifEmpty { null } ?: chat.id, bot.name) ?: return
+        _state.update { it.copy(lastReplies = it.lastReplies + (chat.id to reply)) }
     }
 
     // --- pictures (iOS `loadBotAvatarIfNeeded`) ---

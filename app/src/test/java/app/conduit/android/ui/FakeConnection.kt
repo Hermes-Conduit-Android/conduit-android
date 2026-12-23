@@ -116,7 +116,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var resumeError: Throwable? = null
     /** Per-id resume failures, thrown before [resumeError]/[resumeHandler]; ids not named pass. */
     val resumeErrorsById = mutableMapOf<String, Throwable>()
-    var resumeHandler: ((String, String?) -> Resumed)? = null
+    var resumeHandler: (suspend (String, String?) -> Resumed)? = null
     /** Events the gateway sends while the resume answer is on its way. */
     var resumeEmits: List<StreamEvent> = emptyList()
 
