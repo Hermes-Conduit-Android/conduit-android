@@ -2,6 +2,7 @@ package app.conduit.android.voice
 
 import android.app.Application
 import android.os.Looper
+import android.speech.RecognizerIntent
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
@@ -21,6 +22,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSpeechRecognizer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -305,6 +307,16 @@ class VoiceConversationTest {
         assertEquals(VoiceState.Listening, voice.state)
         voice.endPushToTalk(send = false)
         assertEquals(VoiceState.Idle, voice.state)
+    }
+
+    @Test fun `hands-free turns listen with the chosen pause`() {
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+        prefs.pushToTalk = false
+        prefs.turnPause = TurnPause.Longest
+        voice().start()
+        ShadowLooper.idleMainLooper()
+        val asked = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).lastRecognizerIntent
+        assertEquals(6_000, asked.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0))
     }
 
     @Test fun `start waits for pending Telecom call audio before listening and cancels cleanly if paused`() {

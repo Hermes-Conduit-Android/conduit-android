@@ -107,9 +107,6 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `ui/BotScreenZoomContainer.kt`
 - ViewConstructor
 
-### `ui/ChatDeviceSettingsCards.kt`
-- Conduit sends an attachment inside one message, so the largest file it can send is 16 MB.
-
 ### `ui/ChatViewModel.kt`
 - waiting approval unanswered
 

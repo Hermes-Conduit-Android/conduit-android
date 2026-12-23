@@ -97,6 +97,29 @@ stored for loopback sign-ins. Over a public `http://` address, Conduit warns
 before anything connects (including the initial probe) until you confirm the
 unencrypted connection.
 
+### HTTPS and certificates
+
+Conduit connects to an `https://` dashboard only when Android trusts its
+certificate. That includes certificates you installed yourself in Android's
+Settings, so a dashboard with its own certificate authority or a self-signed
+certificate works once its root is on the phone. There is no switch to skip the
+check.
+
+A refused certificate is named on the sign-in screen and in the guided setup's
+connection test: not trusted, out of date, issued for another address, or a
+secure connection that failed altogether. **Troubleshoot Connection** (on the
+sign-in screen) or **HTTPS & certificates** (in the guided setup, and in
+**Settings > Connection Setup** after a failed test of an `https://` dashboard)
+opens a page of things to check, with **Check this server's certificate**:
+
+- If only the root is missing and the server sent it, the page shows its name and
+  SHA-256 fingerprint, a prompt that asks Hermes for the server's own
+  fingerprint to compare, **Save Certificate** (a `.crt` file), and how to
+  install it in Settings. Conduit trusts it from then on, without a restart.
+- Otherwise it says what is wrong: the server sends only part of its chain, the
+  certificate isn't marked as a certificate authority (Android refuses to
+  install those), or a new root wouldn't fix it.
+
 ### Saved Dashboards
 
 Every dashboard you sign in to is kept in **Settings > Saved Dashboards**
@@ -642,6 +665,15 @@ The picker reads the session's active model from `session.resume`,
 made before `session.create` finishes, and shows a notice when a mid-turn
 switch is deferred until the current reply finishes.
 
+The pin at the end of a model's row keeps it in **Pinned**, above the
+providers. **Recent** follows with up to three models switched between lately,
+once the catalog has more than eight models. A pinned or recent model that
+Hermes no longer lists is hidden, and returns if the model does. With more than
+one provider, tap a provider's header to fold its models. Search matches every
+word against model and provider names, and looks inside folded providers too.
+Pins, recents, and folded providers are kept on the device per dashboard, and
+are forgotten when the dashboard is removed.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,
@@ -652,6 +684,30 @@ update in place, and `notification.clear` removes a keyed notice from its
 chat or, with `scope: "account"`, from every chat. Notices are kept on the
 device per dashboard and profile (Hermes never stores them), so they survive
 chat reloads and offline restores.
+
+### Composer: attachment size
+
+**Settings > Chat > Attachments** sets the largest file the composer takes: 8,
+16 (the default), 32, 64 or 100 MB. A file up to 11 MB goes to Hermes inside
+one chat message; a larger one is uploaded to the dashboard first
+(`/api/files/upload-stream`), read from storage as it goes out. 100 MB is what
+that route takes. If Hermes is behind a proxy, the proxy's own upload limit
+applies as well (nginx allows 1 MB unless `client_max_body_size` says
+otherwise), and Conduit says so when an upload is refused for its size.
+Leaving the chat stops an upload that is still running. A picture is scaled
+down to 2048 px before it is sent; a GIF too large for one message goes as a
+file. Files in group rooms have their own limit, see below.
+
+### Composer: pasted pictures
+
+A picture on the clipboard (a copied screenshot, an image copied from another
+app) pastes into the chat composer as an attachment: with **Paste** in the
+field's menu, with Ctrl+V on a hardware keyboard, or from the keyboard's own
+clipboard, screenshot and GIF suggestions. It is staged like a photo from the
+library, so the attachment size limit in **Settings > Chat** applies. When
+words were copied along with the picture, only the picture goes in, as on
+iOS. A copied link to a picture stays a link, and the full-screen editor takes
+text only, as on iOS.
 
 ### Composer: mentions and slash commands
 
@@ -866,6 +922,25 @@ no messages to Hermes; storage is its only extra. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
 
+### Bots Home with one bot
+
+With one bot showing in the grid layout and no categories (other bots may be
+hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
+reply and up to three rows of its open work. Under them, **Chats** lists up to
+three chats to pick up again, whatever filter the Chats tab has: pinned chats
+in their order (a pinned scheduled run too), then the newest ones not marked
+Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
+shows only while Chats is on that bot's profile and has a chat to list. Done
+marks come from Hermes, so a chat marked Done can show there until the
+connection is up.
+
+While Chats shows and the page is at least 600dp wide inside its margins, as on
+an unfolded foldable, the bot's work and chats sit beside its portrait instead
+of under it. Large text keeps one column.
+
+The Chats section and the two columns are Android only: iOS shows the bot's
+work there and not its chats.
+
 ### Bots before the connection is up
 
 The bot roster is saved on the phone (`bots.json` in the offline chat copy,
@@ -1011,6 +1086,11 @@ WebView instead, using only bundled assets:
   still show the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
+- **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
+  work anywhere; send and tap work in the chat while Hermes is free and the
+  composer is empty. The follow-ups Hermes offers show under the latest reply's
+  cards while the composer is empty: a tap sends one, a long press puts it in
+  the composer. Follow-ups also wait while Hermes is busy. A wide table fades at the edge that has more columns.
 - **Checklist cards.** Ticks on a checklist Hermes shows in a chat are saved
   on the host for that chat (`/boards/checklists`), so they outlive the app,
   match your other Conduits, and Hermes hears what changed with your next
@@ -1044,12 +1124,14 @@ chat uses the same choice):
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
-  stop the reply. Classic voice turns mark their prompt as a voice turn
-  (`voice_turn: true`), so a Hermes host can apply its voice reply guidance
-  and routing. Works with any Hermes server; speech-to-text and voice
-  come from your Hermes setup. Settings > Voice > **Speaks with** offers
-  **This phone**, **Hermes**, and **Speech server** (for a speech
-  server set up under Local Live). Classic voice and Read Aloud stream
+  stop the reply. Hands-free, a pause sends your turn: **Pause before
+  sending** (Standard, Longer or Longest) sets how long you can stop to
+  think first, in calls from Hermes too. Classic voice turns mark their
+  prompt as a voice turn (`voice_turn: true`), so a Hermes host can apply
+  its voice reply guidance and routing. Works with any Hermes server;
+  speech-to-text and voice come from your Hermes setup. Settings > Voice >
+  **Speaks with** offers **This phone**, **Hermes**, and **Speech server**
+  (for a speech server set up under Local Live). Classic voice and Read Aloud stream
   replies as they arrive: Hermes speech over `/api/audio/speak-stream`,
   your speech server over `/api/plugins/conduit_push/local-live/socket?mode=speak`,
   or Android's own text-to-speech. Hermes speech that fails before any
@@ -1079,7 +1161,9 @@ chat uses the same choice):
 
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
-gold while speaking, honoring reduced-motion settings.
+gold while speaking, honoring reduced-motion settings. Under it, Classic says
+what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
+has no name.
 
 ### Default digital assistant (Android)
 
@@ -1234,10 +1318,15 @@ In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
 stalling on-device services finalize promptly), while Hermes uses a 2.2 s
-trailing-silence cutoff; push-to-talk keeps a 300 ms release tail and both
-signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
-trying until the app restarts and uploads are used instead; a mere
-transport blip only sends that one utterance to the upload.
+trailing-silence cutoff. In Classic turns, **Settings > Voice > Classic >
+Pause before sending** replaces those timings with 3.5 s (Longer) or 5 s
+(Longest) on both engines; if Android's recognizer stops before that, the
+words so far are kept and it starts again (what is said in that gap of a
+fraction of a second can be lost). Push-to-talk keeps a 300 ms release tail
+and both signal mic readiness on the call orb. If the host answers that it
+has no live STT, that profile stops trying until the app restarts and
+uploads are used instead; a mere transport blip only sends that one
+utterance to the upload.
 
 ### Calls from Hermes (incoming only)
 

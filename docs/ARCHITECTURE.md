@@ -109,7 +109,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
-  (`RichCard`) before drawing. Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
+  (`RichCard`) before drawing. `ToolSearchBridge` gives a resumed `tool_call` row the name and arguments of the tool it ran.
+  Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
   `AttachmentText`, `SessionAuthority`, `SplitPrompt`), so parsing depends on `data` localization/helpers.
 - **`net/`**. Transport and sign-in: `DashboardHttp` (`net/DashboardHttp.kt`, dashboard REST + signed sockets), `RpcSocket`
   (`net/RpcSocket.kt`, JSON-RPC 2.0 over WebSocket), `DashboardAuth` (`net/DashboardAuth.kt`: `AuthMode`, provider discovery,
@@ -234,6 +235,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Attachments use both.** OkHttp closes a socket asked to send a message over 16 MB, so `ChatViewModel.stageUploads` inlines files up
+  to `AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES` in `file.attach` and hands larger ones to `Connection.uploadFile`: a multipart
+  `POST /api/files/upload-stream` into the profile's `attachments/` folder, then `file.attach` with that `path`. Hermes answers
+  `uploaded: true` when it made its own copy (the upload is then deleted) and `false` when it refers to the upload in place.
 - **Sign-in** is decided once from `GET /api/auth/providers` (`net/DashboardAuth.kt` discovery + `net/DashboardSignIn.kt` →
   `DashboardSignInDecision`, seven cases: `Password`, `PasswordOrBrowser`, `Browser`, `LegacyBrowser`, `SessionTokenOnly`,
   `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
@@ -254,6 +259,11 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
+  certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
+  `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a
+  trust manager that refuses every one, so its connection ends in the handshake, then runs Android's check on that chain again with the
+  server's root as the only trusted certificate to see whether installing it would help.
 - **Wire parsing** lives in `proto/` as above: `Parse.kt` (sessions, messages, approvals, clarify, usage), `StreamEvent.kt` (the
   gateway event stream fed to `ChatReducer`), and `Cards*` (rich-card normalization). Because `Parse.kt` imports `data.*`, these
   parsers are coupled to `data` localization/helpers, not standalone.
@@ -323,10 +333,12 @@ Switching the resolved transport (saving a relay URL or a runtime Firebase confi
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
 needs, so the UI never claims FCM while Direct is still armed with no relay registration (or the reverse). Clearing a runtime
 Firebase config deletes the relay registration and the FCM token *before* the stored config is dropped, then reconciles.
-`FirebaseRuntime.ensureInitialized` replaces a runtime-initialized default app when the stored config changes (a baked-in
-default is never replaced), and `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
+`FirebaseRuntime.ensureInitialized` owns the default Firebase app (the manifest removes `FirebaseInitProvider`): a valid stored
+config wins over a baked-in `google-services.json`, clearing it goes back to the baked one, and the app is replaced whenever that
+choice changes. `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
 `PushService.reconcileFcmToken()` when the app first comes to the foreground, so a token rotation whose background relay update
-failed is re-sent instead of stranding the relay on the old token; token-proof challenge pushes go out at FCM `HIGH` priority
+failed is re-sent instead of stranding the relay on the old token. Firebase reports a new token through `onNewToken` while the
+settings path is still asking for it, so FCM token sends take turns; token-proof challenge pushes go out at FCM `HIGH` priority
 (see `relay/src/fcm.mjs`) so Doze cannot defer them past the client's 30-second wait. "Pair all bots" reads the bot roster from
 `Connection.profilesForBackground()` (`profiles.list`, then `GET /api/profiles`, then Kanban's
 `/api/plugins/kanban/profiles`) with the same HTTP routes as a fallback in `PushService`, and surfaces roster-read failures
@@ -393,10 +405,10 @@ phone (`ConduitApp`).
 - **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.makerPlan` prefers the system default (when it is not Conduit's own proxy) and fast explicit installed recognizers (e.g., Google App) ahead of `createOnDeviceSpeechRecognizer` (`AiAiSpeechRecognitionService`) and fallback services (`com.google.android.as`, `com.google.android.tts`). `SpeechRecognizers.buildIntent` passes
   `Int` silence/length extras for all `SpeechRecognizerProfile` modes (`Dictation` 10 s, `VoiceTurn` 1.2 s / 1.5 s min, `VoiceTurnManual` 60 s, `Wake` 25 s) so
   Google's `RecognitionService` honors them, enables `EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_LATENCY`) for dictation and voice turns on API 33+,
-  and configures `EXTRA_SEGMENTED_SESSION` for multi-utterance profiles (`Dictation`, `VoiceTurnManual`, `Wake`) while keeping hands-free `VoiceTurn` in fast single-utterance mode (backed by bounded post-`onEndOfSpeech`/post-segment settle and partial-idle stop timers in `VoiceListener`, `DictationTranscript.receiveSegment` accumulating segments,
+  and configures `EXTRA_SEGMENTED_SESSION` for multi-utterance profiles (`Dictation`, `VoiceTurnManual`, `Wake`) while keeping hands-free `VoiceTurn` in fast single-utterance mode (backed by bounded post-`onEndOfSpeech`/post-segment settle and partial-idle stop timers in `VoiceListener`, where a longer `TurnPause` makes the partial-idle timer alone end the turn and restarts a recognizer that stops sooner, `DictationTranscript.receiveSegment` accumulating segments,
   `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
   and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
-  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
+  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, or the chosen `TurnPause`, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
   Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
   foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`
   on Android 10+ so wake yields when another app takes focus in split-screen/multi-window (falling back to pause/resume on

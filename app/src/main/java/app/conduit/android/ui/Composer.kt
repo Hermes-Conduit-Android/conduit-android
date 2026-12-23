@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -552,22 +553,24 @@ fun Composer(
                             }
                         }
                         Box(modifier = Modifier.weight(1f)) {
-                            field(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (rests) {
-                                            Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
-                                        } else {
-                                            Modifier.padding(
-                                                start = 18.dp,
-                                                end = if (showExpandEditorIcon) 48.dp else 18.dp,
-                                                top = 14.dp,
-                                                bottom = 6.dp,
-                                            )
-                                        },
-                                    ),
-                            )
+                            ImagePasteField(onImages = pickers.stage, onProblem = onAttachmentFailed) { pasteModifier ->
+                                field(
+                                    pasteModifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (rests) {
+                                                Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
+                                            } else {
+                                                Modifier.padding(
+                                                    start = 18.dp,
+                                                    end = if (showExpandEditorIcon) 48.dp else 18.dp,
+                                                    top = 14.dp,
+                                                    bottom = 6.dp,
+                                                )
+                                            },
+                                        ),
+                                )
+                            }
                             if (!rests && showExpandEditorIcon) {
                                 Box(
                                     modifier = Modifier
@@ -751,6 +754,8 @@ private class AttachmentPickers(
     val pickPhotos: () -> Unit,
     val takePhoto: () -> Unit,
     val pickDocument: () -> Unit,
+    /** Stages files already in hand (a paste), then calls back, also when the screen closes first. */
+    val stage: (List<Uri>, () -> Unit) -> Unit,
 )
 
 @Composable
@@ -780,26 +785,22 @@ private fun rememberAttachmentPickers(
         }
     }
 
-    fun stageUri(uri: android.net.Uri) {
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { AttachmentStaging.stage(context, uri, attachmentLimit) }
-            report(result)
-        }
-    }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(10),
-    ) { uris ->
+    fun stage(uris: List<Uri>, onRead: () -> Unit = {}) {
         scope.launch {
             val results = withContext(Dispatchers.IO) {
                 uris.map { uri -> AttachmentStaging.stage(context, uri, attachmentLimit) }
             }
-            results.forEach(::report)
-        }
+            // Failures last, because a file that joins the draft clears the error line.
+            results.sortedBy { it !is StageResult.Staged }.forEach(::report)
+        }.invokeOnCompletion { onRead() }
     }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10),
+    ) { uris -> stage(uris) }
     val documentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) stageUri(uri) }
+    ) { uri -> if (uri != null) stage(listOf(uri)) }
     val camera = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { saved ->
@@ -859,6 +860,7 @@ private fun rememberAttachmentPickers(
         },
         takePhoto = { startCamera(onDenied = { cameraPermission.launch(Manifest.permission.CAMERA) }) },
         pickDocument = { documentPicker.launch(arrayOf("*/*")) },
+        stage = ::stage,
     )
 }
 

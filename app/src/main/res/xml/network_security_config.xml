@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Cleartext: home and Tailscale dashboards are often plain http, and the app warns for a public address. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <!--
+                Certificates the user installed in Android's Settings, as browsers and every iOS app trust them:
+                the only way to a dashboard with its own certificate authority (ui/ServerCertificateScreen.kt).
+            -->
+            <certificates src="user" tools:ignore="AcceptsUserCertificates" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

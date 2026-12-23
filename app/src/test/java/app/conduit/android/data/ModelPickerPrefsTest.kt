@@ -194,6 +194,44 @@ class ModelPickerPrefsTest {
         assertEquals(3, ModelQuickPicks.RECENT_SHOWN)
     }
 
+    @Test
+    fun `rowsIn keeps listed picks under catalog names without duplicates`() {
+        val providers = listOf(
+            // An alias of the first row is the second row's exact name, which wins.
+            provider("anthropic", model("claude"), aliases = listOf("claude-code", "openai")),
+            provider("openai", model("gpt")),
+            provider("expired"),
+        )
+        val gone = ModelQuickPick("anthropic", "retired")
+        val picks = listOf(
+            ModelQuickPick("claude-code", "claude"),
+            ModelQuickPick("anthropic", "claude"),
+            gone,
+            ModelQuickPick("missing", "claude"),
+            ModelQuickPick("expired", "gpt"),
+            ModelQuickPick("OpenAI", "gpt"),
+        )
+
+        assertEquals(
+            listOf("anthropic" to "claude", "openai" to "gpt"),
+            picks.rowsIn(providers).map { it.provider.name to it.model.id },
+        )
+    }
+
+    @Test
+    fun `togglePin on a catalog row removes pins saved under an alias`() {
+        val row = provider("anthropic", model("claude"), aliases = listOf("claude-code"))
+        val kept = ModelQuickPick("openai", "claude")
+        val picks = ModelQuickPicks(pinned = listOf(ModelQuickPick("claude-code", "claude"), kept))
+
+        val unpinned = picks.togglePin(row, "claude", listOf(row))
+        assertEquals(listOf(kept), unpinned.pinned)
+        assertEquals(
+            listOf(kept, ModelQuickPick("anthropic", "claude")),
+            unpinned.togglePin(row, "claude", listOf(row)).pinned,
+        )
+    }
+
     // --- search ---
 
     @Test

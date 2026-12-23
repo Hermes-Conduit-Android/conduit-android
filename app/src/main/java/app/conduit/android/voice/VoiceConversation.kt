@@ -165,7 +165,7 @@ class VoiceConversationController(
         val engine = prefs.voiceMessageEngine()
         Log.i(VOICE_LOG_TAG, "$at dictation=${prefs.dictationEngine} voiceMessage=${prefs.voiceMessageEngineChoice} resolved=$engine")
         fun startCapture() {
-            listener.listen(engine, words(), manual = manual) { handle(it, manual) }
+            listener.listen(engine, words(), manual = manual, pause = prefs.turnPause) { handle(it, manual) }
         }
         val waitForAudio = pendingCallAudio()
         if (waitForAudio == null) {

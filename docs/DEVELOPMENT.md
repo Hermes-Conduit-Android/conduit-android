@@ -30,15 +30,15 @@ see [RELEASE-GITHUB.md](RELEASE-GITHUB.md).
 Local Gradle resources come from `gradle.properties`:
 
 ```properties
-org.gradle.jvmargs=-Xmx2g
-kotlin.daemon.jvmargs=-Xmx1g
+org.gradle.jvmargs=-Xmx4g
+kotlin.daemon.jvmargs=-Xmx3g
 android.useAndroidX=true
 org.gradle.caching=true
 org.gradle.parallel=true
 org.gradle.configuration-cache=true
 ```
 
-CI overrides the daemon heap settings for its Gradle steps; see
+CI passes these same daemon heap settings explicitly for its Gradle steps; see
 [Local Checks & CI Pipeline](#local-checks--ci-pipeline).
 
 Release shrinking is off on purpose. `app/build.gradle.kts` sets `isMinifyEnabled = false` and
@@ -61,7 +61,7 @@ git tracks any of them (see [Repo Invariant Checks](#repo-invariant-checks-tools
 | File | Purpose | Build behavior without it |
 | --- | --- | --- |
 | `local.properties` (repo root) | `sdk.dir`, or set `ANDROID_HOME` instead | Gradle/SDK tooling must still find the SDK 36 packages above |
-| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications), which then becomes the default Firebase app. A *baked* config disables that override instead — see [#260](https://github.com/Hermes-Conduit-Android/conduit-android/issues/260) |
+| `app/google-services.json` | Firebase config; the `com.google.gms.google-services` plugin is applied only when this file exists; debug builds (`app.conduit.android.debug`) fail unless it also has a client for that package | The build compiles; FCM registration is unavailable until a config is supplied at runtime (Settings > Notifications). A runtime config also wins over a baked one |
 | `keystore.properties` (repo root) + `*.jks` | Release signing: `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | Release builds stay unsigned; debug builds and CI are unaffected |
 
 Never commit these files or paste their passwords anywhere but a secret store. Creating the
@@ -164,7 +164,7 @@ Exact Gradle differences vs local `./tools/check.sh --android`:
 | Aspect | Local `check.sh --android` | CI `android-tests` / `android-lint` / `android-build` jobs |
 | --- | --- | --- |
 | Invocation | One `./gradlew` call with all three tasks | Three parallel jobs (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`) so lint and APK assembly run concurrently with unit tests without contending for CPU |
-| Heap | `gradle.properties` defaults (`-Xmx2g` daemon, `-Xmx1g` Kotlin daemon, `2g` test fork heap) | `-Dorg.gradle.jvmargs=-Xmx4g`, `-Pkotlin.daemon.jvmargs=-Xmx3g`, `2g` test fork heap |
+| Heap | `gradle.properties` defaults (`-Xmx4g` daemon, `-Xmx3g` Kotlin daemon, `2g` test fork heap) | `-Dorg.gradle.jvmargs=-Xmx4g`, `-Pkotlin.daemon.jvmargs=-Xmx3g`, `2g` test fork heap |
 | Workers | Gradle default (available cores); unit tests use `maxParallelForks = cores / 2` | Gradle default (4 vCPUs on `ubuntu-latest`); unit tests use 2 parallel forks |
 | Console | `--console=plain` | `--console=plain` |
 

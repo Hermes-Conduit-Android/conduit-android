@@ -103,6 +103,7 @@ import app.conduit.android.ui.theme.SettingsToggleRow
 import app.conduit.android.voice.DictationCustomWords
 import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.ReadAloudSpeed
+import app.conduit.android.voice.TurnPause
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.WakePhraseMatcher
@@ -140,6 +141,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var orb by remember { mutableStateOf(prefs.animateCallOrb) }
     var mode by remember { mutableStateOf(prefs.voiceMode) }
     var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
+    var turnPause by remember { mutableStateOf(prefs.turnPause) }
     var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
@@ -337,6 +339,11 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                                 prefs.pushToTalk = it
                             },
                         )
+                        ConduitHairlineDivider(insetStart = 14.dp)
+                        TurnPauseSetting(turnPause, pushToTalk) {
+                            turnPause = it
+                            prefs.turnPause = it
+                        }
                         ConduitHairlineDivider(insetStart = 14.dp)
                         Column(
                             modifier = Modifier
@@ -1147,6 +1154,37 @@ private fun DictationSection(app: ConduitApp) {
                 )
             }
         }
+    }
+}
+
+/** Classic's "Pause before sending" (Android only). Push to talk has no pause to time. */
+@Composable
+internal fun TurnPauseSetting(selected: TurnPause, pushToTalk: Boolean, onSelect: (TurnPause) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = tr("Pause before sending"),
+            style = MaterialTheme.typography.titleSmall,
+            color = ConduitColors.TextPrimary,
+        )
+        SettingsSegmentedBar(
+            options = TurnPause.entries,
+            selectedOption = selected,
+            labelOf = { tr(it.title) },
+            enabled = !pushToTalk,
+            onSelect = onSelect,
+        )
+        Footnote(
+            if (pushToTalk) {
+                tr("Not used while push to talk is on: each turn starts when you hold the button.")
+            } else {
+                tr("How long you can stop to think in a hands-free turn, calls from Hermes included, before it is sent. Longer waits about 3.5 seconds and Longest about 5, so replies start later too.")
+            },
+        )
     }
 }
 

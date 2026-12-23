@@ -114,8 +114,8 @@ class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean 
     override fun stop() = vm.stop()
 }
 
-/** Status title and detail for the active voice mode. */
-internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode): Pair<String, String> {
+/** Status title and detail for the active voice mode; Classic names the bot. */
+internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botName: String): Pair<String, String> {
     val state = controller.state
     val paused = controller.isMicrophonePaused
     val interrupt = controller.interruptAvailable
@@ -137,7 +137,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode): Pair<
             state == VoiceState.Thinking || state == VoiceState.Transcribing -> tr("Thinking")
             else -> tr("Voice needs attention")
         }
-        else -> tr(VoiceStatusCopy.title(state, paused, interrupt))
+        else -> VoiceStatusCopy.title(state, paused, interrupt, botName)
     }
     val detail = when {
         connecting -> ""
@@ -145,7 +145,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode): Pair<
         controller.isPushToTalk && state == VoiceState.Idle ->
             tr("Hold to talk, let go to send. Close ends the voice session.")
         live -> ""
-        else -> tr(VoiceStatusCopy.detail(state, paused, interrupt))
+        else -> VoiceStatusCopy.detail(state, paused, interrupt, botName)
     }
     return title to detail
 }
@@ -490,9 +490,9 @@ private fun VoiceCallScreen(
         else -> 0f
     }
 
-    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode)
-
     val displayProfile = profileName.trim().ifEmpty { "Hermes" }
+    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode, displayProfile)
+
     val headerTitle = if (live) tr("Voice call") else tr("Voice conversation")
     val headerSubtitle = buildList {
         add(displayProfile)

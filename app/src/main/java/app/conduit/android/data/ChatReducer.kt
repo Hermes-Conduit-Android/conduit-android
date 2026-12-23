@@ -735,6 +735,9 @@ object ChatReducer {
     private fun joinSegments(earlier: String, later: String): String = when {
         earlier.isEmpty() -> later
         later.isEmpty() -> earlier
+        // A turn re-read mid-flight can already end with these words: never
+        // twice (iOS `sameTurnReplyIndex`).
+        "\n\n${earlier.trim()}".endsWith("\n\n${later.trim()}") -> earlier
         earlier.endsWith("\n") -> earlier + later
         else -> earlier + "\n\n" + later
     }

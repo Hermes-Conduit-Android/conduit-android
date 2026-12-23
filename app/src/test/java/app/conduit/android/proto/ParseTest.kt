@@ -500,6 +500,26 @@ class ParseTest {
     }
 
     @Test
+    fun transcriptKeepsTheBoardOfAShowCallMadeThroughToolSearch() {
+        val resume = json.parseToJsonElement(
+            """{"messages":[
+                {"role":"user","text":"map it","row_id":1},
+                {"role":"tool","name":"tool_call","row_id":2,"args":{"calls":[{"name":"conduit_show","arguments":{
+                    "cards":[{"type":"map","title":"Test map","places":[
+                        {"name":"Space Needle","lat":47.6205,"lon":-122.3493},
+                        {"name":"Pike Place Market","lat":47.6097,"lon":-122.3422}
+                    ]}]
+                }}]}},
+                {"role":"assistant","text":"done","row_id":3}
+            ]}"""
+        )
+        val board = Cards.boardFor(Parse.transcript(resume).last().tools.single())
+        assertNotNull(board)
+        val map = board!!.cards.single() as MapCard
+        assertEquals(listOf("Space Needle", "Pike Place Market"), map.places.map { it.name })
+    }
+
+    @Test
     fun transcriptFoldsAContentlessStepRowAndItsToolIntoTheReply() {
         val resume = json.parseToJsonElement(
             """{"messages":[

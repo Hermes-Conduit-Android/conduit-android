@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,6 +136,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -164,6 +166,7 @@ import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.RpcSocketClosedException
@@ -200,7 +203,9 @@ import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.ui.work.BotOverviewSheet
+import app.conduit.android.ui.work.BotWorkChatChromeLogic
 import app.conduit.android.ui.work.BotWorkTextRender
+import app.conduit.android.ui.work.BotsHomeSectionHeader
 import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -286,6 +291,12 @@ fun BotsScreen(
     onOpenGroupRoom: (roomId: String) -> Unit = {},
     /** Opens the Artifacts screen for a bot from `BotOverviewSheet`. */
     onOpenBotArtifacts: (profile: String) -> Unit = {},
+    /** What the Chats tab lists: a lone bot's page offers a few of its chats to pick up again. */
+    chats: SessionsUiState? = null,
+    /** Opens the Chats tab. */
+    onShowAllChats: () -> Unit = {},
+    /** Reads [chats] again on a pull to refresh. */
+    onRefreshChats: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -532,6 +543,7 @@ fun BotsScreen(
         isRefreshing = true
         viewModel.reload()
         viewModel.refreshStatuses()
+        if (state.visible.size == 1) onRefreshChats()
         roomsRefreshNonce += 1
     }
 
@@ -787,8 +799,15 @@ fun BotsScreen(
                                 else -> BotsAdaptiveLayout.forGridCount(state.shown.size, largeFontScale)
                             }
 
+                            // Chats lists one profile at a time, so its rows may be another bot's.
+                            val soloBot = state.shown.singleOrNull()?.name
+                            val soloChats: (@Composable () -> Unit)? = chats
+                                ?.takeIf { list -> list.homeChats.firstOrNull()?.let { it.profile ?: list.currentProfile } == soloBot }
+                                ?.let { { SoloBotChatsSection(it, onOpenChat, onShowAllChats) } }
+
                             BotsAdaptiveRoster(
                                 mode = adaptiveMode,
+                                soloChats = soloChats,
                                 state = state,
                                 isSearching = isSearching,
                                 hasPinnedBand = hasPinnedBand,
@@ -1601,6 +1620,7 @@ private fun BotsHomeBandLabel(
 @Composable
 private fun BotsAdaptiveRoster(
     mode: BotsAdaptiveLayout,
+    soloChats: (@Composable () -> Unit)?,
     state: BotsUiState,
     isSearching: Boolean,
     hasPinnedBand: Boolean,
@@ -1650,6 +1670,7 @@ private fun BotsAdaptiveRoster(
                             actions = actions,
                             menuCallbacks = menuCallbacks,
                             workUi = workUi,
+                            chatsSection = soloChats,
                         )
                     }
                 }
@@ -2643,71 +2664,115 @@ private fun SoloBotSection(
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
+    /** Its chats to pick up again: under everything else, or with its work beside the portrait on a wide screen. */
+    chatsSection: (@Composable () -> Unit)?,
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
     val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview).orEmpty()
     val lastActiveLabel = BotsListTime.label(bot.lastActivity)
+    val hasWork = workUi.servesBotWorkstreams &&
+        BotWorkChatChromeLogic.botsHomeWorkPreview(workUi.snapshots[bot.name]).isNotEmpty()
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 10.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        val columns = if (chatsSection != null && !largeFontScale && maxWidth >= ConduitReadableWidth.SOLO_BOT_SPLIT) 2 else 1
+        // TalkBack reads one column, then the other. FlowRow wraps by a column's longest word, so that is capped.
+        val columnModifier = Modifier.semantics { isTraversalGroup = true }.widthIn(max = 280.dp)
+        FlowRow(
+            modifier = Modifier.widthIn(max = ConduitReadableWidth.SOLO_BOT_MAX * columns),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            maxItemsInEachRow = columns,
         ) {
-            BotPortraitCell(
-                bot = bot,
-                portraitSize = 124.dp,
-                isHeroName = true,
-                largeFontScale = largeFontScale,
-                motionAllowed = motionAllowed,
-                state = state,
-                onOpen = onOpen,
-                actions = actions,
-                menuCallbacks = menuCallbacks,
-                workUi = workUi,
-            )
-
-            if (bio.isNotEmpty()) {
-                Text(
-                    text = bio,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ConduitColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
+            Column(
+                modifier = Modifier.weight(1f).then(columnModifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BotPortraitCell(
+                    bot = bot,
+                    portraitSize = 124.dp,
+                    isHeroName = true,
+                    largeFontScale = largeFontScale,
+                    motionAllowed = motionAllowed,
+                    state = state,
+                    onOpen = onOpen,
+                    actions = actions,
+                    menuCallbacks = menuCallbacks,
+                    workUi = workUi,
                 )
-            }
 
-            BotsHomeAskPill(
-                botName = botName,
-                onClick = onOpen,
-            )
+                if (bio.isNotEmpty()) {
+                    Text(
+                        text = bio,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
 
-            if (preview.isNotEmpty()) {
-                BotLastReplyCard(
-                    preview = preview,
-                    lastActiveLabel = lastActiveLabel,
+                BotsHomeAskPill(
+                    botName = botName,
                     onClick = onOpen,
                 )
+
+                if (preview.isNotEmpty()) {
+                    BotLastReplyCard(
+                        preview = preview,
+                        lastActiveLabel = lastActiveLabel,
+                        onClick = onOpen,
+                    )
+                }
             }
 
-            if (workUi.workStore != null && workUi.servesBotWorkstreams) {
-                BotsHomeWorkSection(
-                    workStore = workUi.workStore,
-                    profile = bot.name,
-                    botName = botName,
-                    onOpenOverview = { workUi.onOpenOverview(bot) },
-                    moving = motionAllowed && !workUi.isOverviewOpen,
-                )
+            if (hasWork || chatsSection != null) {
+                Column(modifier = Modifier.weight(1f).then(columnModifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (hasWork && workUi.workStore != null) {
+                        BotsHomeWorkSection(
+                            workStore = workUi.workStore,
+                            profile = bot.name,
+                            botName = botName,
+                            onOpenOverview = { workUi.onOpenOverview(bot) },
+                            moving = motionAllowed && !workUi.isOverviewOpen,
+                        )
+                    }
+                    chatsSection?.invoke()
+                }
+            }
+        }
+    }
+}
+
+/** A few of a lone bot's chats, in the Chats tab's rows without their menu. Android only: iOS shows just its work here. */
+@Composable
+private fun SoloBotChatsSection(
+    chats: SessionsUiState,
+    onOpenChat: (String, String?) -> Unit,
+    onShowAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BotsHomeSectionHeader(tr("Chats"), onShowAll)
+        ConduitSettingsCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                chats.homeChats.forEach { chat ->
+                    SessionRow(
+                        session = chat,
+                        done = chat.id in chats.doneIds,
+                        onClick = { onOpenChat(chat.id, chat.profile) },
+                        onLongClick = null,
+                        pinned = chat.id in chats.pinnedIds,
+                        subtitle = SessionSubtitle.derive(chat, chats.chatPreviews[chat.id]),
+                        showDivider = chat != chats.homeChats.last(),
+                    )
+                }
             }
         }
     }
