@@ -58,7 +58,6 @@ import app.conduit.android.data.tr
 import app.conduit.android.net.AuthWebViewNavigationPolicy
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.CloudflareAccessHolder
-import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.PasskeyDetectorScript
@@ -271,7 +270,8 @@ fun LegacyBrowserSignInSheet(
                                     isMainFrame = request.isForMainFrame,
                                     hasPinnedDashboardOrigin = hasPinnedOrigin,
                                     expectedDashboardUrl = baseUrl,
-                                ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel
+                                ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel ||
+                                    view.reloadedWithoutHeaders(request, baseUrl)
 
                                 override fun onPageStarted(
                                     view: WebView?,
@@ -331,7 +331,7 @@ fun LegacyBrowserSignInSheet(
                                     runCatching {
                                         if (heldCf.isNotEmpty()) seedCloudflareCookies(baseUrl, heldCf)
                                     }
-                                    webView.loadUrl(loginUrl, CustomHeaderStore.shared.pageHeaders(baseUrl))
+                                    webView.loadSignInPage(loginUrl, baseUrl)
                                 }
                             }
                             webView

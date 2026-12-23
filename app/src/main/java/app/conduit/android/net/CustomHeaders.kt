@@ -102,10 +102,7 @@ class CustomHeaderStore(openStorage: () -> RegistryStorage) {
     /** What this server's requests carry. */
     fun sendable(serverUrl: String): List<CustomHeader> = CustomHeaderPolicy.sendable(headers(serverUrl))
 
-    /**
-     * The headers for a sign-in page's first request in a WebView. As on iOS,
-     * what the page loads after that goes without them.
-     */
+    /** The headers for a sign-in page in a WebView. */
     fun pageHeaders(serverUrl: String): Map<String, String> = sendable(serverUrl).associate { it.name to it.value }
 
     /** Replaces this server's headers; blank rows are dropped. Does nothing without an HTTPS address. */

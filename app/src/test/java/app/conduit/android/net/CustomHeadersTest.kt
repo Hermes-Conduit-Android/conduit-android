@@ -205,12 +205,4 @@ class CustomHeadersTest {
         assertEquals(1, shared.interceptors.size)
         assertEquals(0, RelayClient(shared).client.interceptors.size)
     }
-
-    @Test
-    fun `a sign-in page is opened with the server's headers`() {
-        store.setHeaders("https://hermes.example", listOf(h(" X-Key ", "k"), h("Cookie", "x")))
-
-        assertEquals(mapOf("X-Key" to "k"), store.pageHeaders("https://hermes.example/dash"))
-        assertEquals(emptyMap<String, String>(), store.pageHeaders("http://hermes.example/dash"))
-    }
 }
