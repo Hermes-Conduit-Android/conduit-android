@@ -899,6 +899,7 @@
     <string name="l_464b994fa013" formatted="false">"Files, images &amp; outputs from chats"</string>
     <string name="l_465f236cd387" formatted="false">"You told %s"</string>
     <string name="l_468011883f77" formatted="false">"Removed from your calendar"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit couldn't read that image. Try copying it again."</string>
     <string name="l_4685d9bf93e1" formatted="false">"On Android this sends a position when you open Conduit. It doesn't follow you in the background or notice saved places yet; with location allowed all the time, Walking past can notice shops near you."</string>
     <string name="l_4692078ca087" formatted="false">"Bots Home shows the bot under this heading."</string>
     <string name="l_469601856d28" formatted="false">"Conduit couldn't reach Hermes. Open Conduit and check the connection."</string>

@@ -653,6 +653,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"Yardımsever"</string>
     <string name="l_465f236cd387" formatted="false">"%s sohbetinde söyledikleriniz"</string>
     <string name="l_468011883f77" formatted="false">"Takviminizden kaldırıldı"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit bu görüntüyü okuyamadı. Yeniden kopyalamayı deneyin."</string>
     <string name="l_4692078ca087" formatted="false">"Botlar ana ekranı botu bu başlığın altında gösterir."</string>
     <string name="l_469601856d28" formatted="false">"Conduit Hermes'e ulaşamadı. Conduit'i açıp bağlantıyı kontrol edin."</string>
     <string name="l_46a6668888b8" formatted="false">"Daha uzun satırlar bu karakter sayısına kısaltılır."</string>

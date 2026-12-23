@@ -677,6 +677,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"Отзывчивый"</string>
     <string name="l_465f236cd387" formatted="false">"Вы сказали %s"</string>
     <string name="l_468011883f77" formatted="false">"Удалено из календаря"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit не удалось прочитать это изображение. Попробуйте скопировать его снова."</string>
     <string name="l_4692078ca087" formatted="false">"На экране ботов бот будет под этим заголовком."</string>
     <string name="l_469601856d28" formatted="false">"Conduit не смог связаться с Hermes. Откройте Conduit и проверьте подключение."</string>
     <string name="l_46a6668888b8" formatted="false">"Более длинные строки обрезаются до этого числа символов."</string>

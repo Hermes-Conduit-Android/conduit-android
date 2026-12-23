@@ -863,6 +863,7 @@
     <string name="l_464b994fa013" formatted="false">"聊天中的檔案、圖片與輸出"</string>
     <string name="l_465f236cd387" formatted="false">"你告訴 %s"</string>
     <string name="l_468011883f77" formatted="false">"已從你的行事曆中移除"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit 無法讀取該影像。請再拷貝一次。"</string>
     <string name="l_4685d9bf93e1" formatted="false">"在 Android 上，這會在你開啟 Conduit 時傳送一個位置。它不會在背景追蹤你，也還不會注意到已儲存的地點；若允許隨時使用位置，「經過時」可以注意到你附近的商店。"</string>
     <string name="l_4692078ca087" formatted="false">"機器人主頁會把它顯示在這個標題下。"</string>
     <string name="l_469601856d28" formatted="false">"Conduit 無法連線到 Hermes。請開啟 Conduit 檢查連線。"</string>

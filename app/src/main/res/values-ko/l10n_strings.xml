@@ -641,6 +641,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"친절"</string>
     <string name="l_465f236cd387" formatted="false">"%s에게 직접 말한 내용"</string>
     <string name="l_468011883f77" formatted="false">"캘린더에서 제거됨"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit이 그 이미지를 읽을 수 없었어요. 다시 복사해 보세요."</string>
     <string name="l_4692078ca087" formatted="false">"봇 홈에서 이 제목 아래에 표시됩니다."</string>
     <string name="l_469601856d28" formatted="false">"Conduit이 Hermes에 연결하지 못했습니다. Conduit을 열고 연결을 확인하세요."</string>
     <string name="l_46a6668888b8" formatted="false">"더 긴 줄은 이 글자 수로 잘립니다."</string>
