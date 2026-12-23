@@ -51,7 +51,10 @@ commit them, never paste the passwords anywhere but the secret store.
 3. The workflow runs the full unit suite, builds the signed APK + AAB,
    checksums them (`checksums-sha256.txt`), and publishes a GitHub
    release with generated notes. A manual *Run workflow* run builds the
-   same artifacts without publishing.
+   same artifacts without publishing. The *Firebase config* step's log
+   gives the id and number of the Firebase project in the build, or says
+   there is none. GitHub shows `conduit` as `***` in that log, so go by
+   the number.
 
 The launch film lives in-repo at `docs/media/conduit-launch.mp4` and the
 README links there (GitHub blob page, inline playback), so release cuts

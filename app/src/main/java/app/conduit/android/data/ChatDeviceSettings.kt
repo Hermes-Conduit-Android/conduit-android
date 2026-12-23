@@ -116,9 +116,6 @@ object ChatAttachmentLimitPolicy {
     /** A saved limit, clamped to what the phone can send; absent or nonsense is the default. */
     fun fromStored(value: Int?): Int =
         if (value == null) DEFAULT_MEGABYTES else AttachmentSizeLimit.clampedMegabytes(value)
-
-    /** No selectable limit is above the default; kept for callers that still ask. */
-    fun isRisky(megabytes: Int): Boolean = AttachmentSizeLimit.isRisky(megabytes)
 }
 
 /**

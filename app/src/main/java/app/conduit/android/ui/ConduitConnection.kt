@@ -293,6 +293,9 @@ interface ConduitConnection {
     /** `file.attach {session_id, data_url, name}` -> the prompt's `@file:` reference. */
     suspend fun attachFile(id: String, dataUrl: String, name: String): String?
 
+    /** [attachFile] over HTTP, for a [file] too large for one socket frame. */
+    suspend fun uploadFile(id: String, file: java.io.File, name: String): String?
+
     /** An OkHttp client that signs the dashboard's pictures; null without one. */
     suspend fun pictureClient(): okhttp3.OkHttpClient?
 
@@ -630,6 +633,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun attachFile(id: String, dataUrl: String, name: String): String? =
         inner.attachFile(id, dataUrl, name)
+
+    override suspend fun uploadFile(id: String, file: java.io.File, name: String): String? =
+        inner.uploadFile(id, file, name)
 
     override suspend fun pictureClient(): okhttp3.OkHttpClient? = inner.pictureClient()
 

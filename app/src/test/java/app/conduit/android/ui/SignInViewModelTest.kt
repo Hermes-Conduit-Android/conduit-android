@@ -38,6 +38,8 @@ import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SignInViewModelTest {
@@ -123,6 +125,19 @@ class SignInViewModelTest {
     @Test
     fun `NotHermes maps to not a hermes dashboard`() {
         assertEquals("That address isn't a Hermes dashboard.", SignInViewModel.messageFor(AuthError.NotHermes))
+    }
+
+    @Test
+    fun `a certificate Android refuses is named and offers help until the next attempt`() = runTest {
+        val refused = SSLHandshakeException("refused").apply { initCause(CertificateException()) }
+        val vm = SignInViewModel(FakeConnection(), FakeAuthSource(statusThrows = AuthError.Network(refused)))
+        vm.onUrlChange("https://hermes.home.arpa")
+        vm.checkUrl()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.error!!.contains("does not trust its TLS certificate"))
+        assertTrue(vm.state.value.offersCertificateHelp)
+        vm.onUrlChange("https://hermes.example.com")
+        assertFalse(vm.state.value.offersCertificateHelp)
     }
 
     @Test

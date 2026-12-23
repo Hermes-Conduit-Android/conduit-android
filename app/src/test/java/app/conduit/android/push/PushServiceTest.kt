@@ -3,6 +3,7 @@ package app.conduit.android.push
 import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -16,8 +17,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +30,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The pairing flow iOS `PushNotificationService` runs: a relay code, the
@@ -169,9 +174,10 @@ class PushServiceTest {
         onDirectStateChanged: (Boolean) -> Unit = {},
         onSendLocalTestNotification: () -> Boolean = { true },
         listProfiles: (suspend () -> List<String>)? = null,
+        relay: RelayClient = RelayClient(httpClient),
     ) = PushService(
         store = store,
-        relay = RelayClient(httpClient),
+        relay = relay,
         tokens = tokens,
         dashboard = dashboard,
         deviceName = "Pixel Test",
@@ -1034,6 +1040,114 @@ class PushServiceTest {
         assertEquals("PUT", req.method)
         assertEquals("/v1/installations/inst-1", req.path)
         assertEquals("fcm:token-2", Json.parseToJsonElement(req.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content)
+    }
+
+    /** Saves other Firebase settings, which bring a new token, and runs [meanwhile] while the relay still answers. */
+    private suspend fun saveFirebaseSettings(
+        store: PushStore,
+        relay: RelayClient = RelayClient(httpClient),
+        meanwhile: suspend PushService.() -> Unit,
+    ) = coroutineScope {
+        lateinit var push: PushService
+        val tokens = object : MessagingToken {
+            override suspend fun token(): String {
+                launch(Dispatchers.Default) {
+                    delay(50)
+                    push.meanwhile()
+                }
+                return "fcm:token-2"
+            }
+
+            override suspend fun delete() = Unit
+        }
+        push = service(store, FakeDashboard(), tokens, relay = relay)
+        assertTrue(push.setFirebaseRuntimeConfig(fakeFirebaseConfig()))
+        push.reconcileActiveTransport()
+    }
+
+    private fun slowAnswer(code: Int, delayMs: Long = 300) =
+        MockResponse().setResponseCode(code).setBody("{}").setHeadersDelay(delayMs, TimeUnit.MILLISECONDS)
+
+    @Test
+    fun `saving other Firebase settings proves their token once while onNewToken reports it`() = runBlocking {
+        val relay = RelayClient(httpClient, tokenProofTimeoutMs = 2_000)
+        val nonce = "n".repeat(43)
+        val challenges = AtomicInteger()
+        var relayToken = "fcm:token-1"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/v1/token-challenges") {
+                    challenges.incrementAndGet()
+                    launch(Dispatchers.Default) {
+                        delay(200)
+                        relay.onTokenChallenge(nonce)
+                    }
+                    return MockResponse().setResponseCode(202).setBody("{}")
+                }
+                val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+                val token = body["device_token"]!!.jsonPrimitive.content
+                if (token != relayToken && body["token_proof"]?.jsonPrimitive?.content != nonce) {
+                    return MockResponse().setResponseCode(403).setBody("""{"error":"token_proof_required"}""")
+                }
+                relayToken = token
+                return MockResponse().setBody("{}")
+            }
+        }
+        val store = store().apply { directEnabled = true }
+
+        saveFirebaseSettings(store, relay) { tokenRefreshed("fcm:token-2") }
+
+        assertEquals("fcm:token-2", relayToken)
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+        assertEquals(1, challenges.get())
+        assertFalse(store.directEnabled)
+    }
+
+    @Test
+    fun `onNewToken does not erase the registration made while saving Firebase settings`() = runBlocking {
+        val updates = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            // The relay forgot inst-1. An update sent while the first one waits hears so after the new registration.
+            override fun dispatch(request: RecordedRequest): MockResponse = if (request.method == "PUT") {
+                slowAnswer(401, delayMs = 300L + 300L * updates.getAndIncrement())
+            } else {
+                MockResponse().setResponseCode(201)
+                    .setBody("""{"installation":{"id":"inst-2"},"credential":"inst-2.secret"}""")
+            }
+        }
+        val store = store()
+
+        saveFirebaseSettings(store) { tokenRefreshed("fcm:token-2") }
+
+        assertEquals("inst-2", store.registration?.installationId)
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+    }
+
+    @Test
+    fun `the replaced token is not sent again after saving Firebase settings`() = runBlocking {
+        repeat(2) { server.enqueue(slowAnswer(200)) }
+        val store = store()
+
+        saveFirebaseSettings(store) { tokenRefreshed("fcm:token-1") }
+
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a detail chosen while saving Firebase settings is kept and sent with the new token`() = runBlocking {
+        repeat(2) { server.enqueue(slowAnswer(200)) }
+        val store = store()
+
+        saveFirebaseSettings(store) { setDetail(NotificationDetail.Generic) }
+
+        val expected = NotificationPreferences().withDetail(NotificationDetail.Generic)
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+        assertEquals(expected, store.registration?.preferences)
+        server.takeRequest()
+        val last = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("fcm:token-2", last["device_token"]!!.jsonPrimitive.content)
+        assertEquals(expected.toJson(), last["preferences"])
     }
 
     @Test

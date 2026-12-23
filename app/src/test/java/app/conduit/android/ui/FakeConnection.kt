@@ -494,6 +494,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var attachFileError: Throwable? = null
     var attachFileReference: String? = "@file:/staged/file.txt"
     val attachFileCalls = mutableListOf<FileAttachCall>()
+    val uploadFileCalls = mutableListOf<Triple<String, java.io.File, String>>()   // (id, file, name)
     val detachImageCalls = mutableListOf<Pair<String, String>>()   // (id, path)
 
     var pictureClientValue: okhttp3.OkHttpClient? = null
@@ -547,6 +548,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun attachFile(id: String, dataUrl: String, name: String): String? {
         attachFileCalls += FileAttachCall(id, dataUrl, name)
+        attachFileError?.let { throw it }
+        return attachFileReference
+    }
+
+    override suspend fun uploadFile(id: String, file: java.io.File, name: String): String? {
+        uploadFileCalls += Triple(id, file, name)
         attachFileError?.let { throw it }
         return attachFileReference
     }

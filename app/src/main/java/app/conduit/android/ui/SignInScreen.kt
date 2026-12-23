@@ -142,9 +142,10 @@ fun SignInScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmForget by remember { mutableStateOf(false) }
-    var showSetup by remember { mutableStateOf(false) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+    var certificateAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var showPassword by remember(state.step) { mutableStateOf(false) }
     var showToken by remember(state.step) { mutableStateOf(false) }
 
@@ -194,6 +195,11 @@ fun SignInScreen(
             onClose = { showSetup = false },
             fromSignIn = true,
         )
+        return
+    }
+
+    certificateAddress?.let {
+        ServerCertificateScreen(it, onBack = { certificateAddress = null })
         return
     }
 
@@ -431,6 +437,9 @@ fun SignInScreen(
                                     null
                                 },
                             )
+                            if (state.offersCertificateHelp) {
+                                ActionButton(tr("Troubleshoot Connection"), ConduitColors.Accent) { certificateAddress = state.url }
+                            }
                         }
 
                         when (state.step) {

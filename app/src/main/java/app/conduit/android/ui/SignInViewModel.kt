@@ -4,6 +4,7 @@ import app.conduit.android.data.tr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ConnectionSetupTestFailure
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.net.AuthError
@@ -107,7 +108,11 @@ data class SignInUiState(
     val cfCookieHeader: String = "",
     /** The origin [cfCookieHeader] was harvested for; the cookie never applies elsewhere. */
     val cfCookieOrigin: String = "",
-)
+) {
+    /** The error on screen is about the server's certificate: the HTTPS & certificates page can help. */
+    val offersCertificateHelp: Boolean
+        get() = ConnectionSetupTestFailure.entries.any { it.offersCertificateHelp && it.message == error }
+}
 
 /**
  * Sign-in: user types the dashboard URL → `GET /api/status` via
@@ -1101,7 +1106,7 @@ class SignInViewModel(
             AuthError.BadCredentials -> "Wrong username or password."
             AuthError.RateLimited -> "Too many attempts. Try again shortly."
             AuthError.NotHermes -> "That address isn't a Hermes dashboard."
-            is AuthError.Network -> "Couldn't reach that address. Check the URL and your network."
+            is AuthError.Network -> ConnectionSetupTestFailure.of(e).message
             is AuthError.Server -> "The dashboard returned an error (HTTP ${e.status})."
             AuthError.SessionExpired -> tr("Your sign-in expired. Sign in again.")
             AuthError.NoSignInMethod -> tr("This dashboard offers no sign-in Conduit can use.")

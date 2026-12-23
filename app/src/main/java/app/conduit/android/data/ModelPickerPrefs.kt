@@ -78,6 +78,12 @@ data class ModelQuickPicks(
         }
     }
 
+    /** Pins or unpins a catalog row, unpinning every saved spelling of its provider. */
+    fun togglePin(provider: ProviderInfo, model: String, providers: List<ProviderInfo>): ModelQuickPicks {
+        val saved = pinned.filter { it.model == model && providers.rowNamed(it.provider)?.name == provider.name }
+        return if (saved.isEmpty()) togglePin(provider.name, model) else copy(pinned = pinned - saved.toSet())
+    }
+
     fun recordSwitch(to: ModelQuickPick, from: ModelQuickPick?): ModelQuickPicks {
         val toOk = to.isUsable()
         val fromOk = from?.takeIf { it.isUsable() }
@@ -107,6 +113,12 @@ fun modelSearchQuery(raw: String): List<String> =
     raw.lowercase(Locale.ROOT).split(WHITESPACE).filter { it.isNotEmpty() }.distinct()
 
 data class ModelSearchMatch(val provider: ProviderInfo, val model: ModelInfo)
+
+/** The catalog rows of the picks [providers] still list. Missing ones stay saved, so they can return. */
+fun List<ModelQuickPick>.rowsIn(providers: List<ProviderInfo>): List<ModelSearchMatch> = mapNotNull { pick ->
+    val provider = providers.rowNamed(pick.provider)
+    provider?.models?.firstOrNull { it.id == pick.model }?.let { ModelSearchMatch(provider, it) }
+}.distinctBy { it.provider.name to it.model.id }
 
 fun modelSearchMatches(
     query: String,
@@ -169,6 +181,8 @@ object ModelPickerPrefs {
 
     fun quickPicksKey(bucket: String): String = "quick_picks_$bucket"
 
+    fun collapsedKey(bucket: String): String = "collapsed_$bucket"
+
     fun encodeVisibility(v: ModelVisibility): String = encode(v)
 
     fun decodeVisibility(raw: String?): ModelVisibility =
@@ -193,11 +207,20 @@ object ModelPickerPrefs {
         write(context, quickPicksKey(bucket(dashboardId)), encodeQuickPicks(picks))
     }
 
+    /** Normalized names of the providers folded in the chat's model picker. */
+    fun loadCollapsedProviders(context: Context, dashboardId: String?): Set<String> =
+        decode<Set<String>>(read(context, collapsedKey(bucket(dashboardId)))) ?: emptySet()
+
+    fun saveCollapsedProviders(context: Context, dashboardId: String?, collapsed: Set<String>) {
+        write(context, collapsedKey(bucket(dashboardId)), encode(collapsed))
+    }
+
     fun forgetDashboard(context: Context, dashboardId: String?) {
         val bucket = bucket(dashboardId)
         prefs(context).edit()
             .remove(visibilityKey(bucket))
             .remove(quickPicksKey(bucket))
+            .remove(collapsedKey(bucket))
             .apply()
     }
 
