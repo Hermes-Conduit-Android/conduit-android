@@ -1,5 +1,6 @@
 package app.conduit.android.voice
 
+import app.conduit.android.data.AppStrings
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import org.junit.Assert.assertEquals
@@ -78,11 +79,41 @@ class VoiceTurnTest {
     }
 
     @Test fun statusCopyIsIosCopy() {
-        assertEquals("Listening", VoiceStatusCopy.title(VoiceState.Listening, false, false))
-        assertEquals("Microphone paused", VoiceStatusCopy.title(VoiceState.Listening, true, false))
-        assertEquals("Hermes is speaking", VoiceStatusCopy.title(VoiceState.Speaking, false, true))
-        assertEquals("Tap Interrupt to speak.", VoiceStatusCopy.detail(VoiceState.Speaking, false, true))
-        assertEquals("oops", VoiceStatusCopy.detail(VoiceState.Failed("oops"), false, false))
-        assertEquals("Voice needs attention", VoiceStatusCopy.title(VoiceState.Failed("x"), false, false))
+        assertEquals("Listening", VoiceStatusCopy.title(VoiceState.Listening, false, false, "Hermes"))
+        assertEquals("Microphone paused", VoiceStatusCopy.title(VoiceState.Listening, true, false, "Hermes"))
+        assertEquals("Hermes is speaking", VoiceStatusCopy.title(VoiceState.Speaking, false, true, "Hermes"))
+        assertEquals("Tap Interrupt to speak.", VoiceStatusCopy.detail(VoiceState.Speaking, false, true, "Hermes"))
+        assertEquals("oops", VoiceStatusCopy.detail(VoiceState.Failed("oops"), false, false, "Hermes"))
+        assertEquals("Voice needs attention", VoiceStatusCopy.title(VoiceState.Failed("x"), false, false, "Hermes"))
+    }
+
+    @Test fun statusCopyNamesTheBot() {
+        assertEquals("Luna is thinking", VoiceStatusCopy.title(VoiceState.Thinking, false, false, "Luna"))
+        assertEquals("Luna is speaking", VoiceStatusCopy.title(VoiceState.Speaking, false, false, "Luna"))
+        assertEquals("Luna is speaking", VoiceStatusCopy.title(VoiceState.Thinking, false, true, "Luna"))
+        assertEquals(
+            "Luna is working on it. Your conversation also continues in chat.",
+            VoiceStatusCopy.detail(VoiceState.Thinking, false, false, "Luna"),
+        )
+        assertEquals("Tap Interrupt to speak over Luna.", VoiceStatusCopy.detail(VoiceState.Speaking, false, false, "Luna"))
+        assertEquals("$1 50% is thinking", VoiceStatusCopy.title(VoiceState.Thinking, false, false, "$1 50%"))
+        // The server gets the recording, whichever bot answers.
+        assertEquals("Sending your speech to Hermes.", VoiceStatusCopy.detail(VoiceState.Transcribing, false, false, "Luna"))
+    }
+
+    @Test fun aBotsNameKeepsTheTranslation() {
+        try {
+            fun thinking(translation: String, botName: String): String {
+                AppStrings.resolver = { if (it == "Hermes is thinking") translation else null }
+                return VoiceStatusCopy.title(VoiceState.Thinking, false, false, botName)
+            }
+            assertEquals("Lunaが考えています", thinking("Hermesが考えています", "Luna"))
+            assertEquals("Luna está pensando", thinking("O Hermes está pensando", "Luna"))
+            assertEquals("O Hermes está pensando", thinking("O Hermes está pensando", "Hermes"))
+            assertEquals("Sam이(가) 생각하는 중", thinking("Hermes가 생각하는 중", "Sam"))
+            assertEquals("Hermes가 생각하는 중", thinking("Hermes가 생각하는 중", "Hermes"))
+        } finally {
+            AppStrings.resolver = null
+        }
     }
 }
