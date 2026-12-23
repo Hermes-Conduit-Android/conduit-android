@@ -81,6 +81,7 @@ import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.SessionLinkBus
+import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.ui.render.CodeHighlighter
 import app.conduit.android.ui.render.CodePalette
@@ -1291,6 +1292,8 @@ private fun LinkTapText(
                     SessionLinkBus.set(sessionLink)
                 } else if (botLink != null) {
                     BotLinkBus.set(botLink)
+                } else if (url != null && VoiceSettingsLinkBus.isLink(url)) {
+                    VoiceSettingsLinkBus.set()
                 } else if (url != null) {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

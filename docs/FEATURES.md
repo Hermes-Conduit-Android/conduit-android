@@ -172,6 +172,8 @@ half-applied. Scheme and host matching is case-insensitive for the
   30-second expiry, and unknown, ambiguous, or failed requests show a toast.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
+- **`conduit://settings/voice`** — opens Voice settings. Works only when
+  tapped inside a chat: Hermes gives it when it may not change settings.
 
 ### Share sheet
 
@@ -1119,6 +1121,31 @@ rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings. Under it, Classic says
 what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
 has no name.
+
+### Let Hermes change settings
+
+Ask Hermes to change Conduit ("turn on Read replies aloud", "keep live
+answers short") and Conduit makes the change once you agree. **Settings >
+Voice > Hermes and your settings** has three choices, for this phone:
+
+- **Off.** Hermes can read and explain the settings but not change them.
+- **Ask me every time** (the default). A banner over the app opens each
+  change with its old and new value and Hermes' reason, to apply or dismiss.
+- **Small changes without asking.** Answer length and Pause before sending
+  apply right away with an Undo for 10 seconds; the others still ask.
+
+Hermes can change the voice mode, answer length, Read replies aloud,
+Continuous Conversation, Push to talk and Pause before sending. A new voice
+mode or answer length applies from the next call. It never sees keys, the wake phrase, call
+permissions or anything else that isn't in that list, and it can't change
+this choice. If you changed a setting after Hermes read it, your value stays.
+
+This needs a notifier plugin that reports `conduit-settings` and a profile
+paired in Settings > Notifications; without the first, the section is hidden.
+While it is open, Conduit shares the settings and picks up requests when it
+connects, opens or switches profile, when Voice settings opens, and after
+Hermes used its `conduit_settings` tool. A bot gets the tool once its profile
+has been the active one; from then on it is kept up to date too.
 
 ### Default digital assistant (Android)
 

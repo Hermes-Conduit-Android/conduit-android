@@ -105,6 +105,7 @@
     <string name="l_0a13ff090ad0" formatted="false">"%s에서 새 대화"</string>
     <string name="l_0a19cf658fc6" formatted="false">"MCP 샘플링"</string>
     <string name="l_0a710f8725aa" formatted="false">"옵션을 불러올 수 없습니다."</string>
+    <string name="l_0a7888cfba31" formatted="false">"모두 무시"</string>
     <string name="l_0a826b588e54" formatted="false">"Hermes에서는 %s 상태를 Kanban 수동 이동 대상으로 사용할 수 없어요."</string>
     <string name="l_0a858c95bc97" formatted="false">"비"</string>
     <string name="l_0a8adac9d6d5" formatted="false">"일정"</string>
@@ -200,6 +201,7 @@
     <string name="l_1405ef01d206" formatted="false">"%s이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다."</string>
     <string name="l_1434a0bbe82f" formatted="false">"삭제하지 못했습니다. 다시 시도하세요."</string>
     <string name="l_146a67515612" formatted="false">"캘린더에 더 이상 없음"</string>
+    <string name="l_1494cf4f6742" formatted="false">"음성이 들리는 방식에 대한 변경은 바로 적용되며 실행 취소할 수 있습니다. 비용이 들거나, 음성 모델과 더 많이 공유하거나, 마이크를 켜 두는 변경은 계속 묻습니다."</string>
     <string name="l_14a15542b86e" formatted="false">"이 파일은 더 이상 Hermes 호스트에 없습니다."</string>
     <string name="l_14cbfebd070b_other" formatted="false">"방 %s개에서 대화 중"</string>
     <string name="l_14ea6bd176be" formatted="false">"이 이벤트 삭제"</string>
@@ -362,6 +364,7 @@
     <string name="l_266171450699" formatted="false">"사진 유지"</string>
     <string name="l_26af1ef2bbec" formatted="false">"결과 없음"</string>
     <string name="l_2700cc152567" formatted="false">"온화함"</string>
+    <string name="l_273506aba87f" formatted="false">"Hermes가 %s을(를) 변경했습니다"</string>
     <string name="l_2745debaa64a" formatted="false">"지역"</string>
     <string name="l_27a01d477203" formatted="false">"앰버"</string>
     <string name="l_27b42150e42a" formatted="false">"Conduit 인터페이스에 사용할 언어를 선택하세요. 음성, 텍스트 변환, 제공자 언어 설정은 영향을 받지 않아요."</string>
@@ -465,6 +468,7 @@
     <string name="l_30baa24967e0" formatted="false">"폴더"</string>
     <string name="l_30c3c3680ee4" formatted="false">"프로젝트 검색"</string>
     <string name="l_30e52a5cc5cf" formatted="false">"그 알람 시간은 이미 지났습니다."</string>
+    <string name="l_31353a31c17f_other" formatted="false">"Hermes가 설정 %s개를 변경했습니다"</string>
     <string name="l_314d8194f149" formatted="false">"아직 실행되지 않았어요. 실행하면 여기에 표시돼요."</string>
     <string name="l_31572fe3784c" formatted="false">"Hermes용 HTTPS 도메인이나 리버스 프록시를 이미 운영하고 있나요? ‘이미 도메인이나 리버스 프록시가 있어요’를 선택하세요."</string>
     <string name="l_316e63d8e808" formatted="false">"이미 압축 중이에요."</string>
@@ -482,6 +486,7 @@
     <string name="l_32d7fe4cc820" formatted="false">"그룹 채팅 열기"</string>
     <string name="l_32e973b03be0" formatted="false">"Hermes가 이벤트를 추가하고 있어요"</string>
     <string name="l_32f9f2d1b7cb" formatted="false">"연결 정보가 있어요"</string>
+    <string name="l_33049a7deee0_other" formatted="false">"Hermes가 설정 %s개를 변경하려고 합니다"</string>
     <string name="l_330f79070cbd" formatted="false">"%s 닫음"</string>
     <string name="l_3313a2dbc6ff" formatted="false">"입력 필요"</string>
     <string name="l_333bf6edbd57" formatted="false">"호스트의 sudo 암호"</string>
@@ -774,6 +779,7 @@
     <string name="l_5245f5079f7a" formatted="false">"디렉터리 절대 경로"</string>
     <string name="l_526dabdf22e6" formatted="false">"심각한 보고서는 배지만 설정에서도 알립니다."</string>
     <string name="l_52758cb7b5af" formatted="false">"Local Live"</string>
+    <string name="l_52c5a82d4687" formatted="false">"%1$s에서 %2$s(으)로"</string>
     <string name="l_52f4420f5708" formatted="false">"이 기기가 Hermes에 연결 가능한 같은 네트워크에 있어요."</string>
     <string name="l_53004e70d3ee" formatted="false">"각 답장 줄의 앞에 작성 속도를 초당 토큰 수로 표시합니다. Conduit 플러그인이 제공자의 토큰 수와 모델이 작성하는 데 걸린 시간으로 측정하므로, 플러그인 0.204.0 이전의 답장에는 표시되지 않습니다."</string>
     <string name="l_5301648dcf6b" formatted="false">"편집"</string>
@@ -869,6 +875,7 @@
     <string name="l_5dcbf4948caa" formatted="false">"전체 화면 종료"</string>
     <string name="l_5df275689fa6" formatted="false">"이 Hermes 버전에서는 프로젝트 이름을 변경하거나 삭제할 수 없어요."</string>
     <string name="l_5e080b23571b" formatted="false">"계속하려면 %s에게 답변이 필요해요."</string>
+    <string name="l_5e29a6ad1ad5" formatted="false">"Hermes가 이 설정을 변경하려고 합니다. 적용하기 전까지는 아무것도 바뀌지 않습니다."</string>
     <string name="l_5e5bbf1923ff" formatted="false">"로그인이 완료되지 않았어요. Conduit으로 돌아가도 돼요."</string>
     <string name="l_5e70ebefb3ad" formatted="false">"Hermes가 알람과 타이머를 설정하도록 허용"</string>
     <string name="l_5eb007611152" formatted="false">"봇을 복제할 수 없습니다: %s"</string>
@@ -1057,6 +1064,7 @@
     <string name="l_73989d9c5926" formatted="false">"실행 중"</string>
     <string name="l_73aca48c9168" formatted="false">"읽지 않음으로 표시"</string>
     <string name="l_73adb0275495" formatted="false">"모델 변경됨"</string>
+    <string name="l_73bd6f52c14e" formatted="false">"Hermes의 설정 변경 허용"</string>
     <string name="l_73ffe89c9642" formatted="false">"태스크 검색"</string>
     <string name="l_741721b878ea" formatted="false">"없는 파일 표시"</string>
     <string name="l_74318eb2624e" formatted="false">"바로 알림으로"</string>
@@ -1436,6 +1444,7 @@
     <string name="l_9d3aa8393424" formatted="false">"요청을 처리하는 중 Hermes에 문제가 생겼어요."</string>
     <string name="l_9d43505e8ce8" formatted="false">"적용되는 디렉터리"</string>
     <string name="l_9d4caa014be8" formatted="false">"기록된 내용을 보고 삭제하려면 Hermes 호스트의 Conduit 플러그인을 업데이트하세요."</string>
+    <string name="l_9d4fa861b857" formatted="false">"작은 변경은 묻지 않기"</string>
     <string name="l_9d6f96f4eeda" formatted="false">"호스팅된 실시간 모델처럼 자체 모델이 있는 서버용입니다. 켜면 서버는 듣기와 Hermes 답변 읽어 주기만 합니다. speech-to-speech처럼 Conduit을 가리키도록 설정하는 서버에서는 꺼 두세요."</string>
     <string name="l_9d7163be7057" formatted="false">"이 채팅에서는 아직 실행된 것이 없습니다."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit는 선택한 상세도로 %s 프로필(%s)에 위치를 종단간 암호화하여 보냅니다. Conduit 알림 릴레이를 거치지 않으며, Conduit 개발자도 볼 수 없습니다."</string>
@@ -1502,6 +1511,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"채팅과 동일"</string>
     <string name="l_a4e29452eacd" formatted="false">"아무것도 울리지 않았습니다: 방화벽이나 차단 목록 같은 푸시 릴레이 앞단의 무언가가 Hermes 호스트를 거부했습니다."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"새 토큰…"</string>
+    <string name="l_a52c203d8fee" formatted="false">"Hermes가 %s을(를) 변경하려고 합니다"</string>
     <string name="l_a56516589a39" formatted="false">"추가 안 됨"</string>
     <string name="l_a56961d6ca74" formatted="false">"· 중지됨"</string>
     <string name="l_a56ac0171b8c" formatted="false">"호스트의 기본 Chromium 브라우저 프로필 사본(로그인 포함)으로 탐색합니다."</string>
@@ -1554,6 +1564,7 @@
     <string name="l_aa1f58e3a845" formatted="false">"Hermes 음성 스트리밍 시간이 초과됐어요."</string>
     <string name="l_aa635ccc5316" formatted="false">"Hermes 게이트웨이를 위한 터치 중심의 네이티브 클라이언트."</string>
     <string name="l_aa7efffd67c6" formatted="false">"보통 효과"</string>
+    <string name="l_aa8d2a2f1770" formatted="false">"Hermes는 Conduit 설정을 설명할 수 있지만 변경할 수는 없습니다."</string>
     <string name="l_aa9d2e30ab02" formatted="false">"Hermes가 나에게 전화할 수 있음"</string>
     <string name="l_aa9de34f83f5" formatted="false">"%s이(가) 다시 메시지를 보내거나 중지할 수 있습니다."</string>
     <string name="l_aaab6c32ad7d" formatted="false">"이미지를 볼 수 없는 채팅 모델을 위해 사진과 스크린샷을 읽습니다."</string>
@@ -2045,6 +2056,7 @@
     <string name="l_dd396f235460" formatted="false">"컨텍스트 창이 가득 차면 오래된 컨텍스트를 압축해요."</string>
     <string name="l_dd4e998b70e8" formatted="false">"Cloudflare 클라이언트 시크릿"</string>
     <string name="l_dd8a4502f45d" formatted="false">"“%s” 카드 알림 시간"</string>
+    <string name="l_dda067c949cb" formatted="false">"Hermes에게 설정 변경을 요청하면 Conduit가 변경 내용을 보여 주고 승인을 기다립니다."</string>
     <string name="l_ddb64ed3b1df" formatted="false">"받아쓰기와 동일"</string>
     <string name="l_de00d27f4bc5" formatted="false">"Qwen Live 인증 정보가 올바르지 않습니다."</string>
     <string name="l_de1ac042ae63" formatted="false">"Hermes에 확인하는 중…"</string>
@@ -2132,6 +2144,7 @@
     <string name="l_e61584f55604" formatted="false">"저장할 보드 변경 사항이 없어요."</string>
     <string name="l_e668e01df93f" formatted="false">"이 그룹 채팅 설정을 바꾸려면 Hermes에 연결하세요."</string>
     <string name="l_e71d09f6e038" formatted="false">"거절하지 않으면 진행합니다"</string>
+    <string name="l_e729e48ed1d6" formatted="false">"Hermes의 변경 사항 검토"</string>
     <string name="l_e740ad6263f3" formatted="false">"게이트웨이에 연결할 수 없어요."</string>
     <string name="l_e74b56a3e782" formatted="false">"그래도 사용"</string>
     <string name="l_e782ebd27a42" formatted="false">"답변을 기록함"</string>
@@ -2141,6 +2154,7 @@
     <string name="l_e7f55c9bbc25" formatted="false">"기존 리버스 프록시를 통해 Hermes 대시보드에 접근할 때 사용할 HTTPS URL을 사용자 지정 포트나 경로 접두사를 포함해 확인해 주세요. 대시보드 인증이 계속 켜져 있는지도 확인해 주세요."</string>
     <string name="l_e810f0276586" formatted="false">"미리 알림에 추가됨"</string>
     <string name="l_e81c69a19459" formatted="false">"비워 두면 %s 상속"</string>
+    <string name="l_e83393fd0727" formatted="false">"Hermes와 설정"</string>
     <string name="l_e83f6d9d00f3" formatted="false">"하위 에이전트와 작업 중"</string>
     <string name="l_e8799ff7a023" formatted="false">"연결한 사람과 함께"</string>
     <string name="l_e879b0be0190" formatted="false">"보드"</string>
@@ -2209,6 +2223,7 @@
     <string name="l_ef98a0943623" formatted="false">"Watch 통화에서"</string>
     <string name="l_efb27fe98e88" formatted="false">"%s이(가) 조율하게 하기"</string>
     <string name="l_efc007a393f6" formatted="false">"저장"</string>
+    <string name="l_efd481acba05" formatted="false">"모두 적용"</string>
     <string name="l_efe53db68b72" formatted="false">"조용한 요일"</string>
     <string name="l_effb60da89b3" formatted="false">"Hermes Agent 버전 보기"</string>
     <string name="l_f00ec8d1a37b" formatted="false">"알림 안 보냄"</string>
@@ -2306,6 +2321,7 @@
     <string name="l_fb06270f7c21" formatted="false">"페이지"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"예약 작업 없음"</string>
     <string name="l_fb710f5e7493" formatted="false">"이것에 대해 대화하기"</string>
+    <string name="l_fb777e065687" formatted="false">"매번 묻기"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"요청한 내용: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"업데이트"</string>
     <string name="l_fb9bb960fff9" formatted="false">"새 작업 공간의 서버 측 경로."</string>
