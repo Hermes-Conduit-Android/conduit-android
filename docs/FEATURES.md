@@ -837,6 +837,9 @@ scheduled jobs' list.
   **Ask Hermes** starts a new chat on the report's own profile (while its
   dashboard is still the signed-in one) with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
+  The speaker reads the title and text with Read Aloud, not the links, only on a
+  tap and while the report's dashboard is the signed-in one; reading carries on
+  after you leave the report, as it does after leaving a chat.
 - **Notifications:** These need Direct Connection for now: the relay doesn't
   carry feed reports yet. Each feed's own setting decides, as the notifier's pushes
   do: **Off** and muted feeds never notify, **Badge only** (the default) only
