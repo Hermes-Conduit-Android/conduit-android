@@ -1458,10 +1458,14 @@ class Connection(
         }
     }
 
-    /** `session.create {"source": "gui", "profile"?}` -> ChatIds(live = session_id, stored = stored_session_id). */
-    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null): ChatIds {
+    /**
+     * `session.create {"source": "gui", "profile"?, "hidden"?}` -> ChatIds(live = session_id, stored = stored_session_id).
+     * A [hidden] chat stays out of the chat list.
+     */
+    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null, hidden: Boolean = false): ChatIds {
         val params = buildJsonObject {
             put("source", "gui")
+            if (hidden) put("hidden", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }

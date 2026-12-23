@@ -5,16 +5,22 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.Connection
+import app.conduit.android.data.CronParse
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
+import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
+import app.conduit.android.proto.SilenceMarkers
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -37,8 +43,9 @@ import okhttp3.Response
 /**
  * One-shot prompts for agent-built widgets: a fresh session on the signed-in
  * dashboard, the prompt sent, and the reply read back from the saved
- * transcript (the same route Send to Hermes uses). The session stays in the
- * chat list, titled by the widget, so the user can see what the widget asked.
+ * transcript (the same route Send to Hermes uses). What the user asks for (a
+ * button, an edit) stays in the chat list, titled by the widget; a refresh
+ * runs in a hidden session, or the list would gain a chat every half hour.
  *
  * Callers check [AgentWidgetLogic.ownsDashboard] and reserve the call
  * ([AgentWidgetStore.reserveCall]) first; this only talks to the server.
@@ -47,24 +54,10 @@ object AgentWidgetPrompt {
     private const val CONNECT_TIMEOUT_MS = 15_000L
     private const val REPLY_TIMEOUT_MS = 90_000L
     private const val POLL_MS = 1_500L
-    private const val MAX_REPLY_CHARS = 500
-
-    /** The reply, cut to what a widget block can show; null when the agent didn't answer in time. */
-    suspend fun run(
-        app: ConduitApp,
-        prompt: String,
-        profile: String,
-        title: String,
-        dashboardId: String,
-        stillOwned: () -> Boolean,
-    ): String? =
-        runFull(app, prompt, profile, title, dashboardId, stillOwned = stillOwned)?.let { reply ->
-            reply.trim().let { if (it.length <= MAX_REPLY_CHARS) it else it.substring(0, MAX_REPLY_CHARS).trimEnd() }
-        }
+    private val TURN_ROLES = setOf("user", "assistant", "tool")
 
     /**
-     * The whole reply, for the widget page's "Tell the agent what to change"
-     * (it may carry a new spec). Every request is fenced to the socket
+     * The agent's whole reply, or null when it didn't answer in time. Every request is fenced to the socket
      * generation open on the widget's dashboard, and [stillOwned] is checked
      * before each one, so a dashboard switch during a wait stops the exchange
      * instead of continuing on the new one.
@@ -75,7 +68,7 @@ object AgentWidgetPrompt {
         profile: String,
         title: String,
         dashboardId: String,
-        timeoutMs: Long = REPLY_TIMEOUT_MS,
+        hidden: Boolean = false,
         stillOwned: () -> Boolean,
     ): String? = runFull(
         app.connection,
@@ -83,8 +76,8 @@ object AgentWidgetPrompt {
         prompt,
         profile,
         title,
-        timeoutMs,
-        stillOwned,
+        hidden = hidden,
+        stillOwned = stillOwned,
     )
 
     internal suspend fun runFull(
@@ -94,6 +87,7 @@ object AgentWidgetPrompt {
         profile: String,
         title: String,
         timeoutMs: Long = REPLY_TIMEOUT_MS,
+        hidden: Boolean = false,
         stillOwned: () -> Boolean,
     ): String? {
         if (baseUrl == null) return null
@@ -106,10 +100,11 @@ object AgentWidgetPrompt {
         if (!stillOwned()) return null
         val gen = connection.openSocketGeneration(baseUrl) ?: return null
         fun bound() = stillOwned() && connection.openSocketGeneration(baseUrl) == gen
-        val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen) } ?: return null
+        val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen, hidden = hidden) } ?: return null
         val live = ids.live?.ifBlank { null } ?: return null
         if (!bound()) return null
-        rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
+        // An answer can name the widget, and Hermes knows a bot's own chat by its title: never use one bare.
+        rpcOrNull { connection.renameSession(live, (tr("Widget") + ": " + title).take(60), scope, expectedGeneration = gen) }
         if (!bound()) return null
         if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
         val stored = ids.stored.ifBlank { live }
@@ -117,30 +112,35 @@ object AgentWidgetPrompt {
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val reply = latestAssistantReply(connection, stored, profile, baseUrl)
+            // Someone who tapped a button should read that the turn failed; a refresh must not show it as a value.
+            val reply = rpcOrNull { lastReply(connection, stored, profile, baseUrl, failureNotice = !hidden) }
             if (!bound()) return null
             if (reply != null) return reply
         }
         return null
     }
 
-    private suspend fun latestAssistantReply(
+    /** The agent's final reply in a saved chat, or null while there is none: what it says before a tool call isn't it. */
+    internal suspend fun lastReply(
         connection: Connection,
         sessionId: String,
         profile: String,
         dashboardScope: String,
+        failureNotice: Boolean = false,
     ): String? {
-        val response = rpcOrNull {
-            connection.sessionMessages(
-                sessionId,
-                profile,
-                listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
-                dashboardScope = dashboardScope,
-            )
-        } ?: return null
+        val response = connection.sessionMessages(
+            sessionId,
+            profile,
+            listOf("limit" to "20", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
+            dashboardScope = dashboardScope,
+        )
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        val messages = Parse.transcript(rows)
-        return messages.lastOrNull { it.role == Role.Assistant && it.text.trim().isNotEmpty() }?.text?.trim()
+        fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+        val last = rows.filterIsInstance<JsonObject>().lastOrNull { it.text("role") in TURN_ROLES } ?: return null
+        if (last.text("role") != "assistant" || (last["tool_calls"] as? JsonArray).orEmpty().isNotEmpty()) return null
+        // Hermes closes a turn that failed with a row of its own, which isn't the agent's answer.
+        if (last.text("display_kind") == "failed_turn" && !failureNotice) return null
+        return Parse.transcript(JsonArray(listOf(last))).lastOrNull { it.role == Role.Assistant }?.text?.trim()?.ifEmpty { null }
     }
 }
 
@@ -161,8 +161,9 @@ internal suspend fun <T> rpcOrNull(block: suspend () -> T): T? = try {
 
 /** Resolves every binding of a widget and redraws its placements. */
 object AgentWidgetRefresh {
-    private const val MAX_URL_BYTES = 4096L
+    private const val MAX_URL_BYTES = AgentWidgetParse.MAX_DATA.toLong()
     private const val URL_TIMEOUT_S = 15L
+    private const val MAX_ERROR = 200
 
     /**
      * URL bindings are agent-supplied, so they get their own client: no
@@ -202,6 +203,7 @@ object AgentWidgetRefresh {
                         state = latest.state.copy(
                             values = latest.state.values + result.values,
                             items = latest.state.items + result.items,
+                            data = result.data ?: latest.state.data,
                             error = result.error,
                             updatedAt = System.currentTimeMillis(),
                         ),
@@ -217,59 +219,76 @@ object AgentWidgetRefresh {
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
+    /** What one refresh found. A source that failed leaves its last values alone and says why in [error]. */
     private class Resolved {
         val values = mutableMapOf<String, String>()
         val items = mutableMapOf<String, List<String>>()
+        var data: JsonObject? = null
         var error: String? = null
 
         fun put(block: AgentWidgetBlock, text: String) {
+            if (text.isBlank()) return
             if (block is AgentWidgetBlock.ListBlock) items[block.id] = AgentWidgetLogic.asItems(text)
-            else values[block.id] = text
+            else values[block.id] = text.take(AgentWidgetParse.MAX_VALUE).trimEnd()
         }
     }
 
     private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
         val out = Resolved()
+        suspend fun read(binding: AgentWidgetBinding, use: (String) -> Unit) {
+            if (!owned(app, record)) return // the dashboard switched mid-refresh: no further requests
+            runCatchingDashboard { answer(context, app, record, binding)?.let(use) }
+                .onFailure { out.error = dashboardErrorMessage(it).take(MAX_ERROR) }
+        }
+        record.spec.binding?.let { binding ->
+            val asked = (binding as? AgentWidgetBinding.Prompt)?.let { it.copy(prompt = AgentWidgetLogic.dataPrompt(record.spec, it.prompt)) }
+            read(asked ?: binding) { out.data = AgentWidgetParse.data(it) ?: throw IOException(tr("The answer wasn't the JSON this widget reads")) }
+        }
         for (block in record.spec.blocks) {
             val binding = when (block) {
                 is AgentWidgetBlock.Text -> block.binding
                 is AgentWidgetBlock.ListBlock -> block.binding
                 else -> null
             } ?: continue
-            if (!owned(app, record)) break // the dashboard switched mid-refresh: no further requests
-            try {
-                when (binding) {
-                    is AgentWidgetBinding.Prompt -> {
-                        if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) {
-                            out.put(block, tr("Daily limit reached"))
-                            continue
-                        }
-                        AgentWidgetPrompt.run(app, binding.prompt, record.profile, record.spec.title, record.dashboardId) {
-                            owned(app, record)
-                        }?.let { out.put(block, it) }
-                    }
-                    is AgentWidgetBinding.Cron -> cronValue(app, binding.job, record.profile)?.let { out.put(block, it) }
-                    AgentWidgetBinding.Pulse -> pulseValue(app)?.let { out.put(block, it) }
-                    is AgentWidgetBinding.Url -> urlValue(binding.url)?.let { out.put(block, it) }
-                    AgentWidgetBinding.Local -> Unit
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                out.error = t.message?.take(120) ?: t.javaClass.simpleName
-            }
+            read(binding) { out.put(block, if (binding is AgentWidgetBinding.Url) urlText(it) else it) }
         }
         return out
     }
 
-    private suspend fun cronValue(app: ConduitApp, job: String, profile: String): String? {
-        val api = app.connection.cronApi()
+    /** What a binding's source says now, or null when it has nothing to say. */
+    private suspend fun answer(context: Context, app: ConduitApp, record: AgentWidgetRecord, binding: AgentWidgetBinding): String? =
+        when (binding) {
+            is AgentWidgetBinding.Prompt -> {
+                if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) throw IOException(tr("Daily limit reached"))
+                AgentWidgetPrompt.runFull(
+                    app, binding.prompt, record.profile, record.shown.title, record.dashboardId, hidden = true,
+                ) { owned(app, record) } ?: throw IOException(tr("The agent didn't answer in time."))
+            }
+            is AgentWidgetBinding.Cron ->
+                app.dashboardRegistry.entry(record.dashboardId)?.baseUrl
+                    ?.let { cronOutput(app.connection, it, binding.job, record.profile) }
+            AgentWidgetBinding.Pulse -> pulseValue(app)
+            is AgentWidgetBinding.Url -> urlBody(binding.url)
+            AgentWidgetBinding.Local -> null
+        }
+
+    /** The newest finished run of [job] that said something: what its script printed, or the agent's last reply. */
+    internal suspend fun cronOutput(connection: Connection, baseUrl: String, job: String, profile: String): String {
+        val api = connection.cronApi()
         val jobs = api.jobs(profile)
         val match = jobs.firstOrNull { it.id == job } ?: jobs.firstOrNull { it.name?.trim().equals(job.trim(), ignoreCase = true) }
-            ?: return null
-        val run = api.runs(match.id, profile).firstOrNull() ?: return tr("No runs yet")
-        val body = run.preview?.trim()?.takeIf { it.isNotEmpty() } ?: run.title?.trim()?.takeIf { it.isNotEmpty() }
-        return listOfNotNull(run.timeLabel().takeIf { it.isNotEmpty() }, body).joinToString(" · ")
+            ?: throw IOException(trf("No cron job named \"%s\"", job))
+        val runs = api.runs(match.id, profile).filterNot { it.isActive }.ifEmpty { throw IOException(tr("No runs yet")) }
+        val home = if (runs.any { !it.opensChat }) api.profileHome(profile) else ""
+        return runs.firstNotNullOfOrNull { run ->
+            val document = if (run.opensChat) null else api.scriptDocument(run, home, profile)
+            if (run.failed || document?.let(CronParse::scriptFailed) == true) {
+                if (run === runs.first()) throw IOException(tr("The job's last run failed"))
+                return@firstNotNullOfOrNull null
+            }
+            val said = if (run.opensChat) AgentWidgetPrompt.lastReply(connection, run.id, profile, baseUrl) else document?.let(CronParse::scriptOutput)
+            said?.let(SilenceMarkers::shown)?.ifBlank { null }
+        } ?: throw IOException(tr("The job's last runs said nothing"))
     }
 
     private suspend fun pulseValue(app: ConduitApp): String? {
@@ -279,29 +298,30 @@ object AgentWidgetRefresh {
     }
 
     /** Reads at most [MAX_URL_BYTES] of the body; the call is cancelled with the refresh. */
-    private suspend fun urlValue(url: String): String? {
-        val request = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return null
-        val body = suspendCancellableCoroutine<String?> { cont ->
+    private suspend fun urlBody(url: String): String {
+        val request = Request.Builder().url(url).build()
+        return suspendCancellableCoroutine { cont ->
             val call = urlClient.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resume(null)
+                    if (cont.isActive) cont.resumeWithException(e)
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    val text = response.use { r ->
-                        if (!r.isSuccessful) return@use null
-                        runCatching { boundedText(r) }.getOrNull()
+                    val body = runCatching {
+                        response.use { if (it.isSuccessful) boundedText(it) else throw IOException("HTTP ${it.code}") }
                     }
-                    if (cont.isActive) cont.resume(text)
+                    if (cont.isActive) cont.resumeWith(body)
                 }
             })
-        } ?: return null
+        }
+    }
+
+    /** What a block shows of a URL's body: a JSON object's `text` or `value`, else the body itself. */
+    private fun urlText(body: String): String {
         val json = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-        val picked = (json?.get("text") as? JsonPrimitive)?.contentOrNull
-            ?: (json?.get("value") as? JsonPrimitive)?.contentOrNull
-        return (picked ?: body).trim().takeIf { it.isNotEmpty() }
+        return (json?.get("text") as? JsonPrimitive)?.contentOrNull ?: (json?.get("value") as? JsonPrimitive)?.contentOrNull ?: body
     }
 
     private fun boundedText(response: Response): String {

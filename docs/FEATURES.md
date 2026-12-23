@@ -369,15 +369,63 @@ minutes (JobScheduler), and runs its buttons without opening the app.
 }
 ```
 
-Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
-page to type to the agent). Bindings: `prompt` (one-shot session to the
-agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
+Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
+`progress`, `chart`, `counter`, `button`, `input` (opens the widget's page to
+type to the agent). Bindings: `prompt` (one-shot session to the agent),
+`cron` (what the job's latest run said: a script's output, or the agent's
+final reply; runs that said nothing are skipped; a script's output can't be
+read from a profile whose workspace is on another machine over SSH), `pulse`
+(top Pulse card),
 `url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 4 KB only), `local`.
+without dashboard credentials or redirects, first 16 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 `open`.
 
-Each widget has a page (tap its title on the widget, or **Open** on the chat
+One answer can fill the whole widget. Give the widget itself a `prompt`,
+`cron` or `url` binding that answers with a JSON object, and write `$.path`
+wherever a text or number belongs: the title, a text, list, stat, progress or
+chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
+job that only runs a script is the cheapest source, because no refresh calls
+the agent. `data` holds the values to show until the first refresh, so the
+chat card is a true preview.
+
+```conduit-widget
+{
+  "title": "Weight",
+  "show_title": false,
+  "refresh_minutes": 60,
+  "binding": {"kind": "cron", "job": "weight-widget"},
+  "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go",
+           "scale": [75.1, 74.2, null, 73.3], "smooth": [74.8, 74.4, 73.9, 73.2],
+           "workout": ["Run 6 x 3 min", "Stretch"]},
+  "blocks": [
+    {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg",
+     "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
+    {"type": "progress", "value": "$.progress", "start_label": "78",
+     "end_label": "70 kg", "caption": "$.to_go"},
+    {"type": "chart", "goal": 72,
+     "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
+    {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
+  ]
+}
+```
+
+- `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
+  change such as `-0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`) says
+  which direction is green; without it the change has no colour.
+- `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
+  `end_label` and `caption`.
+- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
+  with an optional `label`, `goal` line and `caption`. `null` is a day without
+  a number. Series that differ in length end at the same, latest point.
+
+An answer only ever fills in values: a `$.path` in a button or a binding is
+not replaced. When a source fails, the widget keeps its last values and its
+footer says why. Refresh prompts run in hidden chats, so they don't fill the
+chat list. On Android 12 and later the widget takes its colours from the
+wallpaper and follows dark mode.
+
+Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply

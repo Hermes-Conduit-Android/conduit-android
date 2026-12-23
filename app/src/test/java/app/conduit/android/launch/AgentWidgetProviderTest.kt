@@ -4,8 +4,14 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
@@ -312,5 +318,81 @@ class AgentWidgetProviderTest {
             "Refresh didn't finish — check the widget.",
             app.conduit.android.ui.refreshStatus(asked, record, true),
         )
+    }
+
+    private val weight = AgentWidgetParse.parse(
+        """{
+          "id": "weight", "title": "$.name", "show_title": false,
+          "binding": {"kind": "cron", "job": "weight-widget"},
+          "blocks": [
+            {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg", "delta": "$.change", "delta_good": "down"},
+            {"type": "progress", "value": "$.progress", "end_label": "70 kg"},
+            {"type": "chart", "label": "30 days", "goal": 72, "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth"}]},
+            {"type": "list", "bullets": false, "items": "$.workout"}
+          ]
+        }""",
+    )!!
+
+    /** The launcher inflates these views with the platform's own rules, so each Android version gets a turn. */
+    @Test
+    @Config(sdk = [28, 31, 35])
+    fun aRichWidgetIsDrawnFromItsData() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        assertEquals("…", inflate(appWidgetId).findViewById<TextView>(R.id.agent_stat_value).text.toString())
+        AgentWidgetStore.updateState(context, record.id) {
+            it.copy(data = AgentWidgetParse.data("""{"name":"Weight","trend":73.2,"change":-0.8,"progress":0.6,"scale":[75,null,74],"smooth":[75,73.9,73.2],"workout":["Run"]}"""))
+        }
+        val view = inflate(appWidgetId)
+        fun text(id: Int) = view.findViewById<TextView>(id)
+        assertEquals("73.2", text(R.id.agent_stat_value).text.toString())
+        assertEquals("kg", text(R.id.agent_stat_unit).text.toString())
+        assertEquals("▼ 0.8", text(R.id.agent_stat_delta).text.toString())
+        assertEquals("down 0.8", text(R.id.agent_stat_delta).contentDescription)
+        assertEquals(context.getColor(R.color.widget_agent_good), text(R.id.agent_stat_delta).currentTextColor)
+        assertEquals(View.GONE, text(R.id.agent_stat_caption).visibility)
+        assertEquals("60%", text(R.id.agent_progress_percent).text.toString())
+        assertEquals(60, view.findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
+        val chart = view.findViewById<ImageView>(R.id.agent_chart_image)
+        assertEquals("30 days, from 75 to 73.2, goal 72", chart.contentDescription)
+        assertNotNull(chart.drawable)
+        assertEquals(PorterDuffColorFilter(context.getColor(R.color.widget_agent_accent), PorterDuff.Mode.SRC_ATOP), chart.colorFilter)
+        assertEquals("Run", text(R.id.agent_list_items).text.toString())
+    }
+
+    @Test
+    fun aHiddenTitleLeavesTheWholeWidgetToOpenItsPage() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val view = inflate(appWidgetId)
+        assertEquals(View.GONE, view.findViewById<TextView>(R.id.widget_agent_title).visibility)
+        view.findViewById<View>(R.id.widget_agent_root).performClick()
+        val tap = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.last()
+        assertEquals(AgentWidgetProvider.TAP_TITLE, tap.getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+        // Without a widget there is a title again, also when the launcher reuses the old view.
+        AgentWidgetStore.delete(context, record.id)
+        AgentWidgetProvider.views(context, appWidgetId).reapply(context, view)
+        assertEquals(View.VISIBLE, view.findViewById<TextView>(R.id.widget_agent_title).visibility)
+    }
+
+    @Test
+    fun aChartIsAsWideAsItsPlacement() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(
+            appWidgetId,
+            Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 328) },
+        )
+        val chart = inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image)
+        assertEquals((300 * context.resources.displayMetrics.density).toInt(), (chart.drawable as BitmapDrawable).bitmap.width)
+    }
+
+    /** The launcher draws every pinned widget when the app starts: one that threw would keep Conduit from opening. */
+    @Test
+    fun aChartWithoutASeriesIsDrawnEmpty() {
+        val goalOnly = AgentWidgetParse.parse("""{"id":"goal","title":"T","blocks":[{"type":"chart","goal":72,"series":"$.all"}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, goalOnly, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        assertEquals("Chart, goal 72", inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image).contentDescription)
     }
 }
