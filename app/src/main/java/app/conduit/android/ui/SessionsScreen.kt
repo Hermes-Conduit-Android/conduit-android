@@ -247,7 +247,7 @@ private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
 private val EMPTY_FEEDS_STATE_FLOW = MutableStateFlow(FeedsState())
 
 /** Local UI refinement over [SessionsFilter] for Pinned and Unread slices without altering the ViewModel. */
-private enum class LocalChatFilter(private val labelEn: String) {
+internal enum class LocalChatFilter(private val labelEn: String) {
     None(""),
     Pinned("Pinned"),
     Unread("Needs you"),
@@ -1502,7 +1502,7 @@ internal fun orderProfilesForStrip(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun V2ChatsTab(
+internal fun V2ChatsTab(
     state: SessionsUiState,
     stripProfiles: List<String>,
     botsByName: Map<String, BotProfile>,
