@@ -23,6 +23,7 @@
     <string name="l_013ec284eed0" formatted="false">"Triage"</string>
     <string name="l_014bcd654c60" formatted="false">"Links"</string>
     <string name="l_016ab70f9c51" formatted="false">"Später heute"</string>
+    <string name="l_01939ea90a33" formatted="false">"Prüfe, ob Datum und Uhrzeit auf diesem Gerät stimmen."</string>
     <string name="l_01baec3d2e41" formatted="false">"Hermes entscheidet, wann er anruft"</string>
     <string name="l_01e1787a9e5b" formatted="false">"App-Sprache"</string>
     <string name="l_022f0119181a" formatted="false">"Immer anzeigen"</string>
@@ -122,6 +123,7 @@
     <string name="l_0bb18642b70b" formatted="false">"Nutzung"</string>
     <string name="l_0bb209424bf5" formatted="false">"Hermes hat eine Kalenderänderung"</string>
     <string name="l_0bb5b961acbf" formatted="false">"Schlafenszeit und Zeit im Bett, Schlafphasen"</string>
+    <string name="l_0bcbc0b31fad" formatted="false">"Zertifikat wird geprüft …"</string>
     <string name="l_0bfa0c022d11" formatted="false">"Läuft mit %s"</string>
     <string name="l_0c14b1dc90c8" formatted="false">"Nachfragen, bevor Hermes seine MCP-Konnektoren neu lädt."</string>
     <string name="l_0c22eab2908b" formatted="false">"%s Min."</string>
@@ -134,6 +136,7 @@
     <string name="l_0d54b8391cd9" formatted="false">"Zeitlimit für Komprimierung"</string>
     <string name="l_0d5970601d13" formatted="false">"%s installieren"</string>
     <string name="l_0d9d0df1102b" formatted="false">"Braucht dich"</string>
+    <string name="l_0db80c25cc40" formatted="false">"Conduit hat den Server erreicht, aber sein TLS-Zertifikat ist nicht für diese Adresse ausgestellt. Verbinde dich mit einem Namen oder einer IP-Adresse aus dem Zertifikat oder nimm diese Adresse ins Zertifikat auf."</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Dadurch wird %s aus Hermes entfernt. Ordner, Dateien und Unterhaltungen bleiben erhalten."</string>
     <string name="l_0ddc476fd94b" formatted="false">"Die Anrufeinstellungen von Hermes konnten nicht gelesen werden."</string>
     <string name="l_0df174301e42" formatted="false">"Langzeitkontext und Standards für delegierte Agenten."</string>
@@ -378,6 +381,7 @@
     <string name="l_28504de0ea9d" formatted="false">"Speichern &amp; anmelden"</string>
     <string name="l_2851198f8525" formatted="false">"Was geteilt wird"</string>
     <string name="l_28554bae942f" formatted="false">"Hermes hat eine Änderung für dich"</string>
+    <string name="l_285daa71af09" formatted="false">"Prüfe Ablauf- und Gültigkeitsdatum des Serverzertifikats."</string>
     <string name="l_28788cf97eea" formatted="false">"Kontextkomprimierung"</string>
     <string name="l_28ce513a7cb1" formatted="false">"Antwort auf %s"</string>
     <string name="l_28d3133762bc" formatted="false">"Du hast %s auf „Erledigen“ getippt, aber nichts gesendet."</string>
@@ -410,6 +414,7 @@
     <string name="l_2b7d938e6787" formatted="false">"Jetzt synchronisieren"</string>
     <string name="l_2b83a6d4a0b2" formatted="false">"Agent mit vorausgeführtem Skript"</string>
     <string name="l_2b884e0d61b4" formatted="false">"Ich bin im selben Netzwerk wie Hermes"</string>
+    <string name="l_2b9006411831" formatted="false">"Frag Hermes nach dem Fingerabdruck des Zertifikats"</string>
     <string name="l_2bac3dd7a263" formatted="false">"Antwortvorschläge und Entwurfsvorschläge in Conduit, wenn Predictive das schnelle Modell nutzt."</string>
     <string name="l_2bcd86ebcdb0" formatted="false">"Zeitlimit für Fragen"</string>
     <string name="l_2bce55299a07" formatted="false">"Wartet: Die Daten gehen nur an das Dashboard, für das das Teilen eingeschaltet wurde. Wechsle zurück zu diesem Dashboard, um zu synchronisieren."</string>
@@ -511,6 +516,7 @@
     <string name="l_350a5e89c21a" formatted="false">"Dinge aus „%s“"</string>
     <string name="l_353a23d95e3c" formatted="false">"Zu erledigen"</string>
     <string name="l_355bcc577d71" formatted="false">"Abgeschlossen"</string>
+    <string name="l_3562128d32a8" formatted="false">"Verbindungsprobleme beheben"</string>
     <string name="l_357ed658537b" formatted="false">"%s konnte nicht gelöscht werden: %s"</string>
     <string name="l_3585cd0a0266" formatted="false">"Er startet, wenn du ihn hier startest, und stoppt, wenn ihn eine Weile niemand nutzt."</string>
     <string name="l_3587fb25480c" formatted="false">"Feed löschen …"</string>
@@ -544,6 +550,7 @@
     <string name="l_38cbef4f71fa" formatted="false">"Mitteilungen nennen den Chat, das Projekt, den geplanten Job oder den Arbeitsstrang, aus dem sie kommen, und den Bot, ohne das, was Hermes gesagt hat."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Ordner nicht verfügbar"</string>
     <string name="l_393c1060d556" formatted="false">"Neue Kategorie …"</string>
+    <string name="l_395ad9d64828" formatted="false">"Zertifikat dieses Servers prüfen"</string>
     <string name="l_39e96cda5985" formatted="false">"Diese Unterhaltung konnte nicht gelöscht werden: %s"</string>
     <string name="l_39f5a26d92a1" formatted="false">"Ausgehend von"</string>
     <string name="l_39fc72124884" formatted="false">"Rückgängig"</string>
@@ -571,6 +578,7 @@
     <string name="l_3c74d95551a5" formatted="false">"Jeder gespeicherte Ort"</string>
     <string name="l_3c8cdf37f716" formatted="false">"Diese Dateien sind größer als die %s MB, die ein Raum annimmt: %s."</string>
     <string name="l_3cac34e67446" formatted="false">"Schlaf"</string>
+    <string name="l_3cb964d1e2e1" formatted="false">"Komm danach hierher zurück und verbinde dich erneut."</string>
     <string name="l_3cff56f1861f" formatted="false">"Tippe auf „Zuhören“, wenn du bereit bist weiterzumachen."</string>
     <string name="l_3d3899fdf0a9" formatted="false">"Gestartet – du bist ohne deine Agenten dabei"</string>
     <string name="l_3d39c4695151" formatted="false">"Du bist auf dem neuesten Stand."</string>
@@ -588,6 +596,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit konnte den Eingang auf deinem Hermes-Host nicht erreichen. Versuche es gleich noch einmal."</string>
     <string name="l_3e0113493e87" formatted="false">"Zyklusprotokoll"</string>
     <string name="l_3e22e58258a5" formatted="false">"Adressen im privaten Netzwerk in einem lokalen Browser öffnen, auch wenn ein Cloud-Browser eingerichtet ist."</string>
+    <string name="l_3e3591121035" formatted="false">"Größere Fotos, Videos und Dateien werden nicht angehängt."</string>
     <string name="l_3e44c920427e" formatted="false">"Wechseln"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"Erreichbar von"</string>
     <string name="l_3e76229588ac" formatted="false">"Jemand anderes hat die Kontrolle"</string>
@@ -604,6 +613,7 @@
     <string name="l_4029703e9194" formatted="false">"Pausiert: %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Behalten"</string>
+    <string name="l_4046f3bc0ca5" formatted="false">"Conduit konnte keine sichere Verbindung zum Dashboard herstellen. Das TLS-Zertifikat des Servers ist möglicherweise falsch konfiguriert."</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes braucht deine Antwort, um weiterzumachen."</string>
     <string name="l_40ab5f0b0879" formatted="false">"Nichts hat geklingelt: Das Relay kennt die Geräte dieses Profils nicht mehr. Kopple dieses Profil unter Einstellungen &gt; Mitteilungen erneut."</string>
     <string name="l_40bef7570dd2" formatted="false">"Leer lassen"</string>
@@ -921,6 +931,7 @@
     <string name="l_61e05da2a472" formatted="false">"Wieder öffnen"</string>
     <string name="l_61e97a395dc0" formatted="false">"Dein Hermes-Server unterstützt das noch nicht. Aktualisiere Hermes und versuche es dann erneut."</string>
     <string name="l_62009bc1fa92" formatted="false">"Gesamter Verlauf"</string>
+    <string name="l_62214f9147b0" formatted="false">"Das Dashboard-Zertifikat ist abgelaufen oder noch nicht gültig. Prüfe die Zertifikatsdaten sowie Datum und Uhrzeit dieses Geräts."</string>
     <string name="l_62256a20aecf" formatted="false">"Maximale Anzahl von Unteragenten, die gleichzeitig arbeiten können."</string>
     <string name="l_624eff69f51a" formatted="false">"Auf dem Host installieren"</string>
     <string name="l_628eea4682a0" formatted="false">"Bitte stelle sicher, dass das Hermes-Dashboard von anderen Geräten in meinem lokalen Netzwerk erreichbar ist, und sag mir dann die lokale IP-Adresse des Rechners und den Dashboard-Port, die ich mit Hermes Conduit verwenden soll. Lass die Dashboard-Authentifizierung aktiviert."</string>
@@ -1173,6 +1184,7 @@
     <string name="l_802c4ae3355f" formatted="false">"Du sagtest: zu spät"</string>
     <string name="l_8031a0d2159c" formatted="false">"Wie %s"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ Komprimierung fehlgeschlagen: %s"</string>
+    <string name="l_807baa9fd814" formatted="false">"Installiere es nur, wenn dieser Fingerabdruck mit dem übereinstimmt, den dein Server für dieses Zertifikat angibt. Jemand zwischen dir und dem Server könnte ein anderes vorlegen."</string>
     <string name="l_8088b06464a8" formatted="false">"Dein Morgenbriefing"</string>
     <string name="l_808d7dca8a74" formatted="false">"Standard"</string>
     <string name="l_80a24f00798a" formatted="false">"Grenze von %s nicht eingehalten"</string>
@@ -1230,6 +1242,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s brauchen dich"</string>
     <string name="l_8557083c097b" formatted="false">"Die Komprimierung läuft im Hintergrund weiter; das Transkript wird aktualisiert, sobald sie fertig ist."</string>
     <string name="l_85574785d4e8" formatted="false">"%s nutzt den Bildschirm"</string>
+    <string name="l_857ea555c1a3" formatted="false">"%s anheften"</string>
     <string name="l_85a7de6e2705" formatted="false">"Stern setzen"</string>
     <string name="l_85e1094606d6" formatted="false">"Neues Board …"</string>
     <string name="l_85f7196e2af1" formatted="false">"Gleichzeitig aktiv"</string>
@@ -1708,6 +1721,7 @@
     <string name="l_b5e77c5c02a9" formatted="false">"Entfernt"</string>
     <string name="l_b5f406d04c26" formatted="false">"Hermes möchte einen Timer starten"</string>
     <string name="l_b5f9bc0133b7" formatted="false">"Vor einem Schritt, der sich nicht rückgängig machen lässt, warten Workstreams auf dein eigenes Okay, nie nur auf das von %s."</string>
+    <string name="l_b64bc7cd15ef" formatted="false">"Prüft beim Verbinden mit deinem Dashboard auf HTTPS- und Zertifikatsprobleme."</string>
     <string name="l_b65463cb6a42" formatted="false">"Verbinden"</string>
     <string name="l_b68734c25910" formatted="false">"Hinzugefügt"</string>
     <string name="l_b68bdae4b92d" formatted="false">"Eine Möglichkeit, dich beim Dashboard anzumelden."</string>
@@ -1746,6 +1760,7 @@
     <string name="l_b90e486d6ac2" formatted="false">"Agenten und Hintergrundprozesse dieses Chats anzeigen"</string>
     <string name="l_b94d7e06d98e" formatted="false">"Die Unterhaltung konnte nicht fortgesetzt werden: %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"Dashboard ist bereit"</string>
+    <string name="l_b98c7cafb8f6" formatted="false">"SHA-256-Fingerabdruck"</string>
     <string name="l_b9aad2c3cb9a" formatted="false">"Verbinde dich mit Hermes, um das zu prüfen."</string>
     <string name="l_b9b741b4956c" formatted="false">"Das Entfernen wurde nicht abgeschlossen."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Arbeitsverzeichnis, Freigaben und Datenschutz"</string>
@@ -1806,6 +1821,7 @@
     <string name="l_c131e8726b86" formatted="false">"Gleiches Netzwerk wie Hermes"</string>
     <string name="l_c15256a71f65" formatted="false">"Kanban-Aufgabe %s"</string>
     <string name="l_c15c7825d205" formatted="false">"Diese Freigabe ist nicht mehr aktiv – Hermes hat das Zeitlimit erreicht und weitergemacht."</string>
+    <string name="l_c16fcf9f4e64" formatted="false">"Zertifikat dieses Servers installieren"</string>
     <string name="l_c1aa8ab97425" formatted="false">"Reisen und Ausflüge"</string>
     <string name="l_c1c37b9a0df1" formatted="false">"Keine konfigurierten Optionen verfügbar."</string>
     <string name="l_c1d585ed0b11" formatted="false">"Ich weiß es nicht"</string>
@@ -2063,6 +2079,7 @@
     <string name="l_db7f158f6928" formatted="false">"Sonstiges"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"Jeder Lauf wird außerdem als eigene Unterhaltung gespeichert."</string>
     <string name="l_db9d60bf3fdc" formatted="false">"Chat von %s öffnen"</string>
+    <string name="l_dbbacb674398" formatted="false">"HTTPS &amp; Zertifikate"</string>
     <string name="l_dbd02580d357" formatted="false">"Keine Neuigkeiten zu „%s“"</string>
     <string name="l_dbd727e75a44" formatted="false">"Du hast diese Art ausgeschaltet"</string>
     <string name="l_dc3431be059f" formatted="false">"Pfad kopieren"</string>
@@ -2187,6 +2204,7 @@
     <string name="l_ea3d46e45f32" formatted="false">"Bereit zum Zuhören"</string>
     <string name="l_ea757c97489c" formatted="false">"Geräteeinstellungen"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes hat die Installation nicht gestartet."</string>
+    <string name="l_eac92ee93f10" formatted="false">"Das Zertifikat muss genau die eingegebene Adresse nennen, als Hostname oder IP-Adresse im Subject Alternative Name."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultraschnell"</string>
     <string name="l_eafb556167bc" formatted="false">"Wird vorgelesen"</string>
     <string name="l_eb0c254ec917" formatted="false">"Dieser Host hat kein sudo. Führe den Installationsbefehl selbst auf dem Host aus."</string>
@@ -2307,6 +2325,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Sitzung"</string>
     <string name="l_f83cc9942f62" formatted="false">"Mikrofon stummschalten"</string>
     <string name="l_f8492cc1deac" formatted="false">"Anmelden"</string>
+    <string name="l_f84f50acb32b" formatted="false">"%s lösen"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Jetzt komprimieren"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse hat mich erinnert: %s\n\nDas kam bei der Arbeit an einer Kanban-Aufgabe auf. Such die Aufgabe auf dem Board, und wenn sie feststeckt, bring sie wieder in Gang."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes möchte einen Kurzbefehl ausführen"</string>

@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +65,10 @@ import app.conduit.android.ui.theme.ConduitColors
  * [ConnectionSetupAddressBuilder]), the staged connection test
  * ([ConnectionSetupTestState] / [DashboardConnectionSetupProbe]), Review, and
  * the hand-off of the validated address to the sign-in screen. Strictly
- * opt-in and stores nothing. Not built yet: iOS's Repair mode and TLS /
- * Cloudflare Access troubleshooting pages; a Cloudflare Access service token
- * is entered on the sign-in screen or under Settings > Connection.
+ * opt-in and stores nothing. A certificate failure opens [ServerCertificateScreen].
+ * Not built yet: iOS's Repair mode and Cloudflare Access troubleshooting page;
+ * a Cloudflare Access service token is entered on the sign-in screen or under
+ * Settings > Connection.
  */
 @Composable
 fun ConnectionSetupAssistant(onUseAddress: (ConnectionSetupResult) -> Unit, onClose: () -> Unit, fromSignIn: Boolean = false) {
@@ -154,6 +156,12 @@ fun ConnectionSetupAssistant(onUseAddress: (ConnectionSetupResult) -> Unit, onCl
     }
     LaunchedEffect(flow.draft) { insecureConfirmed = false }
     DisposableEffect(Unit) { onDispose { probeJob?.cancel() } }
+
+    var certificateAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    certificateAddress?.let {
+        ServerCertificateScreen(it, onBack = { certificateAddress = null })
+        return
+    }
 
     val onBack = { if (flow.canGoBack) flow = flow.back() else onClose() }
     InfoPage(tr("Connection Setup"), onBack) {
@@ -413,6 +421,9 @@ fun ConnectionSetupAssistant(onUseAddress: (ConnectionSetupResult) -> Unit, onCl
                                     if (editCredentials) SetupStep.LOGIN_CREDENTIALS else SetupStep.CONNECTION_DETAILS,
                                 )
                             }
+                            if (failure?.offersCertificateHelp == true) {
+                                ActionButton(tr("HTTPS & certificates"), ConduitColors.Aura) { certificateAddress = testingAddress }
+                            }
                         }
                         flow.testState.isRunning -> Footnote(tr("Testing…"))
                         flow.canUseSettings -> ActionButton(tr("Continue"), ConduitColors.Accent) {
@@ -522,7 +533,7 @@ private fun MethodRow(title: String, detail: String, badge: String? = null, onCl
 
 /** The copyable prompt for Hermes (iOS `AskHermesPromptView`): the text in a quiet well and a Copy button. */
 @Composable
-private fun AskHermesPrompt(prompt: SetupPrompt) {
+internal fun AskHermesPrompt(prompt: SetupPrompt) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(prompt) { mutableStateOf(false) }
     InfoSection(tr(prompt.title)) {

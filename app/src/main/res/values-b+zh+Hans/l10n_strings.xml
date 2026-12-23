@@ -29,6 +29,7 @@
     <string name="l_013ec284eed0" formatted="false">"待分拣"</string>
     <string name="l_014bcd654c60" formatted="false">"链接"</string>
     <string name="l_016ab70f9c51" formatted="false">"今天晚些时候"</string>
+    <string name="l_01939ea90a33" formatted="false">"确认本设备的日期和时间正确无误。"</string>
     <string name="l_01add43e9fc2" formatted="false">"仅在 Wi-Fi 下更新"</string>
     <string name="l_01baec3d2e41" formatted="false">"由 Hermes 决定何时来电"</string>
     <string name="l_01e1787a9e5b" formatted="false">"应用语言"</string>
@@ -159,6 +160,7 @@
     <string name="l_0bb18642b70b" formatted="false">"用量"</string>
     <string name="l_0bb209424bf5" formatted="false">"Hermes 想更改一项日程"</string>
     <string name="l_0bb5b961acbf" formatted="false">"睡眠时间和卧床时间、睡眠阶段"</string>
+    <string name="l_0bcbc0b31fad" formatted="false">"正在检查证书…"</string>
     <string name="l_0be3567ff1b3" formatted="false">"此配置文件使用 %s 语音供应商，而非 Edge。在 Hermes 更改语音供应商之前，无法选择 Edge 声音。"</string>
     <string name="l_0bfa0c022d11" formatted="false">"使用 %s 运行"</string>
     <string name="l_0c14b1dc90c8" formatted="false">"在 Hermes 重新加载 MCP 连接器前先询问。"</string>
@@ -181,6 +183,7 @@
     <string name="l_0d5970601d13" formatted="false">"安装 %s"</string>
     <string name="l_0d9d0df1102b" formatted="false">"需要你处理"</string>
     <string name="l_0db3b071497f" formatted="false">"心肺功能（VO2 max）"</string>
+    <string name="l_0db80c25cc40" formatted="false">"Conduit 已连接到服务器，但其 TLS 证书不是为此地址签发的。请使用证书中列出的名称或 IP 地址连接，或将此地址添加到证书中。"</string>
     <string name="l_0dd1383a0b6d" formatted="false">"这会从 Hermes 中移除“%s”。其文件夹、文件和对话都会保留。"</string>
     <string name="l_0ddc476fd94b" formatted="false">"无法读取 Hermes 的来电设置。"</string>
     <string name="l_0df174301e42" formatted="false">"长期上下文与委派智能体默认设置。"</string>
@@ -498,6 +501,7 @@
     <string name="l_2850769202dc" formatted="false">"%s。依此列排序表格"</string>
     <string name="l_2851198f8525" formatted="false">"共享内容"</string>
     <string name="l_28554bae942f" formatted="false">"Hermes 为你准备了一项更改"</string>
+    <string name="l_285daa71af09" formatted="false">"检查服务器证书的有效期和有效性。"</string>
     <string name="l_28788cf97eea" formatted="false">"上下文压缩"</string>
     <string name="l_287ee263ff4a" formatted="false">"%s 的说话声音"</string>
     <string name="l_28ce513a7cb1" formatted="false">"回复 %s"</string>
@@ -540,6 +544,7 @@
     <string name="l_2b7d938e6787" formatted="false">"立即同步"</string>
     <string name="l_2b83a6d4a0b2" formatted="false">"带预运行脚本的智能体"</string>
     <string name="l_2b884e0d61b4" formatted="false">"我与 Hermes 在同一网络"</string>
+    <string name="l_2b9006411831" formatted="false">"向 Hermes 询问证书指纹"</string>
     <string name="l_2bac3dd7a263" formatted="false">"Predictive 使用快速模型时，Conduit 中的建议回复和草稿推测。"</string>
     <string name="l_2bcd86ebcdb0" formatted="false">"问题超时"</string>
     <string name="l_2bce55299a07" formatted="false">"等待中：数据只会发送到开启共享时所用的仪表盘。请切换回该仪表盘以同步。"</string>
@@ -667,6 +672,7 @@
     <string name="l_350a5e89c21a" formatted="false">"来自“%s”的事"</string>
     <string name="l_353a23d95e3c" formatted="false">"待办"</string>
     <string name="l_355bcc577d71" formatted="false">"已完成"</string>
+    <string name="l_3562128d32a8" formatted="false">"排查连接"</string>
     <string name="l_3562777bc6a3" formatted="false">"询问"</string>
     <string name="l_357c84df0905" formatted="false">"10 秒"</string>
     <string name="l_357ed658537b" formatted="false">"无法删除 %s：%s"</string>
@@ -713,6 +719,7 @@
     <string name="l_390e9fd2d469" formatted="false">"这个控制台在此设备上保存的登录信息与 cookie 将被删除。"</string>
     <string name="l_3921e36eff69" formatted="false">"此仪表板已保存，但尚未设置屏幕锁定来保护它。"</string>
     <string name="l_393c1060d556" formatted="false">"新建类别…"</string>
+    <string name="l_395ad9d64828" formatted="false">"检查此服务器的证书"</string>
     <string name="l_396546d4233f" formatted="false">"展开晨间简报"</string>
     <string name="l_39a3917c5146" formatted="false">"可选——只有 Firebase（FCM）或中继器支持的 UnifiedPush 才需要。直接连接无需推送中继器即可使用。"</string>
     <string name="l_39a54d1de0c1" formatted="false">"开源聊天"</string>
@@ -751,6 +758,7 @@
     <string name="l_3c8cdf37f716" formatted="false">"以下文件超过了群聊可接收的 %1$s MB 上限：%2$s。"</string>
     <string name="l_3c9b3433e6f2" formatted="false">"辅助模型"</string>
     <string name="l_3cac34e67446" formatted="false">"睡眠"</string>
+    <string name="l_3cb964d1e2e1" formatted="false">"回到这里重新连接。"</string>
     <string name="l_3cc6e124a8e4" formatted="false">"文字大小"</string>
     <string name="l_3cdb14a4bd92" formatted="false">"展开全屏编辑器"</string>
     <string name="l_3cff56f1861f" formatted="false">"准备就绪后，轻点「聆听」即可继续。"</string>
@@ -775,6 +783,7 @@
     <string name="l_3e06620b9e05" formatted="false">"Hermes"</string>
     <string name="l_3e18361540b6" formatted="false">"添加评论"</string>
     <string name="l_3e22e58258a5" formatted="false">"即使已设置云浏览器，也在本地浏览器中打开私有网络地址。"</string>
+    <string name="l_3e3591121035" formatted="false">"超过此大小的照片、视频和文件将不会被附加。"</string>
     <string name="l_3e44c920427e" formatted="false">"切换"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"可访问范围"</string>
     <string name="l_3e76229588ac" formatted="false">"其他人正在控制"</string>
@@ -796,6 +805,7 @@
     <string name="l_4029703e9194" formatted="false">"已暂停：%s"</string>
     <string name="l_402a93d1164b" formatted="false">"圆角方形"</string>
     <string name="l_40343dab3a33" formatted="false">"保留"</string>
+    <string name="l_4046f3bc0ca5" formatted="false">"Conduit 无法与仪表盘建立安全连接。服务器的 TLS 证书可能配置有误。"</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes 需要你的回复才能继续。"</string>
     <string name="l_4091db007453" formatted="false">"你的 Firebase 设置"</string>
     <string name="l_40ab5f0b0879" formatted="false">"没有响铃：中继已不再认识此配置文件的设备。请在“设置”&gt;“通知”中重新配对此配置文件。"</string>
@@ -1211,6 +1221,7 @@
     <string name="l_61e3476e8e27" formatted="false">"已达到 GitHub 速率限制，请稍后再试。"</string>
     <string name="l_61e97a395dc0" formatted="false">"你的 Hermes 服务器尚不支持此功能。请更新 Hermes 后重试。"</string>
     <string name="l_62009bc1fa92" formatted="false">"全部历史记录"</string>
+    <string name="l_62214f9147b0" formatted="false">"仪表盘证书已过期或尚未生效。请检查证书日期以及本设备的日期和时间。"</string>
     <string name="l_62256a20aecf" formatted="false">"可同时工作的子智能体数量上限。"</string>
     <string name="l_624eff69f51a" formatted="false">"安装到主机"</string>
     <string name="l_628eea4682a0" formatted="false">"请确保 Hermes 仪表盘可从本地网络中的其他设备访问，然后告诉我这台机器的局域网 IP 地址以及应与 Hermes Conduit 搭配使用的仪表盘端口。保持仪表盘身份验证启用。"</string>
@@ -1560,6 +1571,7 @@
     <string name="l_802c4ae3355f" formatted="false">"你说太晚了"</string>
     <string name="l_8031a0d2159c" formatted="false">"与 %s 相同"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ 压缩失败：%s"</string>
+    <string name="l_807baa9fd814" formatted="false">"只有当此指纹与你的服务器为此证书报告的指纹一致时才安装。你与服务器之间的任何人都可能出示另一个证书。"</string>
     <string name="l_8088b06464a8" formatted="false">"你的晨间简报"</string>
     <string name="l_808d7dca8a74" formatted="false">"默认"</string>
     <string name="l_80a24f00798a" formatted="false">"超出上限 %s"</string>
@@ -1626,6 +1638,7 @@
     <string name="l_85574785d4e8" formatted="false">"%s 正在使用屏幕"</string>
     <string name="l_85626bf195b6" formatted="false">"Hermes 返回的配置文件无法读取。"</string>
     <string name="l_8577cafbeb48" formatted="false">"添加附件"</string>
+    <string name="l_857ea555c1a3" formatted="false">"置顶 %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"星标"</string>
     <string name="l_85e1094606d6" formatted="false">"新建看板"</string>
     <string name="l_85efce01b3b3" formatted="false">"没有帮助"</string>
@@ -2237,6 +2250,7 @@
     <string name="l_b5e77c5c02a9" formatted="false">"已删除"</string>
     <string name="l_b5f406d04c26" formatted="false">"Hermes 想启动一个计时器"</string>
     <string name="l_b5f9bc0133b7" formatted="false">"在无法撤销的步骤前，工作流会等待你本人的许可，而不只是 %s 的。"</string>
+    <string name="l_b64bc7cd15ef" formatted="false">"连接仪表盘时检查 HTTPS 与证书问题。"</string>
     <string name="l_b653ca1eab67" formatted="false">"Hermes Conduit for Android"</string>
     <string name="l_b65463cb6a42" formatted="false">"连接"</string>
     <string name="l_b68734c25910" formatted="false">"已添加"</string>
@@ -2290,6 +2304,7 @@
     <string name="l_b90e8969f750" formatted="false">"女性 · 日本"</string>
     <string name="l_b94d7e06d98e" formatted="false">"无法继续此对话：%s"</string>
     <string name="l_b95ef36d323e" formatted="false">"仪表盘已就绪"</string>
+    <string name="l_b98c7cafb8f6" formatted="false">"SHA-256 指纹"</string>
     <string name="l_b9aad2c3cb9a" formatted="false">"请连接 Hermes 以进行检查。"</string>
     <string name="l_b9b741b4956c" formatted="false">"移除未完成。"</string>
     <string name="l_b9b9df485b8c" formatted="false">"已保存的控制台"</string>
@@ -2376,6 +2391,7 @@
     <string name="l_c1335d3e7a03" formatted="false">"分钟"</string>
     <string name="l_c15256a71f65" formatted="false">"看板任务 %s"</string>
     <string name="l_c15c7825d205" formatted="false">"该审批已失效——Hermes 已超时并继续执行。"</string>
+    <string name="l_c16fcf9f4e64" formatted="false">"安装此服务器的证书"</string>
     <string name="l_c1a22a746f45" formatted="false">"每日报告"</string>
     <string name="l_c1aa8ab97425" formatted="false">"出行与旅行"</string>
     <string name="l_c1c37b9a0df1" formatted="false">"没有可用的配置选项。"</string>
@@ -2721,6 +2737,7 @@
     <string name="l_db86d699fd00" formatted="false">"接着，输入 Hermes 在登录界面给你的地址。「变更连接」会退出这个控制台，让你输入它。"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"每次运行也会保存为单独的对话。"</string>
     <string name="l_db9d60bf3fdc" formatted="false">"打开 %s 的聊天"</string>
+    <string name="l_dbbacb674398" formatted="false">"HTTPS 与证书"</string>
     <string name="l_dbd02580d357" formatted="false">"不再提醒“%s”"</string>
     <string name="l_dbd727e75a44" formatted="false">"你关闭了这一类"</string>
     <string name="l_dbdcc4eaff57" formatted="false">"你的语音服务器上次在此要求词语：%s。它已指向这里。"</string>
@@ -2890,6 +2907,7 @@
     <string name="l_ea757c97489c" formatted="false">"设备设置"</string>
     <string name="l_ea9c9b6affbe" formatted="false">"尚未配置"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes 没有开始安装。"</string>
+    <string name="l_eac92ee93f10" formatted="false">"证书必须在其 Subject Alternative Name 中以主机名或 IP 地址的形式包含你输入的确切地址。"</string>
     <string name="l_ead19fb822ee" formatted="false">"超快"</string>
     <string name="l_eafb556167bc" formatted="false">"正在朗读"</string>
     <string name="l_eb0c254ec917" formatted="false">"此主机没有 sudo。请自行在主机上运行安装命令。"</string>
@@ -3044,6 +3062,7 @@
     <string name="l_f83cc9942f62" formatted="false">"静音麦克风"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即检查聊天"</string>
     <string name="l_f8492cc1deac" formatted="false">"登录"</string>
+    <string name="l_f84f50acb32b" formatted="false">"取消置顶 %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"立即压缩"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse 提醒我：%s\n\n这是在处理一个看板任务时提到的。在看板上找到这个任务，如果卡住了，就让它重新跑起来。"</string>
     <string name="l_f8921877e876" formatted="false">"Hermes 想运行快捷指令"</string>

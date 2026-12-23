@@ -23,6 +23,7 @@
     <string name="l_013ec284eed0" formatted="false">"トリアージ"</string>
     <string name="l_014bcd654c60" formatted="false">"リンク"</string>
     <string name="l_016ab70f9c51" formatted="false">"今日の後ほど"</string>
+    <string name="l_01939ea90a33" formatted="false">"このデバイスの日付と時刻が正しいことを確認してください。"</string>
     <string name="l_01baec3d2e41" formatted="false">"電話するタイミングをHermesに任せる"</string>
     <string name="l_01e1787a9e5b" formatted="false">"Appの言語"</string>
     <string name="l_022f0119181a" formatted="false">"常に表示"</string>
@@ -120,6 +121,7 @@
     <string name="l_0bb18642b70b" formatted="false">"使用状況"</string>
     <string name="l_0bb209424bf5" formatted="false">"Hermesからカレンダーの変更があります"</string>
     <string name="l_0bb5b961acbf" formatted="false">"睡眠時間とベッドにいた時間、睡眠ステージ"</string>
+    <string name="l_0bcbc0b31fad" formatted="false">"証明書を確認しています…"</string>
     <string name="l_0bfa0c022d11" formatted="false">"%sで実行"</string>
     <string name="l_0c14b1dc90c8" formatted="false">"Hermes が MCP コネクタを再読み込みする前に確認します。"</string>
     <string name="l_0c22eab2908b" formatted="false">"%s分"</string>
@@ -132,6 +134,7 @@
     <string name="l_0d54b8391cd9" formatted="false">"圧縮のタイムアウト"</string>
     <string name="l_0d5970601d13" formatted="false">"%s をインストール"</string>
     <string name="l_0d9d0df1102b" formatted="false">"対応が必要"</string>
+    <string name="l_0db80c25cc40" formatted="false">"Conduitはサーバーに接続できましたが、そのTLS証明書はこのアドレス用に発行されていません。証明書に記載された名前またはIPアドレスで接続するか、このアドレスを証明書に追加してください。"</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Hermesから「%s」を削除します。フォルダ、ファイル、チャットは保持されます。"</string>
     <string name="l_0ddc476fd94b" formatted="false">"Hermesの通話設定を読み込めませんでした。"</string>
     <string name="l_0df174301e42" formatted="false">"長期コンテキストと委任エージェントのデフォルト設定です。"</string>
@@ -371,6 +374,7 @@
     <string name="l_28504de0ea9d" formatted="false">"保存してサインイン"</string>
     <string name="l_2851198f8525" formatted="false">"共有する項目"</string>
     <string name="l_28554bae942f" formatted="false">"Hermesから変更の提案があります"</string>
+    <string name="l_285daa71af09" formatted="false">"サーバ証明書の有効期限と有効期間を確認してください。"</string>
     <string name="l_28788cf97eea" formatted="false">"コンテキストの圧縮"</string>
     <string name="l_28ce513a7cb1" formatted="false">"%sに返信"</string>
     <string name="l_28d3133762bc" formatted="false">"%s「実行」をタップしましたが、送信されていません。"</string>
@@ -402,6 +406,7 @@
     <string name="l_2b7d938e6787" formatted="false">"今すぐ同期"</string>
     <string name="l_2b83a6d4a0b2" formatted="false">"事前スクリプト付きエージェント"</string>
     <string name="l_2b884e0d61b4" formatted="false">"Hermesと同じネットワークに接続している"</string>
+    <string name="l_2b9006411831" formatted="false">"証明書のフィンガープリントをHermesに聞く"</string>
     <string name="l_2bac3dd7a263" formatted="false">"Predictiveが高速モデルを使うときの、Conduitの返信候補と下書きの予測です。"</string>
     <string name="l_2bcd86ebcdb0" formatted="false">"質問のタイムアウト"</string>
     <string name="l_2bce55299a07" formatted="false">"待機中：データは共有をオンにしたダッシュボードにのみ送信されます。同期するには、そのダッシュボードに切り替えてください。"</string>
@@ -502,6 +507,7 @@
     <string name="l_350a5e89c21a" formatted="false">"「%s」からのこと"</string>
     <string name="l_353a23d95e3c" formatted="false">"未着手"</string>
     <string name="l_355bcc577d71" formatted="false">"完了"</string>
+    <string name="l_3562128d32a8" formatted="false">"接続のトラブルシューティング"</string>
     <string name="l_357ed658537b" formatted="false">"%sを削除できませんでした：%s"</string>
     <string name="l_3585cd0a0266" formatted="false">"ここで開始すると起動し、しばらく誰も使わないと停止します。"</string>
     <string name="l_3587fb25480c" formatted="false">"フィードを削除…"</string>
@@ -535,6 +541,7 @@
     <string name="l_38cbef4f71fa" formatted="false">"通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボットが表示されますが、Hermes の発言は表示されません。"</string>
     <string name="l_38ff9cf646f7" formatted="false">"フォルダを利用できません"</string>
     <string name="l_393c1060d556" formatted="false">"新規カテゴリ…"</string>
+    <string name="l_395ad9d64828" formatted="false">"このサーバの証明書を確認"</string>
     <string name="l_39e96cda5985" formatted="false">"このチャットを削除できませんでした：%s"</string>
     <string name="l_39f5a26d92a1" formatted="false">"作成元"</string>
     <string name="l_39fc72124884" formatted="false">"取り消す"</string>
@@ -562,6 +569,7 @@
     <string name="l_3c74d95551a5" formatted="false">"保存したいずれかの場所"</string>
     <string name="l_3c8cdf37f716" formatted="false">"次のファイルはグループで送れる上限（%sMB）を超えています：%s。"</string>
     <string name="l_3cac34e67446" formatted="false">"睡眠"</string>
+    <string name="l_3cb964d1e2e1" formatted="false">"ここに戻って、もう一度接続してください。"</string>
     <string name="l_3cff56f1861f" formatted="false">"再開する準備ができたら「聞き取る」をタップしてください。"</string>
     <string name="l_3d3899fdf0a9" formatted="false">"開始しました。エージェントなしで参加しています"</string>
     <string name="l_3d39c4695151" formatted="false">"すべて確認済みです。"</string>
@@ -578,6 +586,7 @@
     <string name="l_3de95d8028a4" formatted="false">"ConduitがHermesホストの受信箱に接続できませんでした。しばらくしてからもう一度お試しください。"</string>
     <string name="l_3e0113493e87" formatted="false">"周期記録"</string>
     <string name="l_3e22e58258a5" formatted="false">"クラウドブラウザを設定していても、プライベートネットワークのアドレスはローカルブラウザで開きます。"</string>
+    <string name="l_3e3591121035" formatted="false">"このサイズを超える写真、ビデオ、ファイルは添付されません。"</string>
     <string name="l_3e44c920427e" formatted="false">"切り替え"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"アクセス元"</string>
     <string name="l_3e76229588ac" formatted="false">"他の人が操作中"</string>
@@ -594,6 +603,7 @@
     <string name="l_4029703e9194" formatted="false">"一時停止中：%s"</string>
     <string name="l_402a93d1164b" formatted="false">"スクワークル"</string>
     <string name="l_40343dab3a33" formatted="false">"残す"</string>
+    <string name="l_4046f3bc0ca5" formatted="false">"Conduitはダッシュボードとの安全な接続を確立できませんでした。サーバのTLS証明書の設定に誤りがある可能性があります。"</string>
     <string name="l_408620e7bf04" formatted="false">"Hermesが続行するには、あなたの回答が必要です。"</string>
     <string name="l_40ab5f0b0879" formatted="false">"着信はありませんでした：リレーはこのプロフィールのデバイスを認識しなくなっています。「設定」&gt;「通知」でこのプロフィールをもう一度ペアリングしてください。"</string>
     <string name="l_40bef7570dd2" formatted="false">"空欄にする"</string>
@@ -905,6 +915,7 @@
     <string name="l_61e05da2a472" formatted="false">"再開"</string>
     <string name="l_61e97a395dc0" formatted="false">"Hermesサーバはまだこの機能に対応していません。Hermesをアップデートしてから、もう一度お試しください。"</string>
     <string name="l_62009bc1fa92" formatted="false">"すべての履歴"</string>
+    <string name="l_62214f9147b0" formatted="false">"ダッシュボードの証明書が期限切れか、まだ有効になっていません。証明書の有効期間と、このデバイスの日付と時刻を確認してください。"</string>
     <string name="l_62256a20aecf" formatted="false">"同時に動作できる子エージェントの最大数です。"</string>
     <string name="l_624eff69f51a" formatted="false">"ホストにインストール"</string>
     <string name="l_628eea4682a0" formatted="false">"Hermesダッシュボードにローカルネットワーク上のほかのデバイスからアクセスできることを確認し、Hermes Conduitで使用するマシンのローカルIPアドレスとダッシュボードのポートを教えてください。ダッシュボードの認証は有効のままにしてください。"</string>
@@ -1155,6 +1166,7 @@
     <string name="l_802c4ae3355f" formatted="false">"遅すぎると回答"</string>
     <string name="l_8031a0d2159c" formatted="false">"%sと同じ"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ 圧縮に失敗しました：%s"</string>
+    <string name="l_807baa9fd814" formatted="false">"このフィンガープリントが、サーバがこの証明書について示すものと一致する場合にのみインストールしてください。あなたとサーバの間にいる第三者が別の証明書を提示する可能性があります。"</string>
     <string name="l_8088b06464a8" formatted="false">"あなたの朝のブリーフ"</string>
     <string name="l_808d7dca8a74" formatted="false">"デフォルト"</string>
     <string name="l_80a24f00798a" formatted="false">"上限 %s の範囲外"</string>
@@ -1211,6 +1223,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s件 対応が必要"</string>
     <string name="l_8557083c097b" formatted="false">"圧縮はバックグラウンドで続行されます。完了すると会話履歴が更新されます。"</string>
     <string name="l_85574785d4e8" formatted="false">"%sが画面を使用中"</string>
+    <string name="l_857ea555c1a3" formatted="false">"%sをピンで固定"</string>
     <string name="l_85a7de6e2705" formatted="false">"スター"</string>
     <string name="l_85e1094606d6" formatted="false">"新規ボード…"</string>
     <string name="l_85f7196e2af1" formatted="false">"同時に実行"</string>
@@ -1681,6 +1694,7 @@
     <string name="l_b5e77c5c02a9" formatted="false">"削除"</string>
     <string name="l_b5f406d04c26" formatted="false">"Hermesがタイマーを開始しようとしています"</string>
     <string name="l_b5f9bc0133b7" formatted="false">"取り消せないステップの前には、ワークストリームは%sだけでなく、あなた自身の了承を待ちます。"</string>
+    <string name="l_b64bc7cd15ef" formatted="false">"ダッシュボードへの接続時に、HTTPSと証明書の問題を確認します。"</string>
     <string name="l_b65463cb6a42" formatted="false">"接続"</string>
     <string name="l_b68734c25910" formatted="false">"追加"</string>
     <string name="l_b68bdae4b92d" formatted="false">"ダッシュボードにサインインする方法。"</string>
@@ -1719,6 +1733,7 @@
     <string name="l_b90e486d6ac2" formatted="false">"このチャットのエージェントとバックグラウンドプロセスを表示"</string>
     <string name="l_b94d7e06d98e" formatted="false">"この会話を続けられませんでした: %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"ダッシュボードの準備ができました"</string>
+    <string name="l_b98c7cafb8f6" formatted="false">"SHA-256フィンガープリント"</string>
     <string name="l_b9aad2c3cb9a" formatted="false">"確認するには Hermes に接続してください。"</string>
     <string name="l_b9b741b4956c" formatted="false">"削除が完了しませんでした。"</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"作業ディレクトリ、承認、プライバシー"</string>
@@ -1778,6 +1793,7 @@
     <string name="l_c131e8726b86" formatted="false">"Hermesと同じネットワーク"</string>
     <string name="l_c15256a71f65" formatted="false">"カンバンタスク %s"</string>
     <string name="l_c15c7825d205" formatted="false">"この承認は無効になりました。Hermesがタイムアウトにして処理を続行しました。"</string>
+    <string name="l_c16fcf9f4e64" formatted="false">"このサーバの証明書をインストール"</string>
     <string name="l_c1aa8ab97425" formatted="false">"旅行と移動"</string>
     <string name="l_c1c37b9a0df1" formatted="false">"設定済みの選択肢がありません。"</string>
     <string name="l_c1d585ed0b11" formatted="false">"わからない"</string>
@@ -2033,6 +2049,7 @@
     <string name="l_db7f158f6928" formatted="false">"その他"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"各実行はそれぞれ別の会話としても保存されます。"</string>
     <string name="l_db9d60bf3fdc" formatted="false">"%sのチャットを開く"</string>
+    <string name="l_dbbacb674398" formatted="false">"HTTPSと証明書"</string>
     <string name="l_dbd02580d357" formatted="false">"「%s」についての知らせはなし"</string>
     <string name="l_dbd727e75a44" formatted="false">"この種類はオフにされています"</string>
     <string name="l_dc3431be059f" formatted="false">"パスをコピー"</string>
@@ -2156,6 +2173,7 @@
     <string name="l_ea3d46e45f32" formatted="false">"聞き取り待機中"</string>
     <string name="l_ea757c97489c" formatted="false">"デバイスの設定"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes がインストールを開始しませんでした。"</string>
+    <string name="l_eac92ee93f10" formatted="false">"証明書には、入力したアドレスそのものが、Subject Alternative Nameのホスト名またはIPアドレスとして含まれている必要があります。"</string>
     <string name="l_ead19fb822ee" formatted="false">"超高速"</string>
     <string name="l_eafb556167bc" formatted="false">"読み上げ中"</string>
     <string name="l_eb0c254ec917" formatted="false">"このホストにはsudoがありません。ホストで自分でインストールコマンドを実行してください。"</string>
@@ -2275,6 +2293,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"セッション"</string>
     <string name="l_f83cc9942f62" formatted="false">"マイクを消音"</string>
     <string name="l_f8492cc1deac" formatted="false">"サインイン"</string>
+    <string name="l_f84f50acb32b" formatted="false">"%sのピンを外す"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"今すぐ圧縮"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulseからのリマインダー：%s\n\nカンバンタスクの作業中に出てきたことです。ボードでタスクを見つけて、止まっていたらもう一度動かしてください。"</string>
     <string name="l_f8921877e876" formatted="false">"Hermesがショートカットを実行したがっています"</string>
