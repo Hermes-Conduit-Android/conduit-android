@@ -147,15 +147,16 @@ Linux) and the phone can hand each other their sign-ins, so neither has to
 type them. Both ways use a QR code the computer shows, which lasts 10
 minutes. The sign-ins are sealed on the device that sends them and pass
 through the mailbox the code names, which can't read them. Both screens show
-the same four words to compare.
+the same four words to compare. A code whose mailbox isn't `https` is
+refused, and a Cloudflare Access service token goes along only for a
+dashboard on `https`, in both directions.
 
 - **Pair a Computer** (**Settings > Connection** or **Settings > Conduit for
   desktop**) sends the phone's sign-ins to the computer. Choose **Pair with
   your iPhone** there (the desktop's name for it) and scan the code. The
   dashboard in use is chosen already, other saved ones take a tap, and
   **Send Sign-ins** asks for the phone's unlock first when it has one. A saved
-  password or session token goes, with the dashboard's Cloudflare Access
-  service token over `https` only. A browser sign-in stays on the phone: that
+  password or session token goes. A browser sign-in stays on the phone: that
   dashboard reads "Sign in on the computer".
 - **Sign In from Your Computer** signs this phone in with the computer's
   dashboards. Scan the desktop's **Sign in your iPhone** code with the

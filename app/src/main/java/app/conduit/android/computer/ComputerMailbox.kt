@@ -80,7 +80,7 @@ class ComputerMailbox(sharedClient: OkHttpClient) {
     /** The shared client waits forever on a read (it serves the socket); a call here lasts one long poll at most. */
     private val client = sharedClient.newBuilder()
         .callTimeout(POLL_SECONDS + 10L, TimeUnit.SECONDS)
-        .followSslRedirects(false)
+        .followRedirects(false)
         .build()
 
     /** Pair a Computer: leaves [hosts] in the computer's inbox and answers the four words both screens show. */
@@ -133,7 +133,7 @@ class ComputerMailbox(sharedClient: OkHttpClient) {
     private suspend fun send(plaintext: ByteArray, link: ComputerLink): List<String> {
         val sealed = ComputerPairing.seal(plaintext, link.key, link.inbox)
         val request = Request.Builder()
-            .url(link.mailbox.newBuilder().addPathSegments("v1/inboxes/${link.inbox}/envelopes").build())
+            .url(endpoint(link.mailbox, "/v1/inboxes/${link.inbox}/envelopes"))
             .header("Authorization", "Bearer ${link.token}")
             .post(sealed.envelope.toRequestBody(JSON))
             .build()
@@ -142,7 +142,7 @@ class ComputerMailbox(sharedClient: OkHttpClient) {
     }
 
     private suspend fun owner(inbox: ComputerInbox, method: String, target: String, field: Pair<String, String>? = null): String {
-        val url = inbox.mailbox.resolve(target) ?: throw PairingException(PairingFailure.Unreachable)
+        val url = endpoint(inbox.mailbox, target)
         val body = field?.let { (name, value) -> buildJsonObject { put(name, value) }.toString().toByteArray() }
         val request = Request.Builder()
             .url(url)
@@ -151,6 +151,10 @@ class ComputerMailbox(sharedClient: OkHttpClient) {
             .build()
         return exchange(request)
     }
+
+    /** The mailbox answers at the root of its host, where the computer makes its inbox too. */
+    private fun endpoint(mailbox: HttpUrl, target: String): HttpUrl =
+        mailbox.resolve(target) ?: throw PairingException(PairingFailure.Unreachable)
 
     /** The answer's body, or a [PairingException]; a cancelled caller takes its request back. */
     private suspend fun exchange(request: Request, codeGone: Set<Int> = emptySet()): String = suspendCancellableCoroutine { continuation ->

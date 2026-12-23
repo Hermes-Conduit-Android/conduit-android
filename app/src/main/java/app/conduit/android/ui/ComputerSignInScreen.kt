@@ -143,12 +143,7 @@ internal fun ComputerSignInScreen(
 
             else -> InfoSection(tr("Sign In from Your Computer")) {
                 Footnote(tr("Conduit on your computer can send this phone its Hermes sign-ins, sealed to this phone so nobody in between can read them."))
-                ConduitAccentButton(
-                    label = tr("Get Sign-ins"),
-                    onClick = onStart,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.starting && state.failure != PairingFailure.CodeGone,
-                )
+                BusyButton(tr("Get Sign-ins"), busy = state.starting, enabled = state.failure != PairingFailure.CodeGone, onClick = onStart)
             }
         }
         state.failure?.let { SettingsNoticeBanner(pairingFailureText(it)) }

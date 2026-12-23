@@ -4,7 +4,9 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -12,16 +14,23 @@ import androidx.compose.ui.test.performClick
 import app.conduit.android.computer.ComputerHost
 import app.conduit.android.computer.ComputerLink
 import app.conduit.android.computer.ComputerMailbox
+import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.computer.PairingFailure
 import app.conduit.android.computer.computerCode
+import app.conduit.android.computer.openedByComputer
+import app.conduit.android.computer.pageFromComputer
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.net.AuthMode
+import app.conduit.android.push.NotificationE2E
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -44,8 +53,10 @@ class ComputerSignInTest {
     @get:Rule val composeRule = createComposeRule()
     private val server = MockWebServer()
     private val registry = DashboardRegistry(InMemoryRegistryStorage())
+    private val computer = X25519.generatePrivateKey()
+    private var received = 0
     private val viewModel = ComputerSignInViewModel(
-        ComputerMailbox(OkHttpClient()), registry, CoroutineScope(Dispatchers.Default), onReceived = {},
+        ComputerMailbox(OkHttpClient()), registry, CoroutineScope(Dispatchers.Default), onReceived = { received++ },
     )
     private val kitchen = ComputerHost("https://192.168.1.20:9119", "password", "eric", "pw", name = "Kitchen Mac")
 
@@ -57,7 +68,7 @@ class ComputerSignInTest {
     @After fun tearDown() = server.shutdown()
 
     private fun code(expires: Long = 4_102_444_800) = ComputerLink.parse(
-        computerCode("signin", X25519.publicFromPrivate(X25519.generatePrivateKey()), server.url("/").toString(), expires = expires),
+        computerCode("signin", X25519.publicFromPrivate(computer), server.url("/").toString(), expires = expires),
     )!!
 
     private fun show() = composeRule.setContent {
@@ -82,8 +93,9 @@ class ComputerSignInTest {
         viewModel.open(code())
         show()
         assertEquals(0, server.requestCount)
-        repeat(3) { answer(201) }
         composeRule.onNodeWithText("Get Sign-ins").performClick()
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        repeat(3) { answer(201) }
         waitUntil { viewModel.state.value.words != null }
         composeRule.onNodeWithText(viewModel.state.value.words!!.joinToString(" · ")).assertExists()
         composeRule.onNodeWithText("Waiting for your computer…").assertExists()
@@ -92,6 +104,26 @@ class ComputerSignInTest {
         viewModel.close()
         assertEquals("DELETE", requests(1).single().substringBefore(' '))
         assertNull(viewModel.state.value.link)
+    }
+
+    @Test
+    fun `the computer's dashboards are listed, and the desktop isn't offered any more`() {
+        viewModel.open(code())
+        show()
+        repeat(3) { answer(201) }
+        composeRule.onNodeWithText("Get Sign-ins").performClick()
+        waitUntil { viewModel.state.value.words != null }
+        val request = List(3) { server.takeRequest(5, TimeUnit.SECONDS)!! }.last().body.readByteArray()
+        val reply = Json.parseToJsonElement(openedByComputer(request, computer).decodeToString()).jsonObject.getValue("reply").jsonObject
+        fun field(name: String) = reply.getValue(name).jsonPrimitive.content
+        assertEquals(0, received)
+
+        val hosts = ComputerPairing.payload(listOf(kitchen)).decodeToString()
+        server.enqueue(MockResponse().setBody(pageFromComputer(hosts, computer, NotificationE2E.base64UrlDecoded(field("key"))!!, field("inbox"))))
+        waitUntil { viewModel.state.value.hosts.isNotEmpty() }
+        composeRule.onNodeWithText("Dashboards from your computer").assertExists()
+        composeRule.onNodeWithText("Kitchen Mac").assertExists()
+        assertEquals(1, received)
     }
 
     @Test

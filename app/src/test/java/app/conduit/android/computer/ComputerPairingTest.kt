@@ -2,6 +2,7 @@ package app.conduit.android.computer
 
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.push.NotificationE2E
+import com.google.crypto.tink.subtle.AesGcmJce
 import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.serialization.json.Json
@@ -14,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -27,6 +29,30 @@ internal fun computerCode(
     inbox: String = INBOX,
     expires: Long = 4_102_444_800,
 ) = "conduit://$kind?v=1&m=$mailbox&i=$inbox&t=tok_en-1&k=${NotificationE2E.base64Url(key)}&e=$expires"
+
+/** What the phone sealed for the computer with this private key, as the desktop opens it. */
+internal fun openedByComputer(envelope: ByteArray, computer: ByteArray, inbox: String = INBOX): ByteArray {
+    val sealed = Json.parseToJsonElement(envelope.decodeToString()).jsonObject
+    fun field(name: String) = NotificationE2E.base64UrlDecoded(sealed.getValue(name).jsonPrimitive.content)!!
+    val info = "conduit-pair-v1 phone-to-computer".toByteArray() + field("epk") + X25519.publicFromPrivate(computer)
+    val key = Hkdf.computeHkdf("HmacSha256", X25519.computeSharedSecret(computer, field("epk")), "conduit-pair-v1".toByteArray(), info, 32)
+    return Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, field("n")))
+        updateAAD("conduit-pair/1\n$inbox".toByteArray())
+        doFinal(field("c"))
+    }
+}
+
+/** The mailbox's page with [plaintext] in it, sealed to the phone as the desktop's `sealForPhone` does. */
+internal fun pageFromComputer(plaintext: String, computer: ByteArray, phoneKey: ByteArray, inbox: String): String {
+    val epk = X25519.publicFromPrivate(computer)
+    val info = "conduit-pair-v1 computer-to-phone".toByteArray() + epk + phoneKey
+    val key = Hkdf.computeHkdf("HmacSha256", X25519.computeSharedSecret(computer, phoneKey), "conduit-pair-v1".toByteArray(), info, 32)
+    val box = AesGcmJce(key).encrypt(plaintext.toByteArray(), "conduit-pair/1\n$inbox".toByteArray())
+    val b64 = NotificationE2E::base64Url
+    val envelope = """{"v":1,"epk":"${b64(epk)}","n":"${b64(box.copyOfRange(0, 12))}","c":"${b64(box.copyOfRange(12, box.size))}"}"""
+    return """{"envelopes":[{"seq":5,"body":"${Base64.getEncoder().encodeToString(envelope.toByteArray())}","at":1}],"next":5}"""
+}
 
 /** The codes, seal and words must agree with Conduit for desktop (`src/main/pairCrypto.ts`); iOS has the same vectors. */
 class ComputerPairingTest {
@@ -53,6 +79,9 @@ class ComputerPairingTest {
             "https://rooms.example",
             computerCode().replace("v=1", "v=2"),
             computerCode(mailbox = "ftp%3A%2F%2Frooms.example"),
+            // The send token would travel in the clear.
+            computerCode(mailbox = "http%3A%2F%2Frooms.example"),
+            computerCode(mailbox = "http%3A%2F%2F192.168.1.20%3A8080"),
             computerCode(inbox = "short"),
             computerCode(key = ByteArray(31)),
             // Gives everyone the same shared secret.
@@ -72,23 +101,12 @@ class ComputerPairingTest {
     @Test
     fun `a box for the computer opens with its key and inbox only`() {
         val computer = X25519.generatePrivateKey()
-        val computerKey = X25519.publicFromPrivate(computer)
-        val sealed = ComputerPairing.seal("sign-ins".toByteArray(), computerKey, INBOX)
-
-        // As the desktop opens it.
+        val sealed = ComputerPairing.seal("sign-ins".toByteArray(), X25519.publicFromPrivate(computer), INBOX)
         val envelope = Json.parseToJsonElement(sealed.envelope.decodeToString()).jsonObject
-        fun field(name: String) = NotificationE2E.base64UrlDecoded(envelope.getValue(name).jsonPrimitive.content)!!
         assertEquals("1", envelope.getValue("v").toString())
-        assertArrayEquals(sealed.ephemeralPublic, field("epk"))
-        val info = "conduit-pair-v1 phone-to-computer".toByteArray() + field("epk") + computerKey
-        val key = Hkdf.computeHkdf("HmacSha256", X25519.computeSharedSecret(computer, field("epk")), "conduit-pair-v1".toByteArray(), info, 32)
-        fun open(inbox: String) = Cipher.getInstance("AES/GCM/NoPadding").run {
-            init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, field("n")))
-            updateAAD("conduit-pair/1\n$inbox".toByteArray())
-            doFinal(field("c"))
-        }
-        assertEquals("sign-ins", open(INBOX).decodeToString())
-        assertTrue(runCatching { open("another") }.isFailure)
+        assertEquals(NotificationE2E.base64Url(sealed.ephemeralPublic), envelope.getValue("epk").jsonPrimitive.content)
+        assertEquals("sign-ins", openedByComputer(sealed.envelope, computer).decodeToString())
+        assertTrue(runCatching { openedByComputer(sealed.envelope, computer, "another") }.isFailure)
         // The other direction has a key of its own, so the box can't be turned round.
         assertNull(ComputerPairing.open(sealed.envelope, computer, INBOX))
     }

@@ -44,6 +44,9 @@ class ComputerLink private constructor(
     companion object {
         private val BASE64_URL = Regex("[A-Za-z0-9_-]+")
 
+        /** The send token goes to the mailbox: over https, or without leaving this device. */
+        private fun isPrivate(mailbox: HttpUrl) = mailbox.isHttps || DashboardUrl.isLoopbackHost(mailbox.host)
+
         /** The code in [text], or null when it isn't one Conduit can read. */
         fun parse(text: String): ComputerLink? {
             val trimmed = text.trim()
@@ -53,7 +56,7 @@ class ComputerLink private constructor(
             if (query.queryParameter("v") != "1") return null
             return ComputerLink(
                 kind = kind,
-                mailbox = query.queryParameter("m")?.toHttpUrlOrNull() ?: return null,
+                mailbox = query.queryParameter("m")?.toHttpUrlOrNull()?.takeIf(::isPrivate) ?: return null,
                 inbox = query.queryParameter("i")?.takeIf { it.length == 43 && BASE64_URL.matches(it) } ?: return null,
                 token = query.queryParameter("t")?.takeIf(BASE64_URL::matches) ?: return null,
                 key = query.queryParameter("k")?.let(NotificationE2E::base64UrlDecoded)?.takeIf(ComputerPairing::isUsable) ?: return null,
@@ -204,8 +207,9 @@ object ComputerPairing {
         return mapOf(CF_ID to id, CF_SECRET to secret)
     }
 
-    /** The Cloudflare Access Client ID and secret a computer sent with [host]; null without both. */
+    /** The Cloudflare Access Client ID and secret a computer sent with [host]; null without both, or without https. */
     fun cloudflareAccess(host: ComputerHost): Pair<String, String>? {
+        if (!DashboardUrl.normalize(host.url).startsWith("https://")) return null
         fun header(name: String) = host.headers?.entries?.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.ifEmpty { null }
         return (header(CF_ID) ?: return null) to (header(CF_SECRET) ?: return null)
     }

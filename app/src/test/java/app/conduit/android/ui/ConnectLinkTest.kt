@@ -57,6 +57,9 @@ class ConnectLinkTest {
         val link = ConnectLink.of(ComputerHost("https://dash.example/", "password", "eric", "pw", headers = headers))
         assertEquals(ConnectLink("https://dash.example", "eric", "pw", null, "id.access", "shh"), link)
         assertEquals("ConnectLink(https://dash.example)", link.toString())
+        // Over plain http the token would travel in the clear.
+        val plain = ConnectLink.of(ComputerHost("http://192.168.1.20:9119", "password", "eric", "pw", headers = headers))
+        assertEquals(ConnectLink("http://192.168.1.20:9119", "eric", "pw", null), plain)
         assertEquals("tk", ConnectLink.of(ComputerHost("https://dash.example", "token", token = "tk")).token)
     }
 }

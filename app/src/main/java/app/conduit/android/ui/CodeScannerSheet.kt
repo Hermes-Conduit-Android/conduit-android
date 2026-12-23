@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -63,6 +64,7 @@ fun CodeScannerSheet(
     unreadableText: String = tr("That code isn't a dashboard address."),
     unsupportedText: String = tr("This device can't scan codes. Type or paste the address instead."),
 ) {
+    BackHandler(onBack = onClose)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember {

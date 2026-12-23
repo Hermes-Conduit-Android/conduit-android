@@ -1,7 +1,11 @@
 package app.conduit.android.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,8 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -151,12 +157,9 @@ fun PairComputerScreen(
                     }
                     Footnote(tr("Your phone seals these to that computer before they leave, so nobody in between can read them."))
                 }
-                ConduitAccentButton(
-                    label = tr("Send Sign-ins"),
-                    onClick = { scope.launch { if (confirmOwner()) viewModel.send(link) } },
-                    enabled = !state.sending && state.choices.any { it.id in state.chosen },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                BusyButton(tr("Send Sign-ins"), busy = state.sending, enabled = state.choices.any { it.id in state.chosen }) {
+                    scope.launch { if (confirmOwner()) viewModel.send(link) }
+                }
             }
 
             else -> InfoSection(tr("Pair a Computer")) {
@@ -175,6 +178,15 @@ internal fun pairingFailureText(failure: PairingFailure): String = when (failure
     PairingFailure.CodeGone -> tr("This code was replaced or ran out. Make a new one on the computer and scan it again.")
     PairingFailure.RateLimited -> tr("Too many tries. Wait a minute and try again.")
     PairingFailure.Unreachable -> tr("Couldn't reach the pairing service. Check your connection and try again.")
+}
+
+/** A button whose work can take a while, with a spinner beside it while [busy]. */
+@Composable
+internal fun BusyButton(label: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        ConduitAccentButton(label, onClick, Modifier.weight(1f), enabled = enabled && !busy)
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = ConduitColors.Accent, strokeWidth = 2.dp)
+    }
 }
 
 /** The four words both screens show, for the person to compare. */

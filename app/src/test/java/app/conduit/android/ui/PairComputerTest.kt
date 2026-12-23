@@ -2,8 +2,12 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +19,7 @@ import app.conduit.android.computer.PairingFailure
 import app.conduit.android.computer.computerCode
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.SavedDashboardEntry
+import com.google.mlkit.common.MlKit
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -28,6 +33,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -40,6 +46,8 @@ class PairComputerTest {
     private var paired = 0
     private var ownerConfirms = true
     private var handedOn: ComputerLink? = null
+    private var left = 0
+    private var back: OnBackPressedDispatcher? = null
 
     private val home = SavedDashboardEntry("home", "https://home.example", name = "Home", username = "eric", modeType = "password", password = "pw")
     private val work = SavedDashboardEntry("work", "https://work.example", name = "Work", modeType = "token", token = "t")
@@ -59,7 +67,8 @@ class PairComputerTest {
         val viewModel = PairComputerViewModel(ComputerMailbox(OkHttpClient()), ComputerPairing.choices(saved.toList(), "home")) { paired++ }
         link?.let(viewModel::open)
         composeRule.setContent {
-            ConduitTheme { PairComputerScreen(viewModel, { ownerConfirms }, { handedOn = it }, onBack = {}) }
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            ConduitTheme { PairComputerScreen(viewModel, { ownerConfirms }, { handedOn = it }, onBack = { left++ }) }
         }
         return viewModel
     }
@@ -74,7 +83,6 @@ class PairComputerTest {
 
     @Test
     fun `the dashboard in use goes once its owner confirms, and the words show`() {
-        server.enqueue(MockResponse().setResponseCode(201))
         val viewModel = open(work, home, office)
         assertEquals(setOf("home"), viewModel.state.value.chosen)
         composeRule.onNodeWithText("Saved password").assertExists()
@@ -88,6 +96,9 @@ class PairComputerTest {
 
         ownerConfirms = true
         send().performClick()
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        send().assertIsNotEnabled()
+        server.enqueue(MockResponse().setResponseCode(201))
         waitUntil { viewModel.state.value.words != null }
         composeRule.onNodeWithText(viewModel.state.value.words!!.joinToString(" · ")).assertExists()
         assertEquals(1, paired)
@@ -120,6 +131,17 @@ class PairComputerTest {
         viewModel.open(code())
         assertNull(viewModel.state.value.failure)
         send().assertIsEnabled()
+    }
+
+    @Test
+    fun `Back from the scanner returns to the page`() {
+        MlKit.initialize(RuntimeEnvironment.getApplication())
+        open(home, link = null)
+        composeRule.onNodeWithText("Scan Code").performClick()
+        composeRule.onNodeWithText("Point the camera at the code Conduit shows on your computer.").assertExists()
+        composeRule.runOnUiThread { back!!.onBackPressed() }
+        composeRule.onNodeWithText("Scan Code").assertExists()
+        assertEquals(0, left)
     }
 
     @Test

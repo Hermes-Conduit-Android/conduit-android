@@ -1,9 +1,7 @@
 package app.conduit.android.computer
 
 import app.conduit.android.push.NotificationE2E
-import com.google.crypto.tink.subtle.AesGcmJce
 import com.google.crypto.tink.subtle.Ed25519Verify
-import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -21,7 +19,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /** The rooms mailbox as the phone uses it (the notifier's `mailbox/README.md`, Protocol v1). */
@@ -35,8 +32,8 @@ class ComputerMailboxTest {
 
     @After fun stop() = server.shutdown()
 
-    private fun link(kind: String) =
-        ComputerLink.parse(computerCode(kind, X25519.publicFromPrivate(computer), mailbox = server.url("/").toString()))!!
+    private fun link(kind: String, path: String = "/") =
+        ComputerLink.parse(computerCode(kind, X25519.publicFromPrivate(computer), mailbox = server.url(path).toString()))!!
 
     private fun answer(code: Int = 200, body: String = "{}") = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
@@ -74,6 +71,24 @@ class ComputerMailboxTest {
         assertEquals(PairingFailure.Unreachable, failure(send))
         server.shutdown()
         assertEquals(PairingFailure.Unreachable, failure(send))
+    }
+
+    @Test
+    fun `a mailbox can't pass the sign-ins on to another address`() {
+        server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", server.url("/elsewhere")))
+        answer(201)
+        assertEquals(PairingFailure.Unreachable, failure { mailbox.sendHosts(listOf(ComputerHost("https://a.example", "open")), link("pair")) })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `both inboxes are at the root of the mailbox's host`() = runBlocking {
+        repeat(2) { answer() }
+        mailbox.sendHosts(listOf(ComputerHost("https://a.example", "open")), link("pair", "/rooms/"))
+        assertEquals("/v1/inboxes/$INBOX/envelopes", taken().path)
+        val inbox = ComputerInbox(server.url("/rooms/"))
+        mailbox.delete(inbox)
+        assertEquals("/v1/inboxes/${inbox.id}", taken().path)
     }
 
     @Test
@@ -118,25 +133,13 @@ class ComputerMailboxTest {
             .verify(NotificationE2E.base64UrlDecoded(header.substringAfter("sig="))!!, message.toByteArray())
     }
 
-    /** Sealed as the desktop's `sealForPhone` does. */
-    private fun answerTo(inbox: ComputerInbox, plaintext: String): String {
-        val phoneKey = X25519.publicFromPrivate(inbox.sealingKey)
-        val epk = X25519.publicFromPrivate(computer)
-        val info = "conduit-pair-v1 computer-to-phone".toByteArray() + epk + phoneKey
-        val key = Hkdf.computeHkdf("HmacSha256", X25519.computeSharedSecret(computer, phoneKey), "conduit-pair-v1".toByteArray(), info, 32)
-        val box = AesGcmJce(key).encrypt(plaintext.toByteArray(), "conduit-pair/1\n${inbox.id}".toByteArray())
-        val b64 = NotificationE2E::base64Url
-        val envelope = """{"v":1,"epk":"${b64(epk)}","n":"${b64(box.copyOfRange(0, 12))}","c":"${b64(box.copyOfRange(12, box.size))}"}"""
-        return Base64.getEncoder().encodeToString(envelope.toByteArray())
-    }
-
     @Test
     fun `the computer's answer is waited for, past anything that isn't it`() = runBlocking {
         val inbox = ComputerInbox(server.url("/"))
         answer(body = """{"envelopes":[],"next":0}""")
         answer(body = """{"envelopes":[{"seq":4,"body":"bm90IGl0"}],"next":4}""")
         val host = """{"v":1,"hosts":[{"url":"https://a.example","method":"password","username":"eric","password":"pw"}]}"""
-        answer(body = """{"envelopes":[{"seq":5,"body":"${answerTo(inbox, host)}","at":1}],"next":5}""")
+        answer(body = pageFromComputer(host, computer, X25519.publicFromPrivate(inbox.sealingKey), inbox.id))
         assertEquals(listOf(ComputerHost("https://a.example", "password", "eric", "pw")), mailbox.waitForHosts(inbox, link("signin")))
         assertEquals(
             listOf(0, 0, 4).map { "/v1/inboxes/${inbox.id}/envelopes?after=$it&wait=25" },
