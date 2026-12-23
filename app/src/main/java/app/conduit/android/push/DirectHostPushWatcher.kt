@@ -53,10 +53,12 @@ data class DirectAlert(
     val isPrivatePulse: Boolean = false,
     val decision: JsonObject? = null,
     val call: JsonObject? = null,
-    /** When the host placed the call or filed the feed report (epoch seconds, its `at`); null for relay/`/waiting` alerts. */
+    /** When the host placed the call, filed the feed report or made the Pulse card (epoch seconds); null for relay/`/waiting` alerts. */
     val sentAtSeconds: Double? = null,
     /** The bot's own name for its profile (the rings feed's `name` or roster display name); null when absent. */
     val profileName: String? = null,
+    /** Whose picture the notification shows when not [profile]'s: a Pulse card shows Pulse's own bot. */
+    val avatarProfile: String? = null,
     /**
      * Every id the host lists for the wait's chat (`/waiting` `session_ids`),
      * in its order. A workstream's approval names the hook's session key
@@ -300,6 +302,12 @@ class DirectHostPushWatcher(
     /** First transient error detail captured during the active [pollMutex]-guarded sweep. */
     private var currentSweepError: String? = null
 
+    /**
+     * Pulse-chat replies held for their card, by alert id. While there are any, the loop sweeps at
+     * Pulse's own pace; one no sweep has settled by [HeldReply.dueMs] is announced as it is.
+     */
+    private val heldPulseReplies = ConcurrentHashMap<String, HeldReply>()
+
     val isRunning: Boolean
         get() = loopJob?.isActive == true
 
@@ -373,12 +381,16 @@ class DirectHostPushWatcher(
         feeds?.cancel()
     }
 
-    /** Stops the periodic polling loop. */
-    fun stop() {
+    /**
+     * Stops the periodic polling loop. A Pulse reply still held is announced now, as nothing is
+     * sure to come back for it; [announceHeld] is false when notifications are being disarmed.
+     */
+    fun stop(announceHeld: Boolean = true) {
         synchronized(loopLock) {
             loopJob?.cancel()
             loopJob = null
         }
+        if (announceHeld) announceHeldPulseReplies(replyCursorGeneration, dueByMs = Long.MAX_VALUE)
     }
 
     /** Ends the loop's current wait so it sweeps now and re-evaluates its cadence (iOS `WakeableSleep.wake`). */
@@ -461,6 +473,7 @@ class DirectHostPushWatcher(
             knownActiveWorkstreams.clear()
             workstreamsSeededProfiles.clear()
             unsupportedUntilMs.clear()
+            heldPulseReplies.clear()
         }
         lastFullSweepElapsedMs = 0L
     }
@@ -566,6 +579,7 @@ class DirectHostPushWatcher(
             // 3. Root-scoped Pulse feed runs BEFORE legacy `pollReplies()` so `pulseHomeChatId`
             //    is populated and persisted before session snapshots are filtered.
             runEndpoint(PULSE_FEED_PATH) { pollPulseFeed() }
+            dispatched += announceHeldPulseReplies(startGeneration)
 
             // 4. Legacy session-based reply polling on hosts `< 0.255.2` or after offline gaps > 9m.
             runPerProfile(
@@ -611,12 +625,16 @@ class DirectHostPushWatcher(
     suspend fun pollWaitingOnly(profile: String): Int = pollMutex.withLock {
         if (!isSignedIn()) return@withLock 0
         val target = profile.trim().ifEmpty { DEFAULT_PROFILE }
+        val startGeneration = replyCursorGeneration
         val nowMs = clock()
         val waiting = runSupported(WAITING_PATH, nowMs, target) { pollWaiting(target, nowMs) } as? PollOutcome.Ok
+        val overdue = announceHeldPulseReplies(startGeneration)
+        // The loop may be minutes from its next sweep: it has a held reply to come back for.
+        if (heldPulseReplies.isNotEmpty()) wake()
         val fallback = if (waiting?.repliesFeedActive != true) {
             runSupported(PROFILE_SESSIONS_PATH, nowMs, target) { pollReplies(target, nowMs) } as? PollOutcome.Ok
         } else null
-        (waiting?.dispatched ?: 0) + (fallback?.dispatched ?: 0)
+        (waiting?.dispatched ?: 0) + overdue + (fallback?.dispatched ?: 0)
     }
 
     private suspend fun pollCachedRings(profile: String, generation: Long, cutoff: Long = Long.MAX_VALUE) = pollMutex.withLock {
@@ -715,8 +733,20 @@ class DirectHostPushWatcher(
                     return PollOutcome.Ok(count, repliesFeedActive = feedCovered)
                 }
 
+                // A Pulse turn is in this feed and on a Pulse card too: read the cards first, and
+                // let the card be its one alert.
+                val knownHome = pulseHome()
+                val pulse = if (knownHome == null || freshReplies.any { it.alert.sessionId == knownHome }) {
+                    runSupported(PULSE_FEED_PATH, nowMs) { pollPulseFeed() } as? PollOutcome.Ok
+                } else {
+                    null
+                }
+                count += pulse?.dispatched ?: 0
+                val pulseHome = pulseHome()
+
                 var safeCursor: Double? = null
                 var pendingTimestamp: Double? = null
+                var heldFrom: Double? = null
                 var failed = false
                 for (entry in freshReplies) {
                     if (replyCursorGeneration != startGeneration) {
@@ -735,9 +765,40 @@ class DirectHostPushWatcher(
                             (row.atSeconds == null || abs(row.atSeconds - ts) <= PREVIEW_MATCH_TOLERANCE_SECONDS)
                     }
                     val enrichedBody = entry.alert.body ?: matchingPreview?.text
-                    if (isSilentBody(enrichedBody)) continue
+                    if (isSilentBody(enrichedBody)) {
+                        heldPulseReplies.remove(entry.alert.id)
+                        continue
+                    }
 
                     val enrichedAlert = entry.alert.copy(body = enrichedBody, dashboardId = origin)
+                    if (pulseHome != null && entry.alert.sessionId == pulseHome) {
+                        // A card answers for the last Pulse-chat reply before it. Pulse can stamp
+                        // it a moment before the reply is noted.
+                        val sinceReply = ts - PULSE_CARD_EARLY_SECONDS
+                        val onCard = pulse?.toldCardTimes.orEmpty().any { made ->
+                            made >= sinceReply && made - ts <= PULSE_CARD_WAIT_SECONDS && freshReplies.none {
+                                it.alert.sessionId == pulseHome && it.atSeconds > ts &&
+                                    it.atSeconds <= made + PULSE_CARD_EARLY_SECONDS
+                            }
+                        }
+                        // A report also rewrites older cards, which are not notified again:
+                        // only the reply tells the phone that news.
+                        val rewrote = pulse?.rewrittenCardTimes.orEmpty().any { (made, updated) ->
+                            made < sinceReply && updated >= sinceReply && updated - ts <= PULSE_CARD_WAIT_SECONDS
+                        }
+                        if (onCard && !rewrote) {
+                            claimScoped(entry.alert.id)
+                            continue
+                        }
+                        // Pulse makes the card on its next tick. Wait for it only while the loop
+                        // runs: the host lists a reply for ten minutes, so a later job could miss it.
+                        if (!rewrote && isRunning && hostNow - ts < PULSE_CARD_WAIT_SECONDS) {
+                            heldFrom = heldFrom ?: ts
+                            val dueMs = elapsedClock() + (PULSE_CARD_WAIT_SECONDS * 1000).toLong()
+                            heldPulseReplies.putIfAbsent(enrichedAlert.id, HeldReply(enrichedAlert, dueMs))
+                            continue
+                        }
+                    }
                     try {
                         onAlert(enrichedAlert)
                         count += 1
@@ -757,6 +818,10 @@ class DirectHostPushWatcher(
                 }
                 if (!failed && pendingTimestamp != null) {
                     safeCursor = pendingTimestamp
+                }
+                // Stop short of a held reply, so the next sweep reads it again.
+                heldFrom?.let { held ->
+                    if ((safeCursor ?: 0.0) >= held) safeCursor = freshReplies.lastOrNull { it.atSeconds < held }?.atSeconds
                 }
                 if (safeCursor != null) {
                     saveCursor(waitCursorKey, safeCursor, startGeneration)
@@ -933,9 +998,7 @@ class DirectHostPushWatcher(
         if (response["sessions"] !is JsonArray) return PollOutcome.Ok(0)
 
         val canonicalBotChatIds = readCanonicalBotChatIds(profile)
-        val effectivePulseHome = synchronized(stateLock) {
-            pulseHomeChatId ?: readPulseHomeChatId()?.also { pulseHomeChatId = it }
-        }
+        val effectivePulseHome = pulseHome()
         val rows = parseSessionSnapshots(
             response = response,
             profile = profile,
@@ -1063,7 +1126,8 @@ class DirectHostPushWatcher(
 
     internal suspend fun pollPulseFeed(): PollOutcome {
         val startGeneration = replyCursorGeneration
-        val response = when (val res = requestEndpoint(PULSE_FEED_PATH)) {
+        // `looks` is what makes the host say when it last rewrote a card (`updated_at`).
+        val response = when (val res = requestEndpoint(PULSE_FEED_PATH, query = listOf("looks" to "1"))) {
             is RequestResult.Ok -> res.body
             RequestResult.Unsupported -> return PollOutcome.Unsupported
             RequestResult.TransientError -> return PollOutcome.TransientError
@@ -1085,7 +1149,38 @@ class DirectHostPushWatcher(
                 alert
             }
         }
-        return PollOutcome.Ok(dispatchGuarded(adjustedAlerts, startGeneration))
+        val dispatched = dispatchGuarded(adjustedAlerts, startGeneration)
+        // Remembers which telling of a card went out: a follow-up retells an open card under
+        // the same id, which is not notified again.
+        adjustedAlerts.filter { hasSeenScoped(it.id) }.forEach { alert ->
+            alert.sentAtSeconds?.let { claimScoped(pulseToldKey(alert.id, it)) }
+        }
+        val rewritten = (response["cards"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val card = element as? JsonObject ?: return@mapNotNull null
+            val made = (card["created_at"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            val updated = (card["updated_at"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            made to updated
+        }
+        return PollOutcome.Ok(dispatched, toldCardTimes = toldPulseCardTimes(response), rewrittenCardTimes = rewritten)
+    }
+
+    /** When each push-level Pulse card the phone was told about, or the user has seen, was made. */
+    private fun toldPulseCardTimes(response: JsonObject): List<Double> =
+        (response["cards"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val card = element as? JsonObject ?: return@mapNotNull null
+            val level = (card["level"] as? JsonPrimitive)?.contentOrNull
+            if (level != null && level != "push") return@mapNotNull null
+            val id = (card["id"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val made = (card["created_at"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            val seen = card["seen_at"].let { it != null && it !is JsonNull }
+            made.takeIf { seen || hasSeenScoped(pulseToldKey("pulse:$id", made)) }
+        }
+
+    private fun pulseToldKey(alertId: String, made: Double): String = "told:$alertId:$made"
+
+    /** Pulse's hidden home chat, as the feed last named it (persisted across restarts). */
+    private fun pulseHome(): String? = synchronized(stateLock) {
+        pulseHomeChatId ?: readPulseHomeChatId()?.also { pulseHomeChatId = it }
     }
 
     private suspend fun pollSimpleFeed(
@@ -1244,6 +1339,14 @@ class DirectHostPushWatcher(
         return count
     }
 
+    /** A held reply no sweep has settled by [dueByMs]: announced rather than lost. */
+    private fun announceHeldPulseReplies(startGeneration: Long, dueByMs: Long = elapsedClock()): Int {
+        val due = heldPulseReplies.values.filter { it.dueMs <= dueByMs }.map { it.alert }
+        val count = dispatchGuarded(due, startGeneration)
+        heldPulseReplies.keys.removeAll { hasSeenScoped(it) }
+        return count
+    }
+
     private fun feedCursorKey(profile: String): String = "feeds:${cursorKeyFor(profile)}"
 
     private fun cursorKeyFor(profile: String): String {
@@ -1320,12 +1423,15 @@ class DirectHostPushWatcher(
         val shift = consecutiveFailures.coerceIn(0, MAX_BACKOFF_SHIFT)
         val base = safeIntervalMs(pollIntervalMs)
         val cap = maxOf(maxBackoffMs, base)
-        return when {
+        val delayMs = when {
             shift == 0 -> base
             base > cap ushr shift -> cap
             else -> base shl shift
         }
+        return if (heldPulseReplies.isNotEmpty()) minOf(delayMs, PULSE_RECHECK_MS) else delayMs
     }
+
+    private data class HeldReply(val alert: DirectAlert, val dueMs: Long)
 
     private data class CachedCallsStatus(val profile: String, val enabled: Boolean, val fetchedMs: Long) {
         fun fresh(nowMs: Long) = nowMs - fetchedMs in 0L until CALLS_STATUS_CACHE_MS
@@ -1338,7 +1444,13 @@ class DirectHostPushWatcher(
     }
 
     internal sealed interface PollOutcome {
-        data class Ok(val dispatched: Int, val repliesFeedActive: Boolean = false) : PollOutcome
+        data class Ok(
+            val dispatched: Int,
+            val repliesFeedActive: Boolean = false,
+            /** Pulse feed only: see [toldPulseCardTimes], and each card's made and rewritten times. */
+            val toldCardTimes: List<Double> = emptyList(),
+            val rewrittenCardTimes: List<Pair<Double, Double>> = emptyList(),
+        ) : PollOutcome
         data object Unsupported : PollOutcome
         data object TransientError : PollOutcome
     }
@@ -1382,6 +1494,10 @@ class DirectHostPushWatcher(
         const val UNSUPPORTED_BACKOFF_MS = 30L * 60L * 1000L
         /** Below host `quiet_turns.MAX_AGE_S` (600s); wider offline gaps trigger session catch-up. */
         internal const val QUIET_TURNS_SAFE_GAP_SECONDS = 540.0
+        /** How long a Pulse-chat reply waits for the card Pulse makes of it (its tick is 30 s). */
+        internal const val PULSE_CARD_WAIT_SECONDS = 90.0
+        private const val PULSE_RECHECK_MS = 30_000L
+        private const val PULSE_CARD_EARLY_SECONDS = 5.0
         internal const val WAIT_CURSOR_PREFIX = "wait:"
         internal const val RING_CURSOR_PREFIX = "ring:"
         private const val PREVIEW_MATCH_TOLERANCE_SECONDS = 5.0
@@ -1649,6 +1765,7 @@ class DirectHostPushWatcher(
          */
         fun parsePulseAlerts(response: JsonObject): List<DirectAlert> {
             val cards = response["cards"] as? JsonArray ?: return emptyList()
+            val pulseProfile = response.str("profile")
             val alerts = mutableListOf<DirectAlert>()
             cards.forEach { element ->
                 val card = element as? JsonObject ?: return@forEach
@@ -1672,6 +1789,8 @@ class DirectHostPushWatcher(
                     id = "pulse:$id",
                     type = pulseType,
                     profile = card.str("profile"),
+                    avatarProfile = pulseProfile,
+                    sentAtSeconds = (card["created_at"] as? JsonPrimitive)?.doubleOrNull,
                     sessionId = card.str("chat_id") ?: card.str("session_id"),
                     durableSessionId = card.str("stored_session_id") ?: card.str("chat_id"),
                     sessionTitle = card.str("chat_title"),

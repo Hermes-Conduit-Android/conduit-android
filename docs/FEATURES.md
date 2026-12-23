@@ -539,6 +539,16 @@ scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
 
+### One alert per Pulse turn
+
+Over Direct Connection a Pulse turn (morning brief, follow-up, noticed item)
+alerts by its Pulse card, with the picture of the bot Pulse runs as. The same
+reply in Pulse's hidden chat is not announced again. A reply there with no new
+card behind it (a chat in that hidden chat, or a follow-up retold on a card
+already notified) still alerts, after up to two minutes while Conduit waits for
+the card. If it cannot read the host again in that time, or stops checking
+because you left the app, the reply is announced without waiting any longer.
+
 ### Selective notification auto-dismissal
 
 While Conduit is open and unlocked in the foreground, incoming push and Direct
