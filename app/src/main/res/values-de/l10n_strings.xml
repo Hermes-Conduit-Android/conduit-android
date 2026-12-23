@@ -909,6 +909,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Benachrichtigung fehlgeschlagen"</string>
     <string name="l_5d12bd53552c" formatted="false">"Abspielen"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Änderungen von Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Diese Animation ist zu groß. Versuche einen kürzeren oder einfacheren Clip."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Dateien, die Hermes sendet oder schreibt, Seiten, die es zeichnet, Dateien, die du anhängst, und Links erscheinen hier."</string>
     <string name="l_5dc80069a64b" formatted="false">"Wenn aktiviert, hört Conduit nach jeder Antwort automatisch wieder zu und hört auch bei längerer Stille weiter, bis du das Mikrofon pausierst. Wenn deaktiviert, bleibt die Sitzung geöffnet und du startest das nächste Zuhören manuell. Dies ändert nichts an „Mikrofon pausieren“, „Unterbrechen“, „Schließen“ oder den Einstellungen für Aktivierungswörter."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Vollbild beenden"</string>
@@ -1283,6 +1284,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes konnte das gerade nicht annehmen."</string>
     <string name="l_868c46689c39" formatted="false">"Dein Computer sollte dieselben vier Wörter zeigen. Wenn ja, wähle dort die Dashboards und klicke auf „Stimmen überein, senden“."</string>
     <string name="l_869044846d3e" formatted="false">"Das Teilen ist aus. Der Host war nicht erreichbar, daher löscht Conduit die Daten dort, sobald es sich das nächste Mal verbindet."</string>
+    <string name="l_8696e4a6a355" formatted="false">"GIF oder Video auswählen"</string>
     <string name="l_87044d520094" formatted="false">"Datei vorhanden %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Dieselben Chats, Bots und Anrufe auf deinem Windows-PC, Mac oder Linux-Computer, mit einem Arbeitsbereich zum Programmieren."</string>
     <string name="l_87417380dc65" formatted="false">"Installierte Skills neu einlesen"</string>

@@ -67,7 +67,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Bots**
 
-- **Animated avatars.** GIF/video pictures, Bring to Life, and generated pictures are not built. `ui/BotEditorScreen.kt:115-117` says this in so many words.
+- **Bring to Life and generated pictures.** Neither is built, as `BotEditorScreen`'s comment says. GIF and video pictures are (`data/AnimatedPicture.kt`, `ui/MovingPicture.kt`), without trimming or choosing the clip's part.
 
 **Appearance**
 
@@ -90,6 +90,6 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 
 1. The live-call tools. No new dependency is needed.
 2. Connector OAuth sign-in, the connector editor, and Add Server by hand.
-3. Linked-room creation and invite sending, per-room pictures, and animated avatars.
+3. Linked-room creation and invite sending, per-room pictures, Bring to Life, and generated bot pictures.
 4. GPT-Live, after a decision on the WebRTC library.
 5. V2-shell appearance settings.

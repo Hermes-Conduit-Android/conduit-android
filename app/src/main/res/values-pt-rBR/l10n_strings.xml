@@ -925,6 +925,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"A notificação falhou"</string>
     <string name="l_5d12bd53552c" formatted="false">"Reproduzir"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Alterações do Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Essa animação é grande demais. Tente um clipe mais curto ou mais simples."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Arquivos que o Hermes envia ou grava, páginas que ele desenha, arquivos que você anexa e links aparecem aqui."</string>
     <string name="l_5dc80069a64b" formatted="false">"Quando ativado, o Conduit volta a ouvir automaticamente após cada resposta e continua ouvindo durante silêncios longos até você pausar o microfone. Quando desativado, a sessão continua aberta e você inicia o próximo turno de escuta manualmente. Isso não altera Pausar microfone, Interromper, Fechar nem os ajustes de palavra de ativação."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Sair da tela cheia"</string>
@@ -1302,6 +1303,7 @@
     <string name="l_866be12cd814" formatted="false">"O Hermes não conseguiu receber isso agora."</string>
     <string name="l_868c46689c39" formatted="false">"Seu computador deve mostrar estas mesmas quatro palavras. Se mostrar, escolha os painéis lá e clique em Conferem, enviar."</string>
     <string name="l_869044846d3e" formatted="false">"O compartilhamento está desativado. Não foi possível acessar o host, então o Conduit vai apagar os dados lá na próxima vez que se conectar."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Escolher GIF ou vídeo"</string>
     <string name="l_87044d520094" formatted="false">"Arquivo presente %s"</string>
     <string name="l_87291b2404ae" formatted="false">"As mesmas conversas, bots e chamadas no seu PC com Windows, Mac ou computador com Linux, com um espaço de trabalho para programar."</string>
     <string name="l_87417380dc65" formatted="false">"Verificar de novo as habilidades instaladas"</string>

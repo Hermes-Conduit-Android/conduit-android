@@ -925,6 +925,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Échec de la notification"</string>
     <string name="l_5d12bd53552c" formatted="false">"Lire"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Modifications de Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Cette animation est trop lourde. Essayez un extrait plus court ou plus simple."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Les fichiers qu’Hermes envoie ou écrit, les pages qu’il dessine, les fichiers que vous joignez et les liens apparaissent ici."</string>
     <string name="l_5dc80069a64b" formatted="false">"Si l'option est activée, Conduit se remet automatiquement à écouter après chaque réponse et continue d'écouter pendant les longs silences jusqu'à ce que vous mettiez le micro en pause. Si elle est désactivée, la session reste ouverte et vous lancez vous-même le tour d'écoute suivant. Cela ne modifie pas les réglages Mettre le micro en pause, Interrompre, Fermer ni ceux du mot d'activation."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Quitter le plein écran"</string>
@@ -1302,6 +1303,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes n’a pas pu prendre cela pour l’instant."</string>
     <string name="l_868c46689c39" formatted="false">"Ton ordinateur devrait afficher ces quatre mêmes mots. Si c’est le cas, choisis-y les tableaux de bord et clique sur Ils correspondent, envoyer."</string>
     <string name="l_869044846d3e" formatted="false">"Le partage est désactivé. L’hôte était injoignable : Conduit supprimera les données sur celui-ci lors de sa prochaine connexion."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Choisir un GIF ou une vidéo"</string>
     <string name="l_87044d520094" formatted="false">"Fichier présent %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Les mêmes discussions, bots et appels sur votre PC Windows, Mac ou ordinateur Linux, avec un espace de travail pour coder."</string>
     <string name="l_87417380dc65" formatted="false">"Réanalyser les compétences installées"</string>

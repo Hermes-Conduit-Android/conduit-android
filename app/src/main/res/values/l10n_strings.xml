@@ -1232,6 +1232,7 @@
     <string name="l_5cf67fb6a2cc" formatted="false">"Cancel browser sign-in"</string>
     <string name="l_5d12bd53552c" formatted="false">"Play"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Changes from Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"That animation is too large. Try a shorter or simpler clip."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Files Hermes sends or writes, pages it draws, files you attach and links show up here."</string>
     <string name="l_5db43860cf5a" formatted="false">"Cloudflare Tunnel (free)"</string>
     <string name="l_5dc80069a64b" formatted="false">"When enabled, Conduit automatically listens again after each response and keeps listening through long silences until you pause the mic. When disabled, the session stays open and you start the next listening turn manually. This does not change Pause Mic, Interrupt, Close, or wake-word settings."</string>
@@ -1738,6 +1739,7 @@
     <string name="l_868c46689c39" formatted="false">"Your computer should show these same four words. If it does, pick the dashboards there and click They match, send."</string>
     <string name="l_868ca0562eb1" formatted="false">"A call you answer starts on the speaker instead of the earpiece, unless headphones or a car are connected. For every bot, on this phone. Takes effect once live voice is added."</string>
     <string name="l_869044846d3e" formatted="false">"Sharing is off. The host couldn't be reached, so Conduit deletes the data there the next time it connects."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Choose GIF or Video"</string>
     <string name="l_86ae72b4643e" formatted="false">"From “%s”"</string>
     <string name="l_86c0a35ec883" formatted="false">"More options"</string>
     <string name="l_86c1137526f7" formatted="false">"Downloading version %s…"</string>

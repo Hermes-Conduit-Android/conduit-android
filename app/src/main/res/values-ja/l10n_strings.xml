@@ -893,6 +893,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"通知に失敗しました"</string>
     <string name="l_5d12bd53552c" formatted="false">"再生"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Hermesからの変更"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"そのアニメーションは大きすぎます。もっと短いか、シンプルなクリップを試してください。"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes が送信または作成したファイル、描いたページ、添付したファイル、リンクがここに表示されます。"</string>
     <string name="l_5dc80069a64b" formatted="false">"オンにすると、Conduitは応答のたびに自動的に再び聞き取りを開始し、マイクを一時停止するまで長い沈黙の間も聞き取りを続けます。オフにすると、セッションは開いたままになり、次の聞き取りは手動で開始します。この設定は「マイクを一時停止」「割り込み」「閉じる」やウェイクフレーズの設定には影響しません。"</string>
     <string name="l_5dcbf4948caa" formatted="false">"フルスクリーンを終了"</string>
@@ -1264,6 +1265,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes は今それを受け付けられませんでした。"</string>
     <string name="l_868c46689c39" formatted="false">"コンピュータにも同じ4つの単語が表示されるはずです。一致したら、そちらでダッシュボードを選び「一致したので送信」をクリックしてください。"</string>
     <string name="l_869044846d3e" formatted="false">"共有をオフにしました。ホストに接続できなかったため、次に接続したときに Conduit がホスト上のデータを削除します。"</string>
+    <string name="l_8696e4a6a355" formatted="false">"GIFまたはビデオを選択"</string>
     <string name="l_87044d520094" formatted="false">"%sにファイルあり"</string>
     <string name="l_87291b2404ae" formatted="false">"Windows PC、Mac、Linux コンピュータで同じチャット、ボット、通話を使え、コーディング用のワークスペースもあります。"</string>
     <string name="l_87417380dc65" formatted="false">"インストール済みのスキルを再スキャン"</string>

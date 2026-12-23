@@ -925,6 +925,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Notifica non riuscita"</string>
     <string name="l_5d12bd53552c" formatted="false">"Riproduci"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Modifiche da Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Quell'animazione è troppo grande. Prova una clip più breve o più semplice."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Qui compaiono i file che Hermes invia o scrive, le pagine che disegna, i file che alleghi e i link."</string>
     <string name="l_5dc80069a64b" formatted="false">"Se l'opzione è attiva, Conduit torna ad ascoltare automaticamente dopo ogni risposta e continua ad ascoltare anche durante i silenzi lunghi finché non metti in pausa il microfono. Se è disattivata, la sessione resta aperta e avvii tu manualmente il turno di ascolto successivo. Non modifica le impostazioni Pausa microfono, Interrompi, Chiudi o dell'attivazione vocale."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Esci da schermo intero"</string>
@@ -1302,6 +1303,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes non è riuscito a prenderlo in carico adesso."</string>
     <string name="l_868c46689c39" formatted="false">"Il computer dovrebbe mostrare queste stesse quattro parole. Se è così, scegli lì le dashboard e fai clic su Corrispondono, invia."</string>
     <string name="l_869044846d3e" formatted="false">"La condivisione è disattivata. L’host non era raggiungibile, quindi Conduit eliminerà i dati lì alla prossima connessione."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Scegli GIF o video"</string>
     <string name="l_87044d520094" formatted="false">"File presente %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Le stesse chat, gli stessi bot e le stesse chiamate sul tuo PC Windows, Mac o computer Linux, con uno spazio di lavoro per programmare."</string>
     <string name="l_87417380dc65" formatted="false">"Rianalizza le skill installate"</string>

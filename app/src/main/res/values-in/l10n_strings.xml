@@ -893,6 +893,7 @@
     <string name="l_5ce2dbc9dd5c" formatted="false">"Notifikasi gagal"</string>
     <string name="l_5d12bd53552c" formatted="false">"Putar"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Perubahan dari Hermes"</string>
+    <string name="l_5d7a8cb254d1" formatted="false">"Animasi itu terlalu besar. Coba klip yang lebih pendek atau lebih sederhana."</string>
     <string name="l_5d7ee768bed5" formatted="false">"File yang dikirim atau ditulis Hermes, halaman yang digambarnya, file yang Anda lampirkan, dan tautan muncul di sini."</string>
     <string name="l_5dc80069a64b" formatted="false">"Jika diaktifkan, Conduit otomatis mendengarkan lagi setelah setiap respons dan tetap mendengarkan selama jeda panjang sampai Anda menjeda mikrofon. Jika dinonaktifkan, sesi tetap terbuka dan Anda memulai giliran mendengarkan berikutnya secara manual. Ini tidak mengubah pengaturan Jeda Mikrofon, Interupsi, Tutup, atau kata pemicu."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Keluar dari Layar Penuh"</string>
@@ -1264,6 +1265,7 @@
     <string name="l_866be12cd814" formatted="false">"Hermes tidak bisa menerimanya saat ini."</string>
     <string name="l_868c46689c39" formatted="false">"Komputer Anda seharusnya menampilkan empat kata yang sama. Jika ya, pilih dasbor di sana lalu klik Cocok, kirim."</string>
     <string name="l_869044846d3e" formatted="false">"Berbagi nonaktif. Host tidak dapat dijangkau, jadi Conduit akan menghapus datanya di sana saat terhubung lagi."</string>
+    <string name="l_8696e4a6a355" formatted="false">"Pilih GIF atau Video"</string>
     <string name="l_87044d520094" formatted="false">"File ada %s"</string>
     <string name="l_87291b2404ae" formatted="false">"Obrolan, bot, dan panggilan yang sama di PC Windows, Mac, atau komputer Linux Anda, dengan ruang kerja untuk coding."</string>
     <string name="l_87417380dc65" formatted="false">"Pindai ulang skill yang terpasang"</string>
