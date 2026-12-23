@@ -215,6 +215,11 @@ import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -333,15 +338,6 @@ fun BotsScreen(
         if (socketState == SocketState.Open && state.roster.isNotEmpty()) {
             viewModel.refreshStatuses()
         }
-    }
-
-    // A lone bot's last reply comes from its chat's history, read again whenever that chat may have moved on.
-    val replyBot = state.visible.singleOrNull()
-    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
-        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
-        viewModel.refreshLastReply(replyBot)
-        // A turn left running when its chat closed ends while this page shows.
-        effectiveConnection?.events?.collect { if (it is StreamEvent.MessageComplete) viewModel.refreshLastReply(replyBot) }
     }
 
     // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
@@ -476,6 +472,18 @@ fun BotsScreen(
         BotsLayout.entries.firstOrNull { it.name == stored } ?: BotsLayout.Grid
     }
     var layout by rememberSaveable { mutableStateOf(initialLayout) }
+    // A lone bot's last reply comes from its chat's history: read now, when that chat may have moved on, and as
+    // turns end. Conflated, so a slow read never holds up the app's other listeners.
+    val replyBot = state.visible.singleOrNull().takeIf { layout != BotsLayout.List }
+    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
+        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+        (effectiveConnection?.events ?: emptyFlow())
+            .filter { it is StreamEvent.MessageComplete }
+            .map { }
+            .onStart { emit(Unit) }
+            .conflate()
+            .collect { viewModel.refreshLastReply(replyBot) }
+    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showHiddenBots by rememberSaveable { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<BotProfile?>(null) }

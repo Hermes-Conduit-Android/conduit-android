@@ -1460,13 +1460,15 @@ class ChatViewModel(
     fun sendNotificationReply(text: String) {
         val words = text.trim()
         if (words.isEmpty()) return
+        // The notes a typed message carries for whom it tags and for mini apps.
+        fun outbound() = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
             val opened = try {
                 openedChat.await()
             } catch (t: CancellationException) {
                 // The person left before the chat opened: the words wait in the outbox, as typed ones do.
                 if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
-                    hold(words, HeldSendMode.Send, draftText = words, clearComposer = false)
+                    hold(outbound(), HeldSendMode.Send, draftText = words, clearComposer = false)
                 }
                 throw t
             }
@@ -1474,8 +1476,7 @@ class ChatViewModel(
                 keepNotificationReply(words)
                 return@launch
             }
-            // The notes a typed message carries for whom it tags and for mini apps.
-            val outbound = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
+            val outbound = outbound()
             val mode = if (_source.value.busy) HeldSendMode.Queue else HeldSendMode.Send
             if (mustHold) {
                 // Held like any typed message while the socket is down; the

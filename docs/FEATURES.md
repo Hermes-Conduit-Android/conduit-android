@@ -928,8 +928,9 @@ With one bot showing in the grid layout and no categories (other bots may be
 hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
 reply and up to three rows of its open work. What you type in **Ask** is sent in
 the bot's chat, which opens, and leaves that chat's own draft alone. While a turn
-is running it goes as the next one, and if you leave before the chat has opened
-it is still sent, in the background. A slash command waits in the chat's composer
+is running it goes as the next one. If you leave Bots Home before the chat is
+found, nothing is sent and the words stay in the field; if you leave the chat
+while it is still opening, they are sent in the background. A slash command waits in the chat's composer
 instead. If the chat can't be looked up, or there is no connection, nothing is
 sent and the words stay in the field. **Last reply** is the newest thing the bot
 itself said in that chat, read from its history: scheduled reports, tool steps
