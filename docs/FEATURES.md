@@ -933,6 +933,16 @@ WebView instead, using only bundled assets:
   match your other Conduits, and Hermes hears what changed with your next
   message. If a tick can't be saved it is undone and the chat says why. A
   plugin without the route keeps ticks only while the app runs.
+- **Interactive cards.** A card Hermes builds can carry its own state and
+  code (a recipe scaler, a counter): sliders, steppers, segmented choices and
+  its own buttons change what it shows at once, without a message to Hermes.
+  Sections can also nest as grids and tabs. What you leave a card on is saved
+  on the host for that chat (`/boards/card-state`). The code runs in a hidden
+  sandbox with no network, no storage and no way to the app, and may change
+  only the values the card marked: never a picture's address or an open
+  button's link. Code that takes too long is stopped; the card then shows as
+  it came and says so. If the saved state can't be read, nothing is saved
+  over it.
 
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub

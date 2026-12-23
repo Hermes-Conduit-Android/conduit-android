@@ -119,6 +119,8 @@ data class CardActions(
     val chat: String = "",
     /** Keeps the chat's checklist ticks on the host; null keeps them on this phone. */
     val checklists: ChecklistSync? = null,
+    /** Where an interactive card keeps its state; null starts it from the card's own values each time. */
+    val cardState: CardStateAccess? = null,
 )
 
 /** The open chat's way to work a card, as iOS' `richCardActions` environment value. */

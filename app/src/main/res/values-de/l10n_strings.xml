@@ -253,6 +253,7 @@
     <string name="l_1993488e3b46" formatted="false">"Lauter"</string>
     <string name="l_19adc47be34b" formatted="false">"Ordner"</string>
     <string name="l_19b941598861" formatted="false">"Stündlich zur Minute %s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"Der Code dieser Karte wurde angehalten, daher wird sie so angezeigt, wie sie kam."</string>
     <string name="l_19c9afeb4907" formatted="false">"Nutzt du Conduit zu Hause im selben Netzwerk wie den Hermes-Rechner? Wähle „Ich bin im selben Netzwerk wie Hermes“."</string>
     <string name="l_19d568426860" formatted="false">"%s: Keine Mitteilungen am Abend"</string>
     <string name="l_19da0059b988" formatted="false">"Standortdaten auf %s löschen"</string>

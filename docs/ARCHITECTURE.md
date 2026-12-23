@@ -491,6 +491,9 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   blocked except http(s) taps opened via `ACTION_VIEW`. The only JS bridge exposed is the height-only `ConduitBridge`
   (`reportHeight`). In-page, `window.hermes.send` exists only so widget buttons do not throw; it resolves `{ok:false,…undelivered}`.
   Conduit takes no prompt from the page and delivers nothing back.
+- **Interactive cards**: a composed card with `state` or `code` runs through `ui/cards/CardProgram.kt` (time limits, restarts, saving
+  to `/boards/card-state`) in `ui/cards/CardRuntime.kt`: one hidden WebView, a Web Worker per card, and `assets/cards/runtime.js`,
+  copied unchanged from iOS. `proto/CardCode.kt` takes only a card's bound values from the worker's answer, which is untrusted.
 - **Published pages**: `::page{id="…"}` and `ui/PagesScreen.kt` draw pages from the plugin's `/pages` routes (`data/Pages.kt`) in that
   same preview WebView, plus one more bridge, `ConduitPageStorage`, behind `window.hermes.storage`. It reaches only that page's own data:
   the page id is fixed by the app, and `PagesApi` checks each key against the host's rule before it joins a signed-in request's path.

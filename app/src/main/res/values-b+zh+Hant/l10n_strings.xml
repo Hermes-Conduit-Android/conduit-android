@@ -329,6 +329,7 @@
     <string name="l_1993488e3b46" formatted="false">"更顯眼"</string>
     <string name="l_19adc47be34b" formatted="false">"資料夾"</string>
     <string name="l_19b941598861" formatted="false">"每小時第 %s 分鐘"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"此卡片的程式碼已停止，因此按收到時的樣子顯示。"</string>
     <string name="l_19c9afeb4907" formatted="false">"在家中使用 Conduit，且與 Hermes 電腦位於同一個網路？請選擇「我和 Hermes 在同一個網路上」。"</string>
     <string name="l_19d568426860" formatted="false">"%s：晚上不發通知"</string>
     <string name="l_19da0059b988" formatted="false">"刪除 %s 上的位置資料"</string>

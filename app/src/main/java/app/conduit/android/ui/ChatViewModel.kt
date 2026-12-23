@@ -74,6 +74,7 @@ import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.TapChat
 import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
+import app.conduit.android.ui.cards.CardStateAccess
 import app.conduit.android.ui.cards.ChecklistSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -2662,24 +2663,30 @@ class ChatViewModel(
         ChecklistSync(
             chat = ::cardChat,
             scope = viewModelScope,
-            host = {
-                val sessions = cardSessions()
-                val profile = activeProfile
-                connection.currentDashboardRequest()?.takeIf { sessions.isNotEmpty() }?.let { dashboard ->
-                    { body ->
-                        if (body == null) {
-                            dashboard.request("GET", ChecklistSync.PATH, profile, sessions.map { "session" to it }, null)
-                        } else {
-                            dashboard.request(
-                                "POST", ChecklistSync.PATH, profile, emptyList(),
-                                JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
-                            )
-                        }
-                    }
-                }
-            },
+            host = { chatStore(ChecklistSync.PATH) },
             onFailed = { t -> applyImmediate { it.copy(error = dashboardErrorMessage(t)) } },
         )
+    }
+
+    /** Where this chat's interactive cards keep their state; null while the chat has no id to file it under. */
+    fun cardState(): CardStateAccess? = chatStore(CardStateAccess.PATH)?.let(::CardStateAccess)
+
+    /** Reads (null body) or saves what the host keeps for this chat's cards at [path], fixed to the dashboard and chat on screen now. */
+    private fun chatStore(path: String): (suspend (JsonObject?) -> JsonObject?)? {
+        val sessions = cardSessions()
+        val profile = activeProfile
+        return connection.currentDashboardRequest()?.takeIf { sessions.isNotEmpty() }?.let { dashboard ->
+            { body ->
+                if (body == null) {
+                    dashboard.request("GET", path, profile, sessions.map { "session" to it }, null)
+                } else {
+                    dashboard.request(
+                        "POST", path, profile, emptyList(),
+                        JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
+                    )
+                }
+            }
+        }
     }
 
     /** Clear the current error. */
