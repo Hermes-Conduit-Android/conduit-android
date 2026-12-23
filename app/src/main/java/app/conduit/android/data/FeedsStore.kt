@@ -91,8 +91,8 @@ class FeedsStore(
     private var generation = 0
     private var pollJob: Job? = null
 
-    /** A report's latest wanted read state, and what the host last had. */
-    private data class PendingMark(val token: Int, val hostHas: Boolean, val wanted: Boolean)
+    /** A report's latest wanted read state, and the report as the host last had it. */
+    private data class PendingMark(val token: Int, val onHost: FeedReportRow, val wanted: Boolean)
 
     private val pendingMarks = mutableMapOf<String, PendingMark>()
     private val markTokens = AtomicInteger()
@@ -208,7 +208,7 @@ class FeedsStore(
     suspend fun mark(dashboard: String?, row: FeedReportRow, read: Boolean): Boolean {
         val token = markTokens.incrementAndGet()
         synchronized(lock) {
-            pendingMarks[row.key] = PendingMark(token, pendingMarks[row.key]?.hostHas ?: row.report.read, read)
+            pendingMarks[row.key] = PendingMark(token, pendingMarks[row.key]?.onHost ?: row, read)
         }
         _marks.emit(FeedMark.One(row.key, read))
         // In the store's scope: leaving the page doesn't leave the mark half done.
@@ -228,9 +228,9 @@ class FeedsStore(
         }
         val hostHas = synchronized(lock) {
             val pending = pendingMarks[row.key] ?: return sent
-            val now = if (sent) read else pending.hostHas
-            if (pending.token == token) pendingMarks.remove(row.key) else pendingMarks[row.key] = pending.copy(hostHas = now)
-            now.takeIf { !sent && pending.token == token }
+            val now = if (sent) FeedMark.One(row.key, read).applyTo(pending.onHost) else pending.onHost
+            if (pending.token == token) pendingMarks.remove(row.key) else pendingMarks[row.key] = pending.copy(onHost = now)
+            now.report.read.takeIf { !sent && pending.token == token }
         }
         if (hostHas != null) _marks.emit(FeedMark.One(row.key, hostHas))
         return sent
@@ -243,7 +243,9 @@ class FeedsStore(
             newestShown.map { (profile, upTo) ->
                 try {
                     api(dashboard).readAll(profile, feed, upTo)
-                    _marks.emit(FeedMark.UpTo(profile, feed, upTo))
+                    val all = FeedMark.UpTo(profile, feed, upTo)
+                    synchronized(lock) { pendingMarks.replaceAll { _, mark -> mark.copy(onHost = all.applyTo(mark.onHost)) } }
+                    _marks.emit(all)
                     // One made meanwhile is sent next, so it still stands.
                     marksInFlight().forEach { _marks.emit(it) }
                     true
