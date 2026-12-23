@@ -85,6 +85,18 @@ class FeedsStoreTest {
         assertTrue(store.state.value.isEmpty)
     }
 
+    @Test fun theInboxIsNotEmptyUntilEveryProfileHasAnswered() = runStoreTest {
+        val held = CompletableDeferred<Unit>()
+        host.before = { if (it.profile == "work") held.await() }
+        val store = store()
+        val reading = launch { store.refresh() }
+        assertEquals(setOf("default"), store.state.value.answered)
+        assertFalse(store.state.value.isEmpty)
+        held.complete(Unit)
+        reading.join()
+        assertTrue(store.state.value.isEmpty)
+    }
+
     @Test fun markAllReadWaitsForAMarkStillOnItsWay() = runStoreTest {
         val feed = host.feed(1, "Backups")
         val report = host.report(feed, 1, "Failed", read = true)

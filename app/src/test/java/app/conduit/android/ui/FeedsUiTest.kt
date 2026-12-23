@@ -162,6 +162,25 @@ class FeedsUiTest {
         compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model.state.value.rows.single().report.read }
     }
 
+    @Test fun anOlderPageShowsWhatWasReadElsewhereToo() {
+        val feed = host.feed(1, "Backups")
+        repeat(60) { host.report(feed, it + 1, "Night $it") }
+        val looper = shadowOf(Looper.getMainLooper())
+        scope.launch { store.refresh() }
+        looper.idle()
+        val lists = listOf(FeedReportsViewModel(store, "home", "default", feed.id), FeedReportsViewModel(store, "home", null, null))
+        looper.idle()
+        lists.forEach { it.loadMore() }
+        looper.idle()
+        val shown = lists.map { list -> list.state.value.rows.map { it.key } }
+        assertEquals(listOf(60, 60), shown.map { it.size })
+        host.reports.getValue("default").replaceAll { if (it.id == FakeFeedsHost.reportId(1)) it.copy(read = true) else it }
+        scope.launch { store.refresh() }
+        looper.idle()
+        lists.forEach { list -> assertEquals(listOf(FakeFeedsHost.reportId(1)), list.state.value.rows.filter { it.report.read }.map { it.report.id }) }
+        assertEquals(shown, lists.map { list -> list.state.value.rows.map { it.key } })
+    }
+
     @Test fun askHermesStaysOnTheReportsOwnDashboard() {
         val feed = host.feed(1, "Backups")
         val filed = host.report(feed, 1, "Nightly backup failed")

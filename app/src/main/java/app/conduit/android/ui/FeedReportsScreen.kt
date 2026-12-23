@@ -162,34 +162,44 @@ internal class FeedReportsViewModel(
     private fun listed(feeds: FeedsState) =
         feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
 
-    /** Takes the first page's read states for the rows shown, without adding, dropping or moving any. */
+    /** Takes the host's read states for the rows shown, without adding, dropping or moving any. */
     private fun syncReads() {
         if (loadedAt == 0L || reading?.isActive == true) return
         syncing?.cancel()
         syncing = viewModelScope.launch {
-            val filter = _state.value.filter
             val since = marksMeanwhile.size
-            _state.value.loaded.map { it.profile }.distinct().forEach { profile ->
-                val page = try {
-                    store.api(dashboard).reports(profile, filter.copy(unread = false), null)
+            _state.value.loaded.groupBy { it.profile }.forEach { (profile, rows) ->
+                val oldest = rows.minOf { it.report.at }
+                val read = try {
+                    readStates(profile, oldest)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     return@forEach
                 }
-                val read = page.reports.associate { FeedReportRow(profile, it).key to it.read }
                 val marks = store.marksInFlight() + marksMeanwhile.drop(since)
                 _state.update { state ->
-                    if (state.filter != filter) return@update state
                     state.copy(
                         loaded = state.loaded.map { row ->
-                            val now = read[row.key] ?: return@map row
+                            if (row.profile != profile || row.report.at < oldest) return@map row
+                            // A list of unread ones leaves out what was read.
+                            val now = read[row.report.id] ?: (state.filter.unread || row.report.read)
                             marks.fold(row.copy(report = row.report.copy(read = now))) { it, mark -> mark.applyTo(it) }
                         },
                     )
                 }
             }
         }
+    }
+
+    /** Whether each report the filter finds, back to [oldest], is read. */
+    private suspend fun readStates(profile: String, oldest: Double): Map<String, Boolean> = buildMap {
+        var before: String? = null
+        do {
+            val page = store.api(dashboard).reports(profile, _state.value.filter, before)
+            page.reports.forEach { put(it.id, it.read) }
+            before = page.next
+        } while (before != null && page.reports.isNotEmpty() && page.reports.last().at >= oldest)
     }
 
     private val paged: Boolean get() = _state.value.loaded.groupBy { it.profile }.any { it.value.size > FeedsApi.PAGE }

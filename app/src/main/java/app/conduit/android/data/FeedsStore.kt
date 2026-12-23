@@ -39,7 +39,10 @@ data class FeedsState(
     /** The Inbox is a mailbox once a feed exists or a profile couldn't be read; until then, the scheduled runs. */
     val showsMailbox: Boolean
         get() = supported && (rows.isNotEmpty() || failed.isNotEmpty())
-    val isEmpty: Boolean get() = supported && rows.isEmpty() && failed.isEmpty() && answered.isNotEmpty()
+
+    /** Every profile has answered, and none has a feed. */
+    val isEmpty: Boolean
+        get() = supported && rows.isEmpty() && failed.isEmpty() && sources.isNotEmpty() && sources.all { it.profile in answered }
 
     fun row(profile: String, feedId: String?): FeedRow? =
         rows.firstOrNull { it.source.profile == profile && it.feed.id == feedId }

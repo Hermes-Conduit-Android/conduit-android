@@ -767,7 +767,7 @@ scheduled jobs' list.
   Search looks through the title and text of every report the host keeps, in one
   feed or in all unmuted ones. Opening a feed marks nothing; opening a report
   marks it read once it shows. A report read or unread on another device
-  shows so on an open list's newest page. Long-press turns one read or unread. **Mark All
+  shows so on an open list. Long-press turns one read or unread. **Mark All
   as Read** covers up to the newest report shown, so one that lands meanwhile
   stays unread, and it isn't offered while a severity or search hides reports it
   would mark.
