@@ -24,6 +24,11 @@ object SessionSubtitle {
 
     private val WHITESPACE = Regex("\\s+")
 
+    /** A line that draws a page or places a board, anywhere in the text: the host sends it on one line, maybe cut short. */
+    private val DRAWN = Regex(
+        """::(page|preview|conduit-board)\{(?=\s*(?:id|v|file|html|path)\s*=)(?:"[^"]*+(?:"|$)|'[^']*+(?:'|$)|[^}"']++)*+(?:\}|$)""",
+    )
+
     /**
      * The longest snippet shown, before the ellipsis: the bound the iOS
      * host route sends its newest-message text at (300 characters), so a
@@ -41,13 +46,15 @@ object SessionSubtitle {
 
     /**
      * [text] as a one-line preview: trimmed, every run of whitespace
-     * (newlines included) folded to one space, or null when nothing is
-     * left. Bounded at [MAX_CHARS] (the push plugin's latest-preview cap,
+     * (newlines included) folded to one space, a page's line named (iOS
+     * `ReplyHTML.previewNote`) and a board's dropped, or null when nothing
+     * is left. Bounded at [MAX_CHARS] (the push plugin's latest-preview cap,
      * as iOS reads it); the row ellipsizes the result in one line anyway.
      */
     fun snippet(text: String?): String? {
         if (text.isNullOrBlank()) return null
-        val folded = text.trim().split(WHITESPACE).joinToString(" ")
+        val named = DRAWN.replace(text) { if (it.groupValues[1] == "conduit-board") " " else " 🗂 " + tr("Page") + " " }
+        val folded = named.trim().split(WHITESPACE).joinToString(" ")
         if (folded.isEmpty()) return null
         return if (folded.length <= MAX_CHARS) folded else folded.take(MAX_CHARS).trimEnd() + "..."
     }

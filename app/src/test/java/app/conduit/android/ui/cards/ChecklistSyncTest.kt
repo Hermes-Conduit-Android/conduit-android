@@ -26,7 +26,10 @@ class ChecklistSyncTest {
     private val bodies = mutableListOf<JsonObject?>()
     private val failures = mutableListOf<Throwable>()
 
-    @After fun reset() = CardTicks.checklists.clear()
+    @After fun reset() {
+        CardTicks.checklists.clear()
+        ChecklistSync.forgetChats()
+    }
 
     private fun ticks(json: String) = Json.parseToJsonElement("""{"ticks":$json}""").jsonObject
 
@@ -132,6 +135,20 @@ class ChecklistSyncTest {
         assertEquals(setOf("passport"), sync.shown())
         save.completeExceptionally(DashboardHttpException(503, ""))
         assertEquals(setOf("socks"), sync.shown())
+    }
+
+    @Test fun `a chat reopened during a save reads its ticks after it`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var saved = false
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val left = sync(scope = scope) { gate.await(); saved = true; null }
+        left.toggle(card, "Socks")
+        scope.cancel()
+        val reopened = sync { ticks(if (saved) """{"packing":["Socks"]}""" else """{"packing":[]}""") }
+        reopened.read()
+        assertEquals(setOf("socks"), reopened.shown())
+        gate.complete(Unit)
+        assertEquals(setOf("socks"), reopened.shown())
     }
 
     @Test fun `a plugin without the route keeps ticks on this phone`() = runTest {
