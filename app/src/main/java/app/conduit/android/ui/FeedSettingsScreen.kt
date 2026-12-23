@@ -226,27 +226,27 @@ private fun FeedSection(feed: Feed, look: FeedLook, folders: List<String>, enabl
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column {
             EditRow(tr("Name"), Icons.Rounded.Edit, feed.name, feed.name, enabled) { save(buildJsonObject { put("name", it) }) }
-            RowDivider()
+            ConduitHairlineDivider()
             EditRow(
                 tr("Folder"), Icons.Rounded.Folder, feed.group.ifEmpty { tr("None") }, feed.group, enabled,
                 mayBeEmpty = true, suggestions = folders,
             ) { save(buildJsonObject { put("group", it) }) }
-            RowDivider()
+            ConduitHairlineDivider()
             IconRow(feed, look)
-            RowDivider()
+            ConduitHairlineDivider()
             SettingsToggleRow(
                 tr("Pinned"), feed.pinned, { save(buildJsonObject { put("pinned", it) }) },
                 icon = Icons.Rounded.PushPin, enabled = enabled,
             )
-            RowDivider()
+            ConduitHairlineDivider()
             SettingsToggleRow(
                 tr("Muted"), feed.muted, { save(buildJsonObject { put("muted", it) }) },
                 icon = Icons.Rounded.NotificationsOff, enabled = enabled,
                 subtitle = tr("A muted feed sends no notifications and stays out of All unread."),
             )
-            RowDivider()
+            ConduitHairlineDivider()
             PushRow(feed.push, enabled) { save(buildJsonObject { put("push", it.wire) }) }
-            RowDivider()
+            ConduitHairlineDivider()
             EditRow(
                 tr("Keep reports"), Icons.Rounded.History, daysText(feed.keepDays), "${feed.keepDays}", enabled,
                 numbers = 1..365,
@@ -305,7 +305,7 @@ private fun SendingSection(
                 context.copyText(addressTitle, address)
                 copied = addressTitle
             }
-            RowDivider()
+            ConduitHairlineDivider()
             copyRow(tokenTitle, Icons.Rounded.Key, "••••••••••••") {
                 changes.token(row) {
                     context.copyText(tokenTitle, it, secret = true)
@@ -314,7 +314,7 @@ private fun SendingSection(
             }
             // It sends the token: only to a port the notifier says is its own.
             if (listener.enabled && listener.state == "listening") {
-                RowDivider()
+                ConduitHairlineDivider()
                 copyRow(commandTitle, Icons.Rounded.Terminal) {
                     changes.token(row) {
                         context.copyText(commandTitle, feedTestCommand(address, it), secret = true)
@@ -344,7 +344,7 @@ private fun ListenerSection(listener: FeedListener, enabled: Boolean, save: (Jso
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column {
             SettingsToggleRow(tr("Take reports"), listener.enabled, { turning = it }, icon = Icons.Rounded.Sensors, enabled = enabled)
-            RowDivider()
+            ConduitHairlineDivider()
             SettingsInfoRow(
                 tr("Status"),
                 when (listener.state) {
@@ -354,9 +354,9 @@ private fun ListenerSection(listener: FeedListener, enabled: Boolean, save: (Jso
                     else -> if (listener.enabled) tr("Not listening") else tr("Off")
                 },
             )
-            RowDivider()
+            ConduitHairlineDivider()
             ChoiceRow(tr("Reachable from"), Icons.Rounded.Lan, listener.bind, binds, enabled) { binding = it }
-            RowDivider()
+            ConduitHairlineDivider()
             EditRow(
                 tr("Port"), Icons.Rounded.Numbers, "${listener.port}", "${listener.port}", enabled,
                 numbers = FeedListener.PORTS,
@@ -401,7 +401,7 @@ private fun DangerSection(enabled: Boolean, rotate: (keepOld: Boolean) -> Unit, 
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column {
             SettingsBadgeRow(tr("New Token…"), Icons.Rounded.Key, { rotating = true }, showChevron = false, enabled = enabled)
-            RowDivider()
+            ConduitHairlineDivider()
             SettingsBadgeRow(
                 tr("Delete Feed…"), Icons.Rounded.DeleteOutline, { deleting = true },
                 iconTint = ConduitColors.Destructive, showChevron = false, enabled = enabled,
@@ -641,9 +641,6 @@ private fun Note(text: String) = Text(
     color = ConduitColors.TextSecondary,
     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
 )
-
-@Composable
-private fun RowDivider() = ConduitHairlineDivider()
 
 private fun Context.copyText(label: String, text: String, secret: Boolean = false) {
     val clip = ClipData.newPlainText(label, text)

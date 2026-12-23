@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -81,6 +80,12 @@ class FeedsUiTest {
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
+    private fun loaded(): FeedsState {
+        scope.launch { store.refresh() }
+        shadowOf(Looper.getMainLooper()).idle()
+        return store.state.value
+    }
+
     private fun mailbox(state: FeedsState, scheduledUnread: Int? = 1) = show {
         FeedsMailbox(state, scheduledUnread, null, {}, {}, { opened += it }, {}, { _, _ -> }, onBack = null)
     }
@@ -100,7 +105,7 @@ class FeedsUiTest {
         host.report(backups, 1, "Nightly backup failed", severity = FeedSeverity.CRITICAL)
         repeat(4) { host.report(host.feed(10 + it, "Feed $it", "work"), 10 + it, "Quiet", "work") }
         host.report(host.feed(3, "Noise") { it.copy(muted = true) }, 30, "Ignored")
-        mailbox(kotlinx.coroutines.runBlocking { FakeState.of(host) })
+        mailbox(loaded())
         compose.onNodeWithContentDescription("5 unread").assertIsDisplayed()
         compose.onNodeWithText("Pinned").assertIsDisplayed()
         compose.onNodeWithText("Muted").assertIsDisplayed()
@@ -113,7 +118,7 @@ class FeedsUiTest {
 
     @Test fun aSourceThatFailsIsNamedAndHidesNothingElse() {
         host.feed(1, "Backups")
-        val state = kotlinx.coroutines.runBlocking { FakeState.of(host) }
+        val state = loaded()
         mailbox(state.copy(failed = mapOf("work" to "bad gateway")), scheduledUnread = null)
         compose.onNodeWithText("Feeds couldn't load\nWork").assertIsDisplayed()
         compose.onNodeWithText("Backups").assertIsDisplayed()
@@ -122,7 +127,7 @@ class FeedsUiTest {
 
     @Test fun aLongListOfFeedsCanBeSearched() {
         repeat(9) { host.feed(it, "Feed $it") }
-        mailbox(kotlinx.coroutines.runBlocking { FakeState.of(host) })
+        mailbox(loaded())
         compose.onNode(hasSetTextAction()).performTextInput("feed 7")
         compose.onNodeWithText("Feed 7").assertIsDisplayed()
         compose.onNodeWithText("Feed 6").assertDoesNotExist()
@@ -370,19 +375,5 @@ class FeedsUiTest {
         waitFor("Report ${FakeFeedsHost.reportId(1)}")
         tap(2)
         waitFor("Report ${FakeFeedsHost.reportId(2)}")
-    }
-
-    private object FakeState {
-        suspend fun of(host: FakeFeedsHost): FeedsState {
-            val sources = listOf(FeedSource("default"), FeedSource("work", "Work"))
-            val api = app.conduit.android.data.FeedsApi(host)
-            return FeedsState(
-                dashboardId = "home",
-                supported = true,
-                sources = sources,
-                rows = sources.flatMap { source -> api.list(source.profile).feeds.map { app.conduit.android.data.FeedRow(source, it) } },
-                answered = sources.map { it.profile }.toSet(),
-            )
-        }
     }
 }

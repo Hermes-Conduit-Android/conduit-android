@@ -46,10 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -196,7 +194,9 @@ internal fun FeedReportScreen(
                         FeedReportPhase.Loading -> Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) {
                             CircularProgressIndicator(color = ConduitColors.Accent)
                         }
-                        is FeedReportPhase.Failed -> FeedReportFailure(now, viewModel::load)
+                        is FeedReportPhase.Failed -> InboxCenteredMessage(
+                            Icons.Rounded.WarningAmber, now.message, tr("Try Again").takeIf { now.canRetry }, onAction = viewModel::load,
+                        )
                         is FeedReportPhase.Shown -> FeedReportCard(
                             report = now.row.report,
                             onAsk = {
@@ -211,19 +211,6 @@ internal fun FeedReportScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FeedReportFailure(failed: FeedReportPhase.Failed, onRetry: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(Icons.Rounded.WarningAmber, null, Modifier.size(32.dp), tint = ConduitColors.TextSecondary)
-        Text(failed.message, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextSecondary, textAlign = TextAlign.Center)
-        if (failed.canRetry) ConduitAccentButton(tr("Try Again"), onRetry, style = AccentButtonStyle.TONAL)
     }
 }
 
@@ -275,10 +262,6 @@ private fun FeedReportCard(report: FeedReport, onAsk: () -> Unit, onToggleRead: 
 private fun copyText(report: FeedReport): String =
     (listOf(report.title, report.body.trim()) + report.links.map { it.url }).filter { it.isNotEmpty() }.joinToString("\n\n")
 
-internal fun formatFeedTime(atSeconds: Double): String = feedTime(atSeconds, DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-
 private fun formatFeedDateTime(atSeconds: Double): String =
-    feedTime(atSeconds, DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
-
-private fun feedTime(atSeconds: Double, format: DateTimeFormatter): String =
-    format.withLocale(formattingLocale()).format(Instant.ofEpochMilli((atSeconds * 1000).toLong()).atZone(ZoneId.systemDefault()))
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(formattingLocale())
+        .format(Instant.ofEpochMilli((atSeconds * 1000).toLong()).atZone(ZoneId.systemDefault()))

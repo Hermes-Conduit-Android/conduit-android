@@ -244,7 +244,7 @@ object ArtifactParse {
         return order.map { ArtifactDay(it, groups[it].orEmpty()) }
     }
 
-    private fun startOfDay(epochSeconds: Double, zone: ZoneId): Long =
+    internal fun startOfDay(epochSeconds: Double, zone: ZoneId): Long =
         Instant.ofEpochMilli((epochSeconds * 1000).toLong()).atZone(zone).toLocalDate()
             .atStartOfDay(zone).toInstant().toEpochMilli()
 

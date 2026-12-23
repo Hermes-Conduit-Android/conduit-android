@@ -80,7 +80,6 @@ class FeedsStore(
     private val isSupported: () -> Boolean,
     private val sources: () -> List<FeedSource>,
     private val isForeground: () -> Boolean,
-    private val pollIntervalMs: Long = POLL_MS,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow(FeedsState())
@@ -114,7 +113,7 @@ class FeedsStore(
             pollJob = scope.launch {
                 while (true) {
                     refresh()
-                    delay(pollIntervalMs)
+                    delay(POLL_MS)
                 }
             }
         }

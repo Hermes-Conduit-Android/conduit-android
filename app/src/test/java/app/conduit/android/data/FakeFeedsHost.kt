@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
@@ -40,9 +39,8 @@ class FakeFeedsHost : DashboardRequest {
         at: Double = n.toDouble(),
         severity: FeedSeverity = FeedSeverity.INFO,
         body: String = "",
-        links: List<FeedLink> = emptyList(),
         read: Boolean = false,
-    ): FeedReport = FeedReport(reportId(n), feed.id, feed.name, at, title, body, severity, links, read)
+    ): FeedReport = FeedReport(reportId(n), feed.id, feed.name, at, title, body, severity, emptyList(), read)
         .also { reports.getOrPut(profile) { mutableListOf() } += it }
 
     fun reads(path: String) = calls.count { it.method == "GET" && it.path == FeedsApi.PATH + path }

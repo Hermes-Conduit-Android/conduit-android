@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.ArtifactLogic
+import app.conduit.android.data.ArtifactParse
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedLooks
@@ -75,7 +76,6 @@ import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitHairlineDivider
-import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.work.BotWorkTextRender
@@ -92,7 +92,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
 import java.time.ZoneId
 
 internal data class FeedReportsState(
@@ -239,23 +238,10 @@ internal class FeedReportsViewModel(
                     failed = state.failed.filterKeys { it in profiles },
                 )
             }
-            profiles.map { launch { readFirstPage(it) } }.forEach { it.join() }
+            profiles.map { launch { read(it) } }.forEach { it.join() }
             _state.update { it.copy(loading = false) }
             loadedAt = System.currentTimeMillis()
         }.also { reading = it }
-    }
-
-    private suspend fun readFirstPage(profile: String) = read(
-        profile,
-        before = null,
-        onFailure = { state, why -> state.copy(failed = state.failed + (profile to why)) },
-    ) { state, rows, next ->
-        state.copy(
-            loaded = FeedLists.merged(state.loaded.filterNot { it.profile == profile } + rows),
-            cursors = state.cursors.with(profile, next),
-            failed = state.failed - profile,
-            answered = true,
-        )
     }
 
     fun loadMore() {
@@ -263,36 +249,30 @@ internal class FeedReportsViewModel(
         val cursors = _state.value.cursors
         _state.update { it.copy(moreFailed = false) }
         paging = viewModelScope.launch {
-            FeedLists.profilesToPage(_state.value.loaded, cursors).forEach { profile ->
-                launch {
-                    read(profile, cursors[profile], onFailure = { state, _ -> state.copy(moreFailed = true) }) { state, rows, next ->
-                        state.copy(loaded = FeedLists.merged(state.loaded + rows), cursors = state.cursors.with(profile, next))
-                    }
-                }
-            }
+            FeedLists.profilesToPage(_state.value.loaded, cursors).forEach { launch { read(it, cursors[it]) } }
         }
     }
 
-    private suspend fun read(
-        profile: String,
-        before: String?,
-        onFailure: (FeedReportsState, String) -> FeedReportsState,
-        onPage: (FeedReportsState, List<FeedReportRow>, String?) -> FeedReportsState,
-    ) {
+    /** A profile's page after [before], or (null) its first one, which replaces what was loaded. */
+    private suspend fun read(profile: String, before: String? = null) {
         try {
             val page = store.api(dashboard).reports(profile, _state.value.filter, before)
             val rows = page.reports.map { FeedReportRow(profile, it) }
                 .map { row -> marksMeanwhile.fold(row) { it, mark -> mark.applyTo(it) } }
-            _state.update { onPage(it, rows, page.next) }
+            _state.update { state ->
+                state.copy(
+                    loaded = FeedLists.merged(state.loaded.filterNot { before == null && it.profile == profile } + rows),
+                    cursors = page.next?.let { state.cursors + (profile to it) } ?: (state.cursors - profile),
+                    failed = if (before == null) state.failed - profile else state.failed,
+                    answered = true,
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { onFailure(it, feedErrorText(e)) }
+            _state.update { if (before == null) it.copy(failed = it.failed + (profile to feedErrorText(e))) else it.copy(moreFailed = true) }
         }
     }
-
-    private fun Map<String, String>.with(profile: String, next: String?) =
-        if (next == null) this - profile else this + (profile to next)
 
     suspend fun mark(row: FeedReportRow, read: Boolean): Boolean = store.mark(dashboard, row, read)
 
@@ -402,7 +382,7 @@ internal fun FeedReportsScreen(
                 )
             }
         }
-        rows.groupBy { dayStartMillis(it.report.at) }.forEach { (day, reports) ->
+        rows.groupBy { ArtifactParse.startOfDay(it.report.at, ZoneId.systemDefault()) }.forEach { (day, reports) ->
             item(key = "day:$day") { ConduitSectionHeader(ArtifactLogic.dayTitle(day, locale = formattingLocale())) }
             itemsIndexed(reports, key = { _, row -> row.key }) { index, row ->
                 Box(
@@ -432,10 +412,6 @@ internal fun FeedReportsScreen(
             }
         }
     }
-}
-
-private fun dayStartMillis(atSeconds: Double): Long = ZoneId.systemDefault().let { zone ->
-    Instant.ofEpochMilli((atSeconds * 1000).toLong()).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 }
 
 @Composable
@@ -529,7 +505,7 @@ private fun FeedReportListRow(
             }
         }
         Text(
-            formatFeedTime(report.at),
+            formatInboxRowTime(report.at),
             style = MaterialTheme.typography.labelSmall.tabularNumbers(),
             color = ConduitColors.TextSecondary,
             maxLines = 1,

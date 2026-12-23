@@ -49,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -460,10 +459,10 @@ private fun FeedStateIcon(icon: ImageVector, label: String) =
     Icon(icon, label, Modifier.size(14.dp), tint = ConduitColors.TextSecondary)
 
 @Composable
-internal fun FeedMenuItem(label: String, icon: ImageVector, tint: Color = ConduitColors.TextPrimary, onClick: () -> Unit) =
+internal fun FeedMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) =
     DropdownMenuItem(
-        text = { Text(label, color = tint) },
-        leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = tint) },
+        text = { Text(label, color = ConduitColors.TextPrimary) },
+        leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = ConduitColors.TextPrimary) },
         onClick = onClick,
     )
 
