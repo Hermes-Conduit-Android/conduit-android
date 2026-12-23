@@ -171,6 +171,22 @@ class RpcSocketTest {
         assertEquals("conduit", request?.getHeader("X-Conduit-Client"))
     }
 
+    @Test
+    fun `a redirect is followed within the dashboard's origin and never off it`() = runBlocking {
+        val elsewhere = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", elsewhere.url("/api/ws")))
+            assertFailsWith<IOException> { withTimeout(5_000) { socket().open(wsUrl()) } }
+            assertEquals(0, elsewhere.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", "/hermes/api/ws"))
+            openSocket(FakeServer())
+            assertEquals(3, server.requestCount)
+        } finally {
+            elsewhere.shutdown()
+        }
+    }
+
     // --- call / response ---
 
     @Test

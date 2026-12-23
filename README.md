@@ -120,7 +120,8 @@ its own and collects nothing (see [Privacy](docs/PRIVACY.md)).
 If the tunnel is behind **Cloudflare Access**, create a Zero Trust service
 token and paste its Client ID and secret on the sign-in screen (or later
 under **Settings > Connection**). The token is bound to that dashboard's
-address and stored only on this device.
+address and stored only on this device. For another reverse proxy that checks
+a header, use **Extra headers** in the same two places.
 
 For optional push, see [relay setup](relay/README.md). Direct Connection
 needs no relay.

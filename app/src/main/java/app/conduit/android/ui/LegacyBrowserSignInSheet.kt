@@ -58,6 +58,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.net.AuthWebViewNavigationPolicy
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.CloudflareAccessHolder
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.PasskeyDetectorScript
@@ -330,7 +331,7 @@ fun LegacyBrowserSignInSheet(
                                     runCatching {
                                         if (heldCf.isNotEmpty()) seedCloudflareCookies(baseUrl, heldCf)
                                     }
-                                    webView.loadUrl(loginUrl)
+                                    webView.loadUrl(loginUrl, CustomHeaderStore.shared.pageHeaders(baseUrl))
                                 }
                             }
                             webView

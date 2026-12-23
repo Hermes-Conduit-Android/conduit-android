@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -102,6 +103,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitBackdrop
@@ -114,6 +116,7 @@ import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.ConfirmationDialog
 import app.conduit.android.ui.theme.ReadableContentWidth
+import app.conduit.android.ui.theme.SettingsBadgeRow
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsToggleRow
 import app.conduit.android.ui.theme.rememberReduceMotion
@@ -144,6 +147,7 @@ fun SignInScreen(
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var certificateAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    var showExtraHeaders by rememberSaveable { mutableStateOf(false) }
     var showPassword by remember(state.step) { mutableStateOf(false) }
     var showToken by remember(state.step) { mutableStateOf(false) }
 
@@ -203,6 +207,11 @@ fun SignInScreen(
 
     if (showDiagnostics) {
         DiagnosticsScreen(onBack = { showDiagnostics = false })
+        return
+    }
+
+    if (showExtraHeaders) {
+        CustomHeadersScreen(serverUrl = state.url, onClose = { showExtraHeaders = false })
         return
     }
 
@@ -442,6 +451,16 @@ fun SignInScreen(
                                     onCfClientIdChange = viewModel::onCfClientIdChange,
                                     onCfClientSecretChange = viewModel::onCfClientSecretChange,
                                 )
+                                ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                                    SettingsBadgeRow(
+                                        title = tr("Extra headers"),
+                                        icon = Icons.AutoMirrored.Rounded.ListAlt,
+                                        trailingValue = CustomHeaderStore.shared.sendable(state.url).size
+                                            .takeIf { it > 0 }?.toString(),
+                                        enabled = state.url.isNotBlank(),
+                                        onClick = { showExtraHeaders = true },
+                                    )
+                                }
                             }
                             SignInStep.Password -> {
                                 PasswordFormCard(

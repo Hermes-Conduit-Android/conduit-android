@@ -216,6 +216,7 @@
     <string name="l_15bd4acbf0ba" formatted="false">"Bei Freigaben und Fragen anrufen"</string>
     <string name="l_15d88eb6fc32" formatted="false">"Kein Zeitplan"</string>
     <string name="l_1612e7f23da4" formatted="false">"Die gespeicherte Anmeldung und die Cookies dieses Dashboards werden von diesem Gerät gelöscht, und das Teilen von Standort, Gesundheitsdaten und Telefon mit ihm endet. Seine Mitteilungen kommen nicht mehr auf dieses Gerät. Andere Dashboards sind nicht betroffen."</string>
+    <string name="l_161a1122ea72" formatted="false">"Header %s entfernen"</string>
     <string name="l_1627510b242f" formatted="false">"Abzweigen"</string>
     <string name="l_163001e29033" formatted="false">"ankommen"</string>
     <string name="l_1634b451af31" formatted="false">"Sicherheitsprüfung"</string>
@@ -227,6 +228,7 @@
     <string name="l_16e1587fcf0f" formatted="false">"Gib eine gültige Zahl für %s ein."</string>
     <string name="l_16eaeb159d05" formatted="false">"Wie Hermes einem Modell Bilder übergibt."</string>
     <string name="l_170621ac0842" formatted="false">"90 Tage"</string>
+    <string name="l_171701ebe1a6" formatted="false">"Name von Header %s"</string>
     <string name="l_172aea0f66ed_one" formatted="false">"%s Mitglied"</string>
     <string name="l_172aea0f66ed_other" formatted="false">"%s Mitglieder"</string>
     <string name="l_173b2eaf25c7" formatted="false">"Dadurch wird %s aus Hermes entfernt und nicht mehr ausgeführt. Chats aus früheren Ausführungen bleiben erhalten."</string>
@@ -270,6 +272,7 @@
     <string name="l_1a59c05a7033" formatted="false">"Hermes sieht deinen Kalender nicht."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Relay hat abgelehnt"</string>
     <string name="l_1a7530a845d2" formatted="false">"Keine Verbindung zu deinem Sprachserver."</string>
+    <string name="l_1a81de096141" formatted="false">"Verbinde dich nach einer Änderung neu."</string>
     <string name="l_1a839ed31991" formatted="false">"Als erledigt markieren"</string>
     <string name="l_1a89bbf65934" formatted="false">"Verbindung einrichten"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Image für das Terminal-Backend Daytona."</string>
@@ -293,6 +296,7 @@
     <string name="l_1d09272d82d0" formatted="false">"Änderungsmonitore und die Ausgabe des letzten Laufs erfordern Hermes 0.21.6 oder neuer."</string>
     <string name="l_1d5008ba9006" formatted="false">"%s durchsuchen"</string>
     <string name="l_1d5bad77152d" formatted="false">"Halte den Zweck unter 500 Zeichen."</string>
+    <string name="l_1d74d74bfe98" formatted="false">"Header hinzufügen"</string>
     <string name="l_1d7a619116a3" formatted="false">"%s möchte sprechen"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"Wie seine Kategorie"</string>
     <string name="l_1dd6a17cb403" formatted="false">"So funktioniert’s"</string>
@@ -338,6 +342,7 @@
     <string name="l_2210cbe5913b" formatted="false">"Täglich um %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Synchronisieren …"</string>
     <string name="l_227e5ccc0528" formatted="false">"Delegierte genehmigen Befehle"</string>
+    <string name="l_229b31053a90" formatted="false">"Zusätzliche Header"</string>
     <string name="l_22a08365ccc9" formatted="false">"Neuer Schlüssel konnte nicht erstellt werden: %s"</string>
     <string name="l_22c733428b79" formatted="false">"Das Update wurde nicht abgeschlossen."</string>
     <string name="l_22cbded621a1" formatted="false">"Dieses Ereignis ist älter als die 30 Tage, die Hermes behält, daher wurde es nicht protokolliert."</string>
@@ -370,6 +375,7 @@
     <string name="l_264d24b3c369" formatted="false">"Jedes Training: Art, Zeit, Dauer, Energie, Distanz, Herzfrequenz"</string>
     <string name="l_26563efc2a04" formatted="false">"Einschalten"</string>
     <string name="l_266171450699" formatted="false">"Foto behalten"</string>
+    <string name="l_268964d84e34" formatted="false">"Gib einen Header-Namen ein."</string>
     <string name="l_26af1ef2bbec" formatted="false">"Keine Ergebnisse"</string>
     <string name="l_2700cc152567" formatted="false">"Sanft"</string>
     <string name="l_2745debaa64a" formatted="false">"Gegend"</string>
@@ -510,6 +516,7 @@
     <string name="l_345b1d686683" formatted="false">"Tempo &amp; Limits"</string>
     <string name="l_3460f9cc4f53" formatted="false">"Antwortet, wenn ein MCP-Server Hermes’ Modell bittet, etwas zu schreiben. Werkzeuge wählt es nicht aus."</string>
     <string name="l_347288ec380d" formatted="false">"Höchstzahl an Zeichen eines Delegiertenergebnisses; der Rest wird in einer Datei gespeichert. 0 bedeutet keine Grenze."</string>
+    <string name="l_34bebf669c2d" formatted="false">"Das ist kein gültiger Header-Name. Verwende Buchstaben, Ziffern und Bindestriche."</string>
     <string name="l_34cfc6448b9d" formatted="false">"Eigene Farbe"</string>
     <string name="l_34d8b60fe253" formatted="false">"Ausblenden"</string>
     <string name="l_34e217c1dc57" formatted="false">"Keine Vorlagen"</string>
@@ -1036,6 +1043,7 @@
     <string name="l_6e548edadbfc" formatted="false">"Nicht für den Bericht ausgewählt"</string>
     <string name="l_6e6a6f2086bb" formatted="false">"Andere"</string>
     <string name="l_6e789785c9d5" formatted="false">"Führt einen Befehl aus"</string>
+    <string name="l_6e7965fc94f6" formatted="false">"Zusätzliche Header werden nur über HTTPS gesendet. Gib zuerst eine https://-Serveradresse ein."</string>
     <string name="l_6e8355b16f68" formatted="false">"deine Kontakte"</string>
     <string name="l_6ecb01fe1da8" formatted="false">"Beschreibe, was ein Skill tun soll. Hermes durchsucht %s."</string>
     <string name="l_6eef6648406c" formatted="false">"Keine"</string>
@@ -1057,6 +1065,7 @@
     <string name="l_701c483f813c" formatted="false">"Raster"</string>
     <string name="l_7044c3104095" formatted="false">"Stumm aus"</string>
     <string name="l_7046ff705b7b" formatted="false">"Nur der Bot, der es eingetragen hat, und du."</string>
+    <string name="l_707268248b24" formatted="false">"Conduit verwaltet diesen Header selbst, daher kann er hier nicht festgelegt werden."</string>
     <string name="l_708d37e62c27" formatted="false">"Wenn gefragt"</string>
     <string name="l_709a23220f2c" formatted="false">"Name"</string>
     <string name="l_70a1dc490cac" formatted="false">"Hermes hat diese Anfrage nicht angenommen. Meist hilft es, Hermes und Conduit zu aktualisieren."</string>
@@ -1078,6 +1087,7 @@
     <string name="l_723d81c0918d" formatted="false">"Wird benachrichtigt…"</string>
     <string name="l_72af4a1bc705" formatted="false">"Hermes konfiguriert Tailscale Serve für das Dashboard."</string>
     <string name="l_72c0bb5a2c01" formatted="false">"ABGELAUFEN"</string>
+    <string name="l_72cb02a7e792" formatted="false">"Header-Werte dürfen keine Zeilenumbrüche enthalten."</string>
     <string name="l_72f1537d06f1" formatted="false">"%s konnte nicht zum Hochladen vorbereitet werden."</string>
     <string name="l_72f8349128f9" formatted="false">"Neue Workstreams starten mit diesem Modell. Nennen deine Worte an %s für eine Aufgabe ein anderes Modell, läuft dieser eine Workstream damit, und seine Karte zeigt es. Laufende Arbeit behält ihr eigenes."</string>
     <string name="l_72f93a51a47e" formatted="false">"Die offenen Fenster des Bots werden geschlossen. Er startet wieder, wenn er das nächste Mal gebraucht wird."</string>
@@ -1121,6 +1131,7 @@
     <string name="l_7736355d254d" formatted="false">"Modelle &amp; Anbieter"</string>
     <string name="l_775e8777b4c2" formatted="false">"Du sagtest: zu oft"</string>
     <string name="l_77a4e006b6b6" formatted="false">"%s konnte nicht gespeichert werden."</string>
+    <string name="l_77aafb5f7b77" formatted="false">"Wert von Header %s"</string>
     <string name="l_77ba77698d4b" formatted="false">"%s Bescheid gesagt"</string>
     <string name="l_77dfd2135f4d" formatted="false">"Abbrechen"</string>
     <string name="l_77e86d772f45" formatted="false">"Der Raum ist gestartet, aber deine Agenten konnten nicht hinzugefügt werden"</string>
@@ -1289,6 +1300,7 @@
     <string name="l_8b2fcbe2fd94" formatted="false">"%s beantwortet und erledigt Schnelles im Bot-Chat. Alles, was länger dauert, läuft im Hintergrund, und du erfährst dort, wenn es fertig ist."</string>
     <string name="l_8b748ee8da3a" formatted="false">"Ein Empfänger auf dem Hermes-Host nimmt die Berichte aller Feeds an. Nur der Besitzer des Hosts kann ihn ändern."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Dein Kalender, deine Erinnerungen oder ein geplanter Job decken es ab"</string>
+    <string name="l_8b9ac89dc0a1" formatted="false">"Wert einblenden"</string>
     <string name="l_8bac9125019b" formatted="false">"Dem Netzwerk"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduit-Arbeitsbeobachtung"</string>
     <string name="l_8be3c943b160" formatted="false">"Passwort"</string>
@@ -1379,6 +1391,7 @@
     <string name="l_942aed887e19" formatted="false">"Das Bot-Verzeichnis konnte nicht gelesen werden."</string>
     <string name="l_943d2be86c2f" formatted="false">"Nur reden"</string>
     <string name="l_9457bb82a8b5" formatted="false">"Kurzbefehl: %s"</string>
+    <string name="l_945e0cbf924b" formatted="false">"Wert ausblenden"</string>
     <string name="l_9471a76add1b" formatted="false">"Die Verbindung zu Grok Live konnte nicht geöffnet werden."</string>
     <string name="l_9485973443e0" formatted="false">"Im Vollbild angezeigt"</string>
     <string name="l_94a099e85026" formatted="false">"Tool-Aufrufe und aufklappbare Details in Unterhaltungen anzeigen."</string>
@@ -2012,6 +2025,7 @@
     <string name="l_d54e672828b1_other" formatted="false">"Kontextnutzung, %s Prozent"</string>
     <string name="l_d552211ab21d" formatted="false">"keine E-Mail-Adressen"</string>
     <string name="l_d56e794de41c" formatted="false">"Eine Binärdatei: keine Zeilen zum Anzeigen."</string>
+    <string name="l_d5a110d69bfe" formatted="false">"Header hinzufügen"</string>
     <string name="l_d5ad2bf73b1f" formatted="false">"Zuletzt %s von %s Mal nützlich"</string>
     <string name="l_d5db45498426" formatted="false">"Unterbrechen"</string>
     <string name="l_d5f2b2665c90" formatted="false">"Wie laut „%s“-Karten kommen"</string>
@@ -2156,6 +2170,7 @@
     <string name="l_e3da29fe93d0" formatted="false">"%s stimmt seine Workstreams selbst aufeinander ab. Wirkt sich einer auf einen anderen aus, kann der Bot Arbeit starten, stoppen oder umlenken und sagt dir in einer Zeile, wenn er es getan hat."</string>
     <string name="l_e3de5ab0ca4c" formatted="false">"Aus"</string>
     <string name="l_e40123b4e787" formatted="false">"Passwort ausblenden"</string>
+    <string name="l_e40eb38ee672" formatted="false">"Header bearbeiten"</string>
     <string name="l_e41b7d540e98" formatted="false">"Freigaben in Workstreams"</string>
     <string name="l_e443658e05f3" formatted="false">"Zwischen Workstreams"</string>
     <string name="l_e45714907316" formatted="false">"Nicht jetzt"</string>
@@ -2212,6 +2227,7 @@
     <string name="l_eb5c5fd780b9" formatted="false">"Dein Sprachserver hat geantwortet, ohne Hermes zu fragen. Prüfe, ob Modelladresse und Schlüssel mit „Einstellungen“ &gt; „Sprachmodus“ &gt; „Local Live“ übereinstimmen, und starte ihn dann neu."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Termin"</string>
     <string name="l_eba4d104fa2a" formatted="false">"Conduit hat Hermes nicht rechtzeitig erreicht. Tippe, um im Chat zu antworten."</string>
+    <string name="l_ebb560fedff4" formatted="false">"Für Reverse-Proxys wie Pangolin, Traefik oder nginx, die einen Header prüfen. Wird nur an diesen Server gesendet, über HTTPS."</string>
     <string name="l_ebb617f368dc" formatted="false">"%s entfernen?"</string>
     <string name="l_ebb7e14b1c9c" formatted="false">"Gruppenname"</string>
     <string name="l_ebd767809c05" formatted="false">"Aktualisiere das Conduit-Plug-in auf deinem Hermes-Host, um Gesundheitsdaten zu teilen."</string>
@@ -2282,6 +2298,7 @@
     <string name="l_f27a59a10c21" formatted="false">"Es konnte nicht gewählt werden, wer antwortet, daher antworten alle."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Dein Sprachserver konnte die Antwort nicht sprechen."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Bild nicht verfügbar"</string>
+    <string name="l_f2e053851401" formatted="false">"Dieser Header ist bereits in der Liste."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Diese Frage ist nicht mehr aktiv."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Schule"</string>
     <string name="l_f3055fc93a90" formatted="false">"Der geplante Job konnte nicht pausiert werden: %s"</string>
@@ -2396,6 +2413,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"Noch %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Du kennst den Dashboard-Port."</string>
     <string name="l_febf99538481" formatted="false">"%s hat herausgefunden"</string>
+    <string name="l_fef65d00fb30" formatted="false">"Eine Anmeldung über den Systembrowser verwendet den Authorization-Header selbst, daher fehlt dieser bei ihren Anfragen. Hinter einem Proxy, der diesen Header braucht, melde dich mit einem Passwort an oder setze HERMES_DASHBOARD_SESSION_TOKEN auf dem Hermes-Host, dann fragt Conduit stattdessen nach diesem Token."</string>
     <string name="l_feff708248d9" formatted="false">"Bot anrufen"</string>
     <string name="l_ff1937b7c565" formatted="false">"Profil %s"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Profil"</string>

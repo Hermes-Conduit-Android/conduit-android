@@ -67,7 +67,9 @@ class RpcSocketClosedException(message: String) : IOException(message)
  * `params` get `"profile": <name>` added when [profile] is not `default` and
  * the caller didn't set one.
  *
- * Every upgrade sends header `X-Conduit-Client: conduit`.
+ * Every upgrade sends header `X-Conduit-Client: conduit`, and follows a
+ * redirect only within the dashboard's origin: OkHttp would take the proxy
+ * headers along to any other (iOS `DashboardWebSocketSession`).
  * [open] suspends until [SocketState.Open] or throws on failure. On
  * close/failure: state → [SocketState.Closed], every pending call fails with
  * an [IOException]-derived exception, keepalive stops. [close] is idempotent.
@@ -84,12 +86,18 @@ class RpcSocketClosedException(message: String) : IOException(message)
  * policy is the caller's; this class only exposes [state].
  */
 class RpcSocket(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val scope: CoroutineScope,
     private val keepaliveIntervalMs: Long = DEFAULT_KEEPALIVE_INTERVAL_MS,
     private val pingTimeoutMs: Long = PING_CALL_TIMEOUT_MS,
     private val log: (String) -> Unit = {},
 ) {
+
+    private val client: OkHttpClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(SameOriginRedirectInterceptor)
+        .build()
 
     private val _events = MutableSharedFlow<JsonObject>(
         replay = EVENT_REPLAY,

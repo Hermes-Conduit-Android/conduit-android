@@ -13,6 +13,8 @@ import app.conduit.android.net.BrowserSignInRejectedException
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.DashboardProviderCheck
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
@@ -551,6 +553,10 @@ class SignInViewModel(
                         return@launch
                     }
                 }
+                if (needsSessionToken(baseUrl)) {
+                    _state.update { it.copy(step = SignInStep.Token, busy = false, browserOffer = false) }
+                    return@launch
+                }
                 val pkce = NativeOAuthFlow.generatePkce()
                 val state = NativeOAuthFlow.randomState()
                 val server = LoopbackCallbackServer(expectedState = state)
@@ -637,6 +643,22 @@ class SignInViewModel(
                 browserServer = null
             }
         }
+    }
+
+    /**
+     * A proxy that takes the `Authorization` header leaves no room for the
+     * bearer a browser sign-in sends, so Hermes' session token is asked for
+     * instead when Hermes takes one (iOS `NativeOAuthSignInSheet.step`). A
+     * status that can't be read leaves the browser sign-in.
+     */
+    private suspend fun needsSessionToken(baseUrl: String): Boolean {
+        if (!CustomHeaderStore.shared.sendsAuthorization(baseUrl)) return false
+        val providers = try {
+            authSource.status(baseUrl)["auth_providers"]
+        } catch (e: AuthError) {
+            null
+        }
+        return DashboardProviderCheck.advertisesSessionToken(DashboardProviderCheck.stringList(providers).orEmpty())
     }
 
     /** The UI opened the browser tab (Custom Tab or a plain browser intent). */

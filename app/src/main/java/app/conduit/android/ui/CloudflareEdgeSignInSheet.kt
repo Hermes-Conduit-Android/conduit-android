@@ -32,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.tr
 import app.conduit.android.net.CloudflareAccessCookies
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
@@ -165,7 +166,7 @@ fun CloudflareEdgeSignInSheet(
                                     if (request?.isForMainFrame == true) loadFailed = true
                                 }
                             }
-                            loadUrl(baseUrl)
+                            loadUrl(baseUrl, CustomHeaderStore.shared.pageHeaders(baseUrl))
                         }
                     },
                     onRelease = { webView ->

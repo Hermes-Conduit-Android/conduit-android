@@ -3,12 +3,15 @@ package app.conduit.android.ui
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.Resumed
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.CustomHeader
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
@@ -24,7 +27,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
@@ -343,6 +348,39 @@ class SignInViewModelTest {
         assertNull(vm.state.value.legacyBrowserUrl)
         assertTrue(vm.state.value.browserAuthorizeUrl!!.contains("/auth/native/authorize"))
         vm.cancelBrowserSignIn(); runCurrent()
+    }
+
+    @Test
+    fun `browser sign-in asks for the session token when a proxy takes Authorization`() = runTest {
+        // What Hermes lists as sign-ins, whether its proxy takes Authorization, and where the button leads.
+        val cases = listOf(
+            Triple(listOf("self-hosted", "session-token"), true, SignInStep.Token),
+            Triple(listOf("self-hosted"), true, SignInStep.Browser),
+            Triple(listOf("self-hosted", "session-token"), false, SignInStep.Browser),
+        )
+        try {
+            for ((providers, proxied, expected) in cases) {
+                CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+                val name = if (proxied) "Authorization" else "X-Proxy-Key"
+                CustomHeaderStore.shared.setHeaders("https://dash.example", listOf(CustomHeader(name, "Basic cHJveHk=")))
+                val auth = FakeAuthSource(
+                    authRequired = true,
+                    decision = DashboardSignInDecision.Browser("self-hosted"),
+                    authProviders = providers,
+                )
+                val vm = SignInViewModel(FakeConnection(), auth)
+                vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+
+                vm.signInWithBrowser(); runCurrent()
+
+                assertEquals("$providers $proxied", expected, vm.state.value.step)
+                assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.browserAuthorizeUrl != null)
+                assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.busy)
+                vm.cancelBrowserSignIn(); runCurrent()
+            }
+        } finally {
+            CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+        }
     }
 
     @Test
@@ -1476,6 +1514,7 @@ class SignInViewModelTest {
         val decision: DashboardSignInDecision? = null,
         val exchangeThrows: Throwable? = null,
         val nativeOAuth: Boolean = true,
+        val authProviders: List<String> = emptyList(),
     ) : DashboardAuthSource {
         var statusCalls = 0
         var discoveryCalls = 0
@@ -1491,7 +1530,10 @@ class SignInViewModelTest {
         override suspend fun status(baseUrl: String): JsonObject {
             statusCalls++
             statusThrows?.let { throw it }
-            return buildJsonObject { put("auth_required", authRequired) }
+            return buildJsonObject {
+                put("auth_required", authRequired)
+                put("auth_providers", JsonArray(authProviders.map(::JsonPrimitive)))
+            }
         }
         override suspend fun needsPassword(baseUrl: String): Boolean {
             needsPasswordCalls++

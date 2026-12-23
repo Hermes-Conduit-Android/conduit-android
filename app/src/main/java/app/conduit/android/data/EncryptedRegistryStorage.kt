@@ -8,14 +8,15 @@ import androidx.security.crypto.MasterKey
 /**
  * The saved dashboards' JSON (with each one's sign-in) in its own
  * EncryptedSharedPreferences file: nothing readable on disk, like
- * [EncryptedCredentialStore].
+ * [EncryptedCredentialStore]. The extra headers
+ * ([app.conduit.android.net.CustomHeaderStore]) are a second [fileName].
  */
-class EncryptedRegistryStorage(context: Context) : RegistryStorage {
+class EncryptedRegistryStorage(context: Context, fileName: String = "conduit_dashboards") : RegistryStorage {
     private val prefs: SharedPreferences = openOrReset(
         open = {
             EncryptedSharedPreferences.create(
                 context,
-                PREFS_NAME,
+                fileName,
                 MasterKey.Builder(context, MasterKey.DEFAULT_MASTER_KEY_ALIAS)
                     .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                     .build(),
@@ -23,7 +24,7 @@ class EncryptedRegistryStorage(context: Context) : RegistryStorage {
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
             ).also { it.all }
         },
-        reset = { context.deleteSharedPreferences(PREFS_NAME) },
+        reset = { context.deleteSharedPreferences(fileName) },
     )
 
     override fun read(): String? = prefs.getString(KEY, null)
@@ -33,7 +34,6 @@ class EncryptedRegistryStorage(context: Context) : RegistryStorage {
     }
 
     private companion object {
-        const val PREFS_NAME = "conduit_dashboards"
         const val KEY = "registry"
     }
 }

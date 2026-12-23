@@ -219,6 +219,7 @@
     <string name="l_15bd4acbf0ba" formatted="false">"Ligar sobre aprovações e perguntas"</string>
     <string name="l_15d88eb6fc32" formatted="false">"Sem agendamento"</string>
     <string name="l_1612e7f23da4" formatted="false">"O login salvo e os cookies deste painel serão apagados deste aparelho, e o compartilhamento de localização, dados de saúde e telefone com ele para. As notificações dele deixam de chegar a este aparelho. Os outros painéis não são afetados."</string>
+    <string name="l_161a1122ea72" formatted="false">"Remover cabeçalho %s"</string>
     <string name="l_1627510b242f" formatted="false">"Ramificar"</string>
     <string name="l_163001e29033" formatted="false">"chegar"</string>
     <string name="l_1634b451af31" formatted="false">"Verificação de segurança"</string>
@@ -230,6 +231,7 @@
     <string name="l_16e1587fcf0f" formatted="false">"Digite um número válido para %s."</string>
     <string name="l_16eaeb159d05" formatted="false">"Como o Hermes fornece imagens a um modelo."</string>
     <string name="l_170621ac0842" formatted="false">"90 dias"</string>
+    <string name="l_171701ebe1a6" formatted="false">"Nome do cabeçalho %s"</string>
     <string name="l_172aea0f66ed_many" formatted="false">"%s de membros"</string>
     <string name="l_172aea0f66ed_one" formatted="false">"%s membro"</string>
     <string name="l_172aea0f66ed_other" formatted="false">"%s membros"</string>
@@ -274,6 +276,7 @@
     <string name="l_1a59c05a7033" formatted="false">"O Hermes não vê seu calendário."</string>
     <string name="l_1a6ee60b1488" formatted="false">"O relay recusou"</string>
     <string name="l_1a7530a845d2" formatted="false">"Não foi possível conectar ao seu servidor de voz."</string>
+    <string name="l_1a81de096141" formatted="false">"Reconecte depois de alterá-los."</string>
     <string name="l_1a839ed31991" formatted="false">"Marcar como concluído"</string>
     <string name="l_1a89bbf65934" formatted="false">"Configuração da Conexão"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Imagem usada quando o backend do terminal é o Daytona."</string>
@@ -297,6 +300,7 @@
     <string name="l_1d09272d82d0" formatted="false">"Monitores de alteração e o uso da saída anterior exigem o Hermes 0.21.6 ou mais recente."</string>
     <string name="l_1d5008ba9006" formatted="false">"Buscar em %s"</string>
     <string name="l_1d5bad77152d" formatted="false">"Mantenha o propósito com menos de 500 caracteres."</string>
+    <string name="l_1d74d74bfe98" formatted="false">"Adicionar cabeçalhos"</string>
     <string name="l_1d7a619116a3" formatted="false">"%s quer conversar"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"Como a categoria"</string>
     <string name="l_1dd6a17cb403" formatted="false">"Como funciona"</string>
@@ -345,6 +349,7 @@
     <string name="l_2210cbe5913b" formatted="false">"Todos os dias às %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Sincronizando…"</string>
     <string name="l_227e5ccc0528" formatted="false">"Delegados aprovam comandos"</string>
+    <string name="l_229b31053a90" formatted="false">"Cabeçalhos extras"</string>
     <string name="l_22a08365ccc9" formatted="false">"Não foi possível criar uma nova chave: %s"</string>
     <string name="l_22c733428b79" formatted="false">"A atualização não terminou."</string>
     <string name="l_22cbded621a1" formatted="false">"Este evento é mais antigo que os 30 dias que o Hermes guarda, então não foi registrado."</string>
@@ -377,6 +382,7 @@
     <string name="l_264d24b3c369" formatted="false">"Cada exercício: tipo, horário, duração, energia, distância, frequência cardíaca"</string>
     <string name="l_26563efc2a04" formatted="false">"Ativar"</string>
     <string name="l_266171450699" formatted="false">"Manter Foto"</string>
+    <string name="l_268964d84e34" formatted="false">"Digite um nome de cabeçalho."</string>
     <string name="l_26af1ef2bbec" formatted="false">"Nenhum resultado"</string>
     <string name="l_2700cc152567" formatted="false">"Delicada"</string>
     <string name="l_2745debaa64a" formatted="false">"Região"</string>
@@ -519,6 +525,7 @@
     <string name="l_345b1d686683" formatted="false">"Velocidade e limites"</string>
     <string name="l_3460f9cc4f53" formatted="false">"Responde quando um servidor MCP pede ao modelo do Hermes que escreva algo. Não escolhe ferramentas."</string>
     <string name="l_347288ec380d" formatted="false">"Máximo de caracteres do resultado de um delegado; o restante é salvo em um arquivo. 0 significa sem limite."</string>
+    <string name="l_34bebf669c2d" formatted="false">"Este não é um nome de cabeçalho válido. Use letras, números e hifens."</string>
     <string name="l_34cfc6448b9d" formatted="false">"Cor personalizada"</string>
     <string name="l_34d8b60fe253" formatted="false">"Ocultar"</string>
     <string name="l_34e217c1dc57" formatted="false">"Nenhum modelo"</string>
@@ -1053,6 +1060,7 @@
     <string name="l_6e548edadbfc" formatted="false">"Não escolhido para o relatório"</string>
     <string name="l_6e6a6f2086bb" formatted="false">"Outro"</string>
     <string name="l_6e789785c9d5" formatted="false">"Executando um comando"</string>
+    <string name="l_6e7965fc94f6" formatted="false">"Cabeçalhos extras só são enviados por HTTPS. Digite primeiro um endereço de servidor https://."</string>
     <string name="l_6e8355b16f68" formatted="false">"seus contatos"</string>
     <string name="l_6ecb01fe1da8" formatted="false">"Digite o que a habilidade deve fazer. O Hermes pesquisa em %s."</string>
     <string name="l_6eef6648406c" formatted="false">"Nenhum"</string>
@@ -1074,6 +1082,7 @@
     <string name="l_701c483f813c" formatted="false">"Grade"</string>
     <string name="l_7044c3104095" formatted="false">"Ativar som"</string>
     <string name="l_7046ff705b7b" formatted="false">"Só o bot que registrou, e você."</string>
+    <string name="l_707268248b24" formatted="false">"O Conduit gerencia este cabeçalho, então ele não pode ser definido aqui."</string>
     <string name="l_708d37e62c27" formatted="false">"Quando chamado"</string>
     <string name="l_709a23220f2c" formatted="false">"Nome"</string>
     <string name="l_70a1dc490cac" formatted="false">"O Hermes não aceitou esta solicitação. Atualizar o Hermes e o Conduit geralmente resolve isso."</string>
@@ -1095,6 +1104,7 @@
     <string name="l_723d81c0918d" formatted="false">"Notificando…"</string>
     <string name="l_72af4a1bc705" formatted="false">"O Hermes configura o Tailscale Serve para o painel."</string>
     <string name="l_72c0bb5a2c01" formatted="false">"EXPIRADO"</string>
+    <string name="l_72cb02a7e792" formatted="false">"Os valores de cabeçalho não podem conter quebras de linha."</string>
     <string name="l_72f1537d06f1" formatted="false">"Não foi possível preparar %s para envio."</string>
     <string name="l_72f8349128f9" formatted="false">"Novos fluxos de trabalho começam com este modelo. Quando suas palavras para %s indicam outro modelo para uma tarefa, esse fluxo roda nele, e o cartão mostra isso. O trabalho que já está em andamento mantém o seu."</string>
     <string name="l_72f93a51a47e" formatted="false">"As janelas abertas do bot fecham. Ela inicia de novo na próxima vez que for necessária."</string>
@@ -1139,6 +1149,7 @@
     <string name="l_7736355d254d" formatted="false">"Modelos e provedores"</string>
     <string name="l_775e8777b4c2" formatted="false">"Você disse que era frequente demais"</string>
     <string name="l_77a4e006b6b6" formatted="false">"Não foi possível salvar %s."</string>
+    <string name="l_77aafb5f7b77" formatted="false">"Valor do cabeçalho %s"</string>
     <string name="l_77ba77698d4b" formatted="false">"Avisou %s"</string>
     <string name="l_77dfd2135f4d" formatted="false">"Cancelar"</string>
     <string name="l_77e86d772f45" formatted="false">"Começou, mas não foi possível adicionar seus agentes"</string>
@@ -1309,6 +1320,7 @@
     <string name="l_8b2fcbe2fd94" formatted="false">"%s responde e faz as coisas rápidas no chat do bot. O que leva mais tempo roda em segundo plano, e você fica sabendo ali quando terminar."</string>
     <string name="l_8b748ee8da3a" formatted="false">"Um receptor no host do Hermes recebe os relatórios de todos os feeds. Só o dono do host pode alterá-lo."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Seu calendário, seus lembretes ou um trabalho agendado já cuidam disso"</string>
+    <string name="l_8b9ac89dc0a1" formatted="false">"Mostrar valor"</string>
     <string name="l_8bac9125019b" formatted="false">"A rede"</string>
     <string name="l_8be16584ee76" formatted="false">"Acompanhamento do trabalho do Conduit"</string>
     <string name="l_8be3c943b160" formatted="false">"Senha"</string>
@@ -1401,6 +1413,7 @@
     <string name="l_942aed887e19" formatted="false">"Não foi possível ler o diretório de bots."</string>
     <string name="l_943d2be86c2f" formatted="false">"Só conversar"</string>
     <string name="l_9457bb82a8b5" formatted="false">"Atalho: %s"</string>
+    <string name="l_945e0cbf924b" formatted="false">"Ocultar valor"</string>
     <string name="l_9471a76add1b" formatted="false">"Não foi possível abrir a conexão com o Grok Live."</string>
     <string name="l_9485973443e0" formatted="false">"Exibindo em tela cheia"</string>
     <string name="l_94a099e85026" formatted="false">"Mostrar chamadas de ferramentas e detalhes expansíveis nas conversas."</string>
@@ -2042,6 +2055,7 @@
     <string name="l_d54e672828b1_other" formatted="false">"Uso do contexto, %s por cento"</string>
     <string name="l_d552211ab21d" formatted="false">"sem e-mails"</string>
     <string name="l_d56e794de41c" formatted="false">"Um arquivo binário: não há linhas para mostrar."</string>
+    <string name="l_d5a110d69bfe" formatted="false">"Adicionar cabeçalho"</string>
     <string name="l_d5ad2bf73b1f" formatted="false">"Útil %s de %s vezes ultimamente"</string>
     <string name="l_d5db45498426" formatted="false">"Interromper"</string>
     <string name="l_d5f2b2665c90" formatted="false">"Com que destaque os cartões “%s” aparecem"</string>
@@ -2187,6 +2201,7 @@
     <string name="l_e3da29fe93d0" formatted="false">"%s mantém seus fluxos de trabalho alinhados por conta própria. Quando um afeta outro, o bot pode iniciar, parar ou redirecionar trabalho, e avisa você em uma linha quando faz isso."</string>
     <string name="l_e3de5ab0ca4c" formatted="false">"Desativado"</string>
     <string name="l_e40123b4e787" formatted="false">"Ocultar senha"</string>
+    <string name="l_e40eb38ee672" formatted="false">"Editar cabeçalhos"</string>
     <string name="l_e41b7d540e98" formatted="false">"Aprovações nos fluxos de trabalho"</string>
     <string name="l_e443658e05f3" formatted="false">"Entre fluxos de trabalho"</string>
     <string name="l_e45714907316" formatted="false">"Agora não"</string>
@@ -2243,6 +2258,7 @@
     <string name="l_eb5c5fd780b9" formatted="false">"Seu servidor de voz respondeu sem perguntar ao Hermes. Confira se o endereço do modelo e a chave correspondem a Ajustes &gt; Voz &gt; Local Live e reinicie-o."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Data"</string>
     <string name="l_eba4d104fa2a" formatted="false">"O Conduit não conseguiu falar com o Hermes a tempo. Toque para responder no chat."</string>
+    <string name="l_ebb560fedff4" formatted="false">"Para proxies reversos como Pangolin, Traefik ou nginx que verificam um cabeçalho. Enviados só para este servidor, por HTTPS."</string>
     <string name="l_ebb617f368dc" formatted="false">"Remover %s?"</string>
     <string name="l_ebb7e14b1c9c" formatted="false">"Nome do grupo"</string>
     <string name="l_ebd767809c05" formatted="false">"Atualize o plugin do Conduit no seu host do Hermes para compartilhar dados de saúde."</string>
@@ -2314,6 +2330,7 @@
     <string name="l_f27a59a10c21" formatted="false">"Não foi possível escolher quem responde, então todos vão responder."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Seu servidor de voz não conseguiu ler a resposta."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Imagem indisponível"</string>
+    <string name="l_f2e053851401" formatted="false">"Este cabeçalho já está na lista."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Esta pergunta não está mais ativa."</string>
     <string name="l_f2f3d66a7978" formatted="false">"Escola"</string>
     <string name="l_f3055fc93a90" formatted="false">"Não foi possível pausar o trabalho agendado: %s"</string>
@@ -2430,6 +2447,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"Faltam %s"</string>
     <string name="l_feb6253f94e6" formatted="false">"Você sabe a porta do painel."</string>
     <string name="l_febf99538481" formatted="false">"%s descobriu"</string>
+    <string name="l_fef65d00fb30" formatted="false">"Um início de sessão pelo navegador do sistema usa o próprio cabeçalho Authorization, então este fica fora das solicitações dele. Atrás de um proxy que precise deste cabeçalho, inicie sessão com uma senha ou defina HERMES_DASHBOARD_SESSION_TOKEN no host do Hermes e o Conduit pedirá esse token."</string>
     <string name="l_feff708248d9" formatted="false">"Ligar para um bot"</string>
     <string name="l_ff1937b7c565" formatted="false">"Perfil %s"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Perfil"</string>

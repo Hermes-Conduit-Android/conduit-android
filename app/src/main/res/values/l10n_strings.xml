@@ -292,6 +292,7 @@
     <string name="l_15d88eb6fc32" formatted="false">"No schedule"</string>
     <string name="l_15dbfd8ee387" formatted="false">"Clear Firebase settings"</string>
     <string name="l_1612e7f23da4" formatted="false">"This dashboard's saved sign-in and cookies will be deleted from this device, and location, health and phone sharing with it stops. Its notifications stop coming to this device. Other dashboards are not affected."</string>
+    <string name="l_161a1122ea72" formatted="false">"Remove header %s"</string>
     <string name="l_16213f85d7a6" formatted="false">"App updates"</string>
     <string name="l_1627510b242f" formatted="false">"Branch"</string>
     <string name="l_1629f57886d1" formatted="false">"Heart rate, resting heart rate, heart rate variability"</string>
@@ -307,6 +308,7 @@
     <string name="l_16e1587fcf0f" formatted="false">"Enter a valid number for %s."</string>
     <string name="l_16eaeb159d05" formatted="false">"How Hermes supplies images to a model."</string>
     <string name="l_170621ac0842" formatted="false">"90 days"</string>
+    <string name="l_171701ebe1a6" formatted="false">"Header %s name"</string>
     <string name="l_172aea0f66ed_few" formatted="false">"%s members"</string>
     <string name="l_172aea0f66ed_many" formatted="false">"%s members"</string>
     <string name="l_172aea0f66ed_one" formatted="false">"%s member"</string>
@@ -358,6 +360,7 @@
     <string name="l_1a59c05a7033" formatted="false">"Hermes doesn't see your calendar."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Relay refused"</string>
     <string name="l_1a7530a845d2" formatted="false">"Couldn't connect to your speech server."</string>
+    <string name="l_1a81de096141" formatted="false">"Reconnect after changing them."</string>
     <string name="l_1a839ed31991" formatted="false">"Mark as Done"</string>
     <string name="l_1a89bbf65934" formatted="false">"Connection Setup"</string>
     <string name="l_1aa96b8f44f6" formatted="false">"yesterday"</string>
@@ -391,6 +394,7 @@
     <string name="l_1d155d01c774" formatted="false">"This Hermes has no Bot Mode yet."</string>
     <string name="l_1d5008ba9006" formatted="false">"Search %s"</string>
     <string name="l_1d5bad77152d" formatted="false">"Keep the purpose under 500 characters."</string>
+    <string name="l_1d74d74bfe98" formatted="false">"Add headers"</string>
     <string name="l_1d7a619116a3" formatted="false">"%s wants to talk"</string>
     <string name="l_1d9e9f4bfd77" formatted="false">"As its category"</string>
     <string name="l_1dc92e7be4ba" formatted="false">"Allow location all the time"</string>
@@ -456,6 +460,7 @@
     <string name="l_2210cbe5913b" formatted="false">"Daily at %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Syncing…"</string>
     <string name="l_227e5ccc0528" formatted="false">"Delegates approve commands"</string>
+    <string name="l_229b31053a90" formatted="false">"Extra headers"</string>
     <string name="l_22a08365ccc9" formatted="false">"Could not make a new key: %s"</string>
     <string name="l_22c733428b79" formatted="false">"The update didn't finish."</string>
     <string name="l_22cbded621a1" formatted="false">"This event is older than the 30 days Hermes keeps, so it wasn't logged."</string>
@@ -502,6 +507,7 @@
     <string name="l_264d24b3c369" formatted="false">"Each workout: type, time, duration, energy, distance, heart rate"</string>
     <string name="l_26563efc2a04" formatted="false">"Turn on"</string>
     <string name="l_266171450699" formatted="false">"Keep Photo"</string>
+    <string name="l_268964d84e34" formatted="false">"Enter a header name."</string>
     <string name="l_26af1ef2bbec" formatted="false">"No Results"</string>
     <string name="l_26fe8bc31423" formatted="false">"Rotating Keys…"</string>
     <string name="l_2700cc152567" formatted="false">"Gentle"</string>
@@ -693,6 +699,7 @@
     <string name="l_3460f9cc4f53" formatted="false">"Answers when an MCP server asks Hermes’ model to write something. It doesn’t choose tools."</string>
     <string name="l_347288ec380d" formatted="false">"Most characters of one delegate's result; the rest is saved to a file. 0 means no limit."</string>
     <string name="l_347aaa77ff82" formatted="false">"Dismiss error"</string>
+    <string name="l_34bebf669c2d" formatted="false">"This isn’t a valid header name. Use letters, digits, and dashes."</string>
     <string name="l_34cfc6448b9d" formatted="false">"Custom color"</string>
     <string name="l_34d8b60fe253" formatted="false">"Hide"</string>
     <string name="l_34e217c1dc57" formatted="false">"No blueprints"</string>
@@ -1412,6 +1419,7 @@
     <string name="l_6e548edadbfc" formatted="false">"Not picked for the report"</string>
     <string name="l_6e6a6f2086bb" formatted="false">"Other"</string>
     <string name="l_6e789785c9d5" formatted="false">"Running a command"</string>
+    <string name="l_6e7965fc94f6" formatted="false">"Extra headers are only sent over HTTPS. Enter an https:// server address first."</string>
     <string name="l_6e7d4d7a6b5b" formatted="false">"The words sent with a voice message, which are what Hermes reads. Choose another engine here to keep dictation on this phone while voice messages use Hermes, or the other way round."</string>
     <string name="l_6e8355b16f68" formatted="false">"your contacts"</string>
     <string name="l_6ea2e1d04b0c" formatted="false">"Enable Pulse"</string>
@@ -1442,6 +1450,7 @@
     <string name="l_701c483f813c" formatted="false">"Grid"</string>
     <string name="l_7044c3104095" formatted="false">"Unmute"</string>
     <string name="l_7046ff705b7b" formatted="false">"Only the bot that registered it, and you."</string>
+    <string name="l_707268248b24" formatted="false">"Conduit manages this header itself, so it can't be set here."</string>
     <string name="l_708d37e62c27" formatted="false">"When asked"</string>
     <string name="l_709520894afb" formatted="false">"Paired gateways"</string>
     <string name="l_709a23220f2c" formatted="false">"Name"</string>
@@ -1471,6 +1480,7 @@
     <string name="l_726de5b882d4" formatted="false">"Draft a plan for today"</string>
     <string name="l_72af4a1bc705" formatted="false">"Hermes configures Tailscale Serve for the dashboard."</string>
     <string name="l_72c0bb5a2c01" formatted="false">"EXPIRED"</string>
+    <string name="l_72cb02a7e792" formatted="false">"Header values can't contain line breaks."</string>
     <string name="l_72f1537d06f1" formatted="false">"Could not prepare %s for upload."</string>
     <string name="l_72f8349128f9" formatted="false">"New workstreams start on this model. When your words to %s name another model for a task, that one workstream runs on it, and its card says so. Work that’s already running keeps its own."</string>
     <string name="l_72f8d5c30a80" formatted="false">"Reopen chat"</string>
@@ -1534,6 +1544,7 @@
     <string name="l_775e8777b4c2" formatted="false">"You said too often"</string>
     <string name="l_77758b25b34d" formatted="false">"Refresh Board"</string>
     <string name="l_77a4e006b6b6" formatted="false">"Could not save %s."</string>
+    <string name="l_77aafb5f7b77" formatted="false">"Header %s value"</string>
     <string name="l_77ba77698d4b" formatted="false">"Told %s"</string>
     <string name="l_77c61846ac17" formatted="false">"Filter chats"</string>
     <string name="l_77de95ff6465" formatted="false">"Quiet times settings"</string>
@@ -1761,6 +1772,7 @@
     <string name="l_8b748ee8da3a" formatted="false">"One listener on the Hermes host takes every feed's reports. Only the host's owner can change it."</string>
     <string name="l_8b7bff3cc959" formatted="false">"Your calendar, reminders or a scheduled job covers it"</string>
     <string name="l_8b82a80f368d" formatted="false">"Start over?"</string>
+    <string name="l_8b9ac89dc0a1" formatted="false">"Show value"</string>
     <string name="l_8bac9125019b" formatted="false">"The network"</string>
     <string name="l_8be16584ee76" formatted="false">"Conduit work watch"</string>
     <string name="l_8be3c943b160" formatted="false">"Password"</string>
@@ -1868,6 +1880,7 @@
     <string name="l_942aed887e19" formatted="false">"Couldn't read the bot directory."</string>
     <string name="l_943d2be86c2f" formatted="false">"Talk only"</string>
     <string name="l_9457bb82a8b5" formatted="false">"Shortcut: %s"</string>
+    <string name="l_945e0cbf924b" formatted="false">"Hide value"</string>
     <string name="l_9471a76add1b" formatted="false">"Could not open the Grok Live connection."</string>
     <string name="l_9485973443e0" formatted="false">"Showing in full screen"</string>
     <string name="l_94a099e85026" formatted="false">"Show tool calls and expandable details in conversations."</string>
@@ -2745,6 +2758,7 @@
     <string name="l_d56aa36d6f0e" formatted="false">"Sign in to your dashboard before pairing."</string>
     <string name="l_d56e794de41c" formatted="false">"A binary file: no lines to show."</string>
     <string name="l_d59fa76ab4ee" formatted="false">"A real-time conversation with Gemini that hands the work to Hermes. Needs the Hermes notifier plugin and Gemini Live credentials on your Hermes server."</string>
+    <string name="l_d5a110d69bfe" formatted="false">"Add header"</string>
     <string name="l_d5ad2bf73b1f" formatted="false">"Useful %s out of %s lately"</string>
     <string name="l_d5c7af57b605" formatted="false">"Browser sign-in timed out. Try again."</string>
     <string name="l_d5db45498426" formatted="false">"Interrupt"</string>
@@ -2933,6 +2947,7 @@
     <string name="l_e3da29fe93d0" formatted="false">"%s keeps its workstreams in step on its own. When one affects another, it can start, stop or redirect work, and tells you in a line when it did."</string>
     <string name="l_e3de5ab0ca4c" formatted="false">"Off"</string>
     <string name="l_e40123b4e787" formatted="false">"Hide password"</string>
+    <string name="l_e40eb38ee672" formatted="false">"Edit headers"</string>
     <string name="l_e41b7d540e98" formatted="false">"Approvals in Workstreams"</string>
     <string name="l_e424c5bfa508" formatted="false">"Say something. Use @ to address one bot, or @all."</string>
     <string name="l_e443658e05f3" formatted="false">"Between Workstreams"</string>
@@ -3009,6 +3024,7 @@
     <string name="l_eb5c5fd780b9" formatted="false">"Your speech server answered without asking Hermes. Check that its model address and key match Settings &gt; Voice &gt; Local Live, then restart it."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Date"</string>
     <string name="l_eba4d104fa2a" formatted="false">"Conduit couldn't reach Hermes in time. Tap to answer it in the chat."</string>
+    <string name="l_ebb560fedff4" formatted="false">"For reverse proxies such as Pangolin, Traefik, or nginx that check a header. Sent only to this server, over HTTPS."</string>
     <string name="l_ebb617f368dc" formatted="false">"Remove %s?"</string>
     <string name="l_ebb7e14b1c9c" formatted="false">"Group name"</string>
     <string name="l_ebd767809c05" formatted="false">"Update the Conduit plugin on your Hermes host to share health data."</string>
@@ -3104,6 +3120,7 @@
     <string name="l_f27a59a10c21" formatted="false">"Couldn't choose who answers, so everyone will."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Your speech server couldn't speak the reply."</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image unavailable"</string>
+    <string name="l_f2e053851401" formatted="false">"This header is already in the list."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"This question is no longer active."</string>
     <string name="l_f2f3d66a7978" formatted="false">"School"</string>
     <string name="l_f2ff6dacaf1a" formatted="false">"Recurring runs, blueprints &amp; schedules"</string>
@@ -3255,6 +3272,7 @@
     <string name="l_feb5bead8e90_other" formatted="false">"%s left"</string>
     <string name="l_feb6253f94e6" formatted="false">"You know the dashboard port."</string>
     <string name="l_febf99538481" formatted="false">"%s found"</string>
+    <string name="l_fef65d00fb30" formatted="false">"A sign-in through the system browser uses the Authorization header itself, so this one is left off its requests. Behind a proxy that needs this header, sign in with a password, or set HERMES_DASHBOARD_SESSION_TOKEN on the Hermes host and Conduit asks for that token instead."</string>
     <string name="l_feff708248d9" formatted="false">"Call a Bot"</string>
     <string name="l_ff1937b7c565" formatted="false">"%s profile"</string>
     <string name="l_ff4fc0276e96" formatted="false">"Profile"</string>
