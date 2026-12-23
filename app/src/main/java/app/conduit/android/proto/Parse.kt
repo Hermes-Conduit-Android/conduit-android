@@ -61,6 +61,8 @@ object Parse {
                 unread = boolOf(obj["unread"])
                     ?: boolOf(obj["isUnread"])
                     ?: boolOf(obj["is_unread"]),
+                lineageRootId = nonBlank(stringOf(obj["_lineage_root_id"])),
+                lineageIds = lineageIds(obj),
             )
         }
     }
@@ -109,9 +111,14 @@ object Parse {
                 lastReadAt = numberOf(obj["last_read_at"])?.takeIf {
                     "_lineage_ids" !in obj && "_lineage_root_id" !in obj && numberOf(obj["last_active"]) != null
                 },
+                lineageRootId = nonBlank(stringOf(obj["_lineage_root_id"])),
+                lineageIds = lineageIds(obj),
             )
         }
     }
+
+    private fun lineageIds(row: JsonObject): List<String> =
+        (row["_lineage_ids"] as? JsonArray).orEmpty().mapNotNull { nonBlank(stringOf(it)) }
 
     // ------------------------------------------------------------------
     // profiles.list

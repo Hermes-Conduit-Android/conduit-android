@@ -129,6 +129,8 @@ class BotsViewModel(
     private val rosterCache: ChatCache? = null,
     /** The dashboard address [rosterCache] keeps the roster under; null when none is known. */
     private val rosterDashboard: () -> String? = { null },
+    /** A bot was deleted, and its profile's chats with it. */
+    private val onBotDeleted: (profile: String) -> Unit = {},
 ) : ViewModel() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
@@ -644,6 +646,7 @@ class BotsViewModel(
         val message = manager.delete(bot, connection.savedCredentials()?.profile ?: "default")
         if (message != null) _state.update { it.copy(error = message) }
         else {
+            onBotDeleted(bot.name)
             _state.update { it.copy(pictures = it.pictures - bot.name) }
             pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
         }

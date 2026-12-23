@@ -582,6 +582,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Dapat dijangkau dari"</string>
     <string name="l_3e76229588ac" formatted="false">"Orang lain sedang mengendalikan"</string>
     <string name="l_3ea6913eff14" formatted="false">"Dijawab di perangkat lain"</string>
+    <string name="l_3ed046817916" formatted="false">"Obrolannya kembali ke daftar menurut tanggal."</string>
     <string name="l_3ef142b8603a" formatted="false">"Hal yang layak ditelepon"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse mengangkat ini: %s\n\nBantu saya mengurusnya sebelum tenggatnya."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Model Workstream"</string>
@@ -609,6 +610,7 @@
     <string name="l_41fc0860886a" formatted="false">"Teknis"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"Pemasangan tidak selesai."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes dan Pulse tidak dapat membacanya lagi. Otomatisasi Anda tetap mencatat peristiwa baru."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Kelola Kategori…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Obrolan dibisukan"</string>
     <string name="l_43182644bba4" formatted="false">"Yang diperhatikan tentang %s"</string>
     <string name="l_4321629840a1" formatted="false">"Ditandai selesai"</string>
@@ -1109,6 +1111,7 @@
     <string name="l_78f67cdb0192" formatted="false">"Ajukan pertanyaan sampingan tentang obrolan ini"</string>
     <string name="l_797c62564817" formatted="false">"Batas giliran, terminal, dan keluaran alat"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Sesudah"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"Tampilkan %s lainnya"</string>
     <string name="l_79fa249860fb" formatted="false">"Gunakan model ini?"</string>
     <string name="l_7a14c093169b" formatted="false">"Kelola tujuan tetap sesi ini"</string>
     <string name="l_7ad294253716" formatted="false">"Cadangan"</string>
@@ -1181,6 +1184,7 @@
     <string name="l_820d6004b037" formatted="false">"Memeriksa…"</string>
     <string name="l_8235e6127929" formatted="false">"Menunggu jawaban Anda"</string>
     <string name="l_825127c1dbff" formatted="false">"%s melebihi batas lampiran %s MB. Anda dapat menaikkan batas di Pengaturan › Obrolan."</string>
+    <string name="l_82a36a696990" formatted="false">"“%1$s” dipindahkan dari Disematkan ke %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Ditunda sampai nanti hari ini. Kartu ini kembali sebagai baru saat itu."</string>
     <string name="l_82b34a3a0241" formatted="false">"Instalasi menambahkan desktop kecil beserta paketnya di host Hermes (sekitar 1 GB disk). Hermes akan meminta kata sandi host jika diperlukan."</string>
     <string name="l_82bd72a326cc" formatted="false">"Belum diperiksa"</string>
@@ -1402,6 +1406,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Tepercaya"</string>
     <string name="l_9a074d462044" formatted="false">"Model tidak disimpan."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Pertanyaan"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Kelola Kategori"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Tugas baru mencerminkan repositori utama proyek."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Gambar itu tidak dapat digunakan."</string>
@@ -1793,6 +1798,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Tidak dapat memeriksa pembaruan: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Buka Conduit"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Penghentian diminta."</string>
+    <string name="l_c2a70544be54" formatted="false">"Belum ada kategori."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"Gambar sudah disimpan, tetapi tampilannya tidak."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Ini menghapus daftar obrolan, salinan percakapan, gambar yang tersimpan, catatan perintah, dan apa yang terakhir ditampilkan setiap layar untuk semua dasbor. Tidak ada yang berubah di Hermes, dan Conduit akan menyimpannya lagi saat Anda menggunakannya, kecuali catatan perintah, yang tidak disimpan Hermes."</string>
     <string name="l_c2de18b8621c" formatted="false">"Undangan kedaluwarsa"</string>

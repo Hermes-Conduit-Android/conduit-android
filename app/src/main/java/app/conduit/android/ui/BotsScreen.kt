@@ -48,7 +48,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
@@ -57,13 +56,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
@@ -71,7 +68,6 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -81,7 +77,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material.icons.rounded.WorkOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -89,8 +84,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -857,8 +850,8 @@ fun BotsScreen(
     }
 
     categoryFor?.let { bot ->
-        BotCategoryDialog(
-            bot = bot,
+        CategoryPickerDialog(
+            current = bot.category?.name,
             names = viewModel.categoryNames(),
             onDismiss = { categoryFor = null },
             onPick = { name ->
@@ -3646,9 +3639,7 @@ private fun CategoryHeading(
     } else {
         0
     }
-    var menuOpen by remember { mutableStateOf(false) }
     val names = remember(state.sections) { BotCategoryOps.names(state.sections) }
-    val index = names.indexOfFirst { BotCategories.same(it, section.name) }
     val hot = actions.drag?.targetKey == BotDrop.headingKey(section.id)
 
     val dropModifier = Modifier
@@ -3684,76 +3675,13 @@ private fun CategoryHeading(
                 }
                 val name = section.name
                 if (name != null) {
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = {
-                                        Haptics.tap(view)
-                                        menuOpen = true
-                                    },
-                                )
-                                .semantics { contentDescription = tr("Category options") },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreHoriz,
-                                contentDescription = null,
-                                tint = ConduitColors.TextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        ConduitDropdownMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(tr("Rename")) },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                onClick = {
-                                    menuOpen = false
-                                    actions.onRenameCategory(name)
-                                },
-                            )
-                            if (index > 0) {
-                                DropdownMenuItem(
-                                    text = { Text(tr("Move Earlier")) },
-                                    leadingIcon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) },
-                                    onClick = {
-                                        menuOpen = false
-                                        actions.onMoveCategory(name, -1)
-                                    },
-                                )
-                            }
-                            if (index in 0 until names.lastIndex) {
-                                DropdownMenuItem(
-                                    text = { Text(tr("Move Later")) },
-                                    leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
-                                    onClick = {
-                                        menuOpen = false
-                                        actions.onMoveCategory(name, 1)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(tr("Delete"), color = ConduitColors.Destructive) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = null,
-                                        tint = ConduitColors.Destructive,
-                                    )
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    actions.onDeleteCategory(name)
-                                },
-                            )
-                        }
-                    }
+                    CategoryOptionsButton(
+                        name = name,
+                        names = names,
+                        onRename = { actions.onRenameCategory(name) },
+                        onMove = { step -> actions.onMoveCategory(name, step) },
+                        onDelete = { actions.onDeleteCategory(name) },
+                    )
                 }
             }
         },
@@ -4257,156 +4185,6 @@ internal fun parseHexColor(raw: String?): Color? {
     if (digits.length != 6) return null
     val value = digits.toLongOrNull(16) ?: return null
     return Color(0xFF000000 or value)
-}
-
-/** A category's name field in a dialog (Rename Category, New Category). */
-@Composable
-private fun CategoryNameDialog(
-    title: String,
-    initial: String,
-    confirm: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = ConduitColors.TextPrimary,
-        textContentColor = ConduitColors.TextSecondary,
-        title = { Text(text = title, style = MaterialTheme.typography.titleMedium) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(BotCategories.MAX_NAME_LENGTH) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                placeholder = { Text(tr("Category name")) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ConduitColors.Accent,
-                    unfocusedBorderColor = ConduitColors.CardStroke,
-                    cursorColor = ConduitColors.Accent,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = text.isNotBlank(),
-                onClick = { onConfirm(text) },
-                colors = ButtonDefaults.textButtonColors(contentColor = ConduitColors.Accent),
-            ) {
-                Text(text = confirm, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = ConduitColors.TextSecondary),
-            ) {
-                Text(tr("Cancel"))
-            }
-        },
-    )
-}
-
-/** A bot's Category picker dialog: an existing category, none, or a new one. */
-@Composable
-private fun BotCategoryDialog(
-    bot: BotProfile,
-    names: List<String>,
-    onDismiss: () -> Unit,
-    onPick: (String?) -> Unit,
-) {
-    var creating by remember { mutableStateOf(false) }
-    if (creating) {
-        CategoryNameDialog(
-            title = tr("New Category"),
-            initial = "",
-            confirm = tr("Create"),
-            onDismiss = onDismiss,
-            onConfirm = { onPick(it) },
-        )
-        return
-    }
-    val current = bot.category?.name
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = ConduitColors.TextPrimary,
-        textContentColor = ConduitColors.TextSecondary,
-        title = { Text(text = tr("Category"), style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                names.forEach { name ->
-                    val on = BotCategories.same(name, current)
-                    CategoryOptionRow(
-                        label = name,
-                        icon = if (on) Icons.Rounded.Check else Icons.Rounded.FolderOpen,
-                        tint = if (on) ConduitColors.Accent else ConduitColors.TextPrimary,
-                        onClick = { onPick(name) },
-                    )
-                }
-                CategoryOptionRow(
-                    label = tr("New Category…"),
-                    icon = Icons.Rounded.CreateNewFolder,
-                    tint = ConduitColors.Accent,
-                    onClick = { creating = true },
-                )
-                if (current != null) {
-                    CategoryOptionRow(
-                        label = tr("No Category"),
-                        icon = Icons.Rounded.FolderOff,
-                        tint = ConduitColors.TextSecondary,
-                        onClick = { onPick(null) },
-                    )
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = ConduitColors.TextSecondary),
-            ) {
-                Text(tr("Cancel"))
-            }
-        },
-    )
-}
-
-@Composable
-private fun CategoryOptionRow(
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = label,
-            color = tint,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 /** What dropping [moved] on [key] does: before another portrait, or filed under a heading (Other takes it out). */

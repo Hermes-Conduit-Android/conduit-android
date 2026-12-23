@@ -602,6 +602,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Accessible depuis"</string>
     <string name="l_3e76229588ac" formatted="false">"Quelqu’un d’autre a le contrôle"</string>
     <string name="l_3ea6913eff14" formatted="false">"Répondu sur un autre appareil"</string>
+    <string name="l_3ed046817916" formatted="false">"Ses discussions retournent dans la liste par date."</string>
     <string name="l_3ef142b8603a" formatted="false">"Ce qui mérite un appel"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse a signalé ceci : %s\n\nAide-moi à m'en occuper avant l'échéance."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modèle des tâches de fond"</string>
@@ -629,6 +630,7 @@
     <string name="l_41fc0860886a" formatted="false">"Technique"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"L'installation ne s'est pas terminée."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes et Pulse ne pourront plus le lire. Vos automatisations continuent de consigner les nouveaux événements."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Gérer les catégories…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Discussion en sourdine"</string>
     <string name="l_43182644bba4" formatted="false">"Remarqué à propos de %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marqué comme terminé"</string>
@@ -1145,6 +1147,9 @@
     <string name="l_78f67cdb0192" formatted="false">"Poser une question annexe sur ce chat"</string>
     <string name="l_797c62564817" formatted="false">"Limites de tours, terminal et sortie des outils"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Après"</string>
+    <string name="l_79c29ea850cb_many" formatted="false">"Afficher %s de plus"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"Afficher %s de plus"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"Afficher %s de plus"</string>
     <string name="l_79fa249860fb" formatted="false">"Utiliser ce modèle ?"</string>
     <string name="l_7a14c093169b" formatted="false">"Gérer l'objectif permanent de cette session"</string>
     <string name="l_7ad294253716" formatted="false">"Modèles de secours"</string>
@@ -1217,6 +1222,7 @@
     <string name="l_820d6004b037" formatted="false">"Vérification…"</string>
     <string name="l_8235e6127929" formatted="false">"En attente de votre réponse"</string>
     <string name="l_825127c1dbff" formatted="false">"%s dépasse la limite de %s Mo par pièce jointe. Vous pouvez augmenter la limite dans Réglages › Discussion."</string>
+    <string name="l_82a36a696990" formatted="false">"« %1$s » est passé d’Épinglés à %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Reportée à plus tard aujourd'hui. Elle revient alors comme nouvelle."</string>
     <string name="l_82b34a3a0241" formatted="false">"L’installation ajoute un petit bureau et ses paquets sur l’hôte Hermes (environ 1 Go de disque). Hermes demande le mot de passe de l’hôte s’il en a besoin."</string>
     <string name="l_82bd72a326cc" formatted="false">"Pas encore vérifié"</string>
@@ -1446,6 +1452,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Fiable"</string>
     <string name="l_9a074d462044" formatted="false">"Le modèle n’a pas été enregistré."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Questions"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Gérer les catégories"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Hub de compétences"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Les nouvelles tâches reflètent le dépôt principal du projet."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Cette image n'a pas pu être utilisée."</string>
@@ -1849,6 +1856,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Impossible de rechercher des mises à jour : %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Ouvrir Conduit"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Arrêt demandé."</string>
+    <string name="l_c2a70544be54" formatted="false">"Aucune catégorie pour le moment."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"L'image a été enregistrée, mais pas son apparence."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Les listes de discussions, copies de conversations, images enregistrées, notes de commandes et ce que chaque écran affichait en dernier sont supprimés pour tous les tableaux de bord. Rien ne change sur Hermes, et Conduit les enregistre à nouveau à mesure que vous l'utilisez, sauf les notes de commandes, que Hermes ne conserve pas."</string>
     <string name="l_c2de18b8621c" formatted="false">"L'invitation a expiré"</string>
