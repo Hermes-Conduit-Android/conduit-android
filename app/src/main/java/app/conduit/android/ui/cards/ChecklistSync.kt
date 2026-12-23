@@ -37,6 +37,8 @@ class ChecklistSync(
 ) {
     private val order = Mutex()
     private var saving = 0
+
+    /** The host's ticks are still to be read: not asked yet, no answer yet, or one [keep] couldn't take. */
     private var unread = false
 
     /** An item's saves on their way, and whether the host last had it ticked. */
@@ -51,21 +53,22 @@ class ChecklistSync(
     fun read() {
         val chat = chat()
         val request = host()
-        unread = request == null
+        unread = true
         if (request == null) return
         scope.launch {
             try {
-                keep(chat, order.withLock { request(null) })
+                val answer = order.withLock { request(null) }
+                if (keep(chat, answer) && chat == chat()) unread = false
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // The ticks this phone already shows stay until [readAgain].
-                unread = true
+            } catch (t: Throwable) {
+                // The ticks this phone already shows stay until [readAgain]; a plugin without the route has none.
+                unread = (t as? DashboardHttpException)?.status !in NO_ROUTE
             }
         }
     }
 
-    /** The connection is back: asks again if the last read failed. */
+    /** The connection is back: asks again unless the last read was answered. One still on its way may yet fail. */
     fun readAgain() {
         if (unread) read()
     }
@@ -108,19 +111,23 @@ class ChecklistSync(
                 }
                 failure?.let(onFailed)
                 keep(chat, answer)
+                // No answer: the host may have saved it.
+                if ((failure as? DashboardHttpException)?.status == 0) unread = true
+                if (saving == 0) readAgain()
             }
         }
     }
 
-    /** Takes the host's ticks, unless a newer tap is still on its way there. */
-    private fun keep(chat: String, answer: JsonObject?) {
-        if (saving > 0) return
-        val ticks = answer?.get("ticks") as? JsonObject ?: return
+    /** Takes the host's ticks; false while a newer tap is still on its way there. */
+    private fun keep(chat: String, answer: JsonObject?): Boolean {
+        if (saving > 0) return false
+        val ticks = answer?.get("ticks") as? JsonObject ?: return true
         for ((checklist, items) in ticks) {
             CardTicks.checklists[key(checklist, chat)] = (items as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }
                 .toSet()
         }
+        return true
     }
 
     companion object {

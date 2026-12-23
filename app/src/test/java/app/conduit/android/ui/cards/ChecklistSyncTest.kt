@@ -111,6 +111,29 @@ class ChecklistSyncTest {
         assertEquals(2, bodies.size)
     }
 
+    @Test fun `a connection that returns before the read fails still asks again`() = runTest {
+        val first = CompletableDeferred<JsonObject>()
+        val answers = ArrayDeque(listOf(first, CompletableDeferred(ticks("""{"packing":["Socks"]}"""))))
+        val sync = sync { answers.removeFirst().await() }
+        sync.read()
+        sync.readAgain()
+        first.completeExceptionally(java.io.IOException())
+        assertEquals(setOf("socks"), sync.shown())
+    }
+
+    @Test fun `ticks read during a save that then fails are read again`() = runTest {
+        val read = CompletableDeferred<JsonObject>()
+        val save = CompletableDeferred<JsonObject>()
+        val answers = ArrayDeque(listOf(read, save, CompletableDeferred(ticks("""{"packing":["Socks"]}"""))))
+        val sync = sync { answers.removeFirst().await() }
+        sync.read()
+        sync.toggle(card, "Passport")
+        read.complete(ticks("""{"packing":["Socks"]}"""))
+        assertEquals(setOf("passport"), sync.shown())
+        save.completeExceptionally(DashboardHttpException(503, ""))
+        assertEquals(setOf("socks"), sync.shown())
+    }
+
     @Test fun `a plugin without the route keeps ticks on this phone`() = runTest {
         val sync = sync { throw DashboardHttpException(404, "") }
         sync.toggle(card, "Socks")

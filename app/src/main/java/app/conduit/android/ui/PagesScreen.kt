@@ -212,7 +212,7 @@ internal fun PagesScreen(api: PagesApi?, onBack: () -> Unit) {
                         onVersions = { run(page) { versions = page.id to it.versions(page.id) } },
                         onVersion = { number ->
                             versions = null
-                            if (number != null) run(page) { open = it.open(page.id, number.takeIf { n -> n != page.current }) }
+                            if (number != null) run(page) { open = it.open(page.id, number, editIfCurrent = true) }
                         },
                     )
                 }

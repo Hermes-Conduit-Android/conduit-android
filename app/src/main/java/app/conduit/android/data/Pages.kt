@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttp
+import app.conduit.android.net.DashboardHttpException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -70,14 +71,18 @@ class PagesApi(
         (http.json("GET", PATH, profileQuery())["pages"] as? JsonArray ?: throw IOException(tr(ArtifactsApi.MALFORMED)))
             .mapNotNull(ConduitPage::parse)
 
-    /** The page's newest version, or [version] read-only: it shows the page's data but can't change it, as on iOS. */
-    suspend fun open(id: String, version: Int? = null): OpenPage {
+    /**
+     * The page's newest version, or [version] read-only: it shows the page's data but can't change it, as on iOS.
+     * With [editIfCurrent], a [version] that is still the newest can be changed too.
+     */
+    suspend fun open(id: String, version: Int? = null, editIfCurrent: Boolean = false): OpenPage {
         val page = ConduitPage.parse(http.json("GET", path(id), profileQuery())["page"])
             ?: throw IOException(tr(ArtifactsApi.MALFORMED))
         val query = listOf("v" to (version ?: page.current).toString()) + profileQuery()
         val html = http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
             ?: throw IOException(tr("Live Pages couldn't load"))
-        return OpenPage(page.title, html.decodeToString(), PageStorage(this, id, readOnly = version != null), version)
+        val pinned = version.takeUnless { editIfCurrent && it == page.current }
+        return OpenPage(page.title, html.decodeToString(), PageStorage(this, id, readOnly = pinned != null), pinned)
     }
 
     /** The versions the host keeps of the page, newest first. */
@@ -99,15 +104,18 @@ class PagesApi(
     }
 
     suspend fun data(id: String): JsonObject =
-        http.json("GET", "${path(id)}/data", profileQuery())["data"] as? JsonObject
+        http.json("GET", "${path(id)}/data", profileQuery(), callTimeoutMs = STORE_TIMEOUT_MS)["data"] as? JsonObject
             ?: throw IOException(tr(ArtifactsApi.MALFORMED))
 
     suspend fun save(id: String, key: String, value: JsonElement) {
-        http.json("PUT", dataPath(id, key), profileQuery(), buildJsonObject { put("value", value) })
+        http.json(
+            "PUT", dataPath(id, key), profileQuery(), buildJsonObject { put("value", value) },
+            callTimeoutMs = STORE_TIMEOUT_MS,
+        )
     }
 
     suspend fun remove(id: String, key: String) {
-        http.json("DELETE", dataPath(id, key), profileQuery())
+        http.json("DELETE", dataPath(id, key), profileQuery(), callTimeoutMs = STORE_TIMEOUT_MS)
     }
 
     private fun path(id: String): String {
@@ -123,6 +131,9 @@ class PagesApi(
 
     companion object {
         const val PATH = "/api/plugins/conduit_push/pages"
+
+        /** How long a page's or card's saved data may take: calls wait in line, so a stalled one would hold up the rest. */
+        const val STORE_TIMEOUT_MS = 30_000L
 
         // The host's own rules (`page_store.py` PAGE_ID, DATA_KEY).
         private val PAGE_ID = Regex("[a-z0-9-]{3,64}")
@@ -151,6 +162,8 @@ class PageStorage(private val api: PagesApi, private val pageId: String, private
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                // No answer: the host may have saved it, so the next call reads again.
+                if ((t as? DashboardHttpException)?.status == 0) order.withLock { held = null }
                 Result.failure(t)
             }
             result.fold(
