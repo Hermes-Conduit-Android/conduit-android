@@ -1,15 +1,21 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.AppLanguages
 import app.conduit.android.data.HermesInboxItem
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InboxRowTextTest {
+    @After
+    fun reset() {
+        AppLanguages.selection = AppLanguages.SYSTEM
+    }
 
     /** What `inbox.list` sends: whitespace collapsed, the first 280 characters, no ellipsis. */
     private fun sent(report: String) = report.trim().split(Regex("\\s+")).joinToString(" ").take(280)
@@ -89,6 +95,8 @@ class InboxRowTextTest {
 
     @Test
     fun givesTheClockTimeInTheReadersZone() {
+        // Other languages put the time differently, as Chinese does: "上午9:05".
+        AppLanguages.selection = "en"
         val at = ZonedDateTime.of(2026, 3, 9, 9, 5, 0, 0, ZoneOffset.UTC).toEpochSecond().toDouble()
         assertTrue(formatInboxRowTime(at, ZoneOffset.UTC).startsWith("9:05"))
         assertTrue(formatInboxRowTime(at, ZoneOffset.ofHours(2)).startsWith("11:05"))
