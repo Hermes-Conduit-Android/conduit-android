@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -82,6 +83,19 @@ class ComposerVoiceButtonUiTest {
         val fieldBounds = field().fetchSemanticsNode().boundsInRoot
         val minTouchPx = with(composeRule.density) { 44.dp.toPx() }
         val expectedVoicePx = with(composeRule.density) { 56.dp.toPx() }
+        val expectedTrailingPx = with(composeRule.density) { 16.dp.toPx() }
+        val expectedGapPx = with(composeRule.density) { 12.dp.toPx() }
+        val expectedBottomPx = with(composeRule.density) { 10.dp.toPx() }
+        val rootWidthPx = with(composeRule.density) { 360.dp.toPx() }
+        val rowPadPx = with(composeRule.density) { 6.dp.toPx() }
+        val fieldVertPadPx = with(composeRule.density) { 8.dp.toPx() }
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val composerRightPx = ringBounds.right + rowPadPx
+        val composerTopPx = minOf(micBounds.top, fieldBounds.top - fieldVertPadPx) - rowPadPx
+        val composerBottomPx = maxOf(micBounds.bottom, fieldBounds.bottom + fieldVertPadPx) + rowPadPx
+        val composerHeightPx = composerBottomPx - composerTopPx
+        // Match iOS V2ConversationScreen.voiceButtonBottomPadding: 10 + max(0, (height - 56) / 2).
+        val expectedIosBottomPx = expectedBottomPx + maxOf(0f, (composerHeightPx - expectedVoicePx) / 2f)
 
         assertTrue("Voice button sits to the right of the resting mic", voiceBounds.left > micBounds.right)
         assertTrue("Voice button sits to the right of the context ring", voiceBounds.left > ringBounds.right)
@@ -89,6 +103,10 @@ class ComposerVoiceButtonUiTest {
         assertTrue("Text field keeps usable width", fieldBounds.width >= minTouchPx)
         assertEquals(expectedVoicePx, voiceBounds.width, 1f)
         assertEquals(expectedVoicePx, voiceBounds.height, 1f)
+        assertEquals(expectedTrailingPx, rootWidthPx - voiceBounds.right, 1f)
+        assertEquals(expectedGapPx, voiceBounds.left - composerRightPx, 1f)
+        assertEquals(expectedIosBottomPx, rootBounds.bottom - voiceBounds.bottom, 1f)
+        assertEquals(micBounds.center.y, voiceBounds.center.y, 1f)
 
         voice.performClick()
         assertEquals(1, voiceClicks)

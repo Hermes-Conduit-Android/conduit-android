@@ -507,8 +507,8 @@ fun Composer(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ComposerLayoutPolicy.CONTROL_SPACING),
         ) {
             Box(modifier = Modifier.weight(1f)) {
                 Column(
