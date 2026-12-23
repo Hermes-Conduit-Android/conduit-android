@@ -9,6 +9,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -410,16 +412,27 @@ class PushService(
         }
     }
 
+    /**
+     * Held while an FCM token is sent to the relay. Firebase reports a new
+     * token to [tokenRefreshed] while [enableFcmRelay] is still asking for it,
+     * and only one of them at a time can wait for the relay's proof
+     * ([TokenProofChallenges]).
+     */
+    private val fcmTokenLock = Mutex()
+
     private suspend fun enableFcmRelay() {
         val configured = store.relayUrl.trim().trimEnd('/')
         if (configured.isEmpty()) throw PushException(tr("Set the push relay's address first."))
-        val token = tokens.token()
+        fcmTokenLock.withLock { registerOrUpdateFcmRelay(configured, tokens.token()) }
+        disarmDirectIfActive()
+        refreshResolvedState()
+    }
+
+    private suspend fun registerOrUpdateFcmRelay(relayUrl: String, token: String) {
         val existing = store.registration
         val syncedPrefs = store.notificationPreferences.withDetail(store.notificationDetail).copy(enabled = true)
-        if (existing != null && existing.relayUrl == configured && !existing.isUnifiedPush) {
+        if (existing != null && existing.relayUrl == relayUrl && !existing.isUnifiedPush) {
             update(existing.copy(preferences = syncedPrefs), token)
-            disarmDirectIfActive()
-            refreshResolvedState()
             return
         }
         // Registering at another relay, or the first time: the previous
@@ -433,9 +446,7 @@ class PushService(
                 // nothing left to remove that this phone needs.
             }
         }
-        register(configured, token, syncedPrefs)
-        disarmDirectIfActive()
-        refreshResolvedState()
+        register(relayUrl, token, syncedPrefs)
     }
 
     private suspend fun enableUnifiedPush() {
@@ -987,7 +998,7 @@ class PushService(
      * A push token that changed ([ConduitMessagingService.onNewToken]): the
      * relay is told, since its old one no longer reaches this phone.
      */
-    suspend fun tokenRefreshed(token: String) {
+    suspend fun tokenRefreshed(token: String): Unit = fcmTokenLock.withLock {
         // Whatever the preferred transport, a retained relay registration stays
         // worth keeping current: Direct arms app-local polling without
         // disarming the FCM listener (ConduitMessagingService has no transport
