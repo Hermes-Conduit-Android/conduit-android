@@ -1079,7 +1079,9 @@ chat uses the same choice):
 
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
-gold while speaking, honoring reduced-motion settings.
+gold while speaking, honoring reduced-motion settings. Under it, Classic says
+what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
+has no name.
 
 ### Default digital assistant (Android)
 

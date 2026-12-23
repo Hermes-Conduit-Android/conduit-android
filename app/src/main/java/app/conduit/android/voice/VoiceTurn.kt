@@ -1,5 +1,7 @@
 package app.conduit.android.voice
 
+import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 
@@ -125,31 +127,42 @@ class VoiceTurnWatcher(private val messageCountBeforeSend: Int) {
     }
 }
 
-/** What a voice conversation says about itself (iOS `VoiceConversationSheet.statusTitle`/`statusDetail`). */
+/**
+ * What a voice conversation says about itself, in the app's language (iOS
+ * `VoiceConversationSheet.statusTitle`/`statusDetail`). iOS calls every bot Hermes here; these name the bot.
+ */
 object VoiceStatusCopy {
-    fun title(state: VoiceState, microphonePaused: Boolean, interruptAvailable: Boolean): String = when {
-        interruptAvailable -> "Hermes is speaking"
-        microphonePaused -> "Microphone paused"
+    fun title(state: VoiceState, microphonePaused: Boolean, interruptAvailable: Boolean, botName: String): String = when {
+        interruptAvailable -> named("Hermes is speaking", botName)
+        microphonePaused -> tr("Microphone paused")
         else -> when (state) {
-            VoiceState.Idle -> "Ready to listen"
-            VoiceState.Listening -> "Listening"
-            VoiceState.Transcribing -> "Transcribing"
-            VoiceState.Thinking -> "Hermes is thinking"
-            VoiceState.Speaking -> "Hermes is speaking"
-            is VoiceState.Failed -> "Voice needs attention"
+            VoiceState.Idle -> tr("Ready to listen")
+            VoiceState.Listening -> tr("Listening")
+            VoiceState.Transcribing -> tr("Transcribing")
+            VoiceState.Thinking -> named("Hermes is thinking", botName)
+            VoiceState.Speaking -> named("Hermes is speaking", botName)
+            is VoiceState.Failed -> tr("Voice needs attention")
         }
     }
 
-    fun detail(state: VoiceState, microphonePaused: Boolean, interruptAvailable: Boolean): String = when {
-        interruptAvailable -> "Tap Interrupt to speak."
-        microphonePaused -> "Tap Listen when you are ready to resume."
+    fun detail(state: VoiceState, microphonePaused: Boolean, interruptAvailable: Boolean, botName: String): String = when {
+        interruptAvailable -> tr("Tap Interrupt to speak.")
+        microphonePaused -> tr("Tap Listen when you are ready to resume.")
         else -> when (state) {
-            VoiceState.Idle -> "Tap Listen when you are ready."
-            VoiceState.Listening -> "Pause the microphone whenever you need a break."
-            VoiceState.Transcribing -> "Sending your speech to Hermes."
-            VoiceState.Thinking -> "Hermes is working on it. Your conversation also continues in chat."
-            VoiceState.Speaking -> "Tap Interrupt to speak over Hermes."
-            is VoiceState.Failed -> state.detail
+            VoiceState.Idle -> tr("Tap Listen when you are ready.")
+            VoiceState.Listening -> tr("Pause the microphone whenever you need a break.")
+            // Hermes itself, not the bot: the server transcribes the recording.
+            VoiceState.Transcribing -> tr("Sending your speech to Hermes.")
+            VoiceState.Thinking -> trf("%s is working on it. Your conversation also continues in chat.", botName)
+            VoiceState.Speaking -> trf("Tap Interrupt to speak over %s.", botName)
+            is VoiceState.Failed -> tr(state.detail)
         }
     }
+
+    /**
+     * iOS translates these titles only with "Hermes" written in, so the name goes in after translating.
+     * It also replaces the article in Portuguese ("O Hermes está falando").
+     */
+    private fun named(title: String, botName: String): String =
+        if (botName == "Hermes") tr(title) else tr(title).replace(Regex("(O )?Hermes")) { botName }
 }
