@@ -929,6 +929,15 @@ sealed interface NeedsYouTapAction {
     ) : NeedsYouTapAction
 }
 
+/** What waits on the user in a lone bot's chats, rooms and work. */
+data class BotWaits(
+    /** The newest one the host listed; null when only the bot's status says something waits. */
+    val newest: NeedsYouItem?,
+    val count: Int,
+    /** Whether the waiting list has them all. */
+    val allListed: Boolean,
+)
+
 /**
  * Pure Bots Home & Needs You workstreams coordination logic ported from iOS
  * `AppState+LiveStatusEveryProfile.swift`, `V2BotsHome.swift`, and `AppState+NeedsYou.swift`.
@@ -1035,6 +1044,15 @@ object BotsWorkstreamsLogic {
             revealsCard = item.revealsCard,
             isWorkstream = item.kind == NeedsYouKind.WORKSTREAM,
         )
+    }
+
+    /** The waits behind a lone bot's Needs You row; null when nothing waits. */
+    fun waits(profile: String, needsYouItems: List<NeedsYouItem>, status: BotPortraitStatus?): BotWaits? {
+        val listed = needsYouItems.filter { it.profile.equals(profile, ignoreCase = true) }
+        // The status leaves rooms out, and counts waits an older plugin doesn't list.
+        val inRooms = listed.count { it.roomId != null }
+        val count = inRooms + maxOf(listed.size - inRooms, (status as? BotPortraitStatus.NeedsYou)?.count ?: 0)
+        return if (count == 0) null else BotWaits(listed.firstOrNull(), count, allListed = listed.size == count)
     }
 
     /** Waiting count for [profile] on a profile chip without double-counting work + store waits. */

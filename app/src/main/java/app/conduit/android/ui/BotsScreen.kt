@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -38,6 +39,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -75,10 +79,12 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.AlertDialog
@@ -103,8 +109,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -112,8 +121,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -126,6 +137,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -146,12 +158,14 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.ArtifactItem
 import app.conduit.android.data.ArtifactKind
@@ -167,6 +181,11 @@ import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.FeedReportRow
+import app.conduit.android.data.FeedSeverity
+import app.conduit.android.data.FeedsStore
+import app.conduit.android.data.NeedsYouItem
+import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
@@ -213,11 +232,13 @@ import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -305,6 +326,13 @@ fun BotsScreen(
     onShowAllChats: () -> Unit = {},
     /** Reads [chats] again on a pull to refresh. */
     onRefreshChats: () -> Unit = {},
+    /** Opens the chat, room or workstream that waits on the user. */
+    onOpenWait: (NeedsYouItem) -> Unit = {},
+    /** Opens the list of everything a lone bot waits on the user for. */
+    onOpenWaiting: (profile: String) -> Unit = {},
+    /** The Inbox feeds: a lone bot's page shows its newest unread critical report. */
+    feeds: FeedsStore? = null,
+    onOpenReport: (dashboard: String?, FeedReportRow) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -482,6 +510,20 @@ fun BotsScreen(
             .conflate()
             .collect { viewModel.refreshLastReply(replyBot) }
     }
+    // Its row names what waits, so that is read again on coming back to the app and as its chats ask or finish.
+    val returns = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(replyBot?.name, socketState, returns) {
+        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+        var away = false
+        returns.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (away) viewModel.refreshStatuses()
+            away = true
+            effectiveConnection?.events
+                ?.filter { it is StreamEvent.ApprovalRequest || it is StreamEvent.ClarifyRequest || it is StreamEvent.MessageComplete }
+                ?.collect { viewModel.refreshStatuses() }
+        }
+    }
+    val refreshScope = rememberCoroutineScope()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showHiddenBots by rememberSaveable { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<BotProfile?>(null) }
@@ -569,7 +611,10 @@ fun BotsScreen(
         isRefreshing = true
         viewModel.reload()
         viewModel.refreshStatuses()
-        if (state.visible.size == 1) onRefreshChats()
+        if (state.visible.size == 1) {
+            onRefreshChats()
+            refreshScope.launch { feeds?.refresh() }
+        }
         roomsRefreshNonce += 1
     }
 
@@ -831,9 +876,26 @@ fun BotsScreen(
                                 ?.takeIf { list -> list.homeChats.firstOrNull()?.let { it.profile ?: list.currentProfile } == soloBot }
                                 ?.let { { SoloBotChatsSection(it, onOpenChat, onShowAllChats) } }
 
+                            val soloAlerts = if (adaptiveMode == BotsAdaptiveLayout.Solo) {
+                                listOfNotNull(
+                                    soloWaits(
+                                        bot = state.shown.first(),
+                                        status = state.statuses[soloBot],
+                                        store = effectiveNeedsYouStore,
+                                        workUi = workUi,
+                                        onOpenItem = onOpenWait,
+                                        onOpenAll = onOpenWaiting,
+                                    ),
+                                    feeds?.let { soloCriticalReport(it, state.shown.first().name, onOpenReport) },
+                                )
+                            } else {
+                                emptyList()
+                            }
+
                             BotsAdaptiveRoster(
                                 mode = adaptiveMode,
                                 soloChats = soloChats,
+                                soloAlerts = soloAlerts,
                                 state = state,
                                 isSearching = isSearching,
                                 hasPinnedBand = hasPinnedBand,
@@ -1650,6 +1712,7 @@ private fun BotsHomeBandLabel(
 private fun BotsAdaptiveRoster(
     mode: BotsAdaptiveLayout,
     soloChats: (@Composable () -> Unit)?,
+    soloAlerts: List<SoloBotAlert>,
     state: BotsUiState,
     isSearching: Boolean,
     hasPinnedBand: Boolean,
@@ -1705,6 +1768,7 @@ private fun BotsAdaptiveRoster(
                             actions = actions,
                             menuCallbacks = menuCallbacks,
                             workUi = workUi,
+                            alerts = soloAlerts,
                             chatsSection = soloChats,
                         )
                     }
@@ -2689,6 +2753,133 @@ private fun GroupMemberFallbackAvatar(
     }
 }
 
+/** One thing above a lone bot's chats that shouldn't wait: what needs the user, or a critical report. */
+private class SoloBotAlert(
+    val icon: ImageVector,
+    val tint: Color,
+    val title: String,
+    val detail: String,
+    val onClick: () -> Unit,
+)
+
+/** Everything the bot waits on the user for, as one row; null when nothing does. */
+@Composable
+private fun soloWaits(
+    bot: BotProfile,
+    status: BotPortraitStatus?,
+    store: NeedsYouStore?,
+    workUi: BotsHomeWorkUi,
+    onOpenItem: (NeedsYouItem) -> Unit,
+    onOpenAll: (profile: String) -> Unit,
+): SoloBotAlert? {
+    val none = remember { MutableStateFlow(emptyList<NeedsYouItem>()) }
+    val items by (store?.items ?: none).collectAsStateWithLifecycle()
+    val waits = BotsWorkstreamsLogic.waits(bot.name, items, status) ?: return null
+    val newest = waits.newest
+    val title = when {
+        newest != null -> BotWorkTextRender.plainPreview(newest.summary).ifBlank { newest.kindLine }
+        else -> workUi.snapshots[bot.name]?.items?.firstOrNull { it.needsYou }?.shownTitle ?: tr("Waiting for your input or approval")
+    }
+    val where = newest?.title.orEmpty()
+    return SoloBotAlert(
+        icon = if (newest?.kind == NeedsYouKind.APPROVAL) Icons.Rounded.Shield else Icons.AutoMirrored.Rounded.Help,
+        tint = ConduitColors.Attention,
+        title = title,
+        detail = listOfNotNull(
+            if (where.isBlank()) tr("Needs you") else trf("Needs you · %s", where),
+            (waits.count - 1).takeIf { it > 0 }?.let { trf("%s more waiting", it) },
+        ).joinToString(" · "),
+        onClick = {
+            when {
+                // Known by its count alone: it opens where the portrait's own pill does.
+                newest == null -> workUi.onStatusTap(bot, BotPortraitStatus.NeedsYou(waits.count))
+                waits.count > 1 && waits.allListed -> onOpenAll(bot.name)
+                else -> onOpenItem(newest)
+            }
+        },
+    )
+}
+
+/** The newest unread critical report of the bot's own feeds; null when there is none. */
+@Composable
+private fun soloCriticalReport(
+    feeds: FeedsStore,
+    profile: String,
+    onOpen: (dashboard: String?, FeedReportRow) -> Unit,
+): SoloBotAlert? {
+    val state by feeds.state.collectAsStateWithLifecycle()
+    val unread = state.criticalFeeds(profile)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(feeds, state.dashboardId, profile, unread) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (!feeds.readCritical(profile)) delay(CRITICAL_RETRY_MS)
+        }
+    }
+    val row = state.critical(profile) ?: return null
+    return SoloBotAlert(
+        icon = Icons.Rounded.Warning,
+        tint = ConduitColors.Destructive,
+        title = row.report.title,
+        detail = "${FeedSeverity.CRITICAL.title} · ${row.report.feedName}",
+        onClick = { onOpen(state.dashboardId, row) },
+    )
+}
+
+private const val CRITICAL_RETRY_MS = 60_000L
+
+@Composable
+private fun SoloBotAlertRow(alert: SoloBotAlert) {
+    val view = LocalView.current
+    ConduitSettingsCard(
+        cornerRadius = 18.dp,
+        onClick = {
+            Haptics.tap(view)
+            alert.onClick()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(alert.tint.copy(alpha = 0.10f))
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(alert.icon, contentDescription = null, tint = alert.tint, modifier = Modifier.size(24.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = alert.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ConduitColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = alert.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ConduitColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = ConduitColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * A lone bot's page, in the order it is needed: what waits on the user, chats to pick up, then its
+ * work. A phone folds the work into a line while there are chats; a wide screen has the bot and its
+ * Ask field on one side and the rest on the other.
+ */
 @Composable
 private fun SoloBotSection(
     bot: BotProfile,
@@ -2702,13 +2893,14 @@ private fun SoloBotSection(
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
-    /** Its chats to pick up again: under everything else, or with its work beside the portrait on a wide screen. */
+    alerts: List<SoloBotAlert>,
+    /** Its chats to pick up again. */
     chatsSection: (@Composable () -> Unit)?,
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
     val reply = state.lastReplies[bot.canonicalSession?.id]
-    val hasWork = workUi.servesBotWorkstreams &&
+    val hasWork = workUi.workStore != null && workUi.servesBotWorkstreams &&
         BotWorkChatChromeLogic.botsHomeWorkPreview(workUi.snapshots[bot.name]).isNotEmpty()
 
     BoxWithConstraints(
@@ -2733,7 +2925,8 @@ private fun SoloBotSection(
             ) {
                 BotPortraitCell(
                     bot = bot,
-                    portraitSize = 124.dp,
+                    portraitSize = if (columns == 2) 148.dp else 124.dp,
+                    showsNeedsYou = false,
                     isHeroName = true,
                     largeFontScale = largeFontScale,
                     motionAllowed = motionAllowed,
@@ -2756,6 +2949,15 @@ private fun SoloBotSection(
                     )
                 }
 
+                // On a phone, something that needs the user takes its place, so the chats stay in reach.
+                if (reply != null && (columns == 2 || alerts.isEmpty())) {
+                    BotLastReplyCard(
+                        preview = reply.text,
+                        timeLabel = BotsListTime.label(reply.at),
+                        onClick = onOpen,
+                    )
+                }
+
                 BotsHomeAskField(
                     botName = botName,
                     text = askDraft,
@@ -2763,28 +2965,22 @@ private fun SoloBotSection(
                     sending = state.opening != null,
                     onSend = onAsk,
                 )
-
-                if (reply != null) {
-                    BotLastReplyCard(
-                        preview = reply.text,
-                        timeLabel = BotsListTime.label(reply.at),
-                        onClick = onOpen,
-                    )
-                }
             }
 
-            if (hasWork || chatsSection != null) {
+            if (alerts.isNotEmpty() || hasWork || chatsSection != null) {
                 Column(modifier = Modifier.weight(1f).then(columnModifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (hasWork && workUi.workStore != null) {
+                    alerts.forEach { SoloBotAlertRow(it) }
+                    chatsSection?.invoke()
+                    if (hasWork) {
                         BotsHomeWorkSection(
                             workStore = workUi.workStore,
                             profile = bot.name,
                             botName = botName,
                             onOpenOverview = { workUi.onOpenOverview(bot) },
                             moving = motionAllowed && !workUi.isOverviewOpen,
+                            folds = chatsSection != null && columns == 1,
                         )
                     }
-                    chatsSection?.invoke()
                 }
             }
         }
@@ -2832,6 +3028,24 @@ private fun BotsHomeAskField(
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ConduitRadius.Composer)
     val canSend = text.isNotBlank() && !sending
+    val inView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+
+    // The field alone keeps only its cursor's line above the keyboard: keep the whole box there, clear of the list's fade.
+    LaunchedEffect(focused, density) {
+        if (!focused) return@LaunchedEffect
+        var last = 0
+        snapshotFlow { ime.getBottom(density) to size }.collectLatest { (keyboard, box) ->
+            val closing = keyboard < last
+            last = keyboard
+            if (closing) return@collectLatest // Whoever scrolled on and closed it stays where they are.
+            withFrameNanos { }
+            inView.bringIntoView(Rect(0f, 0f, box.width.toFloat(), box.height + with(density) { 26.dp.toPx() }))
+        }
+    }
     val send = {
         if (canSend) {
             Haptics.tap(view)
@@ -2843,6 +3057,9 @@ private fun BotsHomeAskField(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(inView)
+            .onFocusChanged { focused = it.hasFocus }
+            .onSizeChanged { size = it }
             .background(ConduitColors.ComposerSurface, shape)
             .border(1.dp, ConduitColors.ComposerStroke, shape)
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -2871,7 +3088,7 @@ private fun BotsHomeAskField(
                         Text(
                             text = trf("Ask %s…", botName),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = ConduitColors.TextTertiary,
+                            color = ConduitColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2921,37 +3138,29 @@ private fun BotLastReplyCard(
         },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = tr("Last reply"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ConduitColors.TextSecondary,
-                )
-                if (!timeLabel.isNullOrBlank()) {
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                        color = ConduitColors.TextSecondary,
-                    )
-                }
-            }
+            // Beside the portrait it reads as the bot talking; TalkBack still says what it is.
             Text(
                 text = preview,
                 style = MaterialTheme.typography.bodySmall,
                 color = ConduitColors.TextPrimary,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "${tr("Last reply")}: $preview" },
             )
+            if (!timeLabel.isNullOrBlank()) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                    color = ConduitColors.TextSecondary,
+                )
+            }
         }
     }
 }
@@ -3128,6 +3337,8 @@ private fun BotPortraitCell(
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
     allowDrag: Boolean = true,
+    /** False where a row beside the portrait says what waits: then only the ring shows it here. */
+    showsNeedsYou: Boolean = true,
 ) {
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
@@ -3135,6 +3346,7 @@ private fun BotPortraitCell(
     val opening = state.opening == bot.name
     val status = state.statuses[bot.name]
     val activeStatus = status?.takeIf { it != BotPortraitStatus.Idle }
+    val pillStatus = activeStatus?.takeIf { showsNeedsYou || it !is BotPortraitStatus.NeedsYou }
     val isDropTarget = allowDrag && actions.drag?.targetKey == BotDrop.botKey(bot.name)
     val botColor = remember(bot.shownColor, bot.starterFace, ConduitColors.Accent) {
         botColorOf(bot.shownColor)
@@ -3195,7 +3407,7 @@ private fun BotPortraitCell(
     }
 
     val ringFrameSize = portraitSize + 10.dp
-    val showPillOnFace = !largeFontScale && activeStatus != null
+    val showPillOnFace = !largeFontScale && pillStatus != null
     val attentionColor = ConduitColors.Attention
     val accentColor = ConduitColors.Accent
     val auraColor = ConduitColors.Aura
@@ -3484,7 +3696,7 @@ private fun BotPortraitCell(
                 }
             }
 
-            if (activeStatus is BotPortraitStatus.NeedsYou) {
+            if (pillStatus is BotPortraitStatus.NeedsYou) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -3492,21 +3704,21 @@ private fun BotPortraitCell(
                         .clip(CircleShape)
                         .background(ConduitColors.Background)
                         .clickable(role = Role.Button) {
-                            workUi.onStatusTap(bot, activeStatus)
+                            workUi.onStatusTap(bot, pillStatus)
                         }
                         .padding(2.dp),
                 ) {
-                    NeedsYouCountBadge(count = activeStatus.count)
+                    NeedsYouCountBadge(count = pillStatus.count)
                 }
             }
 
             // Overlapping bottom-rim status pill (tappable separately from portrait avatar)
-            if (!largeFontScale && activeStatus != null) {
+            if (!largeFontScale && pillStatus != null) {
                 BotStatusPill(
-                    status = activeStatus,
+                    status = pillStatus,
                     onFace = true,
                     moving = animatesNow,
-                    onClick = { workUi.onStatusTap(bot, activeStatus) },
+                    onClick = { workUi.onStatusTap(bot, pillStatus) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(y = 8.dp),
@@ -3537,12 +3749,12 @@ private fun BotPortraitCell(
             modifier = Modifier.padding(horizontal = 2.dp),
         )
 
-        if (largeFontScale && activeStatus != null) {
+        if (largeFontScale && pillStatus != null) {
             BotStatusPill(
-                status = activeStatus,
+                status = pillStatus,
                 onFace = false,
                 moving = animatesNow,
-                onClick = { workUi.onStatusTap(bot, activeStatus) },
+                onClick = { workUi.onStatusTap(bot, pillStatus) },
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

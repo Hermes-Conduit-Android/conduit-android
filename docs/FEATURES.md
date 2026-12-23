@@ -1018,17 +1018,29 @@ phone is hot, and out of view; the portraits also stop under an open overview.
 ### Bots Home with one bot
 
 With one bot showing in the grid layout and no categories (other bots may be
-hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
-reply and up to three rows of its open work. What you type in **Ask** is sent in
+hidden), Bots Home is that bot's own page: its portrait, its last reply, an Ask
+field, what needs you, a few chats and its open work. What you type in **Ask** is sent in
 the bot's chat, which opens, and leaves that chat's own draft alone. While a turn
 is running it goes as the next one. If you leave Bots Home before the chat is
 found, nothing is sent and the words stay in the field; if you leave the chat
 while it is still opening, they are sent in the background. A slash command waits in the chat's composer
 instead. If the chat can't be looked up, or there is no connection, nothing is
-sent and the words stay in the field. **Last reply** is the newest thing the bot
+sent and the words stay in the field. The **last reply**, beside the portrait, is the newest thing the bot
 itself said in that chat, read from its history: scheduled reports, tool steps
 and your own messages are passed over. It shows once connected, and not at all
-when there is no reply. Under them, **Chats** lists up to
+when there is no reply. On a phone it also makes way while a row below needs you.
+
+Two rows can show under Ask, and neither is there when it has nothing to say:
+
+- **Needs you:** the newest question or approval the bot is waiting on, with its
+  chat's name. A tap opens that chat, room or workstream. With several waiting,
+  the row counts the rest and opens the list of them, or the one it names when
+  an older plugin only counts the others. The portrait keeps its
+  ring and leaves the count to the row.
+- **Critical:** the bot's newest unread critical report from an Inbox feed that
+  isn't muted. A tap opens the report. Everything else stays behind the Inbox dot.
+
+**Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
 Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
@@ -1037,11 +1049,16 @@ marks come from Hermes, so a chat marked Done can show there until the
 connection is up.
 
 While Chats shows and the page is at least 600dp wide inside its margins, as on
-an unfolded foldable, the bot's work and chats sit beside its portrait instead
-of under it. Large text keeps one column.
+an unfolded foldable, the page has two sides: the portrait, last reply and Ask
+on one, and what needs you, chats and work on the other. Large text keeps one
+column.
 
-The Chats section and the two columns are Android only: iOS shows the bot's
-work there and not its chats.
+**Work** comes after the chats, up to three rows of it. In one column it folds
+into a line with how much is active and the first one's name; a tap opens it.
+With no chats to show, or on a wide screen, it is open.
+
+The two rows, the Chats section, folded work and the two columns are Android
+only: iOS shows the bot's work there and not its chats.
 
 ### Bots before the connection is up
 

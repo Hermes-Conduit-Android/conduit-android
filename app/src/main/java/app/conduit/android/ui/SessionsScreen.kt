@@ -316,6 +316,8 @@ fun SessionsScreen(
 
     var profileSheetOpen by remember { mutableStateOf(false) }
     var needsYouSheetOpen by remember { mutableStateOf(false) }
+    /** The one bot the sheet lists waits for; null lists every bot's, and unread chats. */
+    var needsYouSheetProfile by remember { mutableStateOf<String?>(null) }
     val prefsContext = LocalContext.current.applicationContext
     val collapsedSections = remember { mutableStateOf(ChatListSections.load(prefsContext)) }
     val profileSheetState = rememberModalBottomSheetState()
@@ -420,6 +422,17 @@ fun SessionsScreen(
             onOpenGroupRoom(roomId)
         } else {
             openGroups = true
+        }
+    }
+
+    val openWait: (NeedsYouItem) -> Unit = { item ->
+        when (val action = BotsWorkstreamsLogic.resolveNeedsYouTap(item)) {
+            is NeedsYouTapAction.OpenGroupRoom -> handleOpenGroupRoom(action.roomId)
+            // Both workstream waits and asked-questions have `revealsCard == false`
+            // and open their target chat directly without scrolling to an approval card.
+            is NeedsYouTapAction.OpenChat ->
+                (if (action.isWorkstream) handleOpenWorkstream else handleOpenNeedsYouChat)(action.sessionId, action.profile)
+            null -> Unit
         }
     }
 
@@ -940,6 +953,15 @@ fun SessionsScreen(
                                             selectedTabToken = V2Tab.CHATS.token
                                         },
                                         onRefreshChats = viewModel::reload,
+                                        onOpenWait = openWait,
+                                        onOpenWaiting = { profile ->
+                                            needsYouSheetProfile = profile
+                                            needsYouSheetOpen = true
+                                        },
+                                        feeds = feedsStore,
+                                        onOpenReport = { dashboard, row ->
+                                            onOpenInboxPage(FeedRoutes.report(dashboard, row.profile, row.report.feedId, row.report.id))
+                                        },
                                         onOpenGroups = { openGroups = true },
                                         onNewBot = { setBotEditor(BotEditorTarget.New) },
                                         onEditBot = { setBotEditor(BotEditorTarget.Edit(it.name)) },
@@ -1024,7 +1046,10 @@ fun SessionsScreen(
                                                 if (!searchExpanded) searchQuery = ""
                                             },
                                             onSearchChange = { searchQuery = it },
-                                            onOpenNeedsYou = { needsYouSheetOpen = true },
+                                            onOpenNeedsYou = {
+                                                needsYouSheetProfile = null
+                                                needsYouSheetOpen = true
+                                            },
                                             onOpenInbox = onOpenInbox,
                                             onOpenGroups = { openGroups = true },
                                             onNewChat = onNewChat,
@@ -1236,6 +1261,11 @@ fun SessionsScreen(
 
         // Needs You modal bottom sheet (from Chats header NotificationsActive control)
         if (needsYouSheetOpen) {
+            val only = needsYouSheetProfile
+            val listed = needsYouItems.filter { only == null || it.profile.equals(only, ignoreCase = true) }
+            val uncovered = uncoveredNeedsYouBots.filter { (profile, _) -> only == null || profile.equals(only, ignoreCase = true) }
+            val unread = if (only == null) unreadSessions else emptyList()
+            val waiting = listed.size + uncovered.sumOf { it.second } + unread.size
             ModalBottomSheet(
                 onDismissRequest = { needsYouSheetOpen = false },
                 sheetState = needsYouSheetState,
@@ -1245,26 +1275,26 @@ fun SessionsScreen(
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                     ConduitSheetHeader(
                         title = tr("Needs you"),
-                        subtitle = if (totalNeedsYou > 0) trf("%s waiting", totalNeedsYou) else tr("All caught up"),
+                        subtitle = if (waiting > 0) trf("%s waiting", waiting) else tr("All caught up"),
                         onDismiss = { needsYouSheetOpen = false },
                     )
                     Spacer(Modifier.height(8.dp))
-                    if (needsYouItems.isEmpty() && uncoveredNeedsYouBots.isEmpty() && unreadSessions.isEmpty()) {
+                    if (listed.isEmpty() && uncovered.isEmpty() && unread.isEmpty()) {
                         ConduitEmptyState(
                             icon = Icons.Rounded.NotificationsActive,
                             title = tr("All caught up"),
                             description = tr("Nothing is waiting for your approval or reply right now."),
                         )
                     } else {
-                        if (needsYouItems.isNotEmpty()) {
-                            ConduitSectionHeader(title = tr("Needs you"), count = needsYouItems.size)
+                        if (listed.isNotEmpty()) {
+                            ConduitSectionHeader(title = tr("Needs you"), count = listed.size)
                             ConduitSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = ConduitSpacing.ScreenHorizontal),
                             ) {
                                 Column {
-                                    needsYouItems.forEachIndexed { index, item ->
+                                    listed.forEachIndexed { index, item ->
                                         if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
                                         val who = profileDisplayName(item.profile, botsByName)
                                         val timeLabel = if (item.hasTimestamp) BotsListTime.label(item.since) else null
@@ -1299,21 +1329,7 @@ fun SessionsScreen(
                                             },
                                             onClick = {
                                                 needsYouSheetOpen = false
-                                                when (val action = BotsWorkstreamsLogic.resolveNeedsYouTap(item)) {
-                                                    is NeedsYouTapAction.OpenGroupRoom -> {
-                                                        handleOpenGroupRoom(action.roomId)
-                                                    }
-                                                    is NeedsYouTapAction.OpenChat -> {
-                                                        // Both workstream waits and asked-questions have `revealsCard == false`
-                                                        // and open their target chat directly without scrolling to an approval card.
-                                                        if (action.isWorkstream) {
-                                                            handleOpenWorkstream(action.sessionId, action.profile)
-                                                        } else {
-                                                            handleOpenNeedsYouChat(action.sessionId, action.profile)
-                                                        }
-                                                    }
-                                                    null -> Unit
-                                                }
+                                                openWait(item)
                                             },
                                         )
                                     }
@@ -1321,15 +1337,15 @@ fun SessionsScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                         }
-                        if (uncoveredNeedsYouBots.isNotEmpty()) {
-                            ConduitSectionHeader(title = tr("Bots"), count = uncoveredNeedsYouBots.size)
+                        if (uncovered.isNotEmpty()) {
+                            ConduitSectionHeader(title = tr("Bots"), count = uncovered.size)
                             ConduitSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = ConduitSpacing.ScreenHorizontal),
                             ) {
                                 Column {
-                                    uncoveredNeedsYouBots.forEachIndexed { index, (profile, count) ->
+                                    uncovered.forEachIndexed { index, (profile, count) ->
                                         if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
                                         SettingsBadgeRow(
                                             title = profileDisplayName(profile, botsByName),
@@ -1357,15 +1373,15 @@ fun SessionsScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                         }
-                        if (unreadSessions.isNotEmpty()) {
-                            ConduitSectionHeader(title = tr("Unread chats"), count = unreadSessions.size)
+                        if (unread.isNotEmpty()) {
+                            ConduitSectionHeader(title = tr("Unread chats"), count = unread.size)
                             ConduitSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = ConduitSpacing.ScreenHorizontal),
                             ) {
                                 Column {
-                                    unreadSessions.take(8).forEachIndexed { index, session ->
+                                    unread.take(8).forEachIndexed { index, session ->
                                         if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
                                         SettingsBadgeRow(
                                             title = session.title.ifBlank { tr("Untitled chat") },
