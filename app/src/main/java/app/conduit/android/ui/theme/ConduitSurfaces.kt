@@ -115,6 +115,8 @@ object ConduitReadableWidth {
     val LIST_MAX: Dp = 720.dp
     val CALL_MAX: Dp = 640.dp
     val SOLO_BOT_MAX: Dp = 560.dp
+
+    /** Width inside the page's margins from which a lone bot's page takes two columns. */
     val SOLO_BOT_SPLIT: Dp = 600.dp
     val BANNER_MAX: Dp = 560.dp
 
@@ -586,7 +588,7 @@ fun ConduitSectionHeader(
             )
             Spacer(Modifier.width(4.dp))
         }
-        // A long title is cut short before it pushes out the count or [trailing].
+        // A long title gives way to the count and the trailing slot.
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,

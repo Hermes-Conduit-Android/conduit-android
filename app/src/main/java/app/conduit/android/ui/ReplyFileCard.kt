@@ -61,12 +61,12 @@ internal val LocalReplyFiles = compositionLocalOf<ReplyFiles?> { null }
  * after a rotation or a new process, before the card's row exists again.
  */
 @Composable
-internal fun rememberReplyFiles(key: Any, download: suspend (String, File) -> Boolean): ReplyFiles {
+internal fun rememberReplyFiles(key: Any, mimeType: String = "*/*", download: suspend (String, File) -> Boolean): ReplyFiles {
     val context = LocalContext.current.applicationContext
     val scope = (context as? ConduitApp)?.appScope ?: rememberCoroutineScope()
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     fun failed() = Toast.makeText(context, tr("Couldn't save the file. Try again."), Toast.LENGTH_LONG).show()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { target ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mimeType)) { target ->
         val source = pending?.let(::File)
         pending = null
         if (target != null) {

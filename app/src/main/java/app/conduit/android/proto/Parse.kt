@@ -188,7 +188,7 @@ object Parse {
             // (Android draws a turn's steps inside its reply); a step with no
             // assistant row before it starts the turn's message.
             if (rawRole == "tool" || rawRole.contains("tool_result") || rawRole.contains("tool-result")) {
-                val step = toolStepFromToolRow(obj)
+                val step = ToolSearchBridge.unwrapped(toolStepFromToolRow(obj))
                 val rowID = nonBlank(stringOf(obj["row_id"])) ?: index.toString()
                 // A finished clarify is its answered card here, where the
                 // question was asked, not a step and not a card under the
@@ -1524,7 +1524,7 @@ object Parse {
         payload["args"],
     )
 
-    private fun firstDisplay(vararg els: JsonElement?): String? =
+    internal fun firstDisplay(vararg els: JsonElement?): String? =
         els.firstNotNullOfOrNull { displayString(it)?.takeIf { s -> s.isNotBlank() } }
 
     private fun firstNonBlank(vararg values: String?): String? =

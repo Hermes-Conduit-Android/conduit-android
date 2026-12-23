@@ -27,6 +27,7 @@ import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.LocalChatNote
 import app.conduit.android.data.LocalChatNoteStore
 import app.conduit.android.data.ModelInfo
+import app.conduit.android.data.ModelQuickPick
 import app.conduit.android.data.OutboxStatus
 import app.conduit.android.data.OutboxStorage
 import app.conduit.android.data.ProviderInfo
@@ -558,7 +559,7 @@ class ChatViewModel(
     @Volatile private var liveRosterLoaded: Boolean = false
     @Volatile private var liveModelCatalogLoaded: Boolean = false
 
-    private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean)
+    private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean, val dashboardId: String?)
     private data class PendingSessionReasoning(val effort: String, val prevEffort: String, val prevKnown: Boolean)
     @Volatile private var sessionModelKnown: Boolean = false
     @Volatile private var sessionReasoningKnown: Boolean = false
@@ -1149,6 +1150,10 @@ class ChatViewModel(
                 state.copy(reasoning = it.prevEffort)
             } ?: state
         if (model != null) {
+            // Read before the request: a session event can change the state while it runs.
+            val from = pendingModel?.let { ModelQuickPick(it.prevProvider, it.prevModel) }
+                ?: _modelState.value.let { ModelQuickPick(it.provider, it.model) }
+            val dashboardId = if (pendingModel != null) pendingModel.dashboardId else dashboardIdProvider()
             val outcome = try {
                 connection.setSessionModel(sessionId, provider.orEmpty(), model, confirmed)
             } catch (t: Throwable) {
@@ -1188,8 +1193,12 @@ class ChatViewModel(
             }
             pendingSessionModel = null
             sessionModelKnown = true
-            deferred = outcome.deferred
             val resolvedModel = outcome.model.trim().ifEmpty { model }
+            // Before the state update, which makes an open picker read the saved picks again.
+            onNotificationEvent(
+                ChatNotificationEvent.ModelSwitched(dashboardId, to = ModelQuickPick(provider.orEmpty(), resolvedModel), from = from),
+            )
+            deferred = outcome.deferred
             val note = if (deferred) trf("Switches to %s when this reply finishes.", resolvedModel) else null
             _modelState.update { state ->
                 val resolvedProvider = resolveProvider(state.providers, provider, resolvedModel, state.provider)
@@ -1358,6 +1367,7 @@ class ChatViewModel(
                     pendingSessionModel?.prevProvider ?: current.provider,
                     pendingSessionModel?.prevModel ?: current.model,
                     pendingSessionModel?.prevKnown ?: sessionModelKnown,
+                    dashboardIdProvider(),
                 )
                 sessionModelKnown = true
             }
@@ -1862,11 +1872,13 @@ class ChatViewModel(
                     )
                 }
                 if (restoreOnFailure) {
-                    _composer.value = draft
-                    _replyReference.value = reference
-                    _attachments.value = attachments
+                    // An upload can take minutes: keep what was typed and attached meanwhile.
+                    val restored = listOf(draft, _composer.value).filter { it.isNotBlank() }.joinToString("\n")
+                    _composer.value = restored
+                    _replyReference.value = _replyReference.value ?: reference
+                    _attachments.value = attachments + _attachments.value
                     pendingScreenshot?.let { screenQuestions?.restorePending(it, trackedSessionIds()) }
-                    refreshSuggestions(draft)
+                    refreshSuggestions(restored)
                 } else if (deleteOnFailure) {
                     attachments.forEach { AttachmentStaging.delete(it) }
                 }
@@ -1889,33 +1901,24 @@ class ChatViewModel(
     /**
      * Uploads every attachment for one send, in order. A picture Hermes
      * refuses as an image (an extension it doesn't list, or past its image
-     * cap) still goes, as a file. Throws on the first file that fails, after
-     * taking back the pictures already staged.
+     * cap) still goes, as a file, and so does one that can't be made to fit
+     * a socket frame (a long GIF). Throws on the first file that fails,
+     * after taking back the pictures already staged.
      */
     private suspend fun stageUploads(target: String, attachments: List<Attachment>): StagedUploads {
         val references = mutableListOf<String>()
         val images = mutableListOf<String>()
         val limitMegabytes = app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()
-        fun failed(attachment: Attachment): Throwable {
-            val length = AttachmentStaging.fileOf(attachment)?.length() ?: 0L
-            return if (!AttachmentSizeLimit.allows(length, limitMegabytes)) {
-                AttachmentTooLarge(AttachmentSizeLimit.inlineTooLargeMessage(listOf(attachment.name), limitMegabytes))
-            } else {
-                IllegalStateException(AttachmentSizeLimit.unreadableMessage(attachment.name))
-            }
-        }
         try {
             for (attachment in attachments) {
-                // A file that grew past the limit since it was staged is
-                // refused with the inline ceiling's words, before anything is read.
-                val size = attachment.byteCount
-                    ?: AttachmentStaging.fileOf(attachment)?.length() ?: 0L
+                // The file may have grown past the limit since it was staged.
+                val file = AttachmentStaging.fileOf(attachment)
+                val size = maxOf(attachment.byteCount ?: 0L, file?.length() ?: 0L)
                 if (!AttachmentSizeLimit.allows(size, limitMegabytes)) {
-                    throw AttachmentTooLarge(AttachmentSizeLimit.inlineTooLargeMessage(listOf(attachment.name), limitMegabytes))
+                    throw AttachmentTooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(attachment.name), limitMegabytes))
                 }
-                if (attachment.kind == AttachmentKind.Image) {
-                    val prepared = AttachmentStaging.preparePicture(attachment, limitMegabytes)
-                        ?: throw failed(attachment)
+                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment) else null
+                if (prepared != null) {
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
                         val path = connection.attachImage(target, base64, prepared.name)?.trim()?.takeIf { it.isNotEmpty() }
@@ -1926,9 +1929,11 @@ class ChatViewModel(
                         val dataUrl = "data:" + prepared.mimeType + ";base64," + base64
                         connection.attachFile(target, dataUrl, prepared.name)?.let { references += it }
                     }
+                } else if (file != null && !AttachmentSizeLimit.allows(file.length(), AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES)) {
+                    uploadLargeFile(target, file, attachment.name)?.let { references += it }
                 } else {
                     val bytes = AttachmentStaging.readBytes(attachment, limitMegabytes)
-                        ?: throw failed(attachment)
+                        ?: throw IllegalStateException(AttachmentSizeLimit.unreadableMessage(attachment.name))
                     val dataUrl = "data:" + AttachmentTypePolicy.mimeType(attachment.mimeType) +
                         ";base64," + Base64.getEncoder().encodeToString(bytes)
                     connection.attachFile(target, dataUrl, attachment.name)?.let { references += it }
@@ -1939,6 +1944,18 @@ class ChatViewModel(
             throw t
         }
         return StagedUploads(references, images)
+    }
+
+    private suspend fun uploadLargeFile(target: String, file: java.io.File, name: String): String? = try {
+        connection.uploadFile(target, file, name)
+    } catch (e: DashboardHttpException) {
+        throw when (e.status) {
+            // Often a proxy in front of Hermes: nginx stops at 1 MB unless told otherwise.
+            413 -> AttachmentTooLarge(trf("%s is larger than your server takes in one upload. If Hermes is behind a proxy, raise the proxy's upload limit.", name))
+            // The folder or the file's name is off limits, not the sign-in: Hermes says which.
+            403 -> IllegalStateException(e.detail)
+            else -> e
+        }
     }
 
     private fun pendingDetachKeys(target: String): Set<DetachKey> {
@@ -4046,7 +4063,7 @@ class ChatViewModel(
     }
 }
 
-/** Notification-dismissal events emitted by [ChatViewModel] without taking an Android Context. */
+/** Notification-dismissal and model-switch events emitted by [ChatViewModel] without taking an Android Context. */
 sealed interface ChatNotificationEvent {
     data class ApprovalSettled(
         val profile: String,
@@ -4062,6 +4079,9 @@ sealed interface ChatNotificationEvent {
     ) : ChatNotificationEvent
 
     data class ChatRemoved(val profile: String, val sessionIds: Set<String>) : ChatNotificationEvent
+
+    /** Hermes accepted a model switch asked for on [dashboardId]. */
+    data class ModelSwitched(val dashboardId: String?, val to: ModelQuickPick, val from: ModelQuickPick) : ChatNotificationEvent
 
     data class TurnSubmitting(val sessionIds: Set<String>) : ChatNotificationEvent
 

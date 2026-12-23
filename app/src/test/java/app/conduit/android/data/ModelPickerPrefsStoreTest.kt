@@ -133,6 +133,18 @@ class ModelPickerPrefsStoreTest {
     }
 
     @Test
+    fun `collapsed providers are kept per dashboard and forgotten with it`() {
+        ModelPickerPrefs.saveCollapsedProviders(context, "dash-1", setOf("openai"))
+        ModelPickerPrefs.saveCollapsedProviders(context, null, setOf("anthropic"))
+        assertEquals(setOf("openai"), ModelPickerPrefs.loadCollapsedProviders(context, " dash-1 "))
+        assertEquals(emptySet<String>(), ModelPickerPrefs.loadCollapsedProviders(context, "dash-2"))
+
+        ModelPickerPrefs.forgetDashboard(context, "dash-1")
+        assertEquals(emptySet<String>(), ModelPickerPrefs.loadCollapsedProviders(context, "dash-1"))
+        assertEquals(setOf("anthropic"), ModelPickerPrefs.loadCollapsedProviders(context, null))
+    }
+
+    @Test
     fun `corrupt stored JSON falls back to defaults`() {
         prefs().edit()
             .putString(ModelPickerPrefs.visibilityKey("bad"), "{not json")

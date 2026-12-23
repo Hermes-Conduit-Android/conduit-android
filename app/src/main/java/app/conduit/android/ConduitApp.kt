@@ -31,6 +31,7 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
@@ -598,6 +599,7 @@ class ConduitApp : Application() {
         dashboardRegistry.onDashboardRemoved = { id ->
             shortcutInbox.forgetDashboard(id)
             phoneSyncController.forgetDashboard(id)
+            ModelPickerPrefs.forgetDashboard(this, id)
             chatCategories.forgetDashboard(id)
         }
         chatCategories = ChatCategoriesStore(

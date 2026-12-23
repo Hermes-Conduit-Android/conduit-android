@@ -50,33 +50,29 @@ data class Attachment(
 
 /**
  * The largest file Conduit stages for upload. Device-only preference, like
- * Hermes Desktop's: 8 or 16 MB, matching the largest file the phone can send.
+ * Hermes Desktop's: 16 MB by default, up to what Hermes takes from a phone.
  */
 object AttachmentSizeLimit {
     const val DEFAULT_MEGABYTES = 16
 
-    /** `Connection.attachFile`/`attachImage` inline the bytes as base64 in one JSON-RPC frame. */
-    const val INLINE_MAXIMUM_MEGABYTES = 16
-
     /**
-     * Hermes Desktop's ceiling. Android's transport cannot reach it: every
-     * attachment goes inline in one JSON-RPC frame, capped at
-     * [INLINE_MAXIMUM_MEGABYTES].
+     * The largest file sent as base64 in one JSON-RPC frame (`Connection.attachFile`). OkHttp
+     * closes the socket on a message over 16 MB, which base64 fills with 12 MB of file.
      */
-    const val HOST_MAXIMUM_MEGABYTES = 256
-    val CHOICES = listOf(8, 16)
+    const val INLINE_MAXIMUM_MEGABYTES = 11
+
+    /** What the upload route for larger files takes (`Connection.uploadFile`); iOS sends 256 MB in one frame. */
+    const val HOST_MAXIMUM_MEGABYTES = 100
+    val CHOICES = listOf(8, 16, 32, 64, 100)
 
     fun clampedMegabytes(value: Int): Int =
-        if (value <= 0) DEFAULT_MEGABYTES else minOf(value, INLINE_MAXIMUM_MEGABYTES)
+        if (value <= 0) DEFAULT_MEGABYTES else minOf(value, HOST_MAXIMUM_MEGABYTES)
 
     fun byteLimit(megabytes: Int = DEFAULT_MEGABYTES): Long =
         clampedMegabytes(megabytes).toLong() * 1024L * 1024L
 
     fun allows(byteCount: Long, megabytes: Int = DEFAULT_MEGABYTES): Boolean =
         byteCount <= byteLimit(megabytes)
-
-    /** Kept for its callers; no selectable limit is above the default. */
-    fun isRisky(megabytes: Int): Boolean = clampedMegabytes(megabytes) > DEFAULT_MEGABYTES
 
     /** Binary, like the limit, so a file at exactly 16 MB reads "16 MB". */
     fun formattedSize(byteCount: Long): String {
@@ -100,32 +96,21 @@ object AttachmentSizeLimit {
     }
 
     /**
-     * iOS' words for a refused file (`tooLargeMessage`, ComposerAttachments.swift:51-60).
-     * The English strings are copied verbatim, including the Settings › Chat
-     * pointer, whose screen Conduit's Settings already lists.
+     * iOS' words for a refused file (`tooLargeMessage`, ComposerAttachments.swift:51-60),
+     * copied verbatim. At the highest limit there is nothing left to raise, so
+     * the Settings › Chat pointer goes.
      */
     fun tooLargeMessage(names: List<String>, megabytes: Int = DEFAULT_MEGABYTES): String {
-        val limit = clampedMegabytes(megabytes).toString()
+        val limit = clampedMegabytes(megabytes)
+        val canRaise = limit < HOST_MAXIMUM_MEGABYTES
         if (names.size == 1) {
             val name = names.first()
-            return trf("%s is larger than the %s MB attachment limit. You can raise the limit in Settings › Chat.", name, limit)
+            return if (canRaise) trf("%s is larger than the %s MB attachment limit. You can raise the limit in Settings › Chat.", name, limit)
+            else trf("%s is larger than the %s MB Hermes takes.", name, limit)
         }
         val list = names.joinToString(", ")
-        return trf("These files are larger than the %s MB attachment limit: %s. You can raise the limit in Settings › Chat.", limit, list)
-    }
-
-    /**
-     * Words for a file past what one Conduit message can carry: the ceiling
-     * is the transport's, so there is no setting to raise.
-     */
-    fun inlineTooLargeMessage(names: List<String>, megabytes: Int = DEFAULT_MEGABYTES): String {
-        val limit = clampedMegabytes(megabytes).toString()
-        if (names.size == 1) {
-            val name = names.first()
-            return trf("%s is larger than the %s MB Conduit can send. Conduit sends attachments inside one message, so larger files can't be attached yet.", name, limit)
-        }
-        val list = names.joinToString(", ")
-        return trf("These files are larger than the %s MB Conduit can send: %s. Conduit sends attachments inside one message, so larger files can't be attached yet.", limit, list)
+        return if (canRaise) trf("These files are larger than the %s MB attachment limit: %s. You can raise the limit in Settings › Chat.", limit, list)
+        else trf("These files are larger than the %s MB Hermes takes: %s.", limit, list)
     }
 
     /** iOS `AttachmentError.unreadableFile` (`AttachmentHelper.swift:76-83`). */
@@ -1244,9 +1229,10 @@ object AttachmentStaging {
      */
     data class UploadFile(val bytes: ByteArray, val name: String, val mimeType: String)
 
+    /** Null when the picture can't be read, or is still too large for one frame. */
     fun preparePicture(
         attachment: Attachment,
-        limitMegabytes: Int = AttachmentSizeLimit.DEFAULT_MEGABYTES,
+        limitMegabytes: Int = AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES,
     ): UploadFile? {
         val file = fileOf(attachment) ?: return null
         if (!file.exists()) return null
@@ -1266,7 +1252,7 @@ object AttachmentStaging {
         val temp = File(file.parentFile ?: return null, "upload-" + UUID.randomUUID())
         val mime = writeResized(file, temp, PictureUpload.MAX_PIXEL_SIZE, force = true) ?: return null
         val bytes = try {
-            if (temp.length() > DataURLLimits.MAX_DECODED_BYTES) null else temp.readBytes()
+            if (AttachmentSizeLimit.allows(temp.length(), limitMegabytes)) temp.readBytes() else null
         } catch (_: Throwable) {
             null
         } finally {

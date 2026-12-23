@@ -23,6 +23,7 @@
     <string name="l_013ec284eed0" formatted="false">"Triyaj"</string>
     <string name="l_014bcd654c60" formatted="false">"Bağlantılar"</string>
     <string name="l_016ab70f9c51" formatted="false">"Bugün daha sonra"</string>
+    <string name="l_01939ea90a33" formatted="false">"Bu cihazın tarih ve saatinin doğru olduğundan emin olun."</string>
     <string name="l_01baec3d2e41" formatted="false">"Ne zaman arayacağına Hermes karar verir"</string>
     <string name="l_01e1787a9e5b" formatted="false">"Uygulama dili"</string>
     <string name="l_022f0119181a" formatted="false">"Her zaman göster"</string>
@@ -122,6 +123,7 @@
     <string name="l_0bb18642b70b" formatted="false">"Kullanım"</string>
     <string name="l_0bb209424bf5" formatted="false">"Hermes'in bir takvim değişikliği var"</string>
     <string name="l_0bb5b961acbf" formatted="false">"Uykuda ve yatakta geçen süre, uyku evreleri"</string>
+    <string name="l_0bcbc0b31fad" formatted="false">"Sertifika denetleniyor…"</string>
     <string name="l_0bfa0c022d11" formatted="false">"%s ile çalışıyor"</string>
     <string name="l_0c14b1dc90c8" formatted="false">"Hermes MCP bağlayıcılarını yeniden yüklemeden önce sor."</string>
     <string name="l_0c22eab2908b" formatted="false">"%s dk"</string>
@@ -134,6 +136,7 @@
     <string name="l_0d54b8391cd9" formatted="false">"Sıkıştırma zaman aşımı"</string>
     <string name="l_0d5970601d13" formatted="false">"Yükle: %s"</string>
     <string name="l_0d9d0df1102b" formatted="false">"Seni bekliyor"</string>
+    <string name="l_0db80c25cc40" formatted="false">"Conduit sunucuya ulaştı ancak TLS sertifikası bu adres için verilmemiş. Sertifikada listelenen bir ad veya IP adresiyle bağlanın ya da bu adresi sertifikaya ekleyin."</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Bu işlem %s projesini Hermes'ten kaldırır. Klasörleri, dosyaları ve konuşmaları korunur."</string>
     <string name="l_0ddc476fd94b" formatted="false">"Hermes'in arama ayarları okunamadı."</string>
     <string name="l_0df174301e42" formatted="false">"Uzun süreli bağlam ve devredilen ajan varsayılanları."</string>
@@ -378,6 +381,7 @@
     <string name="l_28504de0ea9d" formatted="false">"Kaydet ve giriş yap"</string>
     <string name="l_2851198f8525" formatted="false">"Paylaşılacaklar"</string>
     <string name="l_28554bae942f" formatted="false">"Hermes'in sizin için bir değişikliği var"</string>
+    <string name="l_285daa71af09" formatted="false">"Sunucu sertifikasının son kullanma ve geçerlilik tarihlerini denetleyin."</string>
     <string name="l_28788cf97eea" formatted="false">"Bağlam sıkıştırma"</string>
     <string name="l_28ce513a7cb1" formatted="false">"Yanıtlanan: %s"</string>
     <string name="l_28d3133762bc" formatted="false">"Yap'a %s dokundunuz ama göndermediniz."</string>
@@ -410,6 +414,7 @@
     <string name="l_2b7d938e6787" formatted="false">"Şimdi eşzamanla"</string>
     <string name="l_2b83a6d4a0b2" formatted="false">"Ön betikli ajan"</string>
     <string name="l_2b884e0d61b4" formatted="false">"Hermes ile aynı ağdayım"</string>
+    <string name="l_2b9006411831" formatted="false">"Sertifikanın parmak izini Hermes’e sor"</string>
     <string name="l_2bac3dd7a263" formatted="false">"Predictive hızlı modeli kullandığında Conduit'teki önerilen yanıtlar ve taslak tahminleri."</string>
     <string name="l_2bcd86ebcdb0" formatted="false">"Soru zaman aşımı"</string>
     <string name="l_2bce55299a07" formatted="false">"Bekliyor: Veriler yalnızca paylaşımın açıldığı panele gider. Eşzamanlamak için o panele geri geçin."</string>
@@ -511,6 +516,7 @@
     <string name="l_350a5e89c21a" formatted="false">"“%s” kaynaklı şeyler"</string>
     <string name="l_353a23d95e3c" formatted="false">"Yapılacak"</string>
     <string name="l_355bcc577d71" formatted="false">"Tamamlandı"</string>
+    <string name="l_3562128d32a8" formatted="false">"Bağlantı Sorunlarını Gider"</string>
     <string name="l_357ed658537b" formatted="false">"%s silinemedi: %s"</string>
     <string name="l_3585cd0a0266" formatted="false">"Buradan başlattığınızda başlar, bir süre kimse kullanmazsa durur."</string>
     <string name="l_3587fb25480c" formatted="false">"Akışı Sil…"</string>
@@ -544,6 +550,7 @@
     <string name="l_38cbef4f71fa" formatted="false">"Bildirimler geldikleri sohbeti, projeyi, zamanlanmış görevi veya iş akışını ve botu gösterir, Hermes’in söylediklerini göstermez."</string>
     <string name="l_38ff9cf646f7" formatted="false">"Klasör kullanılamıyor"</string>
     <string name="l_393c1060d556" formatted="false">"Yeni Kategori…"</string>
+    <string name="l_395ad9d64828" formatted="false">"Bu sunucunun sertifikasını denetle"</string>
     <string name="l_39e96cda5985" formatted="false">"Bu konuşma silinemedi: %s"</string>
     <string name="l_39f5a26d92a1" formatted="false">"Başlangıç"</string>
     <string name="l_39fc72124884" formatted="false">"Geri al"</string>
@@ -571,6 +578,7 @@
     <string name="l_3c74d95551a5" formatted="false">"Herhangi bir kayıtlı yer"</string>
     <string name="l_3c8cdf37f716" formatted="false">"Bu dosyalar bir odanın kabul ettiği %s MB sınırından büyük: %s."</string>
     <string name="l_3cac34e67446" formatted="false">"Uyku"</string>
+    <string name="l_3cb964d1e2e1" formatted="false">"Buraya dönüp yeniden bağlanın."</string>
     <string name="l_3cff56f1861f" formatted="false">"Devam etmeye hazır olduğunuzda Dinle'ye dokunun."</string>
     <string name="l_3d3899fdf0a9" formatted="false">"Başladı, ajanların olmadan içindesin"</string>
     <string name="l_3d39c4695151" formatted="false">"Hepsini gördünüz."</string>
@@ -588,6 +596,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit, Hermes sunucunuzdaki gelen kutusuna ulaşamadı. Birazdan tekrar deneyin."</string>
     <string name="l_3e0113493e87" formatted="false">"Döngü Takibi"</string>
     <string name="l_3e22e58258a5" formatted="false">"Bulut tarayıcı kurulu olsa bile özel ağ adreslerini yerel bir tarayıcıda aç."</string>
+    <string name="l_3e3591121035" formatted="false">"Bundan büyük fotoğraflar, videolar ve dosyalar eklenmez."</string>
     <string name="l_3e44c920427e" formatted="false">"Geçiş Yap"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"Erişilebildiği yer"</string>
     <string name="l_3e76229588ac" formatted="false">"Kontrol başka birinde"</string>
@@ -605,6 +614,7 @@
     <string name="l_4029703e9194" formatted="false">"Duraklatıldı: %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Koru"</string>
+    <string name="l_4046f3bc0ca5" formatted="false">"Conduit panelle güvenli bir bağlantı kuramadı. Sunucunun TLS sertifikası yanlış yapılandırılmış olabilir."</string>
     <string name="l_408620e7bf04" formatted="false">"Hermes devam edebilmek için yanıtınıza ihtiyaç duyuyor."</string>
     <string name="l_40ab5f0b0879" formatted="false">"Hiçbir şey çalmadı: aktarıcı bu profilin cihazlarını artık tanımıyor. Bu profili Ayarlar &gt; Bildirimler’de yeniden eşleştirin."</string>
     <string name="l_40bef7570dd2" formatted="false">"Boş bırak"</string>
@@ -923,6 +933,7 @@
     <string name="l_61e05da2a472" formatted="false">"Yeniden aç"</string>
     <string name="l_61e97a395dc0" formatted="false">"Hermes sunucunuz bunu henüz desteklemiyor. Hermes'i güncelleyin, ardından yeniden deneyin."</string>
     <string name="l_62009bc1fa92" formatted="false">"Tüm geçmiş"</string>
+    <string name="l_62214f9147b0" formatted="false">"Panel sertifikasının süresi dolmuş veya henüz geçerli değil. Sertifika tarihlerini ve bu cihazın tarih ve saatini denetleyin."</string>
     <string name="l_62256a20aecf" formatted="false">"Aynı anda çalışabilecek en fazla alt ajan sayısı."</string>
     <string name="l_624eff69f51a" formatted="false">"Sunucuya Kur"</string>
     <string name="l_628eea4682a0" formatted="false">"Lütfen Hermes panelinin yerel ağımdaki diğer cihazlardan erişilebilir olduğundan emin ol, ardından Hermes Conduit ile kullanmam gereken makinenin yerel IP adresini ve panel bağlantı noktasını söyle. Panel kimlik doğrulamasını etkin tut."</string>
@@ -1177,6 +1188,7 @@
     <string name="l_802c4ae3355f" formatted="false">"Çok geç dediniz"</string>
     <string name="l_8031a0d2159c" formatted="false">"%s ile aynı"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ Sıkıştırma başarısız oldu: %s"</string>
+    <string name="l_807baa9fd814" formatted="false">"Yalnızca bu parmak izi, sunucunuzun bu sertifika için bildirdiğiyle eşleşiyorsa yükleyin. Sizinle sunucu arasındaki biri farklı bir sertifika sunabilir."</string>
     <string name="l_8088b06464a8" formatted="false">"Sabah özetin"</string>
     <string name="l_808d7dca8a74" formatted="false">"Varsayılan"</string>
     <string name="l_80a24f00798a" formatted="false">"%s sınırının dışında"</string>
@@ -1235,6 +1247,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s seni bekliyor"</string>
     <string name="l_8557083c097b" formatted="false">"Sıkıştırma arka planda sürüyor; bittiğinde transkript yenilenecek."</string>
     <string name="l_85574785d4e8" formatted="false">"Ekranı %s kullanıyor"</string>
+    <string name="l_857ea555c1a3" formatted="false">"%s öğesini sabitle"</string>
     <string name="l_85a7de6e2705" formatted="false">"Yıldızla"</string>
     <string name="l_85e1094606d6" formatted="false">"Yeni Pano…"</string>
     <string name="l_85f7196e2af1" formatted="false">"Aynı Anda"</string>
@@ -1714,6 +1727,7 @@
     <string name="l_b5e77c5c02a9" formatted="false">"Kaldırıldı"</string>
     <string name="l_b5f406d04c26" formatted="false">"Hermes bir zamanlayıcı başlatmak istiyor"</string>
     <string name="l_b5f9bc0133b7" formatted="false">"Geri alınamayan bir adımdan önce iş akışları yalnızca %s değil, sizin onayınızı bekler."</string>
+    <string name="l_b64bc7cd15ef" formatted="false">"Panelinize bağlanırken HTTPS ve sertifika sorunlarını denetler."</string>
     <string name="l_b65463cb6a42" formatted="false">"Bağla"</string>
     <string name="l_b68734c25910" formatted="false">"Eklendi"</string>
     <string name="l_b68bdae4b92d" formatted="false">"Panele giriş yapmanın bir yolu."</string>
@@ -1752,6 +1766,7 @@
     <string name="l_b90e486d6ac2" formatted="false">"Bu sohbetin ajanlarını ve arka plan işlemlerini göster"</string>
     <string name="l_b94d7e06d98e" formatted="false">"Bu konuşma sürdürülemedi: %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"Panel hazır"</string>
+    <string name="l_b98c7cafb8f6" formatted="false">"SHA-256 parmak izi"</string>
     <string name="l_b9aad2c3cb9a" formatted="false">"Denetlemek için Hermes'e bağlanın."</string>
     <string name="l_b9b741b4956c" formatted="false">"Kaldırma tamamlanmadı."</string>
     <string name="l_b9cc36a3c9f6" formatted="false">"Çalışma dizini, onaylar ve gizlilik"</string>
@@ -1812,6 +1827,7 @@
     <string name="l_c131e8726b86" formatted="false">"Hermes ile aynı ağ"</string>
     <string name="l_c15256a71f65" formatted="false">"Kanban görevi %s"</string>
     <string name="l_c15c7825d205" formatted="false">"Bu onay artık etkin değil — Hermes süreyi doldurdu ve devam etti."</string>
+    <string name="l_c16fcf9f4e64" formatted="false">"Bu sunucunun sertifikasını yükle"</string>
     <string name="l_c1aa8ab97425" formatted="false">"Geziler ve seyahat"</string>
     <string name="l_c1c37b9a0df1" formatted="false">"Yapılandırılmış seçenek yok."</string>
     <string name="l_c1d585ed0b11" formatted="false">"Bilmiyorum"</string>
@@ -2070,6 +2086,7 @@
     <string name="l_db7f158f6928" formatted="false">"Diğer konular"</string>
     <string name="l_db8fcbaaeb40" formatted="false">"Her çalıştırma ayrıca kendi sohbeti olarak kaydedilir."</string>
     <string name="l_db9d60bf3fdc" formatted="false">"%s sohbetini aç"</string>
+    <string name="l_dbbacb674398" formatted="false">"HTTPS ve sertifikalar"</string>
     <string name="l_dbd02580d357" formatted="false">"“%s” hakkında haber yok"</string>
     <string name="l_dbd727e75a44" formatted="false">"Bu türü kapattınız"</string>
     <string name="l_dc3431be059f" formatted="false">"Yolu Kopyala"</string>
@@ -2194,6 +2211,7 @@
     <string name="l_ea3d46e45f32" formatted="false">"Dinlemeye hazır"</string>
     <string name="l_ea757c97489c" formatted="false">"Cihaz ayarları"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes yüklemeyi başlatmadı."</string>
+    <string name="l_eac92ee93f10" formatted="false">"Sertifika, girdiğiniz adresi tam olarak, Subject Alternative Name içinde ana bilgisayar adı veya IP adresi olarak içermelidir."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultra hızlı"</string>
     <string name="l_eafb556167bc" formatted="false">"Sesli okunuyor"</string>
     <string name="l_eb0c254ec917" formatted="false">"Bu sunucuda sudo yok. Kurulum komutunu sunucuda kendiniz çalıştırın."</string>
@@ -2314,6 +2332,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Oturum"</string>
     <string name="l_f83cc9942f62" formatted="false">"Mikrofonun sesini kapat"</string>
     <string name="l_f8492cc1deac" formatted="false">"Giriş Yap"</string>
+    <string name="l_f84f50acb32b" formatted="false">"%s sabitlemesini kaldır"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Şimdi sıkıştır"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse bana hatırlattı: %s\n\nBu bir Kanban görevi üzerinde çalışılırken çıktı. Görevi panoda bul, takıldıysa yeniden yürüt."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes bir kestirme çalıştırmak istiyor"</string>
