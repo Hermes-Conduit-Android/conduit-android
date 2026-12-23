@@ -598,6 +598,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit n'a pas pu joindre la boîte de réception sur votre hôte Hermes. Réessayez dans un instant."</string>
     <string name="l_3e0113493e87" formatted="false">"Suivi du cycle"</string>
     <string name="l_3e22e58258a5" formatted="false">"Ouvrir les adresses de réseau privé dans un navigateur local même si un navigateur cloud est configuré."</string>
+    <string name="l_3e3591121035" formatted="false">"Les photos, vidéos et fichiers plus volumineux ne sont pas joints."</string>
     <string name="l_3e44c920427e" formatted="false">"Changer"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"Accessible depuis"</string>
     <string name="l_3e76229588ac" formatted="false">"Quelqu’un d’autre a le contrôle"</string>

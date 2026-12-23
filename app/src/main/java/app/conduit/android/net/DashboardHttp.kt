@@ -24,8 +24,11 @@ import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -172,7 +175,7 @@ class DashboardHttp(
      * for PUT, POST and DELETE when one is given (GET never sends one). A 401
      * on a password sign-in is retried once with fresh cookies (the dashboard
      * session expired). [maxResponseBytes] bounds what is read, as iOS'
-     * `requestJSON(maxResponseBytes:)` does. [readTimeoutMs] bounds each wait for data.
+     * `requestJSON(maxResponseBytes:)` does. [readTimeoutMs] bounds each wait to read or send data.
      *
      * @throws DashboardHttpException on a non-2xx answer.
      * @throws DashboardResponseTooLargeException when the answer exceeds [maxResponseBytes].
@@ -187,15 +190,30 @@ class DashboardHttp(
         callTimeoutMs: Long? = null,
         readTimeoutMs: Long? = null,
     ): JsonObject = send(
-        method, path, query, body, maxResponseBytes, retryOn401 = true, retryOn429 = true,
-        callTimeoutMs = callTimeoutMs, readTimeoutMs = readTimeoutMs,
+        method, path, query, body?.toString()?.toRequestBody(JSON_MEDIA_TYPE), maxResponseBytes,
+        retryOn401 = true, retryOn429 = true, callTimeoutMs = callTimeoutMs, readTimeoutMs = readTimeoutMs,
     )
+
+    /**
+     * Posts [file] to a multipart upload route (`/api/files/upload-stream`), to be stored as
+     * [hostPath]. It is read from disk as it goes out, so its size never reaches memory.
+     */
+    suspend fun uploadFile(path: String, hostPath: String, file: java.io.File): JsonObject {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("path", hostPath)
+            .addFormDataPart("file", "upload", file.asRequestBody(BINARY_MEDIA_TYPE))
+            .build()
+        return send(
+            "POST", path, emptyList(), form, MAX_RESPONSE_BYTES,
+            retryOn401 = true, retryOn429 = false, readTimeoutMs = UPLOAD_STALL_TIMEOUT_MS,
+        )
+    }
 
     private suspend fun send(
         method: String,
         path: String,
         query: List<Pair<String, String>>,
-        body: JsonObject?,
+        body: RequestBody?,
         maxResponseBytes: Int,
         retryOn401: Boolean,
         retryOn429: Boolean,
@@ -228,19 +246,16 @@ class DashboardHttp(
         when (normalizedMethod) {
             "GET" -> builder.get()
             "DELETE" -> if (body != null) {
-                builder.delete(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                builder.delete(body)
             } else {
                 builder.delete()
             }
-            else -> builder.method(
-                normalizedMethod,
-                (body?.toString() ?: "").toRequestBody(JSON_MEDIA_TYPE),
-            )
+            else -> builder.method(normalizedMethod, body ?: "".toRequestBody(JSON_MEDIA_TYPE))
         }
         val requestClient = callTimeoutMs?.let {
             client.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).readTimeout(it, TimeUnit.MILLISECONDS).build()
         } ?: readTimeoutMs?.let {
-            client.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).build()
+            client.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).writeTimeout(it, TimeUnit.MILLISECONDS).build()
         } ?: client
         val call = requestClient.newCall(builder.build())
         val (response, text) = withCancellableCall(call) {
@@ -618,6 +633,11 @@ class DashboardHttp(
         const val SOCKET_PING_SECONDS = 25L
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val BINARY_MEDIA_TYPE = "application/octet-stream".toMediaType()
+
+        /** How long an upload may stand still, or its answer take: a proxy may pass the file on only once it has all of it. */
+        private const val UPLOAD_STALL_TIMEOUT_MS = 120_000L
+
         private const val MAX_DETAIL = 300
 
         /** The largest JSON answer a route is read up to: iOS `DataURLLimits.maxJSONResponseBytes` (24 MB). */

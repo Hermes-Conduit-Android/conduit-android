@@ -578,6 +578,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit가 Hermes 호스트의 받은 편지함에 연결할 수 없습니다. 잠시 후 다시 시도하세요."</string>
     <string name="l_3e0113493e87" formatted="false">"주기 추적"</string>
     <string name="l_3e22e58258a5" formatted="false">"클라우드 브라우저가 설정되어 있어도 사설 네트워크 주소는 로컬 브라우저로 엽니다."</string>
+    <string name="l_3e3591121035" formatted="false">"이보다 큰 사진, 비디오, 파일은 첨부되지 않아요."</string>
     <string name="l_3e44c920427e" formatted="false">"전환"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"접근 가능 범위"</string>
     <string name="l_3e76229588ac" formatted="false">"다른 사람이 제어 중"</string>

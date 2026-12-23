@@ -608,6 +608,7 @@
     <string name="l_3de95d8028a4" formatted="false">"Conduit не удалось связаться со входящими на хосте Hermes. Повторите попытку чуть позже."</string>
     <string name="l_3e0113493e87" formatted="false">"Отслеживание цикла"</string>
     <string name="l_3e22e58258a5" formatted="false">"Открывать адреса частной сети в локальном браузере, даже если настроен облачный браузер."</string>
+    <string name="l_3e3591121035" formatted="false">"Фото, видео и файлы больше этого размера не прикрепляются."</string>
     <string name="l_3e44c920427e" formatted="false">"Переключить"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"Доступен из"</string>
     <string name="l_3e76229588ac" formatted="false">"Управляет кто-то другой"</string>
