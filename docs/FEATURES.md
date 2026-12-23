@@ -173,7 +173,8 @@ half-applied. Scheme and host matching is case-insensitive for the
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
 - **`conduit://settings/voice`** — opens Voice settings. Works only when
-  tapped inside a chat: Hermes gives it when it may not change settings.
+  tapped inside a chat (from the assistant overlay it opens Conduit first):
+  Hermes gives it when it may not change settings.
 
 ### Share sheet
 

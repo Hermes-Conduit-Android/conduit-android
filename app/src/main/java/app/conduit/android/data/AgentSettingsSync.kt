@@ -96,12 +96,17 @@ class AgentSettingsSync(
             known.forEach { waiting += target.copy(profile = it) }
             if (syncing) return@launch
             syncing = true
+            val turns = mutableMapOf<AgentSettingsTarget, Int>()
             try {
                 while (waiting.isNotEmpty()) {
                     val next = waiting.first().also(waiting::remove)
+                    turns[next] = (turns[next] ?: 0) + 1
+                    val before = _revision.value
                     // Requests just answered go out in another round, so Hermes hears straight away.
                     var rounds = 1
                     while (syncOnce(next) && rounds < MAX_ROUNDS) rounds++
+                    // A change made for this profile leaves those synced before it with the old value.
+                    if (_revision.value != before) waiting += turns.filter { it.key != next && it.value < MAX_TURNS }.keys
                 }
             } finally {
                 syncing = false
@@ -237,6 +242,9 @@ class AgentSettingsSync(
         const val TOOL = "conduit_settings"
         private const val KEY_MODE = "mode"
         private const val MAX_ROUNDS = 3
+
+        /** How often one [sync] comes back to a profile, should two hosts keep changing the same setting. */
+        private const val MAX_TURNS = 3
 
         /** The most the plugin takes in one sync (`settings_store.py`). */
         private const val MAX_ANSWERS = 40

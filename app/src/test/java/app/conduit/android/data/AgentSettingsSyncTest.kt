@@ -78,6 +78,8 @@ class AgentSettingsSyncTest {
         it.jsonObject.getValue("id").jsonPrimitive.content to it.jsonObject.getValue("status").jsonPrimitive.content
     }
 
+    private fun JsonObject.tone() = getValue("settings").jsonArray[0].jsonObject.getValue("value").jsonPrimitive.content
+
     @Test fun `a sync shares the list, the mode and this phone`() {
         assertEquals(AgentSettingsMode.Ask, sync.mode)
         sync.mode = AgentSettingsMode.Small
@@ -278,10 +280,7 @@ class AgentSettingsSyncTest {
         assertEquals(listOf("default", "luna"), profiles)
         assertEquals(listOf(emptyList(), listOf("req-tone" to "applied")), bodies.map { it.results() })
         // Both now have the new value.
-        assertEquals(
-            listOf("relaxed", "relaxed"),
-            bodies.map { it.getValue("settings").jsonArray[0].jsonObject.getValue("value").jsonPrimitive.content },
-        )
+        assertEquals(listOf("relaxed", "relaxed"), bodies.map { it.tone() })
         assertEquals(listOf("req-memory"), sync.review.value.map { it.request.id })
     }
 
@@ -318,6 +317,33 @@ class AgentSettingsSyncTest {
         repeat(10) { responses += pending(request("req-$it", "memory", "false", "true")) }
         sync.sync()
         assertEquals(3, bodies.size)
+    }
+
+    @Test fun `a small change for one profile reaches those synced before it`() {
+        sync.mode = AgentSettingsMode.Small
+        sync.sync("luna")
+        profiles.clear()
+        bodies.clear()
+        // The active profile goes first and has nothing waiting; luna was asked while Conduit was closed.
+        responses += listOf(pending(), pending(relaxTone))
+        sync.sync()
+
+        assertEquals(listOf("default", "luna", "luna", "default"), profiles)
+        assertEquals(listOf("default", "default", "relaxed", "relaxed"), bodies.map { it.tone() })
+    }
+
+    @Test fun `two hosts that keep changing the same setting don't keep the sync going`() {
+        sync.sync("luna")
+        sync.mode = AgentSettingsMode.Small
+        bodies.clear()
+        duringRequest = {
+            val now = values.getValue("tone").content
+            val other = if (now == "relaxed") "professional" else "relaxed"
+            responses += pending(request("req-${bodies.size}", "tone", "\"$other\"", "\"$now\""))
+        }
+        sync.sync()
+        // Three turns for each of the two profiles, of three rounds each.
+        assertEquals(18, bodies.size)
     }
 
     @Test fun `what a dashboard asked for goes with it`() {
