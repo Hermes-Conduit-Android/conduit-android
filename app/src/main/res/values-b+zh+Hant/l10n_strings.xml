@@ -1625,6 +1625,7 @@
     <string name="l_85574785d4e8" formatted="false">"%s 正在使用螢幕"</string>
     <string name="l_85626bf195b6" formatted="false">"Hermes 傳回的設定檔無法讀取。"</string>
     <string name="l_8577cafbeb48" formatted="false">"加入附件"</string>
+    <string name="l_857ea555c1a3" formatted="false">"釘選 %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"星號"</string>
     <string name="l_85e1094606d6" formatted="false">"新增看板…"</string>
     <string name="l_85efce01b3b3" formatted="false">"沒有幫助"</string>
@@ -3043,6 +3044,7 @@
     <string name="l_f83cc9942f62" formatted="false">"將麥克風靜音"</string>
     <string name="l_f8405a8bd0aa" formatted="false">"立即檢查聊天"</string>
     <string name="l_f8492cc1deac" formatted="false">"登入"</string>
+    <string name="l_f84f50acb32b" formatted="false">"取消釘選 %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"立即壓縮"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse 提醒我：%s\n\n這是在處理一個 Kanban 任務時提到的。在看板上找到這個任務，如果卡住了，就讓它重新跑起來。"</string>
     <string name="l_f8921877e876" formatted="false">"Hermes 想執行捷徑"</string>

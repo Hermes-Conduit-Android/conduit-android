@@ -1248,6 +1248,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s attendent ta réponse"</string>
     <string name="l_8557083c097b" formatted="false">"La compression se poursuit en arrière-plan ; la transcription sera actualisée une fois terminée."</string>
     <string name="l_85574785d4e8" formatted="false">"%s utilise l’écran"</string>
+    <string name="l_857ea555c1a3" formatted="false">"Épingler %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"Ajouter une étoile"</string>
     <string name="l_85e1094606d6" formatted="false">"Nouveau tableau…"</string>
     <string name="l_85f7196e2af1" formatted="false">"En même temps"</string>
@@ -2338,6 +2339,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
     <string name="l_f83cc9942f62" formatted="false">"Couper le micro"</string>
     <string name="l_f8492cc1deac" formatted="false">"Se connecter"</string>
+    <string name="l_f84f50acb32b" formatted="false">"Désépingler %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Compresser maintenant"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse m'a rappelé : %s\n\nC'est venu pendant le travail sur une tâche Kanban. Trouve la tâche sur le tableau et, si elle est bloquée, relance-la."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes veut exécuter un raccourci"</string>

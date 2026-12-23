@@ -642,6 +642,15 @@ The picker reads the session's active model from `session.resume`,
 made before `session.create` finishes, and shows a notice when a mid-turn
 switch is deferred until the current reply finishes.
 
+The pin at the end of a model's row keeps it in **Pinned**, above the
+providers. **Recent** follows with up to three models switched between lately,
+once the catalog has more than eight models. A pinned or recent model that
+Hermes no longer lists is hidden, and returns if the model does. With more than
+one provider, tap a provider's header to fold its models. Search matches every
+word against model and provider names, and looks inside folded providers too.
+Pins, recents, and folded providers are kept on the device per dashboard, and
+are forgotten when the dashboard is removed.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,

@@ -25,6 +25,7 @@ import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.LocalChatNote
 import app.conduit.android.data.LocalChatNoteStore
 import app.conduit.android.data.ModelInfo
+import app.conduit.android.data.ModelQuickPick
 import app.conduit.android.data.OutboxStatus
 import app.conduit.android.data.OutboxStorage
 import app.conduit.android.data.ProviderInfo
@@ -545,7 +546,7 @@ class ChatViewModel(
     @Volatile private var liveRosterLoaded: Boolean = false
     @Volatile private var liveModelCatalogLoaded: Boolean = false
 
-    private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean)
+    private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean, val dashboardId: String?)
     private data class PendingSessionReasoning(val effort: String, val prevEffort: String, val prevKnown: Boolean)
     @Volatile private var sessionModelKnown: Boolean = false
     @Volatile private var sessionReasoningKnown: Boolean = false
@@ -1136,6 +1137,10 @@ class ChatViewModel(
                 state.copy(reasoning = it.prevEffort)
             } ?: state
         if (model != null) {
+            // Read before the request: a session event can change the state while it runs.
+            val from = pendingModel?.let { ModelQuickPick(it.prevProvider, it.prevModel) }
+                ?: _modelState.value.let { ModelQuickPick(it.provider, it.model) }
+            val dashboardId = if (pendingModel != null) pendingModel.dashboardId else dashboardIdProvider()
             val outcome = try {
                 connection.setSessionModel(sessionId, provider.orEmpty(), model, confirmed)
             } catch (t: Throwable) {
@@ -1175,6 +1180,10 @@ class ChatViewModel(
             }
             pendingSessionModel = null
             sessionModelKnown = true
+            // Before the state update, which makes an open picker read the saved picks again.
+            onNotificationEvent(
+                ChatNotificationEvent.ModelSwitched(dashboardId, to = ModelQuickPick(provider.orEmpty(), model), from = from),
+            )
             deferred = outcome.deferred
             val resolvedModel = outcome.model.trim().ifEmpty { model }
             val note = if (deferred) trf("Switches to %s when this reply finishes.", resolvedModel) else null
@@ -1345,6 +1354,7 @@ class ChatViewModel(
                     pendingSessionModel?.prevProvider ?: current.provider,
                     pendingSessionModel?.prevModel ?: current.model,
                     pendingSessionModel?.prevKnown ?: sessionModelKnown,
+                    dashboardIdProvider(),
                 )
                 sessionModelKnown = true
             }
@@ -3997,7 +4007,7 @@ class ChatViewModel(
     }
 }
 
-/** Notification-dismissal events emitted by [ChatViewModel] without taking an Android Context. */
+/** Notification-dismissal and model-switch events emitted by [ChatViewModel] without taking an Android Context. */
 sealed interface ChatNotificationEvent {
     data class ApprovalSettled(
         val profile: String,
@@ -4013,6 +4023,9 @@ sealed interface ChatNotificationEvent {
     ) : ChatNotificationEvent
 
     data class ChatRemoved(val profile: String, val sessionIds: Set<String>) : ChatNotificationEvent
+
+    /** Hermes accepted a model switch asked for on [dashboardId]. */
+    data class ModelSwitched(val dashboardId: String?, val to: ModelQuickPick, val from: ModelQuickPick) : ChatNotificationEvent
 
     data class TurnSubmitting(val sessionIds: Set<String>) : ChatNotificationEvent
 
