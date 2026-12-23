@@ -323,8 +323,9 @@ Switching the resolved transport (saving a relay URL or a runtime Firebase confi
 `PushService.reconcileActiveTransport()`: while notifications are on it registers/disarms/retires whatever the new transport
 needs, so the UI never claims FCM while Direct is still armed with no relay registration (or the reverse). Clearing a runtime
 Firebase config deletes the relay registration and the FCM token *before* the stored config is dropped, then reconciles.
-`FirebaseRuntime.ensureInitialized` replaces a runtime-initialized default app when the stored config changes (a baked-in
-default is never replaced), and `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
+`FirebaseRuntime.ensureInitialized` owns the default Firebase app (the manifest removes `FirebaseInitProvider`): a valid stored
+config wins over a baked-in `google-services.json`, clearing it goes back to the baked one, and the app is replaced whenever that
+choice changes. `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
 `PushService.reconcileFcmToken()` when the app first comes to the foreground, so a token rotation whose background relay update
 failed is re-sent instead of stranding the relay on the old token; token-proof challenge pushes go out at FCM `HIGH` priority
 (see `relay/src/fcm.mjs`) so Doze cannot defer them past the client's 30-second wait. "Pair all bots" reads the bot roster from

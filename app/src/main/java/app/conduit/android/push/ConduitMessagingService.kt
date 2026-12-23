@@ -14,35 +14,10 @@ import kotlinx.serialization.json.JsonObject
  *
  * The relay sends a data-only message (`relay/src/fcm.mjs`): `payload` is the
  * JSON of the APNs-shaped payload an iOS push would carry, so the app
- * decrypts and draws it itself ([PushNotifier]).
+ * decrypts and draws it itself ([PushNotifier]). [ConduitApp] has started
+ * Firebase by the time a push creates this service.
  */
 class ConduitMessagingService : FirebaseMessagingService() {
-
-    override fun onCreate() {
-        // A push can be what starts this process (app killed, FCM wakes
-        // it): the superclass looks up the default Firebase app as it is
-        // created, so a stored runtime config gets its chance to become
-        // that app first. Application startup already does this when a
-        // config is stored; this is the same idempotent call for a
-        // service that starts any other way. With neither a baked-in app
-        // nor a stored config there is nothing to initialize — the
-        // superclass then has no app to find, exactly as before.
-        val app = application as? ConduitApp
-        val storedConfig = try {
-            app?.pushStore?.firebaseRuntimeConfig
-        } catch (t: Throwable) {
-            null
-        }
-        FirebaseRuntime.ensureInitialized(applicationContext, storedConfig)
-        try {
-            super.onCreate()
-        } catch (t: Throwable) {
-            // No Firebase app in this build: there is no messaging client
-            // to prepare, and nothing about the failure may carry a
-            // configuration value into the log.
-            Log.w("ConduitPush", "Firebase messaging is not available in this build")
-        }
-    }
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data

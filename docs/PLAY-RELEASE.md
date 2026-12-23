@@ -67,13 +67,14 @@ chosen per device with an Automatic default (`PushTransportResolver`):
 1. **Firebase (FCM)** — instant, low-power delivery through Firebase Cloud
    Messaging and a push relay **the user runs themselves** (their own relay
    fork/instance with their own Firebase project). Automatic mode uses FCM
-   only when Firebase is configured in the build **and** the user has entered
-   a relay URL. Caveat for Play: a build can contain only **one**
-   `google-services.json`, and FCM tokens only work with the Firebase project
-   the app was built with — so FCM in a public build only reaches relays tied
-   to that one project. A Play build without `google-services.json` still
-   compiles; Automatic mode simply never selects FCM (an explicit FCM
-   preference still resolves to FCM).
+   only when Firebase is configured (in the build, or on the phone in
+   Settings > Notifications) **and** the user has entered a relay URL. A
+   build can contain only **one** `google-services.json`, and only relays
+   tied to that one project can push to its FCM tokens, so users with their
+   own relay enter their own Firebase settings, which win over the build's.
+   A Play build without `google-services.json` still compiles; Automatic
+   mode then selects FCM only on phones with their own Firebase settings
+   (an explicit FCM preference still resolves to FCM).
 2. **UnifiedPush** — delivery through an installed UnifiedPush distributor
    app (e.g. ntfy, NextPush, Sunup). Needs no Firebase config in the build
    and no developer-run server, but the endpoint only registers with the

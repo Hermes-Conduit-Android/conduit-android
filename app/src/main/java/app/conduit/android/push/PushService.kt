@@ -374,14 +374,9 @@ class PushService(
         val registration = store.registration
         when (resolveTransport()) {
             ActivePushTransport.FCM -> when {
-                tokens.isAvailable() && configured.isNotEmpty() -> when {
-                    registration == null || registration.relayUrl != configured || registration.isUnifiedPush ->
-                        enableFcmRelay()
-                    store.directEnabled -> {
-                        disarmDirectIfActive()
-                        refreshResolvedState()
-                    }
-                }
+                // Also when already registered there: other Firebase settings
+                // mean another token.
+                tokens.isAvailable() && configured.isNotEmpty() -> enableFcmRelay()
 
                 else -> {
                     // FCM is resolved but cannot be used: retire a stranded
@@ -1055,7 +1050,11 @@ class PushService(
             return
         }
         store.registration = null
-        register(registration.relayUrl, token, registration.preferences)
+        try {
+            register(registration.relayUrl, token, registration.preferences)
+        } finally {
+            refreshResolvedState()
+        }
     }
 
     private suspend fun readStatus(profile: String, registration: RelayRegistration?): JsonObject {

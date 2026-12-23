@@ -78,9 +78,9 @@ jobs:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
-            # Baking this file makes FirebaseRuntime's default app come from
-            # FirebaseInitProvider, so a config entered at runtime in
-            # Settings > Notifications is silently ignored - see #260.
+            # Phones without their own Firebase config in Settings >
+            # Notifications use this project, so its API key has to be able
+            # to call Firebase Installations - see #439.
             echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
           else
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
