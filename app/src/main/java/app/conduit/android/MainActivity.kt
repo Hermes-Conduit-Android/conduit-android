@@ -16,6 +16,8 @@ import androidx.activity.compose.setContent
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.calls.IncomingCalls
+import app.conduit.android.computer.ComputerLink
+import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.launch.AppShortcuts
 import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.AgentWidgetProvider
@@ -192,6 +194,8 @@ class MainActivity : FragmentActivity() {
 
     private fun routeUri(uri: String) {
         ConnectLink.parse(uri)?.let { ConnectLinkBus.set(it) }
+        // Conduit for desktop's codes (conduit://pair, conduit://signin), read by the camera app.
+        ComputerLink.parse(uri)?.let { ComputerLinkBus.set(it) }
         // The widget, a launcher shortcut or a link: open, resume, New Chat, Talk.
         WidgetLaunchLink.parse(uri)?.let { WidgetLaunchBus.set(it) }
         // A chat by id (conduit://session/<id>?profile=<name>, #167), held until signed in.

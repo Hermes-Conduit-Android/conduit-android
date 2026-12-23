@@ -117,6 +117,36 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
 - The merged multi-dashboard view (one combined feed across dashboards) is
   **not built yet**. The badges above exist; there is no combined screen.
 
+### Conduit for desktop: Pair a Computer and Sign In from Your Computer
+
+[Conduit for desktop](https://hermesconduit.app/desktop/) (Windows, Mac and
+Linux) and the phone can hand each other their sign-ins, so neither has to
+type them. Both ways use a QR code the computer shows, which lasts 10
+minutes. The sign-ins are sealed on the device that sends them and pass
+through the mailbox the code names, which can't read them. Both screens show
+the same four words to compare.
+
+- **Pair a Computer** (**Settings > Connection** or **Settings > Conduit for
+  desktop**) sends the phone's sign-ins to the computer. Choose **Pair with
+  your iPhone** there (the desktop's name for it) and scan the code. The
+  dashboard in use is chosen already, other saved ones take a tap, and
+  **Send Sign-ins** asks for the phone's unlock first when it has one. A saved
+  password or session token goes, with the dashboard's Cloudflare Access
+  service token over `https` only. A browser sign-in stays on the phone: that
+  dashboard reads "Sign in on the computer".
+- **Sign In from Your Computer** signs this phone in with the computer's
+  dashboards. Scan the desktop's **Sign in your iPhone** code with the
+  sign-in screen's scanner, Pair a Computer's scanner or the camera app.
+  Nothing is sent before **Get Sign-ins**. After the words are confirmed on
+  the computer, its dashboards are listed here, and each opens the sign-in
+  screen filled in, which asks first and saves nothing until the sign-in
+  works. A dashboard new to this phone takes the name the computer gives it.
+- **Settings > Conduit for desktop** says what it is and whether it has used
+  this Hermes (plugin 0.207 or newer), shares its download link and opens
+  Pair a Computer. Chats offers it once, under the last chat, after Conduit
+  was used on three days, and only where it hasn't used this Hermes. Sharing
+  the link, closing the card or pairing a computer ends the offer.
+
 ### App Lock (biometric unlock)
 
 Each saved sign-in can require biometrics (**Settings**, per dashboard).
@@ -142,6 +172,10 @@ half-applied. Scheme and host matching is case-insensitive for the
   it does not sign you in by itself. Because a connect link can carry a
   password or token, treat it like a credential: only open one you asked
   for.
+- **`conduit://pair?…`** and **`conduit://signin?…`** — the codes Conduit for
+  desktop shows (above). `pair` opens Pair a Computer once you are signed in;
+  `signin` opens Sign In from Your Computer, before a sign-in too. Neither
+  sends anything by itself.
 - **`conduit://bot/<profile>`** — opens that bot's canonical Bot Chat. The
   profile is a plain token (`A–Z`, `a–z`, `0–9`, `_ . : -`, up to 128
   characters, no inner `/`).
@@ -466,8 +500,9 @@ exposure.
 
 The sign-in screen's scan button opens the camera sheet (**Scan Code**).
 It reads QR codes only (CameraX with on-device ML Kit decoding; images
-never leave the device) and accepts either a `conduit://connect` link or a
-plain dashboard address, acting the moment a usable code is seen. A code
+never leave the device) and accepts a `conduit://connect` link, a plain
+dashboard address or Conduit for desktop's `conduit://signin` code, acting
+the moment a usable code is seen. A code
 Conduit cannot sign in to keeps the camera looking and says "That code
 isn't a dashboard address." If the camera permission is denied, or the
 device cannot scan, the sheet says to type or paste the address instead.

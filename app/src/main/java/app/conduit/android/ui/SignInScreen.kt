@@ -100,6 +100,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.computer.ComputerLink
+import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.AccentButtonStyle
@@ -207,6 +209,7 @@ fun SignInScreen(
         CodeScannerSheet(
             onCode = { text ->
                 val link = ConnectLink.parse(text)
+                val computer = ComputerLink.parse(text)
                 when {
                     link != null -> {
                         viewModel.applyConnectLink(link)
@@ -216,6 +219,11 @@ fun SignInScreen(
                     text.toHttpUrlOrNull() != null -> {
                         viewModel.onUrlChange(text)
                         viewModel.checkUrl()
+                        showScanner = false
+                        true
+                    }
+                    computer?.kind == ComputerLink.Kind.SignIn -> {
+                        ComputerLinkBus.set(computer)
                         showScanner = false
                         true
                     }

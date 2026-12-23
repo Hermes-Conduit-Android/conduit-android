@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.computer.ComputerHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -48,5 +49,14 @@ class ConnectLinkTest {
     @Test
     fun `wrong scheme returns null`() {
         assertNull(ConnectLink.parse("https://connect?url=https://dash.example"))
+    }
+
+    @Test
+    fun `a computer's sign-in fills the same link, its Cloudflare token included`() {
+        val headers = mapOf("cf-access-client-id" to "id.access", "CF-Access-Client-Secret" to "shh", "X-Other" to "x")
+        val link = ConnectLink.of(ComputerHost("https://dash.example/", "password", "eric", "pw", headers = headers))
+        assertEquals(ConnectLink("https://dash.example", "eric", "pw", null, "id.access", "shh"), link)
+        assertEquals("ConnectLink(https://dash.example)", link.toString())
+        assertEquals("tk", ConnectLink.of(ComputerHost("https://dash.example", "token", token = "tk")).token)
     }
 }

@@ -471,6 +471,8 @@ class Connection(
                     socket.generation == previousOwner.first
                 ) {
                     openSocketOwner = previousOwner
+                    // The refusal was the other dashboard's: this one is still signed in.
+                    _lastError.value = null
                 }
             }
             throw t

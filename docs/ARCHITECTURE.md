@@ -20,6 +20,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
 | `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
+| `computer/` | Conduit for desktop: its codes, the sealed sign-in exchange, the one-time offer | `ComputerPairing.kt`, `ComputerMailbox.kt`, `DesktopOffer.kt`, `Bip39Words.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt`, `HealthSyncJobService.kt` |
 | `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, and shortcuts | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
@@ -131,6 +132,12 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   "Hermes", `ConduitConnectionService` is the Telecom `ConnectionService` (its `onCreateOutgoingConnection` returns `null`),
   `IncomingCalls` draws the full-screen ringing notification (and rings as a notification when Telecom refuses), `CallPlan` is the
   pure ring/missed/busy/notify rule. See "Voice providers and calls" below.
+- **`computer/`**. Sign-ins handed to and from Conduit for desktop. `ComputerPairing` holds what both apps must agree on (the desktop's
+  `src/main/pairCrypto.ts`): X25519, HKDF-SHA256 and AES-256-GCM with the inbox in the associated data, and the four BIP39 words.
+  `ComputerMailbox` speaks to the rooms mailbox the code names, not to the dashboard: Pair a Computer leaves one sealed envelope in the
+  computer's inbox; Sign In from Your Computer makes an inbox of its own, signs each request to it (Ed25519), long-polls for the answer
+  and deletes it. `ComputerLinkBus` carries a code from `MainActivity` or a scanner to its screen; the received dashboards sign in on the
+  `signin` route, each with a `SignInViewModel` of its own.
 - **`location/`**. Phone-to-Hermes location sharing: `LocationController`/`LocationSyncEngine` own settings and sync,
   `LocationFixProvider` reads fixes, `GeofenceSpotMonitor` watches saved spots (`PulseSpotWatcher` drives Pulse "Walking past"), and
   `LocationCrypto` (`SealingScheme`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305) with `SealedHostClient` seals every batch to the bound

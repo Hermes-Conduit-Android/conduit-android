@@ -1165,6 +1165,38 @@ class SignInViewModelTest {
     }
 
     @Test
+    fun `a connect link takes nothing the form holds to another address`() {
+        val vm = newVm()
+        val home = ConnectLink("https://home.example", "eric", "pw", "token", "id.access", "shh")
+        vm.applyConnectLink(home)
+        // The same address again keeps what the link leaves out.
+        vm.applyConnectLink(ConnectLink("https://home.example", null, null, null))
+        val kept = vm.state.value
+        assertEquals(home, ConnectLink(kept.url, kept.username, kept.password, kept.token, kept.cfClientId, kept.cfClientSecret))
+
+        vm.applyConnectLink(ConnectLink("https://other.example", "eric", null, null))
+        val moved = vm.state.value
+        assertEquals("https://other.example" to "eric", moved.url to moved.username)
+        assertEquals(listOf("", "", "", ""), listOf(moved.password, moved.token, moved.cfClientId, moved.cfClientSecret))
+    }
+
+    @Test
+    fun `an abandoned sign-in stops and signs in to nothing`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection().apply { signInGate = gate }
+        val vm = SignInViewModel(conn, FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password))
+        vm.applyConnectLink(ConnectLink("https://dash.example", "eric", "pw", null, "id.access", "shh"))
+        vm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(1, conn.signInCalls)
+
+        vm.abandon()
+        gate.complete(Unit); advanceUntilIdle()
+        assertFalse(vm.state.value.signedIn)
+        assertNull(conn.lastCredentials)
+        assertNull(CloudflareAccessHolder.current)
+    }
+
+    @Test
     fun `public http connect link sends nothing until confirmed`() = runTest {
         val conn = FakeConnection()
         val auth = FakeAuthSource(authRequired = true, password = true)

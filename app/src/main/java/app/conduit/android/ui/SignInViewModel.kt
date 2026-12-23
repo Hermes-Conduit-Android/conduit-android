@@ -20,6 +20,7 @@ import app.conduit.android.net.NativeOAuthFlow
 import app.conduit.android.net.originOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -268,11 +269,15 @@ class SignInViewModel(
         clearPendingInsecure()
         val host = link.url.toHttpUrlOrNull()?.host
         _state.update {
+            // What the form holds belongs to its own address: a link to another one must not take it there.
+            val kept = it.takeIf { normalizeOrNull(it.url) == link.url }
             it.copy(
                 url = link.url,
-                username = link.username ?: it.username,
-                password = link.password ?: it.password,
-                token = link.token ?: it.token,
+                username = link.username ?: kept?.username.orEmpty(),
+                password = link.password ?: kept?.password.orEmpty(),
+                token = link.token ?: kept?.token.orEmpty(),
+                cfClientId = link.cfClientId ?: kept?.cfClientId.orEmpty(),
+                cfClientSecret = link.cfClientSecret ?: kept?.cfClientSecret.orEmpty(),
                 error = null,
                 insecureWarning = insecureWarning(link.url),
                 confirmHost = host ?: link.url,
@@ -1064,6 +1069,12 @@ class SignInViewModel(
         } else {
             ""
         }
+    }
+
+    /** Stops an attempt under way, for a caller that leaves this form but not its screen. */
+    fun abandon() {
+        viewModelScope.coroutineContext.cancelChildren()
+        restoreCloudflareAccess()
     }
 
     /** After a failed attempt the saved dashboard's own token is the one in force again (iOS restores it). */
