@@ -48,6 +48,8 @@ import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
+import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.CustomHeadersInterceptor
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.StreamEvent
@@ -528,12 +530,15 @@ class ConduitApp : Application() {
         app.conduit.android.launch.AppShortcuts.publish(this)
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
 
+        CustomHeaderStore.shared = CustomHeaderStore { EncryptedRegistryStorage(this, "conduit_headers") }
         httpClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
             .readTimeout(0, TimeUnit.MILLISECONDS)    // no read timeout for the socket
             // A dashboard behind Cloudflare Access hears its service token on
             // every request: probe, login, ticket, REST and the socket handshake.
             .addInterceptor(CloudflareAccessInterceptor { CloudflareAccessHolder.current })
+            // Then the extra headers its reverse proxy checks, if any.
+            .addInterceptor(CustomHeadersInterceptor())
             .build()
 
         dashboardRegistry = DashboardRegistry(EncryptedRegistryStorage(this))
@@ -572,6 +577,7 @@ class ConduitApp : Application() {
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
+            readsReplyAloud = { id -> voicePrefs.readRepliesAloud && VisibleChat.isMainChat(id) },
         )
 
         conduitConnection = ConnectionAdapter(connection)
@@ -602,10 +608,11 @@ class ConduitApp : Application() {
             requestForScope = ::shortcutInboxRequest,
             deviceName = { android.os.Build.MODEL.orEmpty().ifBlank { "Android" } },
         )
-        dashboardRegistry.onDashboardRemoved = { id ->
-            shortcutInbox.forgetDashboard(id)
-            phoneSyncController.forgetDashboard(id)
-            ModelPickerPrefs.forgetDashboard(this, id)
+        dashboardRegistry.onDashboardRemoved = { removed ->
+            shortcutInbox.forgetDashboard(removed.id)
+            phoneSyncController.forgetDashboard(removed.id)
+            ModelPickerPrefs.forgetDashboard(this, removed.id)
+            CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
         }
 
         // The offline copy lives in the app's files directory, where the
@@ -733,7 +740,7 @@ class ConduitApp : Application() {
             resumeSession = { stored, profile, expectedGen ->
                 connection.resume(stored, profile, expectedGeneration = expectedGen)
             },
-            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn ->
+            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn, spoken ->
                 connection.send(
                     live,
                     text,
@@ -741,6 +748,7 @@ class ConduitApp : Application() {
                     expectedGeneration = expectedGen,
                     profile = profile,
                     voiceTurn = voiceTurn,
+                    spoken = spoken,
                 )
             },
             onEntryFailed = pushNotifier::postOutboxFailure,
@@ -1267,7 +1275,7 @@ class ConduitApp : Application() {
         val armed = pushService.shouldRunDirectWatcher() && signedIn
         DiagLog.setDirectArmed(armed)
         if (!armed) {
-            directPushWatcher.stop()
+            directPushWatcher.stop(announceHeld = false)
             directWebSocketBridge.stop()
             directPushWatcher.clearReplyCursors()
             DirectNotificationService.stop(this)

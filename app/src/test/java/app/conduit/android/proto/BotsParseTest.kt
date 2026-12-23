@@ -3,7 +3,9 @@ package app.conduit.android.proto
 import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
 import app.conduit.android.net.RpcError
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -177,6 +179,19 @@ class BotsParseTest {
         val failed = Gateway(ArrayDeque(listOf(null)))
         assertTrue(BotChatOpener(failed).open(BotProfile(name = "x")).isFailure)
         assertEquals(0, failed.creates)
+    }
+
+    @Test
+    fun `a call that times out is a failed open, not a cancelled one`() = runTest {
+        val slow = object : BotChatGateway {
+            var findAnswers = false
+            override suspend fun find(profile: String): List<BotChatLookupRow>? =
+                if (findAnswers) emptyList() else withTimeout(1) { awaitCancellation() }
+            override suspend fun create(profile: String): String? = withTimeout(1) { awaitCancellation() }
+        }
+        assertTrue(BotChatOpener(slow).open(BotProfile(name = "x")).isFailure)
+        slow.findAnswers = true
+        assertTrue(BotChatOpener(slow).open(BotProfile(name = "x")).isFailure)
     }
 
     @Test

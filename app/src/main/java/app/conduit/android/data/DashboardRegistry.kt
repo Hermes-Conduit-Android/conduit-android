@@ -106,7 +106,7 @@ class DashboardRegistry(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** Called when a dashboard leaves the list, so its per-dashboard data can be forgotten. */
-    @Volatile var onDashboardRemoved: ((String) -> Unit)? = null
+    @Volatile var onDashboardRemoved: ((SavedDashboardEntry) -> Unit)? = null
 
     @Volatile private var state: SavedDashboardRegistryState = load()
 
@@ -216,14 +216,14 @@ class DashboardRegistry(
     }
 
     @Synchronized fun remove(id: String) {
-        val existed = state.dashboards.any { it.id == id }
+        val removed = entry(id)
         commit(
             SavedDashboardRegistryState(
                 activeId = if (state.activeId == id) null else state.activeId,
                 dashboards = state.dashboards.filterNot { it.id == id },
             ),
         )
-        if (existed) onDashboardRemoved?.invoke(id)
+        removed?.let { onDashboardRemoved?.invoke(it) }
     }
 
     /** Names the dashboard (Rename); a blank name goes back to the address's. */

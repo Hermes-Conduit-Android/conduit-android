@@ -119,7 +119,7 @@ class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean 
         state.approval?.status == ApprovalStatus.Pending || state.clarifies.any { it.needsAnswer } ||
             state.inputPrompts.any { it.isAnswerable } || state.connections.any { it.needsUser }
     }
-    override fun send(text: String) = vm.send(text, voiceTurn = classic)
+    override fun send(text: String) = vm.send(text, voiceTurn = classic, spoken = true)
     override fun stop() = vm.stop()
 }
 
@@ -180,7 +180,7 @@ internal fun createVoiceCall(
             runtimeId = { viewModel.ids.live ?: viewModel.ids.stored },
             redirectTurn = { text ->
                 if (viewModel.state.value.busy) {
-                    viewModel.steer(text)
+                    viewModel.steer(text, spoken = true)
                     LocalLiveRedirectResult.Redirected
                 } else {
                     LocalLiveRedirectResult.NotRunning

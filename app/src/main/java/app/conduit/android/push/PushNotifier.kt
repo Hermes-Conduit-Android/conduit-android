@@ -222,6 +222,9 @@ object VisibleChat {
         if (owner == null || shown?.owner === owner) shown = null
     }
 
+    /** Whether [sessionId] is the chat of the chat screen, not one over or beside it. */
+    fun isMainChat(sessionId: String): Boolean = shown?.sessionIds?.contains(sessionId) == true
+
     fun showOverlay(
         live: String?,
         stored: String?,
@@ -939,7 +942,7 @@ class PushNotifier(
             )
             val badgeCount = tracker.badgeCount(store.badgeMode)
             val showNames = detail != NotificationDetail.Generic
-            val avatarProfile = profile ?: effectiveProfile.takeIf { isConversation && roomId == null }
+            val avatarProfile = directAlert?.avatarProfile ?: profile ?: effectiveProfile.takeIf { isConversation && roomId == null }
             val senderIcon = if (showNames) avatarCache?.get(avatarProfile, scope = dashboardScopeProvider()) ?: largeIcon else largeIcon
             val pendingIntent = context.notificationTapIntent(notificationId, tap)
             val trackingExtras = buildTrackingExtras(entry).apply { putInt(EXTRA_TRACK_DETAIL, detail.ordinal) }

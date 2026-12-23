@@ -51,6 +51,7 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import app.conduit.android.ui.certainlyNotSent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -184,6 +185,8 @@ class Connection(
      * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
      */
     private val autoRefreshPluginCapabilities: Boolean = false,
+    /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
+    private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
 
     private val socket = RpcSocket(http, scope, log = log)
@@ -473,6 +476,8 @@ class Connection(
                     socket.generation == previousOwner.first
                 ) {
                     openSocketOwner = previousOwner
+                    // The refusal was the other dashboard's: this one is still signed in.
+                    _lastError.value = null
                 }
             }
             throw t
@@ -1578,6 +1583,7 @@ class Connection(
      * the paths `image.attach_bytes` returned for this send. [submissionId]
      * lets retries reuse the same admission key for Hermes 0.23+ dedupe.
      * [profile] pins the explicit profile scope when provided (including `"default"`).
+     * [spoken] is what the plugin is told ([TurnSurface]); [voiceTurn] marks Classic voice only.
      */
     suspend fun send(
         id: String,
@@ -1587,7 +1593,8 @@ class Connection(
         expectedGeneration: Int? = null,
         profile: String? = null,
         voiceTurn: Boolean = false,
-    ) {
+        spoken: Boolean = voiceTurn,
+    ) = reportingTurnSurface(id, text, spoken) {
         promptSubmit(
             id,
             text,
@@ -1622,8 +1629,46 @@ class Connection(
         images: List<String> = emptyList(),
         submissionId: String? = null,
         voiceTurn: Boolean = false,
-    ) {
+        spoken: Boolean = voiceTurn,
+    ) = reportingTurnSurface(id, text, spoken) {
         promptSubmit(id, text, queued = true, images = images, submissionId = submissionId, voiceTurn = voiceTurn)
+    }
+
+    /**
+     * Runs [submit] once the plugin was told where [text] comes from ([TurnSurface]). A report that is slow
+     * or fails never stops the send. A send Hermes refused, or that never left, takes its report back, so
+     * the same words from another device don't get its line.
+     */
+    private suspend fun reportingTurnSurface(id: String, text: String, spoken: Boolean, submit: suspend () -> Unit) {
+        // Taken together: whatever is signed in next must hear nothing about this message.
+        val (dashboard, http) = synchronized(lifecycleLock) {
+            captureScope()?.takeIf { pluginCapabilities.value.reports(TurnSurface.CAPABILITY) }?.let { it to restClient() }
+        } ?: return submit()
+        val live = liveIdFor(id)
+        val report = TurnSurface.report(live, text, spoken, readsReplyAloud(id))
+        // Left to finish when it is slow: cancelling it could lose a sign-in it was refreshing.
+        val upload = scope.launch { runCatching { http.json("POST", TurnSurface.PATH, body = report) } }
+        // Leaving the chat during the wait must not stop the send.
+        withContext(NonCancellable) { withTimeoutOrNull(TurnSurface.WAIT_MS) { upload.join() } }
+        try {
+            if (!isScopeCurrent(dashboard)) throw RpcSocketClosedException("connection changed")
+            submit()
+        } catch (e: Exception) {
+            if (e is RpcError || certainlyNotSent(e)) discardTurnSurface(live, text, http)
+            throw e
+        }
+    }
+
+    /** Never waited on. [http] is the client the report went through, so only its dashboard is told. */
+    private fun discardTurnSurface(live: String, text: String, http: DashboardHttp) {
+        scope.launch {
+            for (pause in TurnSurface.DISCARD_DELAYS_MS) {
+                delay(pause)
+                val error = runCatching { http.json("POST", TurnSurface.DISCARD_PATH, body = TurnSurface.discard(live, text)) }
+                    .exceptionOrNull() ?: return@launch
+                if (!TurnSurface.discardMayGoLater(error)) return@launch
+            }
+        }
     }
 
     /**

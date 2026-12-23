@@ -128,6 +128,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="conduit" android:host="connect" />
+                <!-- Conduit for desktop's codes: Pair a Computer, and Sign In from Your Computer. -->
+                <data android:scheme="conduit" android:host="pair" />
+                <data android:scheme="conduit" android:host="signin" />
             </intent-filter>
             <!-- The home-screen widget, the launcher shortcuts and links: conduit://widget/v1/<action>. -->
             <intent-filter>
