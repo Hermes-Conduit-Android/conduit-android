@@ -1778,8 +1778,8 @@ internal fun V2ChatsTab(
                             }
                         } else {
                             val isDefaultView = !isFilterActive && searchQuery.isBlank()
-                            // With every source shown, the list wouldn't be empty.
-                            val hidesAll = state.searched.any(matches)
+                            // With every source shown, the list wouldn't be empty. Pinned chats are never hidden.
+                            val hidesAll = localFilter != LocalChatFilter.Pinned && state.searched.any(matches)
                             val emptyTitle = when {
                                 hidesAll -> tr("No chats to show")
                                 searchQuery.isNotBlank() -> tr("No matching chats")

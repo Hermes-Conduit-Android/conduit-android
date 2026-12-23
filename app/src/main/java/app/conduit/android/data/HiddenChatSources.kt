@@ -16,8 +16,12 @@ class HiddenChatSources(
     fun get(dashboardId: String?, profile: String): Set<SessionSource> =
         ids(key(dashboardId, profile)).mapNotNull(SessionSource::withId).filter { it.canBeHidden }.toSet()
 
-    fun set(dashboardId: String?, profile: String, hidden: Set<SessionSource>) =
-        keep(key(dashboardId, profile), hidden.map { it.id }.sorted())
+    fun set(dashboardId: String?, profile: String, hidden: Set<SessionSource>) {
+        val key = key(dashboardId, profile)
+        keep(key, hidden.map { it.id }.sorted())
+        // The host may already have a change whose answer never came, so taking it back is sent too.
+        if (prefs.contains(SYNCED + key)) prefs.edit().putString(SYNCED + key, CHANGED).apply()
+    }
 
     /** Sends what changed here since the last sync, else takes the host's. */
     suspend fun sync(dashboardId: String?, profile: String) {
@@ -36,6 +40,9 @@ class HiddenChatSources(
     companion object {
         const val SYNC_KEY = "app.hidden_chat_sources"
         private const val SYNCED = "synced:"
+
+        /** Stands for no list, so that the next sync sends this device's. */
+        private const val CHANGED = "changed"
 
         fun prefs(context: Context): SharedPreferences =
             context.applicationContext.getSharedPreferences("conduit_hidden_chat_sources", Context.MODE_PRIVATE)

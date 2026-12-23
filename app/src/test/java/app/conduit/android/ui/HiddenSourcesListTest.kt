@@ -132,6 +132,7 @@ class HiddenSourcesListTest {
 
         connection.sessionsResult = listOf(chat("work", "telegram", profile = "work"))
         viewModel.switchProfile("work")
+        assertEquals(emptySet<SessionSource>(), state.hiddenSources)
         advanceUntilIdle()
         assertEquals(emptySet<SessionSource>(), state.hiddenSources)
         assertEquals(setOf("work"), listed())
@@ -144,6 +145,20 @@ class HiddenSourcesListTest {
         assertEquals(mapOf("default" to listOf("telegram")), host)
         assertTrue("work" in asked)
         assertEquals(listOf("default"), changed)
+    }
+
+    @Test
+    fun `a profile that a widget opened takes its own from the host`() = runTest {
+        load(own, tele)
+        host["work"] = listOf("telegram")
+        connection.saved = store.load()!!.copy(profile = "work")
+        connection.sessionsResult = listOf(chat("mine", "desktop", profile = "work"), chat("theirs", "telegram", profile = "work"))
+        viewModel.reload()
+        advanceUntilIdle()
+
+        assertEquals(setOf(Telegram), state.hiddenSources)
+        assertEquals(setOf("mine"), listed())
+        assertTrue(changed.isEmpty())
     }
 
     @Test

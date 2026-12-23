@@ -219,14 +219,10 @@ class SessionsViewModel(
                 profileSnapshots.clear()
                 reloadJob?.cancel()
                 reloadJob = launch { reloadInternal(includeProfiles = true, includePulse = true) }
-                syncHiddenSources()
             }
         }
         // An already open socket (a sign-in just made) lists at once.
-        if (connection.state.value == SocketState.Open) {
-            reload()
-            syncHiddenSources()
-        }
+        if (connection.state.value == SocketState.Open) reload()
     }
 
     /** Current selected profile. */
@@ -242,7 +238,6 @@ class SessionsViewModel(
 
     /** Pull-to-refresh. */
     fun refresh() {
-        syncHiddenSources()
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
             profileSnapshots.remove(_state.value.currentProfile)
@@ -265,6 +260,8 @@ class SessionsViewModel(
         val generation = ++listingGeneration
         _state.update { it.copy(loading = true, reading = true, error = if (clearError) null else it.error) }
         val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
+        // A widget or a call can open another profile without this list's own switch.
+        if (includeProfiles || current != _state.value.currentProfile) syncHiddenSources(current)
         extrasJob?.cancel()
         val extras = viewModelScope.launch { readExtras(current, includeProfiles, includePulse) }
         extrasJob = extras
@@ -643,12 +640,11 @@ class SessionsViewModel(
     }
 
     /**
-     * Shares what Show in Chats leaves out with the person's other devices: on connecting, on another
-     * profile, on a pull to refresh and after a change here, which is newer than an answer still on its way.
+     * Shares what Show in Chats leaves out with the person's other devices: with a full reload, on
+     * another profile and after a change here, which is newer than an answer still on its way.
      */
-    private fun syncHiddenSources(delayMs: Long = 0) {
+    private fun syncHiddenSources(profile: String = _state.value.currentProfile, delayMs: Long = 0) {
         val store = hiddenSources ?: return
-        val profile = _state.value.currentProfile
         hiddenSourcesSync?.cancel()
         hiddenSourcesSync = viewModelScope.launch {
             delay(delayMs)
@@ -724,7 +720,8 @@ class SessionsViewModel(
         if (!hadInMemory) {
             val hadDisk = seedFromCache(target)
             if (!hadDisk) {
-                _state.update { it.copy(currentProfile = target, error = null) }
+                val hidden = hiddenSources?.get(activeDashboardId(), target).orEmpty()
+                _state.update { it.copy(currentProfile = target, hiddenSources = hidden, error = null) }
             } else {
                 _state.update { it.copy(error = null) }
             }

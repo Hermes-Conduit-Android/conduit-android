@@ -1076,12 +1076,14 @@ filter menu has a **Sources** part:
   still finds the others, and picking it under **Sources** lists them.
 
 While sources are hidden, the filter button has a crossed-out eye and the
-menu names them. A list with nothing else to show says so and offers **Show
-all sources**.
+menu says which one, or how many. A list with nothing else to show says so and
+offers **Show all sources**.
 
 What is hidden is kept for each dashboard and profile. With a Conduit plugin
-that has the `conduit-prefs` capability it is the same on the person's other
-devices, iPhones and iPads included. The later change wins.
+that has the `conduit-prefs` capability it is shared with the person's other
+Android devices, and with iPhones and iPads that have **Sync across devices**
+on. A device takes the host's choice on its first sync; after that the later
+change wins.
 
 A chat handed off to a platform counts as that platform's. Chats started in
 Conduit, Hermes Desktop, the dashboard or a terminal are **Chat**, which can't

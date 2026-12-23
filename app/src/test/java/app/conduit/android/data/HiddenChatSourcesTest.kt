@@ -126,6 +126,19 @@ class HiddenChatSourcesTest {
     }
 
     @Test
+    fun `a change taken back before the host answered is sent again`() = runBlocking {
+        sources.sync("A", "default")
+        sources.set("A", "default", setOf(Telegram))
+        // It arrived, but its answer didn't.
+        hostHides("default", "telegram")
+        sources.set("A", "default", emptySet())
+        sources.sync("A", "default")
+
+        assertEquals(emptySet<SessionSource>(), sources.get("A", "default"))
+        assertEquals(null, onHost("default"))
+    }
+
+    @Test
     fun `a source only a newer Conduit knows is not taken off the host`() = runBlocking {
         hostHides("default", "telegram", "carrier_pigeon")
         repeat(3) { sources.sync("A", "default") }
