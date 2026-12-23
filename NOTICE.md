@@ -83,10 +83,6 @@ by their BOMs):
   Google Play Services Location 21.3.0 (`play-services-location`), and
   ML Kit barcode scanning 17.3.0 (`com.google.mlkit:barcode-scanning`).
 
-- **WebRTC** 150.7871.10 (`io.github.webrtc-sdk:android-prefixed-stripped`),
-  Google's WebRTC as built by the webrtc-sdk project for LiveKit, under the
-  BSD 3-Clause License. Copyright (c) 2011, The WebRTC project authors.
-
 Most of these libraries are under the Apache License 2.0; Google's Firebase,
 Play services and ML Kit SDKs are under Google's terms for those SDKs. Their
 license texts are available from each project's repository.

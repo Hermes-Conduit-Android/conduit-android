@@ -187,6 +187,39 @@ class GptLiveConversationControllerTest {
         assertFalse(spoken().contains("Two new messages."))
     }
 
+    @Test fun everyResultTheModelHadNotToldSurvivesALostConnection() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        chat.reply("Two new messages.")
+        advanceTimeBy(1_000)
+        peer.user("and my calendar")
+        peer.delegation("d2")
+        advanceTimeBy(5_000)
+        chat.reply("Lunch at noon.")
+        advanceTimeBy(10_000)
+        assertTrue(spoken().contains("Lunch at noon."))
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(20_000)
+        assertTrue(spoken().contains("Two new messages."))
+        assertTrue(spoken().contains("Lunch at noon."))
+    }
+
+    @Test fun listensAgainWhenTheModelSaysNothingAboutAResult() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        chat.reply("Two new messages.")
+        advanceTimeBy(1_000)
+        assertTrue(spoken().contains("Two new messages."))
+        assertEquals(VoiceState.Thinking, call.state)
+        advanceTimeBy(6_000)
+        assertEquals(VoiceState.Listening, call.state)
+    }
+
     @Test fun aLateReplySaysThatTheUserKeptTalking() = call {
         peer.started()
         peer.user("check my mail")
@@ -305,6 +338,61 @@ class GptLiveConversationControllerTest {
             peer.started()
             framelessDelegation("d1", "check the mail")
             assertEquals(listOf("check the mail"), chat.sent)
+        }
+    }
+
+    private fun framelessTurn(words: String) = frameless("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}""")
+
+    /** What the chat got, without the conversation around it. */
+    private fun requests() = chat.sent.map { it.substringBefore(GptLiveInstructions.CONTEXT_MARKER) }
+
+    @Test fun aFramelessRequestAheadOfItsTranscriptIsSentOnce() {
+        host.answerFrameless()
+        for (hasSpeechEvent in listOf(true, false)) for (gap in listOf(0L, 1_500L, 4_000L)) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            if (hasSpeechEvent) frameless("""{"type":"input_audio_buffer.speech_started"}""")
+            framelessDelegation("d1", "send Bob the report")
+            // Somebody has begun to speak: the words themselves are on their way.
+            assertEquals(if (hasSpeechEvent) 0 else 1, chat.sent.size)
+            advanceTimeBy(gap)
+            if (!hasSpeechEvent) framelessTurn("Hermes, please.")
+            framelessTurn("Send Bob the report.")
+            advanceTimeBy(1_000)
+            assertEquals(1, chat.sent.size)
+            chat.reply("Sent.")
+            advanceTimeBy(20_000)
+
+            framelessTurn("What is the weather?")
+            framelessDelegation("d2", "weather")
+            assertEquals(2, chat.sent.size)
+            assertEquals("What is the weather?", requests().last())
+            chat.reply("Sunny.")
+            advanceTimeBy(20_000)
+
+            // Asked for again later, it is a new request.
+            framelessTurn("Send Bob the report.")
+            framelessDelegation("d3", "send Bob the report")
+            assertEquals("Send Bob the report.", requests().last())
+            assertEquals(3, chat.sent.size)
+        }
+    }
+
+    @Test fun aFramelessOpeningIsNotSentAgainInOtherWordsOrByTheModel() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            framelessDelegation("d1", "send Bob the report")
+            advanceTimeBy(1_000)
+            framelessTurn("Could Bob get the report?")
+            chat.reply("Sent.")
+            advanceTimeBy(20_000)
+            framelessDelegation("d2", "send Bob the report")
+            assertEquals(1, chat.sent.size)
+            framelessTurn("What is the weather?")
+            framelessDelegation("d3", "weather")
+            assertEquals(listOf("send Bob the report", "What is the weather?"), requests())
         }
     }
 

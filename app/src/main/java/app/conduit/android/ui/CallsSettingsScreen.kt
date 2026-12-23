@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,9 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.ringtoneTitle
@@ -90,7 +89,6 @@ import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSegmentedBar
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import app.conduit.android.ui.theme.SettingsToggleRow
-import app.conduit.android.ui.work.ACCESSIBILITY_FONT_SCALE_THRESHOLD
 import kotlinx.coroutines.launch
 
 /**
@@ -646,27 +644,14 @@ internal fun SettingsPickerRow(title: String, value: String, choices: List<Strin
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val name = @Composable { modifier: Modifier ->
-                Text(title, modifier, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
-            }
-            val current = @Composable { maxLines: Int ->
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ConduitColors.Accent,
-                    maxLines = maxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // Side by side normally; stacked at large text sizes so neither is cut off.
-            if (LocalDensity.current.fontScale >= ACCESSIBILITY_FONT_SCALE_THRESHOLD) {
-                Column(Modifier.weight(1f)) {
-                    name(Modifier)
-                    current(Int.MAX_VALUE)
-                }
-            } else {
-                name(Modifier.weight(1f))
-                current(1)
+            // Side by side while both fit on one line, else the value goes below: neither is cut off or broken up.
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                Text(value, style = MaterialTheme.typography.labelLarge, color = ConduitColors.Accent)
             }
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,

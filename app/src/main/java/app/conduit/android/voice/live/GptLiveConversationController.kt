@@ -108,6 +108,9 @@ class GptLiveConversationController(
     /** A delegation that came before the words it is about, which must begin by [earlyUntil]. */
     private var early: Delegation? = null
     private var earlyUntil = NEVER
+
+    /** The first request, when it went out by the text the model wrote: its words are still to come, and are the same request. */
+    private var openingText: String? = null
     private var speechStartedAt = NEVER
     private var lastUserSpeechAt = NEVER
     private var lastModelSpeechAt = NEVER
@@ -119,8 +122,8 @@ class GptLiveConversationController(
     private val notices = ArrayDeque<Notice>()
     private var awaitingSpeechUntil = NEVER
 
-    /** The result handed to the model that it hasn't begun to tell: a lost connection takes it along. */
-    private var untold: Notice? = null
+    /** The results handed to the model since it last spoke: a lost connection takes them along. */
+    private val untold = mutableListOf<Notice>()
 
     /** A request is taken, and its last words may still come. */
     private var isSettling = false
@@ -235,8 +238,8 @@ class GptLiveConversationController(
     private fun rejoin(attempt: Int) {
         rejoinAttempt = attempt
         isConnecting = true
-        untold?.let(notices::addFirst)
-        untold = null
+        notices.addAll(0, untold)
+        untold.clear()
         userLine = null
         modelLine = null
         early = null
@@ -309,7 +312,7 @@ class GptLiveConversationController(
 
     private fun say(text: String) {
         lastModelSpeechAt = now()
-        untold = null
+        untold.clear()
         handledUntil = NEVER
         val open = modelLine
         if (open != null) open.text += text
@@ -329,6 +332,10 @@ class GptLiveConversationController(
         userLine = null
         speechStartedAt = NEVER
         if (transcript.isNotEmpty()) line.text = transcript
+        if (repeatsOpening((freshLines() + line).distinct())) {
+            freshLines().forEach { it.handled = true }
+            openingText = null
+        }
         if (endRequestedAt != null || line.handled) return
         if (VoiceSpokenCommands.asksToEndCall(line.text)) {
             requestEnd()
@@ -355,9 +362,18 @@ class GptLiveConversationController(
 
     private fun freshLines() = lines.filter { it.isUser && !it.handled }
 
+    /** Whether [said] is the request that already went out as [openingText], case and punctuation aside. */
+    private fun repeatsOpening(said: List<Line>): Boolean {
+        val sent = openingText?.let(::wordsOf) ?: return false
+        return wordsOf(said.joinToString(" ") { it.text }).contains(sent)
+    }
+
+    private fun wordsOf(text: String) = text.lowercase().split(NOT_IN_WORDS).filter { it.isNotEmpty() }.joinToString(" ", " ", " ")
+
     /**
      * Passes a delegation on. The request is what the user said since the last one: the GA events carry no text, and
-     * the frameless ones may carry only its last piece. Without new words there is no request.
+     * the frameless ones may carry only its last piece. Without new words there is no request, but a call may open
+     * with one before anybody was heard to speak (iOS `opening`): that goes out by its text.
      */
     private fun take(delegation: Delegation, text: String) {
         if (endRequestedAt != null) return
@@ -366,7 +382,8 @@ class GptLiveConversationController(
             requestEnd()
             return
         }
-        val request = words.ifEmpty { text.trim().takeIf { lines.none(Line::isUser) }.orEmpty() }
+        val isOpening = words.isEmpty() && openingText == null && speechStartedAt == NEVER && lines.none(Line::isUser)
+        val request = if (isOpening) text.trim() else words
         if (request.isEmpty() || isSettling) {
             val speaking = !isSettling && now() - speechStartedAt <= EARLY_WINDOW_MS && early == null
             if (speaking) {
@@ -380,6 +397,8 @@ class GptLiveConversationController(
             )
             return
         }
+        openingText = request.takeIf { isOpening }
+        if (isOpening) handledUntil = now() + GptLiveProtocol.TAIL_WINDOW_MS
         if (askJob?.isActive == true) {
             refuse(delegation)
             return
@@ -486,7 +505,10 @@ class GptLiveConversationController(
         level = if (state == VoiceState.Listening && !isMicrophonePaused) session?.inputLevel ?: 0f else 0f
         if (isAttended()) lastAttendedAt = now()
         if (now() - maxOf(lastAttendedAt, lastUserSpeechAt, lastModelSpeechAt) >= UNATTENDED_MS) return finishEnding()
-        if (endRequestedAt != null) finishEndingIfQuiet() else flushNotices()
+        if (endRequestedAt != null) return finishEndingIfQuiet()
+        flushNotices()
+        // The model had time to tell the result and said nothing.
+        if (state == VoiceState.Thinking && !isConnecting && notices.isEmpty() && now() >= awaitingSpeechUntil) rest()
     }
 
     private fun flushNotices() {
@@ -497,7 +519,7 @@ class GptLiveConversationController(
             val delegation = notice.answers?.takeIf { it.session === live }?.id
             if (!live.append(lead + notice.text, notice.channel, delegation)) return
             notices.removeFirst()
-            if (notice.isResult) untold = notice
+            if (notice.isResult) untold += notice
             if (notice.channel == GptLiveProtocol.Channel.Speakable) awaitingSpeechUntil = now() + SPEECH_GRACE_MS
         }
     }
@@ -561,6 +583,7 @@ class GptLiveConversationController(
         isActive = false
         hangUp()
         lines.clear()
+        openingText = null
         notices.clear()
         note = ""
         state = VoiceState.Idle
@@ -580,7 +603,7 @@ class GptLiveConversationController(
         userLine = null
         modelLine = null
         early = null
-        untold = null
+        untold.clear()
         rejoinAttempt = null
         endRequestedAt = null
         isConnecting = false
@@ -625,6 +648,7 @@ class GptLiveConversationController(
         /** The host keeps room for about this much (`CODEX_HISTORY_MAX_TOKENS` in `gpt_live.py`). */
         const val HISTORY_CHARS = 6_000
 
+        val NOT_IN_WORDS = Regex("""[^\p{L}\p{M}\p{N}]+""")
         const val CONTEXT_LINES = 8
         const val CONTEXT_CHARS = 4_000
 
