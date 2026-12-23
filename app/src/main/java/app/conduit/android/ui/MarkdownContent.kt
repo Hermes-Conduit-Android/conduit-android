@@ -57,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -274,7 +276,14 @@ fun MarkdownContent(
         splitMarkdown(content, files = files != null, complete = isComplete)
     }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
-    CompositionLocalProvider(LocalBlockSelectable provides selectable, LocalReplyFiles provides files) {
+    // Compose hands a tap on a link to this first. No activity takes the Voice settings link.
+    val uris = LocalUriHandler.current
+    val links = remember(uris) {
+        object : UriHandler {
+            override fun openUri(uri: String) = if (VoiceSettingsLinkBus.isLink(uri)) VoiceSettingsLinkBus.set() else uris.openUri(uri)
+        }
+    }
+    CompositionLocalProvider(LocalBlockSelectable provides selectable, LocalReplyFiles provides files, LocalUriHandler provides links) {
         Column(
             modifier = colModifier,
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),

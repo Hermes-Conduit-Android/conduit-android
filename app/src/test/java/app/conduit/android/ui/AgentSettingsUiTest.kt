@@ -1,7 +1,9 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,9 +11,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import app.conduit.android.data.AgentSettingsMode
 import app.conduit.android.data.AgentSettingsSync
 import app.conduit.android.data.AgentSettingsTarget
+import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.VoicePrefs
 import app.conduit.android.voice.voiceAgentSettings
@@ -131,6 +135,24 @@ class AgentSettingsUiTest {
         composeRule.mainClock.advanceTimeBy(11_000)
         composeRule.onNodeWithText("Undo").assertDoesNotExist()
         assertEquals("concise", prefs.liveAnswerLength)
+    }
+
+    @Test
+    fun `Hermes' link to Voice settings opens them, however it is written`() {
+        val forms = listOf(
+            "[conduit://settings/voice](conduit://settings/voice)", "<conduit://settings/voice>",
+            "<a href=\"conduit://settings/voice\">conduit://settings/voice</a>",
+        )
+        composeRule.setContent { ConduitTheme { Column { forms.forEach { MarkdownContent(content = it) } } } }
+        forms.forEachIndexed { index, form ->
+            composeRule.onAllNodesWithText("conduit://settings/voice")[index].performTouchInput { click(centerLeft.copy(x = 5f)) }
+            // A tap waits a moment for a second one.
+            composeRule.mainClock.advanceTimeBy(1_000)
+            composeRule.runOnIdle {
+                assertTrue(form, VoiceSettingsLinkBus.pending.value)
+                VoiceSettingsLinkBus.consume()
+            }
+        }
     }
 
     @Test

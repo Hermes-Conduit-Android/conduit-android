@@ -28,13 +28,15 @@ data class AgentSettingsReviewItem(
     val newValue: String,
 )
 
-/** Changes Conduit just applied for Hermes, kept for their Undo until newer ones replace them. */
-class AgentSettingsNotice(val target: AgentSettingsTarget, val changes: List<Change>) {
-    class Change(val request: AgentSettingRequest, val previous: JsonPrimitive, val title: String)
+/** Changes Conduit just applied for Hermes, oldest first. One Undo covers all since the banner came up. */
+class AgentSettingsNotice(val changes: List<Change>) {
+    class Change(val target: AgentSettingsTarget, val request: AgentSettingRequest, val previous: JsonPrimitive, val title: String)
 
     val message: String
-        get() = changes.singleOrNull()?.let { trf("Hermes changed %s", it.title) }
-            ?: trf("Hermes changed %s settings", changes.size)
+        get() {
+            val titles = changes.map { it.title }.distinct()
+            return titles.singleOrNull()?.let { trf("Hermes changed %s", it) } ?: trf("Hermes changed %s settings", titles.size)
+        }
 }
 
 /**
@@ -82,8 +84,8 @@ class AgentSettingsSync(
         set(value) = prefs.edit().putString(KEY_MODE, value.key).apply()
 
     /**
-     * Shares the settings and waiting answers with [profile], and takes what Hermes asked for there. Without
-     * one, with the active profile and every other this dashboard's settings were shared with.
+     * Shares the settings and waiting answers with [profile] (the active one when null), then with every other
+     * profile of this dashboard that has them, and takes what Hermes asked for there.
      */
     fun sync(profile: String? = null) {
         scope.launch {
@@ -91,7 +93,7 @@ class AgentSettingsSync(
             val key = "profiles.${target.dashboardId}"
             val known = setOf(profile ?: target.profile) + prefs.getStringSet(key, null).orEmpty()
             prefs.edit().putStringSet(key, known).apply()
-            (profile?.let(::setOf) ?: known).forEach { waiting += target.copy(profile = it) }
+            known.forEach { waiting += target.copy(profile = it) }
             if (syncing) return@launch
             syncing = true
             try {
@@ -147,7 +149,7 @@ class AgentSettingsSync(
                     forReview += AgentSettingsReviewItem(target, request, displayTitle, display(read()), display(request.value))
                 }
                 is AgentSettingDecision.Apply -> {
-                    applied += AgentSettingsNotice.Change(request, decision.setting.read(), decision.setting.displayTitle)
+                    applied += AgentSettingsNotice.Change(target, request, decision.setting.read(), decision.setting.displayTitle)
                     write(decision.setting, request.value)
                     answer(target, request, "applied")
                 }
@@ -155,15 +157,15 @@ class AgentSettingsSync(
         }
         // In one order, whichever profile answered last: rows don't trade places while the user reads them.
         _review.value = (_review.value.filter { it.target != target } + forReview).sortedBy { it.target.profile }
-        if (applied.isNotEmpty()) _notice.value = AgentSettingsNotice(target, applied)
+        if (applied.isNotEmpty()) _notice.value = AgentSettingsNotice(_notice.value?.changes.orEmpty() + applied)
         return forReview.size < pending.size
     }
 
     /** The user's answer to [items] of the review list. */
     fun resolve(items: List<AgentSettingsReviewItem>, apply: Boolean) {
         for ((target, request) in items) {
-            // Checked again: a value the user changed while the request waited stays.
-            val decision = AgentSettingDecision.of(request, setting(request), AgentSettingsMode.Ask)
+            // Checked again: a value the user changed while the request waited stays, and Off refuses it too.
+            val decision = AgentSettingDecision.of(request, setting(request), minOf(mode, AgentSettingsMode.Ask))
             when {
                 !apply -> answer(target, request, "dismissed")
                 decision is AgentSettingDecision.Answer -> answer(target, request, decision.status, decision.note)
@@ -174,19 +176,19 @@ class AgentSettingsSync(
             }
         }
         _review.value -= items.toSet()
-        items.map { it.target.profile }.distinct().forEach(::sync)
+        sync()
     }
 
     /** Puts back what [notice]'s changes replaced, unless the user changed the setting again since. */
     fun undo(notice: AgentSettingsNotice) {
         if (_notice.value !== notice) return
         dismiss(notice)
-        for (change in notice.changes) {
+        for (change in notice.changes.asReversed()) {
             val setting = setting(change.request)?.takeIf { it.read() == change.request.value } ?: continue
             write(setting, change.previous)
-            answer(notice.target, change.request, "undone", "The user tapped Undo.")
+            answer(change.target, change.request, "undone", "The user tapped Undo.")
         }
-        sync(notice.target.profile)
+        sync()
     }
 
     fun dismiss(notice: AgentSettingsNotice) {

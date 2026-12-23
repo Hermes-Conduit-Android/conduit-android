@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** The user's "Let Hermes change settings" choice, on this phone (iOS `AgentSettingsMode`). */
+/** The user's "Let Hermes change settings" choice, on this phone, strictest first (iOS `AgentSettingsMode`). */
 enum class AgentSettingsMode(val key: String, val title: String, val summary: String) {
     Off("off", "Off", "Hermes can explain Conduit's settings but can't change them."),
     Ask(

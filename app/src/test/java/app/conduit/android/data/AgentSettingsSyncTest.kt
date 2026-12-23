@@ -44,7 +44,7 @@ class AgentSettingsSyncTest {
         context = RuntimeEnvironment.getApplication(),
         scope = CoroutineScope(UnconfinedTestDispatcher()),
         settings = listOf(
-            setting("tone", isSmall = true, choices = listOf("default" to "Model's own", "relaxed" to "Relaxed")),
+            setting("tone", isSmall = true, choices = listOf("default" to "Model's own", "relaxed" to "Relaxed", "professional" to "Professional")),
             setting("memory", isSmall = false, choices = null),
         ),
         deviceName = "Pixel", appVersion = "1.0",
@@ -90,7 +90,7 @@ class AgentSettingsSyncTest {
         assertEquals(
             Json.parseToJsonElement(
                 """[{"key":"tone","section":"Live voice","title":"tone","description":"","tier":"small","kind":"choice",
-                "choices":[{"value":"default","title":"Model's own"},{"value":"relaxed","title":"Relaxed"}],"value":"default"},
+                "choices":[{"value":"default","title":"Model's own"},{"value":"relaxed","title":"Relaxed"},{"value":"professional","title":"Professional"}],"value":"default"},
                 {"key":"memory","section":"Live voice","title":"memory","description":"","tier":"ask","kind":"bool","value":false}]""",
             ),
             body["settings"],
@@ -157,6 +157,30 @@ class AgentSettingsSyncTest {
         assertEquals("professional", values["tone"]?.content)
         assertNull(sync.notice.value)
         assertTrue(bodies.last().results().isEmpty())
+    }
+
+    @Test fun `one undo covers changes made shortly after each other`() {
+        sync.mode = AgentSettingsMode.Small
+        responses += listOf(pending(relaxTone), pending(), pending(request("req-2", "tone", "\"professional\"", "\"relaxed\"")))
+        sync.sync()
+        sync.sync()
+        assertEquals("professional", values["tone"]?.content)
+        assertEquals("Hermes changed tone", sync.notice.value!!.message)
+
+        sync.undo(sync.notice.value!!)
+
+        assertEquals("default", values["tone"]?.content)
+        assertEquals(listOf("req-2" to "undone", "req-tone" to "undone"), bodies.last().results())
+    }
+
+    @Test fun `off also refuses a change that already waits`() {
+        responses += pending(turnOnMemory)
+        sync.sync()
+        sync.mode = AgentSettingsMode.Off
+        sync.resolve(sync.review.value, apply = true)
+
+        assertEquals(JsonPrimitive(false), values["memory"])
+        assertEquals(listOf("req-memory" to "refused"), bodies.last().results())
     }
 
     @Test fun `apply keeps a value the user changed while the request waited`() {
@@ -240,15 +264,24 @@ class AgentSettingsSyncTest {
     }
 
     @Test fun `a bot's request waits beside the active profile's and is answered to the bot`() {
-        responses += listOf(pending(turnOnMemory), pending(relaxTone))
+        // Each sync asks both profiles, and the host lists what isn't answered yet.
+        responses += listOf(pending(turnOnMemory), pending(relaxTone), pending(turnOnMemory))
         sync.sync()
         sync.sync("luna")
         assertEquals(listOf("req-memory", "req-tone"), sync.review.value.map { it.request.id })
+        profiles.clear()
+        bodies.clear()
 
+        responses += pending(turnOnMemory)
         sync.resolve(sync.review.value.filter { it.target.profile == "luna" }, apply = true)
 
-        assertEquals("luna", profiles.last())
-        assertEquals(listOf("req-tone" to "applied"), bodies.last().results())
+        assertEquals(listOf("default", "luna"), profiles)
+        assertEquals(listOf(emptyList(), listOf("req-tone" to "applied")), bodies.map { it.results() })
+        // Both now have the new value.
+        assertEquals(
+            listOf("relaxed", "relaxed"),
+            bodies.map { it.getValue("settings").jsonArray[0].jsonObject.getValue("value").jsonPrimitive.content },
+        )
         assertEquals(listOf("req-memory"), sync.review.value.map { it.request.id })
     }
 
@@ -271,9 +304,11 @@ class AgentSettingsSyncTest {
     }
 
     @Test fun `waiting changes keep their order when one is answered`() {
-        responses += listOf(pending(turnOnMemory, relaxTone), pending(relaxTone.replace("req-tone", "req-luna")), pending(relaxTone))
+        val ofLuna = pending(relaxTone.replace("req-tone", "req-luna"))
+        responses += listOf(pending(turnOnMemory, relaxTone), ofLuna, pending(turnOnMemory, relaxTone))
         sync.sync()
         sync.sync("luna")
+        responses += listOf(pending(relaxTone), ofLuna)
         sync.resolve(sync.review.value.take(1), apply = false)
         assertEquals(listOf("req-tone", "req-luna"), sync.review.value.map { it.request.id })
     }
