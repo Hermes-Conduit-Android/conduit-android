@@ -130,6 +130,7 @@ import app.conduit.android.proto.Role
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbState
 import app.conduit.android.proto.ToolStep
+import app.conduit.android.ui.cards.BoardFollowUps
 import app.conduit.android.ui.cards.CardBoardView
 import app.conduit.android.ui.cards.LiveUpdatedLine
 import app.conduit.android.ui.theme.AccentButtonStyle
@@ -196,6 +197,8 @@ fun MessageItem(
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     /** Each live card name's last chat row (iOS `latestLiveRows`), so only the last one draws. */
     liveRows: Map<String, String> = emptyMap(),
+    /** This reply's last board offers its follow-ups. */
+    showsFollowUps: Boolean = false,
     /** Show reply speed: how fast this reply was written, in tokens per second. */
     replySpeed: Double? = null,
     /** Active agent's display name for assistant headers; defaults to [ChatViewModel.AGENT_NAME]. */
@@ -296,6 +299,7 @@ fun MessageItem(
             readVideoBytes = readVideoBytes,
             downloadVideoFile = downloadVideoFile,
             liveRows = liveRows,
+            showsFollowUps = showsFollowUps,
             replySpeed = replySpeed,
             agentName = agentName,
             agentBot = agentBot,
@@ -876,6 +880,7 @@ private fun AssistantMessage(
     readVideoBytes: (suspend (String) -> ByteArray?)? = null,
     downloadVideoFile: (suspend (String, java.io.File) -> Boolean)? = null,
     liveRows: Map<String, String>,
+    showsFollowUps: Boolean,
     replySpeed: Double?,
     agentName: String,
     agentBot: BotProfile?,
@@ -1147,6 +1152,7 @@ private fun AssistantMessage(
                                 miniAppProfile = agentProfileName,
                             )
                         }
+                        if (showsFollowUps) BoardFollowUps(boards.last().followUps)
                     }
                 }
             }
@@ -1595,7 +1601,7 @@ private fun AssistantCardBoard(
     if (current.isEmpty()) {
         LiveUpdatedLine(board.cards.firstOrNull()?.title)
     } else {
-        CardBoardView(cards = current, tabs = board.tabs)
+        CardBoardView(cards = current, tabs = board.tabs, feet = board.feet)
     }
 }
 

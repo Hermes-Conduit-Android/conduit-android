@@ -119,6 +119,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.AttachmentKind
@@ -488,6 +489,10 @@ fun ChatScreen(
         } else {
             Cards.latestLiveRows(state.messages)
         }
+    }
+
+    val followUpRow = remember(displayMessages.map { Triple(it.id, it.role, it.tools) }) {
+        Cards.followUpRow(displayMessages)
     }
 
     val replySpeeds by viewModel.replySpeeds.collectAsStateWithLifecycle()
@@ -1017,9 +1022,11 @@ fun ChatScreen(
             canSend = connectionStatus.connected && !state.busy,
             tap = { body, message -> viewModel.sendReviewTap(body, message) },
             send = { text -> viewModel.send(text) },
+            edit = viewModel::onComposerChange,
             chat = viewModel.cardChat,
             checklists = viewModel.checklists,
             cardState = cardState,
+            scope = viewModel.viewModelScope,
         )
     }
 
@@ -1581,6 +1588,7 @@ fun ChatScreen(
                                                 readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                                 downloadVideoFile = { path, dest -> viewModel.downloadGatewayFile(path, dest) },
                                                 liveRows = liveRows,
+                                                showsFollowUps = msg.id == followUpRow,
                                                 widgetScope = chatKey,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,

@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.proto.CalloutCard
+import app.conduit.android.proto.CardFoot
 import app.conduit.android.proto.CardPlace
 import app.conduit.android.proto.CardPlacePhoto
 import app.conduit.android.proto.CardPlaceRating
@@ -162,7 +164,12 @@ fun CardSourceLine(source: CardSource?) {
 
 /** A board's cards, one under another, or one at a time as tabs (iOS `RichBoardLayout`, `RichBoardCardViews.swift:18-90`). */
 @Composable
-fun CardBoardView(cards: List<RichCard>, tabs: Boolean, modifier: Modifier = Modifier) {
+fun CardBoardView(
+    cards: List<RichCard>,
+    tabs: Boolean,
+    modifier: Modifier = Modifier,
+    feet: Map<Int, CardFoot> = emptyMap(),
+) {
     if (tabs && cards.size > 1) {
         var selected by remember(cards.size) { mutableIntStateOf(0) }
         val index = selected.coerceAtMost(cards.lastIndex)
@@ -193,12 +200,22 @@ fun CardBoardView(cards: List<RichCard>, tabs: Boolean, modifier: Modifier = Mod
                     )
                 }
             }
-            RichCardView(cards[index])
+            BoardCard(cards[index], feet[cards[index].id])
         }
     } else {
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            cards.forEach { RichCardView(it) }
+            cards.forEach { BoardCard(it, feet[it.id]) }
         }
+    }
+}
+
+/** A board's card with its buttons under it; a composed card draws its own (`RichCardViews.swift:39-51`). */
+@Composable
+private fun BoardCard(card: RichCard, foot: CardFoot?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RichCardView(card)
+        // Keyed, so one tab's open confirmation never moves to another's.
+        foot?.let { key(it) { ComposedButtonRow(it, it.actions, emptyMap()) } }
     }
 }
 

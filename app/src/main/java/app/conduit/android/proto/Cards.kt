@@ -57,9 +57,10 @@ object Cards {
         } else {
             null
         }
+        val feet = mutableMapOf<Int, CardFoot>()
         val cards = when {
-            answerCards != null -> normalizeCards(answerCards)
-            argumentCards != null -> normalizeCards(argumentCards)
+            answerCards != null -> normalizeCards(answerCards, feet)
+            argumentCards != null -> normalizeCards(argumentCards, feet)
             else -> emptyList()
         }
         // iOS counts what Hermes gave before normalization, so a board it
@@ -74,7 +75,21 @@ object Cards {
         }
         if (cards.isEmpty()) return null
         val tabs = answer?.string("layout") == "tabs" && cards.size > 1
-        return CardBoard(cards = cards, tabs = tabs, followUps = followUps, markdown = markdown)
+        return CardBoard(cards = cards, tabs = tabs, followUps = followUps, markdown = markdown, feet = feet)
+    }
+
+    /**
+     * The message whose last board's follow-ups show: the last turn's, as
+     * nothing has been sent since (`RichBoard.followUpRow`, `RichBoardCard.swift:297-310`).
+     */
+    fun followUpRow(messages: List<ChatMessage>): String? {
+        for (message in messages.asReversed()) {
+            // A steer is part of the turn it steers.
+            if (message.role == Role.User) if (message.displayKind == "steer") continue else return null
+            val board = message.tools.asReversed().firstNotNullOfOrNull(::boardFor) ?: continue
+            return message.id.takeIf { board.followUps.isNotEmpty() }
+        }
+        return null
     }
 
     /** The valid cards in `value`, normalized (`RichCardSchema.normalizeCards`, `RichCardSchema.swift:153-166`). */
@@ -116,7 +131,8 @@ object Cards {
     /** Whether a finished row carries no answer (`RichCard.swift:213-215`). */
     private fun keptNoAnswer(tool: ToolStep): Boolean = tool.output.isNullOrBlank()
 
-    private fun normalizeCards(value: JsonElement?): List<RichCard> {
+    /** [feet] is filled with the buttons of each card that isn't composed, by the card's id. */
+    private fun normalizeCards(value: JsonElement?, feet: MutableMap<Int, CardFoot>? = null): List<RichCard> {
         val list = value as? JsonArray ?: return emptyList()
         val cards = mutableListOf<RichCard>()
         val live = mutableSetOf<String>()
@@ -125,6 +141,9 @@ object Cards {
             var card = parseCard(raw, cards.size) ?: continue
             // A live name belongs to the first card of a set that has it.
             if (card.live != null && !live.add(card.live!!)) card = card.withLive(null)
+            if (feet != null && card !is ComposedCard) {
+                ComposedCards.foot(raw as JsonObject, card)?.let { feet[card.id] = it }
+            }
             cards += card
         }
         return cards
@@ -583,6 +602,8 @@ data class CardBoard(
     val followUps: List<String>,
     /** The cards' Markdown, shown when Conduit can't draw every card. */
     val markdown: String?,
+    /** The buttons under the cards that aren't composed, by card id. */
+    val feet: Map<Int, CardFoot> = emptyMap(),
 )
 
 // MARK: - The parts

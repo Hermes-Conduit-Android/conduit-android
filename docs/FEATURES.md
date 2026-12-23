@@ -1022,6 +1022,11 @@ WebView instead, using only bundled assets:
   still show the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
+- **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
+  work anywhere; send and tap work in the chat while Hermes is free and the
+  composer is empty. The follow-ups Hermes offers show under the latest reply's
+  cards while the composer is empty: a tap sends one, a long press puts it in
+  the composer. Follow-ups also wait while Hermes is busy. A wide table fades at the edge that has more columns.
 - **Checklist cards.** Ticks on a checklist Hermes shows in a chat are saved
   on the host for that chat (`/boards/checklists`), so they outlive the app,
   match your other Conduits, and Hermes hears what changed with your next

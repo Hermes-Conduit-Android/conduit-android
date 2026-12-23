@@ -5,20 +5,28 @@ import app.conduit.android.data.trf
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,9 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +79,7 @@ import coil3.compose.AsyncImage
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.max
+import kotlinx.coroutines.delay
 
 /*
  * How the board kinds look (iOS `Conduit/Cards/RichBoardCardViews.swift`): a
@@ -88,7 +106,8 @@ fun TableCardView(card: TableCard) {
     }
     CardFrame(title = card.title, source = card.source) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val sideways = rememberScrollState()
+            Row(Modifier.edgeFade(sideways).horizontalScroll(sideways)) {
                 Column {
                     Row {
                         table.columns.forEachIndexed { column, name ->
@@ -502,4 +521,71 @@ private fun number(value: Double): String {
 /** A stop's place opened on the phone's maps, the Android translation of iOS' Apple Maps search. */
 private fun openMapsSearch(context: Context, place: String) {
     launch(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))))
+}
+
+/**
+ * Fades each side with columns past it, so a wide table reads as one to
+ * scroll rather than one cut off (iOS `RichTableCard.edgeFade`).
+ */
+private fun Modifier.edgeFade(scroll: ScrollState): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        val fade = 24.dp.toPx()
+        fun side(left: Float, colors: List<Color>) = drawRect(
+            brush = Brush.horizontalGradient(colors, startX = left, endX = left + fade),
+            topLeft = Offset(left, 0f),
+            size = Size(fade, size.height),
+            blendMode = BlendMode.DstIn,
+        )
+        if (scroll.value > 0) side(0f, listOf(Color.Transparent, Color.Black))
+        if (scroll.value < scroll.maxValue) side(size.width - fade, listOf(Color.Black, Color.Transparent))
+    }
+
+/**
+ * A board's follow-ups under it (iOS `RichBoardFollowUps`): a tap sends one as
+ * the user's message, a long press puts it in the composer. A tap sends, so they
+ * show only while a send can go and the composer holds no words or files
+ * (`ChatRowState.swift:159-161`).
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+fun BoardFollowUps(followUps: List<String>) {
+    val actions = LocalCardActions.current ?: return
+    if (!actions.composerEmpty || !actions.canSend) return
+    // A finger already on its way as they appear sends nothing (`Predictive.tapGuard`).
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(400)
+        ready = true
+    }
+    // The arrow grows with the text, as iOS' caption glyph does.
+    val arrow = with(LocalDensity.current) { 12.sp.toDp() }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        followUps.forEachIndexed { index, text ->
+            val shape = RoundedCornerShape(18.dp)
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(shape)
+                    .background(ConduitColors.Aura.copy(alpha = if (index == 0) 0.2f else 0.1f))
+                    .border(1.dp, ConduitColors.Aura.copy(alpha = if (index == 0) 0.6f else 0.35f), shape)
+                    .combinedClickable(
+                        onClickLabel = tr("Send"),
+                        onLongClickLabel = tr("Edit"),
+                        onLongClick = { if (ready) actions.edit(text) },
+                        onClick = { if (ready) actions.send(text) },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // A tap sends it, so it shows all of it: it wraps, never cut short.
+                Text(text, Modifier.widthIn(max = 250.dp), color = ConduitColors.TextPrimary, fontSize = 15.sp)
+                Icon(ConduitIcons.ArrowUp, contentDescription = null, Modifier.size(arrow), tint = ConduitColors.Aura)
+            }
+        }
+    }
 }
