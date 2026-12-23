@@ -99,6 +99,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Minutes"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
     <string name="l_094f6a59348a" formatted="false">"E-mail ou nom d’utilisateur"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes, ou le proxy placé devant, a refusé. Vérifiez le jeton, ainsi que l’en-tête Authorization dans En-têtes supplémentaires."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes est arrivé sur cette page de connexion et n’a pas d’identifiant pour elle. Il est enregistré chiffré là où tourne Hermes et rempli dans la page ; le modèle ne voit jamais le mot de passe."</string>
     <string name="l_09c1caa32452" formatted="false">"Utiliser quand même"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Partager"</string>
@@ -995,6 +996,7 @@
     <string name="l_674df7316b2d" formatted="false">"Neige fondue"</string>
     <string name="l_67661a0c868d" formatted="false">"Jours sans activité avant l'archivage d'une discussion."</string>
     <string name="l_6771ade6e896" formatted="false">"Pièces jointes"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes n’a pas accepté ce jeton. Vérifiez-le et réessayez."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Cette plateforme n'a pas encore de canal principal. Définissez-en un dans Hermes, sinon l'exécution est seulement enregistrée."</string>
     <string name="l_687c82861c95" formatted="false">"Documents"</string>
     <string name="l_688d40c43862" formatted="false">"%s s’en charge."</string>

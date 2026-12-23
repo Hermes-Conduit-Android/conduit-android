@@ -97,6 +97,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Minuten"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
     <string name="l_094f6a59348a" formatted="false">"E-Mail oder Benutzername"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes oder der Proxy davor hat das abgelehnt. Prüfe das Token und den Authorization-Header unter „Zusätzliche Header“."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes ist auf dieser Anmeldeseite und hat keine Anmeldung dafür. Sie wird verschlüsselt dort gespeichert, wo Hermes läuft, und in die Seite eingetragen; das Modell sieht das Passwort nie."</string>
     <string name="l_09c1caa32452" formatted="false">"Trotzdem verwenden"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Teilen"</string>
@@ -979,6 +980,7 @@
     <string name="l_674df7316b2d" formatted="false">"Schneeregen"</string>
     <string name="l_67661a0c868d" formatted="false">"Tage ohne Aktivität, bevor ein Chat archiviert wird."</string>
     <string name="l_6771ade6e896" formatted="false">"Anhänge"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes hat dieses Token nicht akzeptiert. Prüfe es und versuche es erneut."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Diese Plattform hat noch keinen Heimkanal. Lege einen in Hermes fest, sonst wird der Lauf nur gespeichert."</string>
     <string name="l_687c82861c95" formatted="false">"Dokumente"</string>
     <string name="l_688d40c43862" formatted="false">"%s übernimmt das."</string>

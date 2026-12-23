@@ -123,6 +123,7 @@
     <string name="l_094b763b4cfc" formatted="false">"找不到"</string>
     <string name="l_094da9b95fdc" formatted="false">"标识"</string>
     <string name="l_094f6a59348a" formatted="false">"电子邮件或用户名"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes 或其前面的代理拒绝了此请求。请检查令牌，以及“额外请求头”中的 Authorization 请求头。"</string>
     <string name="l_0972f7491207" formatted="false">"无分类"</string>
     <string name="l_097d2190190f" formatted="false">"无法移除连接器：%s"</string>
     <string name="l_0998613233b9" formatted="false">"Hermes 到达了这个登录页面,但没有它的登录信息。登录信息会加密保存在 Hermes 运行的地方并填入页面;模型永远看不到密码。"</string>
@@ -1285,6 +1286,7 @@
     <string name="l_674df7316b2d" formatted="false">"雨夹雪"</string>
     <string name="l_67661a0c868d" formatted="false">"聊天无活动多少天后归档。"</string>
     <string name="l_6771ade6e896" formatted="false">"附件"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes 未接受此令牌。请检查后重试。"</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"此平台还没有主频道。请在 Hermes 中设置，否则运行结果只会保存。"</string>
     <string name="l_67db21e7ae78" formatted="false">"正在等待 Wi-Fi 自动下载。"</string>
     <string name="l_67e19d8b7942" formatted="false">"减少"</string>

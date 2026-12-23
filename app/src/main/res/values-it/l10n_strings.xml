@@ -99,6 +99,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Minuti"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
     <string name="l_094f6a59348a" formatted="false">"Email o nome utente"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes, o il proxy davanti a esso, l’ha rifiutato. Controlla il token e l’intestazione Authorization in Intestazioni aggiuntive."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes è arrivato a questa pagina di accesso e non ha credenziali per essa. Vengono salvate cifrate dove gira Hermes e inserite nella pagina; il modello non vede mai la password."</string>
     <string name="l_09c1caa32452" formatted="false">"Usa comunque"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Condividi"</string>
@@ -995,6 +996,7 @@
     <string name="l_674df7316b2d" formatted="false">"Nevischio"</string>
     <string name="l_67661a0c868d" formatted="false">"Giorni senza attività prima che una chat venga archiviata."</string>
     <string name="l_6771ade6e896" formatted="false">"Allegati"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes non ha accettato questo token. Controllalo e riprova."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Questa piattaforma non ha ancora un canale principale. Impostalo in Hermes, altrimenti l'esecuzione viene solo salvata."</string>
     <string name="l_687c82861c95" formatted="false">"Documenti"</string>
     <string name="l_688d40c43862" formatted="false">"%s se ne occupa."</string>

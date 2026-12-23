@@ -49,6 +49,12 @@ enum class SocketState { Closed, Connecting, Open }
 class RpcSocketClosedException(message: String) : IOException(message)
 
 /**
+ * The upgrade was answered 401 or 403: Hermes, or a proxy in front of it,
+ * refused the sign-in. Hermes answers a wrong token or ticket with 403.
+ */
+class SocketSignInRefusedException(cause: Throwable) : IOException(cause.message, cause)
+
+/**
  * JSON-RPC 2.0 over an OkHttp WebSocket. Pure Kotlin/JVM; no Android classes.
  *
  * Wire facts (verified live on the dashboard):
@@ -631,7 +637,8 @@ class RpcSocket(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            socketDown(t, expectedGen = gen)
+            val refused = response?.code == 401 || response?.code == 403
+            socketDown(if (refused) SocketSignInRefusedException(t) else t, expectedGen = gen)
         }
     }
 

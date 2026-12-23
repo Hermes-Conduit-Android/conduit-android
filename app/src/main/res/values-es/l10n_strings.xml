@@ -99,6 +99,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Minutos"</string>
     <string name="l_094da9b95fdc" formatted="false">"Identificador"</string>
     <string name="l_094f6a59348a" formatted="false">"Correo o nombre de usuario"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes, o el proxy que tiene delante, lo rechazó. Revisa el token y el encabezado Authorization en Encabezados adicionales."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes llegó a esta página de inicio de sesión y no tiene credenciales para ella. Se guardan cifradas donde se ejecuta Hermes y se rellenan en la página; el modelo nunca ve la contraseña."</string>
     <string name="l_09c1caa32452" formatted="false">"Usar de todos modos"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Compartir"</string>
@@ -995,6 +996,7 @@
     <string name="l_674df7316b2d" formatted="false">"Aguanieve"</string>
     <string name="l_67661a0c868d" formatted="false">"Días sin actividad antes de archivar un chat."</string>
     <string name="l_6771ade6e896" formatted="false">"Archivos adjuntos"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes no aceptó este token. Revísalo e inténtalo de nuevo."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Esta plataforma aún no tiene canal principal. Configúralo en Hermes o la ejecución solo se guardará."</string>
     <string name="l_687c82861c95" formatted="false">"Documentos"</string>
     <string name="l_688d40c43862" formatted="false">"%s se encarga de esto."</string>

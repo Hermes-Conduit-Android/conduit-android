@@ -95,6 +95,7 @@
     <string name="l_092f99ea11a3" formatted="false">"分"</string>
     <string name="l_094da9b95fdc" formatted="false">"スラッグ"</string>
     <string name="l_094f6a59348a" formatted="false">"メールアドレスまたはユーザ名"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes、またはその前段のプロキシに拒否されました。トークンと、追加ヘッダの Authorization ヘッダを確認してください。"</string>
     <string name="l_0998613233b9" formatted="false">"Hermes はこのサインインページに到達しましたが、ログイン情報がありません。Hermes が動くマシンに暗号化して保存し、ページに入力します。モデルがパスワードを見ることはありません。"</string>
     <string name="l_09c1caa32452" formatted="false">"それでも使う"</string>
     <string name="l_09ca55ca52d2" formatted="false">"共有"</string>
@@ -963,6 +964,7 @@
     <string name="l_674df7316b2d" formatted="false">"みぞれ"</string>
     <string name="l_67661a0c868d" formatted="false">"チャットがアーカイブされるまでの無操作日数です。"</string>
     <string name="l_6771ade6e896" formatted="false">"添付ファイル"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes はこのトークンを受け付けませんでした。確認してもう一度お試しください。"</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"このプラットフォームにはまだホームチャンネルがありません。Hermes で設定しないと、実行結果は保存のみになります。"</string>
     <string name="l_687c82861c95" formatted="false">"書類"</string>
     <string name="l_688d40c43862" formatted="false">"%sがこれを引き受けます。"</string>

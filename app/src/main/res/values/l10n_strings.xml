@@ -129,6 +129,7 @@
     <string name="l_094b763b4cfc" formatted="false">"not found"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
     <string name="l_094f6a59348a" formatted="false">"Email or username"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes, or the proxy in front of it, refused this. Check the token, and the Authorization header in Extra headers."</string>
     <string name="l_0972f7491207" formatted="false">"No Category"</string>
     <string name="l_097d2190190f" formatted="false">"Could not remove connector: %s"</string>
     <string name="l_0998613233b9" formatted="false">"Hermes reached this sign-in page and has no login for it. It's saved encrypted where Hermes runs and filled into the page; the model never sees the password."</string>
@@ -1333,6 +1334,7 @@
     <string name="l_674df7316b2d" formatted="false">"Sleet"</string>
     <string name="l_67661a0c868d" formatted="false">"Days without activity before a chat is archived."</string>
     <string name="l_6771ade6e896" formatted="false">"Attachments"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes didn’t accept this token. Check it and try again."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"This platform has no home channel yet. Set one in Hermes, or the run is only saved."</string>
     <string name="l_67db21e7ae78" formatted="false">"Waiting for Wi-Fi to download automatically."</string>
     <string name="l_67e19d8b7942" formatted="false">"Decrease"</string>

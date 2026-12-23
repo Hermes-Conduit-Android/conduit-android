@@ -97,6 +97,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Dakika"</string>
     <string name="l_094da9b95fdc" formatted="false">"Kısa ad"</string>
     <string name="l_094f6a59348a" formatted="false">"E-posta veya kullanıcı adı"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes ya da önündeki proxy bunu reddetti. Belirteci ve Ek üstbilgilerdeki Authorization üstbilgisini kontrol edin."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes bu giriş sayfasına ulaştı ve bunun için bir girişi yok. Giriş, Hermes'in çalıştığı yerde şifrelenmiş olarak kaydedilir ve sayfaya doldurulur; model parolayı asla görmez."</string>
     <string name="l_09c1caa32452" formatted="false">"Yine de Kullan"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Paylaş"</string>
@@ -979,6 +980,7 @@
     <string name="l_674df7316b2d" formatted="false">"Sulu kar"</string>
     <string name="l_67661a0c868d" formatted="false">"Bir sohbet arşivlenmeden önce etkinlik olmayan gün sayısı."</string>
     <string name="l_6771ade6e896" formatted="false">"Ekler"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes bu belirteci kabul etmedi. Kontrol edip yeniden deneyin."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Bu platformun henüz ana kanalı yok. Hermes'te bir tane ayarlayın, yoksa çalıştırma yalnızca kaydedilir."</string>
     <string name="l_687c82861c95" formatted="false">"Belgeler"</string>
     <string name="l_688d40c43862" formatted="false">"%s bunu üstleniyor."</string>

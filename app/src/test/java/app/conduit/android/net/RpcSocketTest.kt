@@ -187,6 +187,15 @@ class RpcSocketTest {
         }
     }
 
+    @Test
+    fun `an upgrade answered 401 or 403 is a refused sign-in and any other answer is not`() = runBlocking {
+        for ((status, refused) in listOf(401 to true, 403 to true, 404 to false, 502 to false)) {
+            server.enqueue(MockResponse().setResponseCode(status))
+            val failure = assertFailsWith<IOException> { withTimeout(5_000) { socket().open(wsUrl()) } }
+            assertEquals("$status", refused, failure is SocketSignInRefusedException)
+        }
+    }
+
     // --- call / response ---
 
     @Test

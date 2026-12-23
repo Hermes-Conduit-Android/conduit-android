@@ -20,6 +20,7 @@ import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.LoopbackCallbackServer
 import app.conduit.android.net.NativeOAuthFlow
+import app.conduit.android.net.SocketSignInRefusedException
 import app.conduit.android.net.originOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -1060,7 +1061,12 @@ class SignInViewModel(
             throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
-            _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false, signedInWithPassword = false) }
+            val message = if (mode is AuthMode.Token && t is SocketSignInRefusedException) {
+                refusedTokenMessage(behindProxy = CustomHeaderStore.shared.sendsAuthorization(baseUrl))
+            } else {
+                messageFor(AuthError.NotHermes)
+            }
+            _state.update { it.copy(busy = false, error = message, signedIn = false, signedInWithPassword = false) }
         }
     }
 
@@ -1123,6 +1129,18 @@ class SignInViewModel(
             AuthError.NoSignInMethod -> tr("This dashboard offers no sign-in Conduit can use.")
             AuthError.UnexpectedResponse -> tr("The dashboard answered unexpectedly. Try again.")
         }
+
+        /**
+         * What a refused session token says. Behind a proxy that checks
+         * `Authorization`, the proxy may be what refused it (iOS
+         * `SessionTokenSignInForm.refusalProblem`).
+         */
+        fun refusedTokenMessage(behindProxy: Boolean): String =
+            if (behindProxy) {
+                tr("Hermes, or the proxy in front of it, refused this. Check the token, and the Authorization header in Extra headers.")
+            } else {
+                tr("Hermes didn’t accept this token. Check it and try again.")
+            }
 
         /** How long the browser sign-in waits for Hermes' loopback redirect (iOS: five minutes). */
         const val BROWSER_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000L

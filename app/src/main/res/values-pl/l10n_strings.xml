@@ -101,6 +101,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Minuty"</string>
     <string name="l_094da9b95fdc" formatted="false">"Identyfikator"</string>
     <string name="l_094f6a59348a" formatted="false">"E-mail lub nazwa użytkownika"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes albo serwer proxy przed nim odrzucił to żądanie. Sprawdź token oraz nagłówek Authorization w Dodatkowych nagłówkach."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes dotarł do tej strony logowania i nie ma do niej loginu. Login jest zapisywany w postaci zaszyfrowanej tam, gdzie działa Hermes, i wpisywany na stronie; model nigdy nie widzi hasła."</string>
     <string name="l_09c1caa32452" formatted="false">"Użyj mimo to"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Udostępniaj"</string>
@@ -1011,6 +1012,7 @@
     <string name="l_674df7316b2d" formatted="false">"Deszcz ze śniegiem"</string>
     <string name="l_67661a0c868d" formatted="false">"Liczba dni bez aktywności, po których czat jest archiwizowany."</string>
     <string name="l_6771ade6e896" formatted="false">"Załączniki"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes nie przyjął tego tokenu. Sprawdź go i spróbuj ponownie."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Ta platforma nie ma jeszcze kanału głównego. Ustaw go w Hermesie, inaczej uruchomienie zostanie tylko zapisane."</string>
     <string name="l_687c82861c95" formatted="false">"Dokumenty"</string>
     <string name="l_688d40c43862" formatted="false">"%s zajmie się tym."</string>

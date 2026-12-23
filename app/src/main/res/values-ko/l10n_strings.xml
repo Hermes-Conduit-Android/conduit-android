@@ -95,6 +95,7 @@
     <string name="l_092f99ea11a3" formatted="false">"분"</string>
     <string name="l_094da9b95fdc" formatted="false">"슬러그"</string>
     <string name="l_094f6a59348a" formatted="false">"이메일 또는 사용자 이름"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes 또는 그 앞의 프록시가 거부했어요. 토큰과 추가 헤더의 Authorization 헤더를 확인하세요."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes가 이 로그인 페이지에 도달했지만 로그인 정보가 없습니다. Hermes가 실행되는 곳에 암호화해 저장하고 페이지에 입력합니다. 모델은 암호를 보지 못합니다."</string>
     <string name="l_09c1caa32452" formatted="false">"그래도 사용"</string>
     <string name="l_09ca55ca52d2" formatted="false">"공유"</string>
@@ -963,6 +964,7 @@
     <string name="l_674df7316b2d" formatted="false">"진눈깨비"</string>
     <string name="l_67661a0c868d" formatted="false">"활동이 없는 채팅을 보관하기까지의 일수입니다."</string>
     <string name="l_6771ade6e896" formatted="false">"첨부 파일"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes가 이 토큰을 받아들이지 않았어요. 확인한 뒤 다시 시도하세요."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"이 플랫폼에는 아직 홈 채널이 없습니다. Hermes에서 설정하지 않으면 실행 결과는 저장만 됩니다."</string>
     <string name="l_687c82861c95" formatted="false">"문서"</string>
     <string name="l_688d40c43862" formatted="false">"%s 님이 직접 맡아요."</string>

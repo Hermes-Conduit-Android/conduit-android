@@ -12,6 +12,7 @@ import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
 import app.conduit.android.net.CustomHeader
 import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.SocketSignInRefusedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
@@ -39,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
@@ -377,6 +379,35 @@ class SignInViewModelTest {
                 assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.browserAuthorizeUrl != null)
                 assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.busy)
                 vm.cancelBrowserSignIn(); runCurrent()
+            }
+        } finally {
+            CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+        }
+    }
+
+    @Test
+    fun `a refused session token says so and names the proxy when that takes Authorization`() = runTest {
+        val refused = SocketSignInRefusedException(IOException("Expected HTTP 101 response but was '403 Forbidden'"))
+        val behindProxy =
+            "Hermes, or the proxy in front of it, refused this. Check the token, and the Authorization header in Extra headers."
+        // The extra header set for this server, how the sign-in fails, and what the form says.
+        val cases = listOf(
+            Triple("Authorization", refused, behindProxy),
+            Triple("X-Proxy-Key", refused, "Hermes didn’t accept this token. Check it and try again."),
+            Triple("Authorization", IOException("timeout"), "That address isn't a Hermes dashboard."),
+        )
+        try {
+            for ((header, failure, expected) in cases) {
+                CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+                CustomHeaderStore.shared.setHeaders("https://dash.example", listOf(CustomHeader(header, "Basic cHJveHk=")))
+                val vm = SignInViewModel(FakeConnection(signInError = failure), FakeAuthSource(authRequired = true))
+                vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+                vm.onTokenChange("wrong"); vm.signInWithToken(); advanceUntilIdle()
+
+                assertEquals("$header $failure", expected, vm.state.value.error)
+                assertEquals(SignInStep.Token, vm.state.value.step)
+                assertFalse(vm.state.value.busy)
+                assertFalse(vm.state.value.signedIn)
             }
         } finally {
             CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }

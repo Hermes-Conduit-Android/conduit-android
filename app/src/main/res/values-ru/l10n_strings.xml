@@ -101,6 +101,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Минуты"</string>
     <string name="l_094da9b95fdc" formatted="false">"Слаг"</string>
     <string name="l_094f6a59348a" formatted="false">"Эл. почта или имя пользователя"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes или прокси перед ним отклонил запрос. Проверьте токен и заголовок Authorization в разделе «Доп. заголовки»."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes открыл эту страницу входа, и у него нет для неё учётных данных. Они сохраняются в зашифрованном виде там, где работает Hermes, и вписываются на странице; модель никогда не видит пароль."</string>
     <string name="l_09c1caa32452" formatted="false">"Всё равно использовать"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Делиться"</string>
@@ -1011,6 +1012,7 @@
     <string name="l_674df7316b2d" formatted="false">"Мокрый снег"</string>
     <string name="l_67661a0c868d" formatted="false">"Сколько дней без активности до архивации чата."</string>
     <string name="l_6771ade6e896" formatted="false">"Вложения"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes не принял этот токен. Проверьте его и повторите попытку."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"У этой платформы ещё нет основного канала. Задайте его в Hermes, иначе запуск будет только сохранён."</string>
     <string name="l_687c82861c95" formatted="false">"Документы"</string>
     <string name="l_688d40c43862" formatted="false">"%s берёт это на себя."</string>

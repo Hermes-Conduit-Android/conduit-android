@@ -123,6 +123,7 @@
     <string name="l_094b763b4cfc" formatted="false">"找不到"</string>
     <string name="l_094da9b95fdc" formatted="false">"代稱"</string>
     <string name="l_094f6a59348a" formatted="false">"電子郵件或使用者名稱"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes 或其前方的代理伺服器拒絕了此要求。請檢查權杖，以及「額外標頭」中的 Authorization 標頭。"</string>
     <string name="l_0972f7491207" formatted="false">"無分類"</string>
     <string name="l_097d2190190f" formatted="false">"無法移除連接器：%s"</string>
     <string name="l_0998613233b9" formatted="false">"Hermes 到達了這個登入頁面,但沒有它的登入資訊。登入資訊會加密儲存在 Hermes 執行的地方並填入頁面;模型永遠看不到密碼。"</string>
@@ -1285,6 +1286,7 @@
     <string name="l_674df7316b2d" formatted="false">"雨夾雪"</string>
     <string name="l_67661a0c868d" formatted="false">"聊天無活動多少天後封存。"</string>
     <string name="l_6771ade6e896" formatted="false">"附件"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes 未接受此權杖。請檢查後再試一次。"</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"此平台還沒有主頻道。請在 Hermes 中設定，否則執行結果只會儲存。"</string>
     <string name="l_67db21e7ae78" formatted="false">"正在等待 Wi-Fi 以自動下載。"</string>
     <string name="l_67e19d8b7942" formatted="false">"減少"</string>

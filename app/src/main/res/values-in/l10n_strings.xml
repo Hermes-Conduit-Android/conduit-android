@@ -95,6 +95,7 @@
     <string name="l_092f99ea11a3" formatted="false">"Menit"</string>
     <string name="l_094da9b95fdc" formatted="false">"Slug"</string>
     <string name="l_094f6a59348a" formatted="false">"Email atau nama pengguna"</string>
+    <string name="l_096417816eb0" formatted="false">"Hermes, atau proxy di depannya, menolak ini. Periksa token, serta header Authorization di Header tambahan."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes tiba di halaman masuk ini dan belum punya login untuknya. Login disimpan terenkripsi di tempat Hermes berjalan dan diisikan ke halaman; model tidak pernah melihat kata sandinya."</string>
     <string name="l_09c1caa32452" formatted="false">"Tetap Pakai"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Bagikan"</string>
@@ -963,6 +964,7 @@
     <string name="l_674df7316b2d" formatted="false">"Hujan es"</string>
     <string name="l_67661a0c868d" formatted="false">"Jumlah hari tanpa aktivitas sebelum chat diarsipkan."</string>
     <string name="l_6771ade6e896" formatted="false">"Lampiran"</string>
+    <string name="l_67a1fc98385b" formatted="false">"Hermes tidak menerima token ini. Periksa lalu coba lagi."</string>
     <string name="l_67c8f0b1bf0b" formatted="false">"Platform ini belum punya kanal utama. Atur di Hermes, atau hasil jalankan hanya disimpan."</string>
     <string name="l_687c82861c95" formatted="false">"Dokumen"</string>
     <string name="l_688d40c43862" formatted="false">"%s mengambil ini."</string>
