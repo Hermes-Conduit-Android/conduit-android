@@ -102,6 +102,29 @@ class PagesApiTest {
         assertEquals(3, server.requestCount)
     }
 
+    @Test fun `a version picked as the newest can be changed only while it still is`() = runBlocking {
+        for ((current, pinned) in listOf(2 to null, 3 to 2)) {
+            answer("""{"page":{"id":"habit-1a2b3c","title":"Habits","current":$current,"updated_at":1}}"""); answer("<h1>2</h1>")
+            assertEquals(pinned, api.open("habit-1a2b3c", version = 2, editIfCurrent = true).version)
+            next()
+            assertEquals("GET /api/plugins/conduit_push/pages/habit-1a2b3c/html?v=2&profile=work", next())
+        }
+    }
+
+    @Test fun `after a save with no answer the page's data is read again`() = runBlocking {
+        val http = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        val storage = PageStorage(
+            PagesApi(DashboardHttp(server.url("/").toString(), AuthMode.Token("tok"), http)) { emptyList() }, "habit-1a2b3c",
+        )
+        answer("""{"data":{"n":1}}""")
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        answer("""{"data":{"n":2}}""")
+        val heard = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        storage.launch("set", "n", "2") { ok, _ -> heard.complete(ok) }
+        assertEquals(false, heard.await())
+        assertEquals("2", storage.call("get", "n", null).toString())
+    }
+
     @Test fun `a refused save isn't kept, and the page hears why`() = runBlocking {
         val storage = PageStorage(api, "habit-1a2b3c")
         answer("""{"data":{}}"""); answer("""{"detail":"A page keeps at most 256 KB"}""", 413)
