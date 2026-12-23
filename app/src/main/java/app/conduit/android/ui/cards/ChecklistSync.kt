@@ -35,15 +35,20 @@ class ChecklistSync(
     private val host: () -> (suspend (body: JsonObject?) -> JsonObject?)?,
     private val onFailed: (Throwable) -> Unit,
 ) {
-    private val order = Mutex()
-    private var saving = 0
-
-    /** The host's ticks are still to be read: not asked yet, no answer yet, or one [keep] couldn't take. */
-    private var unread = false
-
     /** An item's saves on their way, and whether the host last had it ticked. */
     private class Pending(var saves: Int, var ticked: Boolean)
-    private val pending = mutableMapOf<Pair<String, String>, Pending>()
+
+    /** One chat's calls, which run one at a time: a chat left and reopened waits for the save still on its way. */
+    private class Calls {
+        val order = Mutex()
+        var saving = 0
+
+        /** The host's ticks are still to be read: no answer yet, or one [keep] couldn't take. */
+        var unread = false
+        val pending = mutableMapOf<Pair<String, String>, Pending>()
+    }
+
+    private fun calls(chat: String = chat()) = chats.getOrPut(chat) { Calls() }
 
     /** Where a card's ticks are in [CardTicks]: each chat has its own. */
     fun key(card: ChecklistCard): String = key(ChecklistKey.of(card))
@@ -52,25 +57,26 @@ class ChecklistSync(
 
     fun read() {
         val chat = chat()
+        val calls = calls(chat)
         val request = host()
-        unread = true
+        calls.unread = true
         if (request == null) return
         scope.launch {
             try {
-                val answer = order.withLock { request(null) }
-                if (keep(chat, answer) && chat == chat()) unread = false
+                val answer = calls.order.withLock { request(null) }
+                if (keep(chat, answer)) calls.unread = false
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 // The ticks this phone already shows stay until [readAgain]; a plugin without the route has none.
-                unread = (t as? DashboardHttpException)?.status !in NO_ROUTE
+                calls.unread = (t as? DashboardHttpException)?.status !in NO_ROUTE
             }
         }
     }
 
     /** The connection is back: asks again unless the last read was answered. One still on its way may yet fail. */
     fun readAgain() {
-        if (unread) read()
+        if (calls().unread) read()
     }
 
     /** Ticks the item at once, then saves that one change; a refused save puts it back. */
@@ -89,38 +95,41 @@ class ChecklistSync(
             }
         }
         val place = key to item.lowercase()
-        val saves = pending.getOrPut(place) { Pending(0, !ticked) }
+        val calls = calls(chat)
+        val saves = calls.pending.getOrPut(place) { Pending(0, !ticked) }
         saves.saves++
-        saving++
+        calls.saving++
         scope.launch {
             // A tick made just before leaving the chat is still saved.
             withContext(NonCancellable) {
                 var failure: Throwable? = null
                 val answer = try {
-                    order.withLock { request?.invoke(body) }
+                    calls.order.withLock {
+                        // Before the lock opens: the next call in line must find this one done.
+                        try { request?.invoke(body) } finally { calls.saving-- }
+                    }
                 } catch (t: Throwable) {
                     // A plugin without the route: ticks stay on this phone, as before.
                     if ((t as? DashboardHttpException)?.status !in NO_ROUTE) failure = t
                     null
                 }
-                saving--
                 if (failure == null) saves.ticked = ticked
                 if (--saves.saves == 0) {
-                    pending.remove(place)
+                    calls.pending.remove(place)
                     CardTicks.setChecklist(key, item, saves.ticked)
                 }
                 failure?.let(onFailed)
                 keep(chat, answer)
                 // No answer: the host may have saved it.
-                if ((failure as? DashboardHttpException)?.status == 0) unread = true
-                if (saving == 0) readAgain()
+                if ((failure as? DashboardHttpException)?.status == 0) calls.unread = true
+                if (calls.saving == 0) readAgain()
             }
         }
     }
 
     /** Takes the host's ticks; false while a newer tap is still on its way there. */
     private fun keep(chat: String, answer: JsonObject?): Boolean {
-        if (saving > 0) return false
+        if (calls(chat).saving > 0) return false
         val ticks = answer?.get("ticks") as? JsonObject ?: return true
         for ((checklist, items) in ticks) {
             CardTicks.checklists[key(checklist, chat)] = (items as? JsonArray).orEmpty()
@@ -133,5 +142,9 @@ class ChecklistSync(
     companion object {
         const val PATH = "/api/plugins/conduit_push/boards/checklists"
         private val NO_ROUTE = setOf(404, 405, 501)
+        private val chats = mutableMapOf<String, Calls>()
+
+        @androidx.annotation.VisibleForTesting
+        internal fun forgetChats() = chats.clear()
     }
 }
