@@ -146,6 +146,12 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
             continue
         }
 
+        // Where a board goes in the reply: its cards already draw from the tool call.
+        if (BOARD_LINE_REGEX.matches(line.trim())) {
+            i++
+            continue
+        }
+
         // Block math $$ ... $$
         if (line.trim().startsWith("$$")) {
             val trimmed = line.trim()
@@ -265,7 +271,8 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
             else -> true
         }
     }
-    return if (result.isEmpty()) listOf(TextSegment(text)) else result
+    // Words that left nothing were only a board's line.
+    return result.ifEmpty { listOf(TextSegment(if (text.isBlank()) text else "")) }
 }
 
 private data class FenceOpen(val char: Char, val length: Int, val language: String)
@@ -301,6 +308,8 @@ private val PREVIEW_LINE_REGEX = Regex("""^::preview\{(.*)\}\s*$""")
 private val PREVIEW_FILE_REGEX = Regex("""file\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_HTML_REGEX = Regex("""html\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_PATH_REGEX = Regex("""path\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+private val BOARD_LINE_REGEX = Regex("""^::conduit-board\{\s*id\s*=\s*["'][^"']*["']\s*\}$""")
 
 private val PAGE_LINE_REGEX = Regex("""^::page\{(.*)\}$""")
 private val PAGE_ID_REGEX = Regex("""\bid\s*=\s*["']([^"']*)["']""")

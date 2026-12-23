@@ -268,4 +268,14 @@ class MarkdownSplitterTest {
         val ms = measureTimeMillis { splitMarkdown(table) }
         assertTrue("took ${ms}ms", ms < 200)
     }
+
+    @Test
+    fun `the line that places a board never shows, but one in code or without an id does`() {
+        val text = splitMarkdown("Here:\n::conduit-board{id=\"cb-433058cf4204\"}\nDone.").joinToString { (it as TextSegment).text }
+        assertTrue(text, "Here:" in text && "Done." in text && "conduit-board" !in text)
+        assertEquals(listOf(TextSegment("")), splitMarkdown("::conduit-board{id='cb-1'}"))
+        for (kept in listOf("```\n::conduit-board{id=\"cb-1\"}\n```", "::conduit-board{color:red}")) {
+            assertTrue(kept, splitMarkdown(kept).toString().contains("conduit-board"))
+        }
+    }
 }

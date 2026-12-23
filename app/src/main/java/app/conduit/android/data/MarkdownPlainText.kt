@@ -18,7 +18,7 @@ object MarkdownPlainText {
     private val linkOrEmphasis = Regex(
         """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)|(\*\*|__|\*|~~|`)""",
     )
-    private val drawnLine = Regex("""(?m)^[ \t]*::(?:page|preview)\{.*\}[ \t]*$""")
+    private val drawnLine = Regex("""(?m)^[ \t]*::(?:page|preview|conduit-board)\{.*\}[ \t]*$""")
     private val blankRuns = Regex("\n{3,}")
 
     /** Plain text for speech: Markdown marks, link URLs and the lines that draw a page are dropped. */
