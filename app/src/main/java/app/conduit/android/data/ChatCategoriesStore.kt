@@ -119,7 +119,11 @@ class ChatCategoriesStore(
     }
 
     /** Deletes a category: its chats go back to the list by date. */
-    fun delete(name: String) = change { it.refiling(name, null) }
+    fun delete(name: String) {
+        // One made later under the same name starts open.
+        setFolded(_folded.value - BotCategories.key(name))
+        change { it.refiling(name, null) }
+    }
 
     /** Moves a heading one place ([step] -1 or 1) among the [shown] ones. */
     fun move(name: String, step: Int, shown: List<String>) = change { it.moving(name, step, shown) }

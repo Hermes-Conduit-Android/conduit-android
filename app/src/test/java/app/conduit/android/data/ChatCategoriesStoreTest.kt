@@ -251,7 +251,8 @@ class ChatCategoriesStoreTest {
         val reopened = Phone(this, host, memory)
         assertEquals(listOf("Office", "Art"), reopened.names)
         assertEquals(setOf("office"), reopened.store.folded.value)
-        reopened.store.toggleFold("Office")
+        // One made again under a deleted name starts open.
+        reopened.store.delete("Office")
         advanceUntilIdle()
         assertTrue(Phone(this, host, memory).store.folded.value.isEmpty())
     }

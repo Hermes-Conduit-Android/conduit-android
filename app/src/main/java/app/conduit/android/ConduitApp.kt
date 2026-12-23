@@ -609,20 +609,21 @@ class ConduitApp : Application() {
                 }
             },
             request = { scope, method, body ->
+                val dashboard = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == scope.dashboardId }
+                    ?: throw BoundDestinationChangedException()
                 // Until the plugin says how it takes a profile, a request could reach another one's copy.
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
                     withTimeoutOrNull(CHAT_CATEGORIES_REQUEST_TIMEOUT_MS) { connection.refreshPluginCapabilities() }
                 }
-                val dashboard = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == scope.dashboardId }
-                val client = dashboard?.takeIf { connection.pluginCapabilities.value.state != NotifierPluginCapabilities.State.Unknown }
-                    ?.let {
-                        connection.pinnedPluginClient(
-                            it.baseUrl,
-                            scope.profile,
-                            CHAT_CATEGORIES_REQUEST_TIMEOUT_MS,
-                            connection.usesConduitProfileParam,
-                        )
-                    } ?: throw BoundDestinationChangedException()
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    throw IOException("plugin capabilities unknown")
+                }
+                val client = connection.pinnedPluginClient(
+                    dashboard.baseUrl,
+                    scope.profile,
+                    CHAT_CATEGORIES_REQUEST_TIMEOUT_MS,
+                    connection.usesConduitProfileParam,
+                ) ?: throw BoundDestinationChangedException()
                 client.request(method, ChatCategoriesStore.PATH, scope.profile, emptyList(), body)
             },
             installationId = { InstallationId.of(this) },
