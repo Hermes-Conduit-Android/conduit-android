@@ -4,6 +4,7 @@ import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
+import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
@@ -919,6 +920,29 @@ class ConnectionTest {
             listOf(false, true, true),
             listOf(400, 429, 503).map { TurnSurface.discardMayGoLater(DashboardHttpException(it, "")) },
         )
+    }
+
+    @Test
+    fun `signing in again during the wait stops the send and takes its report back where it went`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        val reported = CompletableDeferred<Unit>()
+        val discarded = CompletableDeferred<String?>()
+        val conn = turnSurfaceConnection(listener) {
+            if (it.path!!.endsWith("/discard")) {
+                discarded.complete(it.getHeader("X-Hermes-Session-Token"))
+                MockResponse().setBody("""{"ok":true}""")
+            } else {
+                reported.complete(Unit)
+                MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val send = scope.async { runCatching { conn.send("live", "hello") } }
+        reported.await()
+        conn.signIn(tokenCreds().copy(mode = AuthMode.Token("next")))
+
+        assertTrue(send.await().exceptionOrNull() is RpcSocketClosedException)
+        assertTrue("prompt.submit" !in methodsSent(listener))
+        assertEquals("abc", withTimeout(5_000) { discarded.await() })
     }
 
     @Test
