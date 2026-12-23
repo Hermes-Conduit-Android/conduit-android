@@ -275,6 +275,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     val sendSubmissionIds = mutableListOf<String?>()
     val sendVoiceTurns = mutableListOf<Boolean>()
+    val sendSpoken = mutableListOf<Boolean>()
     val queuedSendSubmissionIds = mutableListOf<String?>()
     val queuedSendVoiceTurns = mutableListOf<Boolean>()
 
@@ -286,11 +287,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         expectedGeneration: Int?,
         profile: String?,
         voiceTurn: Boolean,
+        spoken: Boolean,
     ) {
         sendCalls += id to text
         sendImages += images
         sendSubmissionIds += submissionId
         sendVoiceTurns += voiceTurn
+        sendSpoken += spoken
         sendHandler?.invoke(id, text, images, submissionId)
         sendError?.let { throw it }
     }
@@ -301,6 +304,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         images: List<String>,
         submissionId: String?,
         voiceTurn: Boolean,
+        spoken: Boolean,
     ) {
         queuedSendCalls += id to text
         queuedSendImages += images

@@ -222,6 +222,9 @@ object VisibleChat {
         if (owner == null || shown?.owner === owner) shown = null
     }
 
+    /** Whether [sessionId] is the chat of the chat screen, not one over or beside it. */
+    fun isMainChat(sessionId: String): Boolean = shown?.sessionIds?.contains(sessionId) == true
+
     fun showOverlay(
         live: String?,
         stored: String?,

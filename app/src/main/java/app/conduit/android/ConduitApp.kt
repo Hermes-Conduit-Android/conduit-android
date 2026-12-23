@@ -558,6 +558,7 @@ class ConduitApp : Application() {
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
+            readsReplyAloud = { id -> voicePrefs.readRepliesAloud && VisibleChat.isMainChat(id) },
         )
 
         conduitConnection = ConnectionAdapter(connection)
@@ -719,7 +720,7 @@ class ConduitApp : Application() {
             resumeSession = { stored, profile, expectedGen ->
                 connection.resume(stored, profile, expectedGeneration = expectedGen)
             },
-            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn ->
+            sendMessage = { live, text, submissionId, expectedGen, profile, voiceTurn, spoken ->
                 connection.send(
                     live,
                     text,
@@ -727,6 +728,7 @@ class ConduitApp : Application() {
                     expectedGeneration = expectedGen,
                     profile = profile,
                     voiceTurn = voiceTurn,
+                    spoken = spoken,
                 )
             },
             onEntryFailed = pushNotifier::postOutboxFailure,

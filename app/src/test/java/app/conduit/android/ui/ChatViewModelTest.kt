@@ -666,8 +666,10 @@ class ChatViewModelTest {
         advanceUntilIdle()
         ChatVoicePort(vm, classic = true).send("classic voice")
         ChatVoicePort(vm).send("live voice")
+        vm.send("typed")
         advanceUntilIdle()
-        assertEquals(listOf(true, false), conn.sendVoiceTurns)
+        assertEquals(listOf(true, false, false), conn.sendVoiceTurns)
+        assertEquals(listOf(true, true, false), conn.sendSpoken)
     }
 
     @Test
@@ -1680,7 +1682,7 @@ class ChatViewModelTest {
         val vm = ChatViewModel(conn, ids)
         advanceUntilIdle()
 
-        vm.steer("fallback")
+        vm.steer("fallback", spoken = true)
         advanceUntilIdle()
         assertEquals(1, conn.redirectCalls.size)
         assertEquals(1, conn.sendCalls.size)
@@ -1694,6 +1696,7 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(2, conn.sendCalls.size)
+        assertEquals(listOf(true, true), conn.sendSpoken)
         assertFalse(vm.state.value.messages.last().pending)
     }
 
