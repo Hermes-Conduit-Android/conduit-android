@@ -460,6 +460,7 @@
     <string name="l_236a2cabd072" formatted="false">"Saved Dashboards"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Private"</string>
     <string name="l_2387eb89d912" formatted="false">"Browse the Skill Hub to install reusable skills for Hermes."</string>
+    <string name="l_23a46c5b1293" formatted="false">"Can't play this format here. Open it full screen instead."</string>
     <string name="l_23afb2647972" formatted="false">"History on the host"</string>
     <string name="l_23b0ea1316aa" formatted="false">"Provisioned: %s"</string>
     <string name="l_240010734199" formatted="false">"%s / %s. One line per thing worth a call; Hermes checks it before each call it decides to make."</string>
@@ -1235,6 +1236,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Not used while push to talk is on: each turn starts when you hold the button."</string>
     <string name="l_61cc55aa0453" formatted="false">"Add"</string>
     <string name="l_61d58b1e4892" formatted="false">"Changes apply to new sessions."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Playback position"</string>
     <string name="l_61de355c9599" formatted="false">"All unread"</string>
     <string name="l_61e05da2a472" formatted="false">"Reopen"</string>
     <string name="l_61e3476e8e27" formatted="false">"GitHub rate limit reached. Try again later."</string>

@@ -354,6 +354,7 @@
     <string name="l_233840374b17" formatted="false">"День изменился"</string>
     <string name="l_236a2cabd072" formatted="false">"Мои дашборды"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Приватное"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Этот формат нельзя воспроизвести здесь. Откройте его на весь экран."</string>
     <string name="l_23afb2647972" formatted="false">"История на хосте"</string>
     <string name="l_24345a14377f" formatted="false">"Сегодня"</string>
     <string name="l_244c710f7abf" formatted="false">"Быстрое здесь"</string>
@@ -930,6 +931,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Не используется, когда включена «Нажми и говори»: каждая реплика начинается, когда вы удерживаете кнопку."</string>
     <string name="l_61cc55aa0453" formatted="false">"Добавить"</string>
     <string name="l_61d58b1e4892" formatted="false">"Изменения применяются к новым сеансам."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Позиция воспроизведения"</string>
     <string name="l_61de355c9599" formatted="false">"Все непрочитанные"</string>
     <string name="l_61e05da2a472" formatted="false">"Открыть снова"</string>
     <string name="l_61e97a395dc0" formatted="false">"Ваш сервер Hermes пока не поддерживает эту функцию. Обновите Hermes и повторите попытку."</string>

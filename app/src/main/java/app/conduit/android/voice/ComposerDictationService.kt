@@ -14,6 +14,7 @@ import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.ui.InlineAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ class ComposerDictationService(
         }
     }
 
-    private var hermesRecorder: PcmRecorder? = null
+    private var hermesRecorder by mutableStateOf<PcmRecorder?>(null)
     private var hermesLiveFeed: HermesLiveFeed? = null
     private var hermesJob: Job? = null
     private var hermesTranscript = DictationTranscript()
@@ -78,6 +79,9 @@ class ComposerDictationService(
     /** The microphone is open (listening, not yet stopped). */
     var isCapturing by mutableStateOf(false)
         private set
+
+    /** Also covers the start, and the last moment Hermes dictation records after a stop. */
+    val holdsMicrophone get() = isStarting || isCapturing || hermesRecorder != null
 
     /** Words are still on their way after the stop (Hermes STT upload; false for Android recognizer). */
     var isTranscribing by mutableStateOf(false)
@@ -137,6 +141,7 @@ class ComposerDictationService(
     fun reserveStart(): Long? {
         if (isStarting || isCapturing || isTranscribing) return null
         if (isDictating) cancel()
+        InlineAudio.pause()
         startToken++
         isStarting = true
         return startToken

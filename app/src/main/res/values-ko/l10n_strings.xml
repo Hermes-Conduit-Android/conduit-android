@@ -333,6 +333,7 @@
     <string name="l_233840374b17" formatted="false">"날짜가 바뀜"</string>
     <string name="l_236a2cabd072" formatted="false">"저장된 대시보드"</string>
     <string name="l_237dfa0a21c8" formatted="false">"비공개"</string>
+    <string name="l_23a46c5b1293" formatted="false">"여기서는 이 형식을 재생할 수 없어요. 대신 전체 화면으로 여세요."</string>
     <string name="l_23afb2647972" formatted="false">"호스트의 기록"</string>
     <string name="l_24345a14377f" formatted="false">"오늘"</string>
     <string name="l_244c710f7abf" formatted="false">"간단한 일은 여기서"</string>
@@ -882,6 +883,7 @@
     <string name="l_61b85e533cbe" formatted="false">"눌러서 말하기가 켜져 있으면 사용되지 않습니다: 버튼을 누르고 있을 때 각 차례가 시작됩니다."</string>
     <string name="l_61cc55aa0453" formatted="false">"추가"</string>
     <string name="l_61d58b1e4892" formatted="false">"변경 사항은 새 세션부터 적용됩니다."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"재생 위치"</string>
     <string name="l_61de355c9599" formatted="false">"읽지 않은 모든 항목"</string>
     <string name="l_61e05da2a472" formatted="false">"다시 열기"</string>
     <string name="l_61e97a395dc0" formatted="false">"Hermes 서버가 아직 이 기능을 지원하지 않아요. Hermes를 업데이트한 다음 다시 시도하세요."</string>

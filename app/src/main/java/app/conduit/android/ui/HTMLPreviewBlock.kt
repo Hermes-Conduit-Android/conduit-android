@@ -259,6 +259,10 @@ internal fun PreviewFileCard(
     failed: Boolean,
     modifier: Modifier = Modifier,
     busy: Boolean = false,
+    /** Drawn in place of the file icon. */
+    leading: (@Composable () -> Unit)? = null,
+    /** Drawn in place of [label]. */
+    detail: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -269,7 +273,7 @@ internal fun PreviewFileCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
+        if (leading != null) leading() else Box(
             modifier = Modifier
                 .size(40.dp)
                 .background(app.conduit.android.ui.theme.ConduitColors.overlay(0.06f), RoundedCornerShape(10.dp)),
@@ -292,7 +296,7 @@ internal fun PreviewFileCard(
                 // The middle goes, so the extension always shows.
                 overflow = TextOverflow.MiddleEllipsis,
             )
-            Text(
+            if (detail != null) detail() else Text(
                 text = tr(label),
                 color = ConduitColors.TextSecondary,
                 fontSize = 11.sp,

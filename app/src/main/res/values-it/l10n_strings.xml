@@ -347,6 +347,7 @@
     <string name="l_233840374b17" formatted="false">"Il giorno è cambiato"</string>
     <string name="l_236a2cabd072" formatted="false">"Dashboard salvate"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privato"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Impossibile riprodurre questo formato qui. Aprilo a schermo intero."</string>
     <string name="l_23afb2647972" formatted="false">"Cronologia sull'host"</string>
     <string name="l_24345a14377f" formatted="false">"Oggi"</string>
     <string name="l_244c710f7abf" formatted="false">"Le cose rapide qui"</string>
@@ -914,6 +915,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Non usato con Premi per parlare attivo: ogni turno inizia quando tieni premuto il pulsante."</string>
     <string name="l_61cc55aa0453" formatted="false">"Aggiungi"</string>
     <string name="l_61d58b1e4892" formatted="false">"Le modifiche valgono per le nuove sessioni."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Posizione di riproduzione"</string>
     <string name="l_61de355c9599" formatted="false">"Tutti i non letti"</string>
     <string name="l_61e05da2a472" formatted="false">"Riapri"</string>
     <string name="l_61e97a395dc0" formatted="false">"Il tuo server Hermes non supporta ancora questa funzione. Aggiorna Hermes, poi riprova."</string>

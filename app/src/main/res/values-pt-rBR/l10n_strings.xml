@@ -347,6 +347,7 @@
     <string name="l_233840374b17" formatted="false">"O dia mudou"</string>
     <string name="l_236a2cabd072" formatted="false">"Painéis Salvos"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privado"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Não é possível reproduzir este formato aqui. Abra em tela cheia."</string>
     <string name="l_23afb2647972" formatted="false">"Histórico no host"</string>
     <string name="l_24345a14377f" formatted="false">"Hoje"</string>
     <string name="l_244c710f7abf" formatted="false">"O rápido aqui"</string>
@@ -914,6 +915,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Não é usado com Apertar para falar ativado: cada vez começa quando você segura o botão."</string>
     <string name="l_61cc55aa0453" formatted="false">"Adicionar"</string>
     <string name="l_61d58b1e4892" formatted="false">"As alterações valem para novas sessões."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Posição da reprodução"</string>
     <string name="l_61de355c9599" formatted="false">"Todos não lidos"</string>
     <string name="l_61e05da2a472" formatted="false">"Reabrir"</string>
     <string name="l_61e97a395dc0" formatted="false">"Seu servidor Hermes ainda não oferece suporte a isso. Atualize o Hermes e tente novamente."</string>
