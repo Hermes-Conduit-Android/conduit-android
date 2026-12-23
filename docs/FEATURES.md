@@ -1114,6 +1114,23 @@ chat uses the same choice):
   speaks, with no provider token or provider wire of its own. Local
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
+Before the first call with Gemini Live, Qwen Live or Grok Live, the call
+screen asks whether your voice may go to Google, Alibaba Cloud or xAI.
+Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
+Now** ends the call. Each provider asks once per phone, calls from Hermes
+included. **Take back** under the provider in **Settings > Voice** makes the
+next call ask again. Classic and Local Live never ask, as no live provider
+hears those calls.
+
+**Camera** in the row of call buttons, in every voice mode, takes a photo
+without leaving the call, so the microphone keeps listening. After **Use**
+the photo waits on the call's chat, shown as *Asking about this photo*, and
+goes to Hermes with your next request. Gemini Live and Qwen Live are also
+sent a small copy at once and can answer about it themselves; the other modes
+leave questions about it to Hermes. Remove it from the banner to keep it out
+of the next request (Gemini or Qwen has already seen it). Phones without a
+camera don't show the button.
+
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings. Under it, Classic says
@@ -1328,7 +1345,6 @@ shortcuts to Android's own call-delivery settings.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.
-- **Mid-call photos.** The still-photo input during a call is not ported.
 - **Live-call tools beyond the two above.** Jobs (`start_job`,
   `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions
   by voice, find/open/read chat, memory recall, and a Hermes web-search

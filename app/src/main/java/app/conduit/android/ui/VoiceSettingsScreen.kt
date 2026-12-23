@@ -143,6 +143,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
     var turnPause by remember { mutableStateOf(prefs.turnPause) }
     var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
+    val liveConsent by prefs.liveConsent.collectAsStateWithLifecycle()
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
 
@@ -285,6 +286,10 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                             SettingsNoticeBanner(
                                 message = tr("Gemini Live currently requires GEMINI_API_KEY or GOOGLE_API_KEY on your Hermes server. The conduit_push plugin does not yet mint Live tokens from a Google AI Ultra OAuth sign-in."),
                             )
+                        }
+                        ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                        LiveVoiceConsentRow(liveProvider, granted = liveProvider in liveConsent) {
+                            prefs.setLiveConsent(liveProvider, granted = false)
                         }
                         ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
