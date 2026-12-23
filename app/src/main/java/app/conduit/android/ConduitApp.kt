@@ -1253,7 +1253,7 @@ class ConduitApp : Application() {
         val armed = pushService.shouldRunDirectWatcher() && signedIn
         DiagLog.setDirectArmed(armed)
         if (!armed) {
-            directPushWatcher.stop()
+            directPushWatcher.stop(announceHeld = false)
             directWebSocketBridge.stop()
             directPushWatcher.clearReplyCursors()
             DirectNotificationService.stop(this)
