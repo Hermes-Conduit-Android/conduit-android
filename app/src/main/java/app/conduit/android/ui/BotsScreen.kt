@@ -6,7 +6,6 @@ import android.graphics.SweepGradient
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,7 +126,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -4237,13 +4235,7 @@ internal fun BotFace(
         contentAlignment = Alignment.Center,
     ) {
         if (picture != null) {
-            Image(
-                bitmap = picture,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (moving != null) MovingPicture(moving)
+            BotPicture(picture, moving, contentDescription = label)
         } else if (face != null) {
             Canvas(Modifier.fillMaxSize()) { drawStarterFace(face) }
         } else {

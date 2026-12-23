@@ -1001,7 +1001,8 @@ change it. Needs a Conduit plugin with the `pages` capability.
 **Choose GIF or Video** in New Bot and Edit Bot takes a GIF, an animated PNG or
 a video from the system photo picker and turns it, on the phone, into a looping
 square animated PNG, which Hermes stores and syncs like any picture. It keeps
-the first 3 seconds, at most 36 frames and 1.5 MB, without sound. **Save** and
+the frames that start in the first 3 seconds, at most 36 of them and 1.5 MB,
+without sound. **Save** and
 the other picture buttons wait while it is prepared, and leaving the editor
 stops the work. A still picked there is used as a photo. Animated WebP, HEIF
 and AVIF are refused. **Choose Photo** still keeps only a GIF's first frame.

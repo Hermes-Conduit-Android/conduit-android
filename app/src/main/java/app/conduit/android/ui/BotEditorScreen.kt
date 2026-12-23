@@ -10,7 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -661,8 +659,7 @@ private fun EditorPortrait(
             else -> stored
         }
         if (shown != null) {
-            Image(bitmap = shown, contentDescription = tr("Picture"), contentScale = ContentScale.Crop, modifier = Modifier.size(84.dp))
-            (draft.newAvatarPng ?: storedMoving)?.let { MovingPicture(it) }
+            BotPicture(shown, draft.newAvatarPng ?: storedMoving, contentDescription = tr("Picture"))
         } else {
             Canvas(Modifier.size(84.dp)) { drawStarterFace(face) }
         }

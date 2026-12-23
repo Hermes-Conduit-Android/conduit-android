@@ -2,8 +2,11 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.provider.Settings
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -41,6 +46,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -143,11 +149,32 @@ class BotsMovingPictureTest {
         assertEquals(listOf<Any?>(null), shown)
 
         var bytes by mutableStateOf(moving)
-        compose.setContent { Box(Modifier.size(50.dp)) { MovingPicture(bytes) } }
+        compose.setContent { Box(Modifier.size(50.dp)) { BotPicture(solid(Color.BLUE, 4).asImageBitmap(), bytes, "Atlas") } }
         compose.waitUntil(5_000) { playing() == 1 }
         compose.runOnIdle { bytes = still }
         settle()
         assertEquals(0, playing())
+    }
+
+    @Test fun `the still never shows through a transparent frame`() {
+        val clear = solid(Color.TRANSPARENT, 1)
+        var bytes by mutableStateOf<ByteArray?>(null)
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.size(50.dp)) { BotPicture(solid(Color.BLUE, 4).asImageBitmap(), bytes, "Atlas") }
+        }
+        fun center() = compose.runOnIdle {
+            val drawn = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(drawn))
+            val middle = (25 * view.resources.displayMetrics.density).toInt()
+            drawn.getPixel(middle, middle)
+        }
+        assertEquals(Color.BLUE, center())
+        compose.runOnIdle { bytes = apng(1, ApngFrame(clear), ApngFrame(clear)) }
+        compose.waitUntil(5_000) { playing() == 1 }
+        assertNotEquals(Color.BLUE, center())
+        compose.onNodeWithContentDescription("Atlas").assertExists()
     }
 
     @Test fun `only a moving picture's file is kept, and it goes with the picture`() {

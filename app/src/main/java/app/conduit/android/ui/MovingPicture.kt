@@ -6,7 +6,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,23 +38,30 @@ private val frameDispatcher = Dispatchers.Default.limitedParallelism(1)
 private const val MAX_STORED_EDGE = 1024
 
 /**
- * Plays [bytes] over the still picture its caller draws (iOS
- * `AnimatedAvatarFrames`). Draws nothing, so the still shows, when device
- * motion is off, it is out of view, or the picture is still or damaged.
+ * A bot's picture: [moving]'s frames (iOS `AnimatedAvatarFrames`), or [still]
+ * when device motion is off, it is out of view, or [moving] is null, a still
+ * or damaged. Unlike iOS a frame takes the still's place instead of covering
+ * it, so the still never shows through a transparent one.
  */
 @Composable
-internal fun MovingPicture(bytes: ByteArray) {
-    if (!rememberDeviceMotionAllowed()) return
+internal fun BotPicture(still: ImageBitmap, moving: ByteArray?, contentDescription: String) {
+    if (moving == null || !rememberDeviceMotionAllowed()) {
+        Image(still, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        return
+    }
     var visible by remember { mutableStateOf(false) }
-    val frame by produceState<ImageBitmap?>(null, bytes, visible) {
+    val frame by produceState<ImageBitmap?>(null, moving, visible) {
         value = null
-        if (visible) playFrames(bytes) { value = it }
+        if (visible) playFrames(moving) { value = it }
     }
-    Box(Modifier.fillMaxSize().onVisibilityChanged(minFractionVisible = 0.01f) { visible = it }) {
-        frame?.let {
-            Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("movingPicture"))
-        }
-    }
+    Image(
+        frame ?: still,
+        contentDescription,
+        Modifier.fillMaxSize()
+            .onVisibilityChanged(minFractionVisible = 0.01f) { visible = it }
+            .then(if (frame != null) Modifier.testTag("movingPicture") else Modifier),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 /**
