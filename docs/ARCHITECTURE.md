@@ -331,7 +331,8 @@ Firebase config deletes the relay registration and the FCM token *before* the st
 config wins over a baked-in `google-services.json`, clearing it goes back to the baked one, and the app is replaced whenever that
 choice changes. `isAvailable()` is a pure predicate that initializes nothing. `ConduitApp` calls
 `PushService.reconcileFcmToken()` when the app first comes to the foreground, so a token rotation whose background relay update
-failed is re-sent instead of stranding the relay on the old token; token-proof challenge pushes go out at FCM `HIGH` priority
+failed is re-sent instead of stranding the relay on the old token. Firebase reports a new token through `onNewToken` while the
+settings path is still asking for it, so FCM token sends take turns; token-proof challenge pushes go out at FCM `HIGH` priority
 (see `relay/src/fcm.mjs`) so Doze cannot defer them past the client's 30-second wait. "Pair all bots" reads the bot roster from
 `Connection.profilesForBackground()` (`profiles.list`, then `GET /api/profiles`, then Kanban's
 `/api/plugins/kanban/profiles`) with the same HTTP routes as a fallback in `PushService`, and surfaces roster-read failures

@@ -1282,6 +1282,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s czeka na ciebie"</string>
     <string name="l_8557083c097b" formatted="false">"Kompresja trwa w tle; zapis rozmowy odświeży się po jej zakończeniu."</string>
     <string name="l_85574785d4e8" formatted="false">"%s używa ekranu"</string>
+    <string name="l_857ea555c1a3" formatted="false">"Przypnij %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"Oznacz gwiazdką"</string>
     <string name="l_85e1094606d6" formatted="false">"Nowa tablica…"</string>
     <string name="l_85f7196e2af1" formatted="false">"Jednocześnie"</string>
@@ -2392,6 +2393,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Sesja"</string>
     <string name="l_f83cc9942f62" formatted="false">"Wycisz mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Zaloguj się"</string>
+    <string name="l_f84f50acb32b" formatted="false">"Odepnij %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Kompresuj teraz"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mi przypomniał: %s\n\nPojawiło się to przy pracy nad zadaniem Kanban. Znajdź zadanie na tablicy, a jeśli utknęło, uruchom je ponownie."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes chce uruchomić skrót"</string>

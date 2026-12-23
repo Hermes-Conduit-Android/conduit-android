@@ -1240,6 +1240,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s brauchen dich"</string>
     <string name="l_8557083c097b" formatted="false">"Die Komprimierung läuft im Hintergrund weiter; das Transkript wird aktualisiert, sobald sie fertig ist."</string>
     <string name="l_85574785d4e8" formatted="false">"%s nutzt den Bildschirm"</string>
+    <string name="l_857ea555c1a3" formatted="false">"%s anheften"</string>
     <string name="l_85a7de6e2705" formatted="false">"Stern setzen"</string>
     <string name="l_85e1094606d6" formatted="false">"Neues Board …"</string>
     <string name="l_85f7196e2af1" formatted="false">"Gleichzeitig aktiv"</string>
@@ -2324,6 +2325,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Sitzung"</string>
     <string name="l_f83cc9942f62" formatted="false">"Mikrofon stummschalten"</string>
     <string name="l_f8492cc1deac" formatted="false">"Anmelden"</string>
+    <string name="l_f84f50acb32b" formatted="false">"%s lösen"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Jetzt komprimieren"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse hat mich erinnert: %s\n\nDas kam bei der Arbeit an einer Kanban-Aufgabe auf. Such die Aufgabe auf dem Board, und wenn sie feststeckt, bring sie wieder in Gang."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes möchte einen Kurzbefehl ausführen"</string>

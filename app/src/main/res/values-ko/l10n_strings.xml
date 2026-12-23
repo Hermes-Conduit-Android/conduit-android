@@ -1219,6 +1219,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s개 확인 필요"</string>
     <string name="l_8557083c097b" formatted="false">"압축은 백그라운드에서 계속돼요. 완료되면 대화 내용이 새로 고쳐져요."</string>
     <string name="l_85574785d4e8" formatted="false">"%s에서 화면을 사용 중"</string>
+    <string name="l_857ea555c1a3" formatted="false">"%s 고정"</string>
     <string name="l_85a7de6e2705" formatted="false">"별표"</string>
     <string name="l_85e1094606d6" formatted="false">"새 보드…"</string>
     <string name="l_85f7196e2af1" formatted="false">"동시에 실행"</string>
@@ -2290,6 +2291,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"세션"</string>
     <string name="l_f83cc9942f62" formatted="false">"마이크 음소거"</string>
     <string name="l_f8492cc1deac" formatted="false">"로그인"</string>
+    <string name="l_f84f50acb32b" formatted="false">"%s 고정 해제"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"지금 압축"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse가 알려 준 일: %s\n\nKanban 태스크 작업 중에 나온 일이야. 보드에서 태스크를 찾아보고, 멈춰 있으면 다시 진행시켜 줘."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes가 단축어를 실행하려고 합니다"</string>

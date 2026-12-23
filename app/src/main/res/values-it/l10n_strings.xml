@@ -1261,6 +1261,7 @@
     <string name="l_854556fd305a_other" formatted="false">"%s hanno bisogno di te"</string>
     <string name="l_8557083c097b" formatted="false">"La compressione continua in background; la trascrizione si aggiornerà al termine."</string>
     <string name="l_85574785d4e8" formatted="false">"%s sta usando lo schermo"</string>
+    <string name="l_857ea555c1a3" formatted="false">"Fissa %s"</string>
     <string name="l_85a7de6e2705" formatted="false">"Aggiungi stella"</string>
     <string name="l_85e1094606d6" formatted="false">"Nuova bacheca…"</string>
     <string name="l_85f7196e2af1" formatted="false">"In contemporanea"</string>
@@ -2358,6 +2359,7 @@
     <string name="l_f7f1997c6cd1" formatted="false">"Sessione"</string>
     <string name="l_f83cc9942f62" formatted="false">"Silenzia microfono"</string>
     <string name="l_f8492cc1deac" formatted="false">"Accedi"</string>
+    <string name="l_f84f50acb32b" formatted="false">"Non fissare %s"</string>
     <string name="l_f86b9ddb43a9" formatted="false">"Comprimi ora"</string>
     <string name="l_f888ba72367c" formatted="false">"Pulse mi ha ricordato: %s\n\nÈ emerso durante il lavoro su un'attività Kanban. Trova l'attività nella bacheca e, se è bloccata, rimettila in moto."</string>
     <string name="l_f8921877e876" formatted="false">"Hermes vuole eseguire una scorciatoia"</string>
