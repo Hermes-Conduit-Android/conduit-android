@@ -103,6 +103,14 @@ class LocationSharingTest {
         assertNull(j["speed_mps"])
     }
 
+    @Test fun `a country code goes as two capitals or not at all`() {
+        fun sent(code: String?) = LocationArea(locality = "Québec", countryCode = code).toWire()["country_code"]?.jsonPrimitive?.content
+        for (code in listOf("CA", "ca", " Ca ")) assertEquals("CA", sent(code))
+        for (code in listOf(null, "", " ", "CAN", "C", "1A", "Canada", "ÉÀ")) assertNull(code, sent(code))
+        // The rest of the area still goes.
+        assertEquals(setOf("locality"), LocationArea(locality = "Québec", countryCode = "CAN").toWire().keys)
+    }
+
     @Test fun `precise precision sends the measurement with speed and course`() {
         val j = json(LocationPrecision.PRECISE)
         assertEquals(51.50072, j["lat"]!!.jsonPrimitive.doubleOrNull!!, 0.0)

@@ -327,13 +327,17 @@ data class LocationArea(
         locality?.takeIf { it.isNotEmpty() }?.let { out["locality"] = JsonPrimitive(field(it)) }
         region?.takeIf { it.isNotEmpty() }?.let { out["region"] = JsonPrimitive(field(it)) }
         country?.takeIf { it.isNotEmpty() }?.let { out["country"] = JsonPrimitive(field(it)) }
-        countryCode?.takeIf { it.isNotEmpty() }?.let { out["country_code"] = JsonPrimitive(it) }
+        // Geocoders differ (some answer "ca"), and the host refuses a whole batch over anything but two capitals.
+        countryCode?.trim()?.uppercase()?.takeIf { COUNTRY_CODE.matches(it) }?.let { out["country_code"] = JsonPrimitive(it) }
         return JsonObject(out)
     }
 
     companion object {
         /** location_store MAX_AREA_CHARS. */
         const val MAX_FIELD_CHARACTERS = 80
+
+        /** location_store _COUNTRY. */
+        private val COUNTRY_CODE = Regex("[A-Z]{2}")
     }
 }
 
