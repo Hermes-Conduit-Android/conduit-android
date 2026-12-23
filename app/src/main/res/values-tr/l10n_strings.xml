@@ -335,6 +335,7 @@
     <string name="l_233840374b17" formatted="false">"Gün değişti"</string>
     <string name="l_236a2cabd072" formatted="false">"Kayıtlı Paneller"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Özel"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Bu biçim burada oynatılamıyor. Bunun yerine tam ekran açın."</string>
     <string name="l_23afb2647972" formatted="false">"Sunucudaki geçmiş"</string>
     <string name="l_24345a14377f" formatted="false">"Bugün"</string>
     <string name="l_244c710f7abf" formatted="false">"Hızlı işler burada"</string>
@@ -886,6 +887,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Bas konuş açıkken kullanılmaz: her sıra düğmeyi basılı tuttuğunuzda başlar."</string>
     <string name="l_61cc55aa0453" formatted="false">"Ekle"</string>
     <string name="l_61d58b1e4892" formatted="false">"Değişiklikler yeni oturumlarda geçerli olur."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Oynatma konumu"</string>
     <string name="l_61e05da2a472" formatted="false">"Yeniden aç"</string>
     <string name="l_61e97a395dc0" formatted="false">"Hermes sunucunuz bunu henüz desteklemiyor. Hermes'i güncelleyin, ardından yeniden deneyin."</string>
     <string name="l_62009bc1fa92" formatted="false">"Tüm geçmiş"</string>

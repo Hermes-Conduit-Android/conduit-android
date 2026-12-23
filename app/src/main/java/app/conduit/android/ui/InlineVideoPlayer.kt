@@ -45,6 +45,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -188,6 +189,8 @@ fun InlineVideoPlayer(
                 DefaultMediaSourceFactory(context)
                     .setDataSourceFactory(DefaultDataSource.Factory(context, httpFactory)),
             )
+            // The system's audio focus keeps a video, an audio clip and a call from sounding together.
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(Uri.parse(source)))
@@ -196,7 +199,13 @@ fun InlineVideoPlayer(
             }
     }
     DisposableEffect(player) {
+        // A clip still downloading holds no audio focus yet, and would cut in once loaded.
+        if (player != null) InlineAudio.pause()
         player?.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) InlineAudio.pause()
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
             }

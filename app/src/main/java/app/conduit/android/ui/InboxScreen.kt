@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Inbox
@@ -53,7 +56,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -65,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.data.ArtifactLogic
 import app.conduit.android.data.HermesInboxItem
 import app.conduit.android.data.HermesInboxReadOutcome
 import app.conduit.android.data.HermesInboxStore
@@ -80,13 +89,23 @@ import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
 import app.conduit.android.ui.theme.ConduitHairlineDivider
+import app.conduit.android.ui.theme.ConduitRadius
+import app.conduit.android.ui.theme.ConduitReadableWidth
+import app.conduit.android.ui.theme.ConduitSectionHeader
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.LocalShellBottomChrome
+import app.conduit.android.ui.theme.ReadableContentWidth
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
+import app.conduit.android.ui.work.BotWorkTextRender
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.abs
 
 /** Shared accessibility label for Inbox shortcuts (Bots Home pill and Chats top bar). */
@@ -210,18 +229,30 @@ fun InboxScreen(
                         onRefresh = ::triggerRefresh,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().conduitSoftEdgeFade(top = 8.dp, bottom = 16.dp),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance + 16.dp),
-                        ) {
-                            itemsIndexed(inboxState.items, key = { _, item -> item.sessionId }) { index, item ->
-                                InboxItemRow(
-                                    item = item,
-                                    onOpen = { Haptics.selection(view); store.openItem(item, onOpenChat) },
-                                    onToggleRead = { toggleRead(item) },
-                                )
-                                if (index < inboxState.items.lastIndex) {
-                                    ConduitHairlineDivider(insetStart = 34.dp, insetEnd = ConduitSpacing.ScreenHorizontal)
+                        ReadableContentWidth(maxWidth = ConduitReadableWidth.LIST_MAX) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().conduitSoftEdgeFade(top = 8.dp, bottom = 16.dp),
+                                contentPadding = PaddingValues(bottom = bottomClearance + 16.dp),
+                            ) {
+                                inboxDays(inboxState.items).forEach { (day, rows) ->
+                                    item(key = "day-$day") {
+                                        if (day != null) ConduitSectionHeader(inboxDayTitle(day)) else Spacer(Modifier.height(16.dp))
+                                    }
+                                    itemsIndexed(rows, key = { _, item -> item.sessionId }) { index, item ->
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = ConduitSpacing.ScreenHorizontal)
+                                                .cardSlice(first = index == 0, last = index == rows.lastIndex),
+                                        ) {
+                                            InboxItemRow(
+                                                item = item,
+                                                onOpen = { Haptics.selection(view); store.openItem(item, onOpenChat) },
+                                                onToggleRead = { toggleRead(item) },
+                                            )
+                                            if (index > 0) ConduitHairlineDivider(insetStart = 30.dp, insetEnd = 0.dp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -313,7 +344,7 @@ private fun InboxItemRow(
                     .testTag("inbox.row.${item.sessionId}")
                     .semantics(mergeDescendants = true) { stateDescription = readStateLabel }
                     .combinedClickable(onClick = onOpen, onLongClick = { menuOpen = true })
-                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -326,7 +357,7 @@ private fun InboxItemRow(
                         .clearAndSetSemantics {},
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                         Row(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -334,9 +365,9 @@ private fun InboxItemRow(
                         ) {
                             Text(
                                 text = item.displayName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (item.unread) FontWeight.SemiBold else FontWeight.Medium),
-                                color = if (item.unread) ConduitColors.TextPrimary else ConduitColors.TextSecondary,
-                                maxLines = 1,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (item.unread) FontWeight.Bold else FontWeight.Medium),
+                                color = ConduitColors.TextPrimary,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
@@ -355,15 +386,17 @@ private fun InboxItemRow(
                         }
                         if (item.deliveredAtSeconds > 0.0) {
                             Text(
-                                text = formatInboxRelativeTime(item.deliveredAtSeconds),
+                                text = formatInboxRowTime(item.deliveredAtSeconds),
                                 style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                 color = ConduitColors.TextSecondary,
                                 maxLines = 1,
+                                modifier = Modifier.padding(top = 2.dp),
                             )
                         }
                     }
+                    val preview = remember(item.preview, item.jobName) { inboxPreviewText(item.preview, item.jobName) }
                     Text(
-                        text = item.trimmedPreview.ifEmpty { tr("No preview") },
+                        text = preview.ifEmpty { tr("No preview") },
                         style = MaterialTheme.typography.bodySmall,
                         color = ConduitColors.TextSecondary,
                         maxLines = 2,
@@ -384,6 +417,98 @@ private fun InboxItemRow(
             }
         }
     }
+}
+
+/**
+ * A row's slice of its day's card: the rows of one day draw a single rounded card between them,
+ * while each stays a list item of its own.
+ */
+@Composable
+private fun Modifier.cardSlice(first: Boolean, last: Boolean): Modifier {
+    val fill = ConduitColors.CardFill
+    val stroke = ConduitColors.CardStroke
+    val round = ConduitRadius.SettingsCard
+    val top = if (first) round else 0.dp
+    val bottom = if (last) round else 0.dp
+    return clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)).drawBehind {
+        val radius = round.toPx()
+        val line = 0.5.dp.toPx()
+        // Past the slice's own edge where the card goes on, so the clip leaves only its sides.
+        val from = if (first) 0f else -2 * radius
+        val to = if (last) size.height else size.height + 2 * radius
+        drawRoundRect(fill, Offset(0f, from), Size(size.width, to - from), CornerRadius(radius))
+        drawRoundRect(
+            stroke, Offset(line / 2, from + line / 2), Size(size.width - line, to - from - line), CornerRadius(radius), style = Stroke(line),
+        )
+    }
+}
+
+private fun inboxDate(deliveredAtSeconds: Double, zone: ZoneId): LocalDate =
+    Instant.ofEpochMilli((deliveredAtSeconds * 1_000.0).toLong()).atZone(zone).toLocalDate()
+
+/** The rows by the day they arrived, newest first as Hermes lists them; a null day has no time to go by. */
+internal fun inboxDays(items: List<HermesInboxItem>, zone: ZoneId = ZoneId.systemDefault()): List<Pair<LocalDate?, List<HermesInboxItem>>> =
+    items.groupBy { item -> item.deliveredAtSeconds.takeIf { it > 0.0 }?.let { inboxDate(it, zone) } }.toList()
+
+private fun inboxDayTitle(day: LocalDate): String {
+    val zone = ZoneId.systemDefault()
+    return ArtifactLogic.dayTitle(day.atStartOfDay(zone).toInstant().toEpochMilli(), locale = formattingLocale(), zone = zone)
+}
+
+/** The clock time a report arrived: the heading above it already names the day. */
+internal fun formatInboxRowTime(deliveredAtSeconds: Double, zone: ZoneId = ZoneId.systemDefault()): String =
+    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(formattingLocale())
+        .format(Instant.ofEpochMilli((deliveredAtSeconds * 1_000.0).toLong()).atZone(zone))
+
+// `inbox.list` sends the report's first 280 characters on one line, with no ellipsis (Hermes `cron/inbox.py`),
+// so marks that open a line sit mid-text and the last mark can be cut in half.
+private const val HOST_PREVIEW_CHARS = 280
+private val CODE_SPAN = Regex("""(`+)(?:(?!\1).)+\1""")
+private val TABLE_RULE = Regex("""\|(?: ?(?::?-{2,}:?|:-:?|-:) ?\|)+""")
+
+/** Headings, rules and quotes. A `>` before a number is a comparison, as in "Latency: > 500 ms". */
+private val LINE_MARK = Regex("""(^| )(?:#{2,6}|-{3,}|\*{3,})(?= |$)|(^|(?<=[.:!?|][*_]{0,3}) )>(?= [^\d$€£])""")
+
+/** A star that opens a list item, not one between two numbers. */
+private val STAR_BULLET = Regex("""(?<![^ ])(?:(?<!\d )\*(?= \S)|\*(?= [^\d ]))""")
+
+/**
+ * A row's preview as plain text: Markdown marks dropped, and the job's name too where the report only
+ * repeats it above this line. The report itself is never changed.
+ */
+internal fun inboxPreviewText(preview: String, jobName: String): String {
+    var text = preview.trim()
+    if (preview.codePointCount(0, preview.length) >= HOST_PREVIEW_CHARS) text += "..."
+    text = withoutRepeatedName(text, jobName.trim())
+    val table = TABLE_RULE.containsMatchIn(text)
+    text = outsideCode(text) { part ->
+        val cells = if (table) TABLE_RULE.replace(part, "") else part
+        // Not "$1$2": before Android 11 a group that matched nothing is written out as "null".
+        val lines = LINE_MARK.replace(cells) { it.groupValues[1] + it.groupValues[2] }
+        // Stars in a row are a schedule such as "0 9 * * 1-5", not a list.
+        val words = if ("* *" in lines) lines else STAR_BULLET.replace(lines, "•")
+        if (table) words.replace(Regex(""" *\| *\| *"""), "; ").replace("|", "·") else words
+    }
+    return BotWorkTextRender.plainPreview(text).replace(Regex(""" {2,}"""), " ").trim(' ', '·', ';')
+}
+
+/** Only a name set apart by bold, a colon or a dash: "Backup check finished" is a sentence, and stays one. */
+private fun withoutRepeatedName(text: String, name: String): String {
+    if (name.isEmpty()) return text
+    val opening = Regex("""^[# ]*(?:\*\*)?${Regex.escape(name)}(?:(?::?\*\*:?|:)(?: [-–—])?| [-–—]) +""", RegexOption.IGNORE_CASE)
+    val cut = opening.find(text)?.value ?: return text
+    // Bold that goes on past the name keeps its opening mark.
+    return (if (cut.split("**").size == 2) "**" else "") + text.substring(cut.length)
+}
+
+private fun outsideCode(text: String, change: (String) -> String): String {
+    val out = StringBuilder()
+    var from = 0
+    for (code in CODE_SPAN.findAll(text)) {
+        out.append(change(text.substring(from, code.range.first))).append(code.value)
+        from = code.range.last + 1
+    }
+    return out.append(change(text.substring(from))).toString()
 }
 
 private val RELATIVE_UNITS = listOf(

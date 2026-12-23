@@ -342,6 +342,7 @@
     <string name="l_233840374b17" formatted="false">"El día cambió"</string>
     <string name="l_236a2cabd072" formatted="false">"Paneles guardados"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Privado"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Este formato no se puede reproducir aquí. Ábrelo en pantalla completa."</string>
     <string name="l_23afb2647972" formatted="false">"Historial en el host"</string>
     <string name="l_24345a14377f" formatted="false">"Hoy"</string>
     <string name="l_244c710f7abf" formatted="false">"Lo rápido aquí"</string>
@@ -902,6 +903,7 @@
     <string name="l_61b85e533cbe" formatted="false">"No se usa con Pulsar para hablar activado: cada turno empieza al mantener pulsado el botón."</string>
     <string name="l_61cc55aa0453" formatted="false">"Añadir"</string>
     <string name="l_61d58b1e4892" formatted="false">"Los cambios se aplican a las sesiones nuevas."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Posición de reproducción"</string>
     <string name="l_61e05da2a472" formatted="false">"Reabrir"</string>
     <string name="l_61e97a395dc0" formatted="false">"Tu servidor Hermes aún no admite esto. Actualiza Hermes y vuelve a intentarlo."</string>
     <string name="l_62009bc1fa92" formatted="false">"Todo el historial"</string>

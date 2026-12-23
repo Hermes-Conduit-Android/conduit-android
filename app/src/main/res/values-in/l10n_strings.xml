@@ -328,6 +328,7 @@
     <string name="l_233840374b17" formatted="false">"Harinya berubah"</string>
     <string name="l_236a2cabd072" formatted="false">"Dasbor Tersimpan"</string>
     <string name="l_237dfa0a21c8" formatted="false">"Pribadi"</string>
+    <string name="l_23a46c5b1293" formatted="false">"Format ini tidak dapat diputar di sini. Buka di layar penuh."</string>
     <string name="l_23afb2647972" formatted="false">"Riwayat di host"</string>
     <string name="l_24345a14377f" formatted="false">"Hari ini"</string>
     <string name="l_244c710f7abf" formatted="false">"Yang cepat di sini"</string>
@@ -870,6 +871,7 @@
     <string name="l_61b85e533cbe" formatted="false">"Tidak dipakai saat Tekan untuk bicara aktif: setiap giliran dimulai saat Anda menahan tombol."</string>
     <string name="l_61cc55aa0453" formatted="false">"Tambah"</string>
     <string name="l_61d58b1e4892" formatted="false">"Perubahan berlaku untuk sesi baru."</string>
+    <string name="l_61d5ff756ed6" formatted="false">"Posisi pemutaran"</string>
     <string name="l_61e05da2a472" formatted="false">"Buka lagi"</string>
     <string name="l_61e97a395dc0" formatted="false">"Server Hermes Anda belum mendukung ini. Perbarui Hermes, lalu coba lagi."</string>
     <string name="l_62009bc1fa92" formatted="false">"Semua riwayat"</string>
